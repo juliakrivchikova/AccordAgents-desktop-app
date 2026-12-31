@@ -3,6 +3,7 @@ import type { MachineListResult } from "../../shared/machineLink";
 import type { MachineStartsView } from "../../shared/machineDiskKey";
 import { quotedMachineName } from "../../shared/machineStartTexts";
 import type { HostedVm } from "../../shared/types";
+import { t, type AppText } from "../lib/i18n";
 import { useMachineStarts } from "./use-machine-starts";
 import { useMachineList } from "../components/settings/use-machine-list";
 import { remoteVmMoveUnfinished, remoteVms } from "../components/settings/machines-remote-vm";
@@ -69,9 +70,9 @@ export function machinesAttention(input: {
 }): MachineAttention[] {
   const { list } = input;
   const items: MachineAttention[] = [];
-  const add = (key: string, name: string, what: string): void => { items.push({ key, text: `${name}: ${what}` }); };
-  if (input.awsProblem) add("aws", "AWS instance", "needs attention");
-  if (input.awsMachineId && input.waiting.has(input.awsMachineId)) add("aws-setup", "AWS instance", "setup to be finished");
+  const add = (key: string, name: string, what: AppText): void => { items.push({ key, text: `${name}: ${t(what)}` }); };
+  if (input.awsProblem) add("aws", t("AWS instance"), "needs attention");
+  if (input.awsMachineId && input.waiting.has(input.awsMachineId)) add("aws-setup", t("AWS instance"), "setup to be finished");
   for (const request of input.starts.requests) {
     if (!request.confirmedAt) add(`start:${request.requestId}`, quotedMachineName(request.machineName), "start to be confirmed");
   }

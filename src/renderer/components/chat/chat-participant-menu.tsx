@@ -1,4 +1,5 @@
 import type React from "react";
+import { t, useLocale, type AppText, appSentence } from "@/renderer/lib/i18n";
 import type { MemberRestartInProgress } from "../../../shared/memberRestart";
 import { chatReasoningEffortLabel } from "../../../shared/reasoningEffort";
 import type {
@@ -62,12 +63,13 @@ export function ChatParticipantMenu(props: {
   /** Fork to new chat: a new chat whose main session is a copy of the member. */
   onForkToNewChat?: (participantId: string) => void;
   /** Why a member cannot be forked to a new chat now. */
-  forkToNewChatReason?: (participant: ChatParticipant) => string | undefined;
+  forkToNewChatReason?: (participant: ChatParticipant) => AppText | undefined;
   onJumpToParticipantLastMessage: (participantId: string) => void;
   /** One member's settings only, opened by this trigger (a gear by default). */
   memberId?: string;
   trigger?: React.ReactNode;
 }): JSX.Element {
+  useLocale();
   const existingHandles = new Set(props.participants.map((participant) => participant.handle.toLowerCase()));
   const addDraft = normalizedChatDrafts([props.addParticipantDraft]);
   const addValidation = validateChatParticipantDrafts(
@@ -79,7 +81,7 @@ export function ChatParticipantMenu(props: {
   const savedParticipants = addableSavedParticipantConfigs(props.settings, props.agents, existingHandles);
   const activeWatcher = props.participants.find((participant) => participant.autoWatch === true);
   const autoWatchConflictReason = activeWatcher
-    ? `Only one member can watch a chat. Turn off @${activeWatcher.handle} first.`
+    ? appSentence(`Only one member can watch a chat. Turn off @${activeWatcher.handle} first.`)
     : undefined;
 
   return (
@@ -141,8 +143,8 @@ function savedParticipantSummary(settings: AppSettings, participant: ChatPartici
     labelForProviderKind(settings.providers, participant.kind),
 
     participant.model,
-    participant.reasoningEffort ? `reasoning ${chatReasoningEffortLabel(participant.reasoningEffort)}` : "",
-    participant.autoWatchEnabled ? (autoWatchConflictReason ? "auto-watch off: watcher already set" : "auto-watch") : "",
+    participant.reasoningEffort ? t("reasoning {effort}", { effort: t(chatReasoningEffortLabel(participant.reasoningEffort)) }) : "",
+    participant.autoWatchEnabled ? (autoWatchConflictReason ? t("auto-watch off: watcher already set") : t("auto-watch")) : "",
     chatParticipantPermissionSummary(participant)
   ].filter(Boolean).join(" · ");
 }

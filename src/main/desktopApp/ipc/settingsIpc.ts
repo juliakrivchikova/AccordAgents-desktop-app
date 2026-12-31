@@ -7,8 +7,10 @@ import type {
   ChatRoleConfigUpdate, ProviderKind, ProviderSettingsUpdate, SaveAgentEnvironmentVariableRequest
 } from "../../../shared/types";
 import { normalizeAgentsAfterRestart } from "../../../shared/cutMembers";
+import { normalizeAppLanguage } from "../../../shared/language";
 import { stopCrashReporting } from "../../services/crashReporting";
 import { detectAgentsWithAppSkills } from "../agentDetection";
+import { applyMainProcessLanguage } from "../i18nMain";
 import type { DesktopApp } from "../desktopApp";
 
 export function registerSettingsIpc(desktopApp: DesktopApp): void {
@@ -26,6 +28,12 @@ export function registerSettingsIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("settings:set-agents-after-restart", async (_event, choice: unknown) => {
     return desktopApp.settingsService.setAgentsAfterRestart(normalizeAgentsAfterRestart(choice));
+  });
+
+  ipcMain.handle("settings:set-language", async (_event, language: unknown) => {
+    const settings = await desktopApp.settingsService.setLanguage(normalizeAppLanguage(language));
+    applyMainProcessLanguage(desktopApp, settings.language, { broadcast: true });
+    return settings;
   });
 
   ipcMain.handle("settings:set-claude-silent-turn-reminder", async (_event, enabled: unknown) => {

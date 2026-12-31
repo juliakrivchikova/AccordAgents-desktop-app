@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { build } from "esbuild";
 
+import { rawText } from "./raw-text-plugin.mjs";
+
 const sourceRoot = path.join(process.cwd(), "src");
 const outdir = path.join(process.cwd(), "dist", "renderer-tests");
 await mkdir(outdir, { recursive: true });
@@ -13,6 +15,7 @@ await build({
     "renderer/components/browser/picked-element-draft.test.ts",
     "renderer/components/browser/machine-page-input.test.ts",
     "renderer/components/browser/machine-page-keys.test.ts",
+    "renderer/app/use-browser-panel.test.tsx",
     "renderer/app/chat-creation.fork.test.tsx",
     "renderer/components/terminal/terminal-port.test.ts",
     "renderer/components/terminal/terminal-scope.test.ts",
@@ -26,6 +29,7 @@ await build({
     "renderer/components/avatar/avatar-studio-dialog.test.tsx",
     "renderer/components/chat/chat-artifact-note-card.test.tsx",
     "renderer/components/content/markdown-chips.test.tsx",
+    "renderer/components/content/inline-visualization.test.tsx",
     "renderer/components/chat/plan-usage/use-plan-usage.test.tsx",
     "renderer/components/chat/plan-usage/top-bar-plan-usage.test.tsx",
     "renderer/components/chat/chat-accord-launch-card.test.tsx",
@@ -33,6 +37,7 @@ await build({
     "renderer/components/chat/chat-choice-card.test.tsx",
     "renderer/components/chat/chat-top-bar-title.test.tsx",
     "renderer/components/chat/chat-script-approval-card.test.tsx",
+    "renderer/components/chat/chat-connector-sign-in-card.test.tsx",
     "renderer/components/chat/chat-used-approvals.test.tsx",
     "renderer/components/chat/chat-script-post-line.test.tsx",
     "renderer/components/chat/chat-claude-plan-approval-card.test.tsx",
@@ -100,6 +105,7 @@ await build({
     "renderer/components/chat/chat-sessions-identity.test.tsx",
     "renderer/components/chat/chat-sessions-accord.test.tsx",
     "renderer/components/chat/chat-sessions-activity.test.tsx",
+    "renderer/components/chat/chat-step-language.test.tsx",
     "renderer/components/chat/use-queued-message-edit.test.tsx",
     "renderer/components/chat/chat-live-steps.test.tsx",
     "renderer/components/chat/chat-live-steps-order.test.tsx",
@@ -155,6 +161,7 @@ await build({
     "renderer/app/use-app-navigation.test.ts",
     "renderer/app/navigation-history.test.ts",
     "renderer/app/running-participant-target.test.ts",
+    "renderer/app/chat-action-shared.test.ts",
     "renderer/app/conversation-summaries.test.ts",
     "renderer/app/conversation-message-actions.test.ts",
     "renderer/app/progress-log.test.ts",
@@ -171,6 +178,7 @@ await build({
   format: "esm",
   target: "node20",
   jsx: "automatic",
+  plugins: [rawText],
   loader: {
     ".png": "dataurl",
     ".jpg": "dataurl",

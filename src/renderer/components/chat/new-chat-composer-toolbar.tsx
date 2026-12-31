@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { ArrowUpIcon, PaperclipIcon, SquareIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { AgentHealth, AppSettings, ChatParticipant } from "../../../shared/types";
 import type { MainSessionProviderOption } from "../../../shared/mainSessionProviders";
 import { IconButton } from "../primitives";
@@ -28,6 +29,7 @@ export function NewChatComposerToolbar(props: {
   onStartAccord?: (accord: NewChatAccordStart) => Promise<boolean>;
   onStartChat: () => void;
 }): JSX.Element {
+  useLocale();
   const fileInputRef = useRef<HTMLInputElement>(null);
   return (
         <div className="chat-composer-toolbar">
@@ -43,7 +45,7 @@ export function NewChatComposerToolbar(props: {
               void props.images.addFiles(files);
             }}
           />
-          <IconButton label="Attach files" tooltip="Attach files" icon={PaperclipIcon} disabled={props.busy} onClick={() => fileInputRef.current?.click()} />
+          <IconButton label={t("Attach files")} tooltip={t("Attach files")} icon={PaperclipIcon} disabled={props.busy} onClick={() => fileInputRef.current?.click()} />
           {/* Where the chat has Start Accord: a new chat can start with one. */}
           <NewChatAccordButton
             main={props.mainSessionDraft && props.mainProvider ? newChatMainSessionMember(props.mainSessionDraft, props.mainProvider) : undefined}
@@ -59,7 +61,7 @@ export function NewChatComposerToolbar(props: {
           <SpeechToTextButton dictation={props.dictation} />
           {props.busy && props.onStopStart ? (
             // While the chat is being made: Stop, where the chat keeps it.
-            <button type="button" className="composer-send-button is-stop" aria-label="Stop" data-testid="new-chat-stop" onClick={props.onStopStart}>
+            <button type="button" className="composer-send-button is-stop" aria-label={t("Stop")} data-testid="new-chat-stop" onClick={props.onStopStart}>
               <SquareIcon size={10} weight="fill" />
             </button>
           ) : (
@@ -67,7 +69,7 @@ export function NewChatComposerToolbar(props: {
               type="button"
               className="composer-send-button"
               disabled={!props.canSubmit}
-              aria-label="Start chat"
+              aria-label={t("Start chat")}
               data-testid="new-chat-start"
               onClick={props.onStartChat}
             >

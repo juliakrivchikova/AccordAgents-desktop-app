@@ -41,7 +41,7 @@ import {
 // this module stays the one place the rest of the app imports them from.
 export type { AddableSavedParticipantConfig, ChatParticipantDraft, ChatParticipantRuntimeOverride } from "./chat-participant-draft-types";
 export {
-  CHAT_AGENT_MODE_OPTIONS,
+  chatAgentModeOptions,
   CHAT_SHELL_ACTION_OPTIONS,
   CHAT_SHELL_MATCH_OPTIONS,
   REMOVED_PROVIDER_LABEL,

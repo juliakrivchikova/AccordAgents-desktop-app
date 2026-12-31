@@ -1,44 +1,54 @@
 import type {
   ChatParticipant, ChatProviderKind, ProviderSwitchTargetLimits, ProviderSwitchUnavailableReason, ProviderSwitchVerdict, SessionInsertKind,
-  SessionInsertsSummary, SessionSnapshotMeasure
+  SessionInsertsSummary, SessionPictureSize, SessionSnapshotMeasure
 } from "./types";
+import { type AppText, appSentence } from "./i18n/appText";
 
 /*
  * Which provider-and-model pairs a member's session can move to
  * (docs/design/provider-switch). The User's rules: the whole session moves,
  * with nothing compacted or cut, so a target is offered only when the session
- * is sure to fit below the point where the target's CLI compacts on its own.
- * Without an exact counter the size is bounded from above, with a margin
- * (decisions-for-review.md item 7): a model is offered only when it fits even
- * then.
+ * fits below the point where the target's CLI compacts on its own. There is no
+ * exact counter, so the size is estimated with a margin (the User, 2026-12-29:
+ * count closer to the real size; decisions-for-review.md item 7).
  */
 
-/** The target CLI's own instructions and tool definitions (and the app's
- *  tools) come on top of the session; a bound with a margin for each CLI. */
-export const PROVIDER_SWITCH_BASE_TOKENS: Record<ChatProviderKind, number> = {
-  "claude-code": 80_000,
-  "codex-cli": 60_000,
-  "gemini-cli": 80_000,
-  "grok-cli": 60_000
-};
-
-/** Each item's framing (role, ids, separators) in the target's request. */
-const ITEM_FRAMING_TOKENS = 32;
-
-/** A picture's cost, bounded for every target's largest resolution. */
-const IMAGE_TOKEN_BOUND = 16_000;
+/** What a session takes in a target, in tokens. */
+interface SessionTokenRates {
+  /** The CLI's own instructions and tools, and the app's. */
+  own: number;
+  /** A byte of text (UTF-8), and of the target's own reasoning. */
+  perByte: number;
+  /** A picture; without its size, the most one takes there. */
+  picture: (size: SessionPictureSize | undefined) => number;
+}
 
 /**
- * Upper bound of the tokens the session takes in the target: every token of
- * a byte-level tokenizer covers at least one byte of text, so the text's
- * UTF-8 size bounds its tokens.
+ * Measured against the tokens the CLIs recorded in real sessions, with a
+ * margin: no recorded request took more than its estimate
+ * (docs/design/provider-switch/session-size.md has the numbers behind these).
  */
-export function providerSwitchTokenBound(measure: SessionSnapshotMeasure, kind: ChatProviderKind): number {
-  return PROVIDER_SWITCH_BASE_TOKENS[kind] +
-    measure.textBytes +
-    measure.reasoningBytes +
-    measure.items * ITEM_FRAMING_TOKENS +
-    measure.images * IMAGE_TOKEN_BOUND;
+const SESSION_TOKEN_RATES: Record<ChatProviderKind, SessionTokenRates> = {
+  "claude-code": { own: 125_000, perByte: 0.5, picture: (size) => Math.min(4_784, patches(size, 28)) },
+  "codex-cli": { own: 60_000, perByte: 0.35, picture: (size) => Math.min(12_000, 1.2 * patches(size, 32)) },
+  "gemini-cli": { own: 80_000, perByte: 0.5, picture: () => 4_500 },
+  // Not measured on Russian and code yet: the rates of the most demanding of the other three.
+  "grok-cli": { own: 60_000, perByte: 0.5, picture: () => 12_000 }
+};
+
+/** An item's framing (role, ids, separators) in the target's request. */
+const ITEM_TOKENS = 100;
+
+/** The squares of `side` pixels a picture is counted in. */
+function patches(size: SessionPictureSize | undefined, side: number): number {
+  return size ? Math.ceil(size.width / side) * Math.ceil(size.height / side) : Infinity;
+}
+
+/** The tokens the session takes in the target with its next request, estimated with a margin. */
+export function providerSwitchTokenEstimate(measure: SessionSnapshotMeasure, kind: ChatProviderKind): number {
+  const rates = SESSION_TOKEN_RATES[kind];
+  const pictures = measure.imageSizes.reduce((sum, size) => sum + rates.picture(size), 0);
+  return Math.ceil(rates.own + (measure.textBytes + measure.reasoningBytes) * rates.perByte + measure.items * ITEM_TOKENS + pictures);
 }
 
 export function providerSwitchVerdict(
@@ -46,7 +56,7 @@ export function providerSwitchVerdict(
   kind: ChatProviderKind,
   limits: ProviderSwitchTargetLimits
 ): ProviderSwitchVerdict {
-  const neededTokens = providerSwitchTokenBound(measure, kind);
+  const neededTokens = providerSwitchTokenEstimate(measure, kind);
   const limitTokens = limits.autoCompactTokens;
   const verdict = (reason?: ProviderSwitchUnavailableReason): ProviderSwitchVerdict => ({
     available: !reason,
@@ -54,6 +64,7 @@ export function providerSwitchVerdict(
     neededTokens, ...(limitTokens !== undefined ? { limitTokens } : {}), movedBytes: measure.textBytes
   });
   if (measure.images > 0 && !limits.acceptsImages) return verdict("images-not-accepted");
+  if (limits.imageTypes && measure.imageTypes.some((type) => !limits.imageTypes!.includes(type))) return verdict("images-not-accepted");
   if (measure.images > 0 && limits.picturesDroppedAboveBytes !== undefined && requestBytesBound(measure) > limits.picturesDroppedAboveBytes) {
     return verdict("images-too-large");
   }
@@ -73,12 +84,12 @@ function thousands(tokens: number): string {
 }
 
 /** The reason the menu shows next to a model it does not offer. */
-export function providerSwitchReasonText(verdict: Pick<ProviderSwitchVerdict, "reason" | "neededTokens" | "limitTokens">): string | undefined {
+export function providerSwitchReasonText(verdict: Pick<ProviderSwitchVerdict, "reason" | "neededTokens" | "limitTokens">): AppText | undefined {
   switch (verdict.reason) {
     case undefined:
       return undefined;
     case "too-large":
-      return `Needs up to ~${thousands(verdict.neededTokens)} tokens; ${verdict.limitTokens !== undefined ? thousands(verdict.limitTokens) : "unknown"} fit before it compacts`;
+      return appSentence(`Needs up to ~${thousands(verdict.neededTokens)} tokens; ${verdict.limitTokens !== undefined ? thousands(verdict.limitTokens) : "unknown"} fit before it compacts`);
     case "limit-unknown":
       return "Its context limit is not known";
     case "images-not-accepted":
@@ -133,11 +144,11 @@ const INSERT_KIND_LABELS: Record<SessionInsertKind, [string, string]> = {
 };
 
 /** "2 messages sent while it worked · 1 skill · 5 notes" */
-export function insertsPartsLine(counts: Partial<Record<SessionInsertKind, number>>): string {
-  return INSERT_KIND_ORDER.flatMap((kind) => {
+export function insertsPartsLine(counts: Partial<Record<SessionInsertKind, number>>): AppText {
+  return appSentence(INSERT_KIND_ORDER.flatMap((kind) => {
     const count = counts[kind] ?? 0;
     return count > 0 ? [`${count} ${INSERT_KIND_LABELS[kind][count === 1 ? 0 : 1]}`] : [];
-  }).join(" · ");
+  }).join(" · "));
 }
 
 /** Kinds of which the record keeps only a part: what goes without the rest. */
@@ -148,17 +159,17 @@ const PARTIAL_INSERT_PHRASES: Partial<Record<SessionInsertKind, [string, string]
 };
 
 /** What goes not word for word when the inserts move as text (decisions-for-review.md item 26), or undefined when all go in their words. */
-export function insertsApproximateText(inserts: Pick<SessionInsertsSummary, "counts" | "approximate">, from: string): string | undefined {
+export function insertsApproximateText(inserts: Pick<SessionInsertsSummary, "counts" | "approximate">, from: string): AppText | undefined {
   const phrases = INSERT_KIND_ORDER.filter((kind) => inserts.approximate.includes(kind)).map((kind) => {
     const one = (inserts.counts[kind] ?? 0) === 1;
     const [label, labels] = INSERT_KIND_LABELS[kind];
     return PARTIAL_INSERT_PHRASES[kind]?.[one ? 0 : 1] ?? (one ? `the ${label} as ${from}'s record keeps it` : `${labels} as ${from}'s record keeps them`);
   });
-  return phrases.length > 0 ? `Not word for word: ${phrases.join(", ")}.` : undefined;
+  return phrases.length > 0 ? appSentence(`Not word for word: ${phrases.join(", ")}.`) : undefined;
 }
 
 /** How much text moved, about 4 bytes a token: roughly, not a limit; the switch's dialog and its chat line say the same. */
-export const movedTokensText = (movedBytes: number): string => `~${Math.max(1, Math.round(movedBytes / 4000))}k tokens`;
+export const movedTokensText = (movedBytes: number): AppText => appSentence(`~${Math.max(1, Math.round(movedBytes / 4000))}k tokens`);
 
 /** The provider a member ran on at `at` (an ISO time): its provider then, as
  *  its switches left it (providerHistory), so a reply keeps the provider

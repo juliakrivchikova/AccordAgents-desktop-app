@@ -1,3 +1,4 @@
+import { t, tc, useLocale, type AppText } from "@/renderer/lib/i18n";
 import {
   normalizeChatAgentMode,
   normalizeChatAgentPermissions,
@@ -16,7 +17,7 @@ import type {
 } from "../../../shared/types";
 import { chatParticipantDisplayName } from "../conversation/conversation-display";
 import {
-  CHAT_AGENT_MODE_OPTIONS,
+  chatAgentModeOptions,
   chatAgentModeLabel,
   chatCliProviderLabel,
   chatInheritedCliSettingLabel,
@@ -28,11 +29,11 @@ import { GhostModelSelect, GhostSelect, PopoverSwitch } from "./chat-runtime-gho
 import { PermissionsToggleRow } from "./chat-runtime-permissions-row";
 
 const REASONING_DEFAULT_VALUE = "__default__";
-const AUTO_WATCH_PAUSED_TOOLTIPS: Record<ChatParticipantWatcherPausedReason, string> = {
+const AUTO_WATCH_PAUSED_TOOLTIPS: Record<ChatParticipantWatcherPausedReason, AppText> = {
   "wake-limit": "Paused after too many automatic runs. Turn off and on to resume.",
   error: "Paused after an auto-watch error. Turn off and on to resume."
 };
-const PARTICIPANT_REQUEST_PERMISSION_OPTIONS = [
+const PARTICIPANT_REQUEST_PERMISSION_OPTIONS: ReadonlyArray<{ value: string; label: AppText }> = [
   { value: "ask", label: "Always ask" },
   { value: "allow", label: "Auto-allow" },
   { value: "deny", label: "Deny" }
@@ -42,7 +43,7 @@ export function ParticipantRuntimeControls(props: {
   participant: ChatParticipant;
   disabled: boolean;
   readOnly?: boolean;
-  autoWatchDisabledReason?: string;
+  autoWatchDisabledReason?: AppText;
   autoWatchPausedReason?: ChatParticipantWatcherPausedReason;
   roleParticipantDefaults?: ChatRoleParticipantDefaults;
   runLocationLocked: boolean;
@@ -53,6 +54,7 @@ export function ParticipantRuntimeControls(props: {
     patch: Pick<ChatParticipant, "model" | "reasoningEffort" | "agentMode" | "permissions" | "remoteExecution" | "cloudRun" | "homeMachineId" | "skipToolchainPreflight" | "autoWatch">
   ) => unknown;
 }): JSX.Element {
+  useLocale();
   const participant = props.participant;
   const mode = normalizeChatAgentMode(participant.agentMode);
   const reasoningValue = participant.reasoningEffort ?? REASONING_DEFAULT_VALUE;
@@ -88,13 +90,13 @@ export function ParticipantRuntimeControls(props: {
   // requestParticipants is independent of agent mode, so it gets its own
   // always-visible control below rather than living only in the Custom-access panel.
   const requestPermission = normalizedPermissions.requestParticipants;
-  const requestPermissionLabel = PARTICIPANT_REQUEST_PERMISSION_OPTIONS
-    .find((option) => option.value === requestPermission)?.label ?? "Always ask";
+  const modeOptions = chatAgentModeOptions();
+  const permissionOptions = PARTICIPANT_REQUEST_PERMISSION_OPTIONS.map((option) => ({ ...option, label: t(option.label) }));
+  const requestPermissionLabel = permissionOptions.find((option) => option.value === requestPermission)?.label ?? t("Always ask");
   const roleManageDefault = normalizeChatRoleManagementPermission(props.roleParticipantDefaults?.manageRolesParticipants);
   const explicitManagePermission = normalizeOptionalChatParticipantRequestPermission(normalizedPermissions.manageRolesParticipants);
   const managePermission = explicitManagePermission ?? roleManageDefault;
-  const managePermissionLabel = PARTICIPANT_REQUEST_PERMISSION_OPTIONS
-    .find((option) => option.value === managePermission)?.label ?? "Deny";
+  const managePermissionLabel = permissionOptions.find((option) => option.value === managePermission)?.label ?? t("Deny");
   const autoWatchOn = participant.autoWatch === true;
   const autoWatchPausedTooltip = props.autoWatchPausedReason ? AUTO_WATCH_PAUSED_TOOLTIPS[props.autoWatchPausedReason] : undefined;
   const autoWatchTooltip = props.autoWatchDisabledReason
@@ -103,16 +105,16 @@ export function ParticipantRuntimeControls(props: {
   const autoWatchDisabled = props.disabled || Boolean(props.autoWatchDisabledReason);
 
   return (
-    <div className="chat-runtime-controls" aria-label={`Runtime controls for ${chatParticipantDisplayName(participant)}`}>
+    <div className="chat-runtime-controls" aria-label={t("Runtime controls for {name}", { name: chatParticipantDisplayName(participant) })}>
       <ParticipantRunLocation kind={participant.kind} hostId={participant.hostId} homeMachineId={participant.homeMachineId} cloudRun={participant.cloudRun}
         unassigned={chatParticipantHomeIsUnassigned(participant)} disabled={controlsDisabled}
         locked={props.runLocationLocked} moves={props.runLocationMoves} handle={participant.handle} onChange={update} />
 
       <div className="chat-rt-group">
-        <div className="chat-rt-group-title">Model &amp; permissions</div>
+        <div className="chat-rt-group-title">{t("Model & permissions")}</div>
         <div className="chat-rt-meta">
           <GhostSelect
-            ariaLabel="Provider"
+            ariaLabel={t("Provider")}
             value={participant.kind}
             disabled={controlsDisabled}
             options={[{ value: participant.kind, label: providerLabel }]}
@@ -129,13 +131,13 @@ export function ParticipantRuntimeControls(props: {
           />
           <span className="chat-rt-dot" aria-hidden />
           <GhostSelect
-            ariaLabel="Reasoning"
+            ariaLabel={tc("setting", "Reasoning")}
             value={reasoningValue}
             muted={reasoningValue === REASONING_DEFAULT_VALUE}
             disabled={controlsDisabled}
             options={[
               { value: REASONING_DEFAULT_VALUE, label: cliSettingLabel },
-              ...reasoningEffortOptionsForProvider(participant.kind).map((option) => ({ value: option.id, label: option.label }))
+              ...reasoningEffortOptionsForProvider(participant.kind).map((option) => ({ value: option.id, label: t(option.label) }))
             ]}
             onChange={(value) => update({
               reasoningEffort: value === REASONING_DEFAULT_VALUE ? undefined : value as ChatReasoningEffort
@@ -143,13 +145,13 @@ export function ParticipantRuntimeControls(props: {
           />
           <span className="chat-rt-dot" aria-hidden />
           <GhostSelect
-            ariaLabel="Mode"
+            ariaLabel={t("Mode")}
             value={mode}
             disabled={controlsDisabled}
             // A never-asking mode, set from the sessions view, is shown as it is.
-            options={CHAT_AGENT_MODE_OPTIONS.some((option) => option.value === mode)
-              ? CHAT_AGENT_MODE_OPTIONS
-              : [...CHAT_AGENT_MODE_OPTIONS, { value: mode, label: chatAgentModeLabel(mode, participant.kind) }]}
+            options={modeOptions.some((option) => option.value === mode)
+              ? modeOptions
+              : [...modeOptions, { value: mode, label: chatAgentModeLabel(mode, participant.kind) }]}
             onChange={(value) => update({ agentMode: value as ChatAgentMode })}
           />
         </div>
@@ -163,31 +165,31 @@ export function ParticipantRuntimeControls(props: {
       </div>
 
       <div className="chat-rt-group">
-        <div className="chat-rt-group-title">Chat behavior</div>
+        <div className="chat-rt-group-title">{t("Chat behavior")}</div>
         <div className="chat-rt-meta">
           <GhostSelect
-            ariaLabel="Request members permission"
+            ariaLabel={t("Request members permission")}
             value={requestPermission}
-            prefix="Request other members:"
+            prefix={t("Request other members:")}
             displayLabel={requestPermissionLabel}
-            tooltip="Controls whether this member can ask other chat members for help."
+            tooltip={t("Controls whether this member can ask other chat members for help.")}
             muted={requestPermission === "ask"}
             disabled={controlsDisabled}
-            options={PARTICIPANT_REQUEST_PERMISSION_OPTIONS}
+            options={permissionOptions}
             onChange={(value) => update({
               permissions: { ...normalizedPermissions, requestParticipants: value as ChatParticipantRequestPermission }
             })}
           />
           <span className="chat-rt-dot" aria-hidden />
           <GhostSelect
-            ariaLabel="Manage roles and members permission"
+            ariaLabel={t("Manage roles and members permission")}
             value={managePermission}
-            prefix="Manage members:"
+            prefix={t("Manage members:")}
             displayLabel={managePermissionLabel}
-            tooltip="Controls whether this member can add, remove or change roles and chat members."
+            tooltip={t("Controls whether this member can add, remove or change roles and chat members.")}
             muted={managePermission === "deny"}
             disabled={controlsDisabled}
-            options={PARTICIPANT_REQUEST_PERMISSION_OPTIONS}
+            options={permissionOptions}
             onChange={(value) => {
               update({
                 permissions: {
@@ -199,12 +201,12 @@ export function ParticipantRuntimeControls(props: {
           />
           <span className="chat-rt-dot" aria-hidden />
           <span className="chat-rt-toggleinline">
-            <span className="chat-rt-toggle-label">Auto-watch:</span>
+            <span className="chat-rt-toggle-label">{t("Auto-watch:")}</span>
             <PopoverSwitch
               checked={autoWatchOn}
               disabled={autoWatchDisabled || props.readOnly === true}
               paused={Boolean(props.autoWatchPausedReason)}
-              ariaLabel="Auto-watch"
+              ariaLabel={t("Auto-watch")}
               tooltip={autoWatchTooltip}
               onChange={(checked) => update({ autoWatch: checked })}
             />

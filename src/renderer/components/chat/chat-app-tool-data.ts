@@ -26,6 +26,7 @@ import { chatParticipantReference } from "../conversation/conversation-display";
 import { CODEX_APPROVAL_TOOL_NAME, chatCodexApprovalRequest } from "./chat-codex-approval-presentation";
 import { chatUserQuestionSet } from "../../../shared/userQuestions";
 import { APP_CHAT_ASK_USER_TOOL } from "../../../shared/appMcpToolContracts";
+import { type AppText, appSentence } from "../../lib/i18n";
 
 export { CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID } from "../../../shared/codexApproval";
 
@@ -336,14 +337,14 @@ export function chatToolPermissionAllowsChatScope(request: ChatToolPermissionReq
   return request.agentMode !== "auto" && (!chatToolPermissionIsScoped(request.toolName) || Boolean(request.chatScope));
 }
 
-export function chatPermissionGrantLabel(permission: ChatPermissionGrant): string {
+export function chatPermissionGrantLabel(permission: ChatPermissionGrant): AppText {
   if (permission === "repoRead") {
     return "Repository read";
   }
   return permission === "workspaceWrite" ? "File editing" : "Web access";
 }
 
-export function chatPermissionGrantDescription(permission: ChatPermissionGrant): string {
+export function chatPermissionGrantDescription(permission: ChatPermissionGrant): AppText {
   if (permission === "repoRead") {
     return "Allow read-only inspection of files in the selected repository.";
   }
@@ -352,19 +353,19 @@ export function chatPermissionGrantDescription(permission: ChatPermissionGrant):
     : "Allow web search and fetch when the CLI supports it.";
 }
 
-export function participantRequestStatusLabel(batch: ChatParticipantRequestBatch): string {
+export function participantRequestStatusLabel(batch: ChatParticipantRequestBatch): AppText {
   const targets = batch.items.map((item) => chatParticipantReference(item.targetHandle)).join(", ");
   if (batch.status === "pending_approval") {
-    return `Approval needed for ${targets}`;
+    return appSentence(`Approval needed for ${targets}`);
   }
   if (batch.status === "running") {
-    return `Running ${targets}`;
+    return appSentence(`Running ${targets}`);
   }
   if (batch.status === "answered") {
-    return `Answered by ${targets}`;
+    return appSentence(`Answered by ${targets}`);
   }
   if (batch.status === "resuming_requester") {
-    return `Returning to ${chatParticipantReference(batch.requesterHandle)}`;
+    return appSentence(`Returning to ${chatParticipantReference(batch.requesterHandle)}`);
   }
   if (batch.status === "completed") {
     return "Completed";

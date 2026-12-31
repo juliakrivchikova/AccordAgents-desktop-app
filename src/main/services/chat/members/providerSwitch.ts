@@ -1,13 +1,13 @@
 import { userDataPath } from "../../../platform";
 import { normalizeChatAgentPermissions, chatAgentModeForKind } from "../../../../shared/agentPermissions";
 import { cliProviderMetadata } from "../../../../shared/cliReadiness";
-import { insertsNeedChoice, insertsTotal, movedTokensText, providerSwitchReasonText, providerSwitchTokenBound, providerSwitchVerdict } from "../../../../shared/providerSwitch";
+import { insertsNeedChoice, insertsTotal, movedTokensText, providerSwitchReasonText, providerSwitchTokenEstimate, providerSwitchVerdict } from "../../../../shared/providerSwitch";
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
 import { compareSnapshots, measureSnapshot, snapshotForTarget } from "../../../../shared/sessionSnapshot";
 import type {
   ChatAgentPermissions, ChatParticipant, ChatParticipantProviderSpan, ChatParticipantSession, ChatProviderKind, ChatProviderSwitchCheck,
   ChatProviderSwitchRestore, CheckChatProviderSwitchRequest, CliProviderHost, Conversation, ProviderSwitchTarget, ProviderSwitchTargetVerdict,
-  ProviderSwitchVerdict, SessionInsertsMode, SessionInsertsSummary, SessionSnapshot, SessionTransferBlock, SessionUnknownKind,
+  ProviderSwitchVerdict, SessionInsertsMode, SessionInsertsSummary, SessionSnapshot, SessionSnapshotMeasure, SessionTransferBlock, SessionUnknownKind,
   SwitchChatParticipantProviderRequest
 } from "../../../../shared/types";
 import type { CliAgentRunner } from "../../cliAgents";
@@ -15,6 +15,7 @@ import { commandEnvironment, ensureLoginShellEnvPrimed } from "../../command";
 import { bareCliVersion, importDifferences, importSupported, transcriptAdapterFor, type TranscriptLocation } from "../../cliAgents/transcripts";
 import { snapshotFingerprint } from "../../cliAgents/transcripts/inserts";
 import type { TranscriptAdapter } from "../../cliAgents/transcripts/types";
+import { imageHeadDimensions } from "../attachments/imageRecords";
 import { chatFolderPath } from "../store/chatFolder";
 import { createChatMessage } from "../store/messages";
 import { chatParticipants, chatSessions } from "./identity";
@@ -362,7 +363,7 @@ export class ProviderSwitches {
   /** A move back to the session from before the last switch: nothing is imported, so only another model's size matters. */
   private async restoreVerdict(member: ChatParticipant, snapshot: SessionSnapshot, restore: ChatProviderSwitchRestore, target: ProviderSwitchTarget): Promise<ProviderSwitchVerdict> {
     if ((target.model.trim() || undefined) === restore.binding.model) {
-      return { available: true, neededTokens: providerSwitchTokenBoundOf(snapshot, target.kind, target.hostId) };
+      return { available: true, neededTokens: providerSwitchTokenEstimate(measureForTarget(snapshot, target), target.kind) };
     }
     return this.sizeVerdict(member, snapshot, target);
   }
@@ -374,9 +375,8 @@ export class ProviderSwitches {
     const host = await this.hostOf(target.hostId);
     const env = await this.runEnvOf(targetMember);
     const limits = await providerSwitchTargetLimits({ ...target, model: targetMember.model ?? target.model }, host, env);
-    const measure = measureSnapshot(snapshotForTarget(snapshot ?? { format: "accord-session-snapshot/v1", source: { kind: member.kind, sessionId: "" }, items: [] },
-      target.kind, target.hostId));
-    return providerSwitchVerdict(measure, target.kind, limits);
+    const moved = snapshot ?? { format: "accord-session-snapshot/v1", source: { kind: member.kind, sessionId: "" }, items: [] };
+    return providerSwitchVerdict(measureForTarget(moved, target), target.kind, limits);
   }
 
   private async verifyImport(expected: SessionSnapshot, location: TranscriptLocation, kind: ChatProviderKind, label: string): Promise<void> {
@@ -584,8 +584,9 @@ function isRestoreTarget(restore: ChatProviderSwitchRestore, target: ProviderSwi
   return restore.binding.kind === target.kind && (restore.binding.hostId ?? "") === (target.hostId ?? "");
 }
 
-function providerSwitchTokenBoundOf(snapshot: SessionSnapshot, kind: ChatProviderKind, hostId: string | undefined): number {
-  return providerSwitchTokenBound(measureSnapshot(snapshotForTarget(snapshot, kind, hostId)), kind);
+/** The size of what the target is given, its pictures' in pixels too. */
+function measureForTarget(snapshot: SessionSnapshot, target: ProviderSwitchTarget): SessionSnapshotMeasure {
+  return measureSnapshot(snapshotForTarget(snapshot, target.kind, target.hostId), imageHeadDimensions);
 }
 
 /** The session as the User chose to move it: a choice made on other inserts than it holds now is refused. */

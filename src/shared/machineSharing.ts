@@ -1,3 +1,5 @@
+import type { AppText } from "./i18n/appText";
+
 /**
  * What members on a machine get from the computer that set it up (User,
  * 2026-12-19: «на первом подключении … могла выбрать, что она хочет
@@ -75,7 +77,7 @@ export function agentSetupVariantItems(variant: string): MachineSharingItem[] {
 }
 
 /** Each item as the machine's page and the choice name it. */
-export const MACHINE_SHARING_LABEL: Record<MachineSharingItem, string> = {
+export const MACHINE_SHARING_LABEL: Record<MachineSharingItem, AppText> = {
   claudeMd: "Global CLAUDE.md", agentsMd: "Global AGENTS.md", skills: "Skills", rules: "Rules", plugins: "Plugins", environment: "Environment variables"
 };
 

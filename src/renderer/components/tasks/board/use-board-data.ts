@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
-import { TASK_DONE_SHOWN, taskProjectName, type TaskColumn, type TaskRecord, type TaskSummary } from "../../../../shared/tasks";
+import { TASK_DONE_SHOWN, type TaskColumn, type TaskRecord, type TaskSummary } from "../../../../shared/tasks";
 import type { AppSelectOption } from "../../primitives";
 import { tasksRequest } from "../use-tasks";
 import {
   boardAssignees, filteredBoardTasks, hasFilters, liveFilters, NO_FILTERS, useRememberedBoardFilters, type BoardFilterValues
 } from "./board-filters-state";
 import { boardLanes, withMoves, type BoardLane, type BoardLanesInput, type PendingMove } from "./board-lanes";
-import { projectsScope, type JoinedBoard } from "./board-projects";
+import { boardProjectLabel, projectsScope, type JoinedBoard } from "./board-projects";
 import type { BoardView } from "./board-view";
 import { useTaskStarts } from "./start-task";
 import { useBoardLists, useBoardTarget, useChatSummaries, useHeldValue, useTaskProjects } from "./use-board";
@@ -81,6 +82,7 @@ function answerLanes(answer: BoardAnswer, moves: ReadonlyMap<string, PendingMove
  *  the task open in the panel, and the columns with their cards. Another
  *  task, or other projects, replace the one open only when `mayLeave`. */
 export function useBoardData(view: BoardView, mayLeave: () => boolean) {
+  const locale = useLocale();
   // Opened again: from a chat, that chat; from the sidebar, every chat. The
   // project's remembered filters stay.
   const target = useBoardTarget(({ project, chat, taskId }) => {
@@ -133,14 +135,14 @@ export function useBoardData(view: BoardView, mayLeave: () => boolean) {
     const shown = new Set(JSON.parse(shownKey) as string[]);
     const titles = new Map<string, string>();
     for (const summary of summaries.values()) {
-      if (summary.kind === "chat" && !summary.archived && shown.has((summary.repoPath ?? "").trim())) titles.set(summary.id, summary.title || "Untitled chat");
+      if (summary.kind === "chat" && !summary.archived && shown.has((summary.repoPath ?? "").trim())) titles.set(summary.id, summary.title || t("Untitled chat"));
     }
     // As the server lists them, whatever the filters let through (a server from before: as its tasks name them).
     const named = joined?.chats ?? (joined?.tasks ?? []).flatMap((task) => task.conversationId ? [{ id: task.conversationId, title: task.chatTitle }] : []);
-    for (const chat of named) if (!titles.has(chat.id)) titles.set(chat.id, summaries.get(chat.id)?.title ?? chat.title ?? "Untitled chat");
-    for (const chat of chats) if (!titles.has(chat)) titles.set(chat, summaries.get(chat)?.title ?? "This chat");
+    for (const chat of named) if (!titles.has(chat.id)) titles.set(chat.id, summaries.get(chat.id)?.title ?? chat.title ?? t("Untitled chat"));
+    for (const chat of chats) if (!titles.has(chat)) titles.set(chat, summaries.get(chat)?.title ?? t("This chat"));
     return [...titles].map(([value, label]) => ({ value, label }));
-  }, [joined?.chats, joined?.tasks, summaries, chats, shownKey]);
+  }, [joined?.chats, joined?.tasks, summaries, chats, shownKey, locale]);
 
   const failed = list.value?.failed;
   const filtered = chats.length > 0 || hasFilters(filters);
@@ -153,7 +155,7 @@ export function useBoardData(view: BoardView, mayLeave: () => boolean) {
       setChats([]);
       setOpenTaskId(undefined);
     },
-    projectOptions: [...new Set([...known, ...chosen])].map((project): AppSelectOption => ({ value: project, label: taskProjectName(project) })),
+    projectOptions: [...new Set([...known, ...chosen])].map((project): AppSelectOption => ({ value: project, label: boardProjectLabel(project) })),
     filters, setFilters, chats, setChats, chatOptions,
     assignees: boardAssignees(joined?.tasks ?? [], filters.assignees, joined?.assignees),
     resetFilters: filtered ? () => { setChats([]); setFilters(NO_FILTERS); } : undefined,
@@ -177,7 +179,7 @@ export function useBoardData(view: BoardView, mayLeave: () => boolean) {
     reading: joined !== undefined && !list.value && !list.error,
     noProjects: projects.value !== undefined && shownProjects.length === 0,
     // A failed read shows, also over a board kept from the read before (other chats or words).
-    error: failed ? `Could not read the tasks of ${failed.projects.map(taskProjectName).join(", ")}: ${failed.message}`
+    error: failed ? `Could not read the tasks of ${failed.projects.map(boardProjectLabel).join(", ")}: ${failed.message}`
       : list.value ? undefined : list.error ?? (shownProjects.length ? undefined : projects.error)
   };
 }

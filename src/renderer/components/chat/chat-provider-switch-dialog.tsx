@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 import { insertsApproximateText, insertsPartsLine, insertsTotal, movedTokensText, providerSwitchReasonText } from "../../../shared/providerSwitch";
 import type { ProviderSwitchTarget, ProviderSwitchVerdict, SessionInsertsMode, SessionInsertsSummary } from "../../../shared/types";
@@ -41,9 +42,12 @@ export const ProviderSwitchDialog = (props: ProviderSwitchDialogProps): JSX.Elem
 const MODES: SessionInsertsMode[] = ["text", "drop"];
 
 const modeLabel = (mode: SessionInsertsMode, total: number): string =>
-  `${mode === "text" ? "Move" : "Leave"} ${total === 1 ? "it" : "them"}${mode === "text" ? " as text" : " out"}`;
+  mode === "text"
+    ? t(total === 1 ? "Move it as text" : "Move them as text")
+    : t(total === 1 ? "Leave it out" : "Leave them out");
 
 const ProviderSwitchDialogContent = (props: ProviderSwitchDialogProps & { choice: ProviderSwitchChoice }): JSX.Element => {
+  useLocale();
   const { choice, fromLabel } = props;
   const [mode, setMode] = useState<SessionInsertsMode>(() => MODES.find((item) => choice.byInserts[item]?.available) ?? "text");
   const chosen = choice.byInserts[mode];
@@ -52,16 +56,24 @@ const ProviderSwitchDialogContent = (props: ProviderSwitchDialogProps & { choice
   return (
     <DialogContent className="gap-3 sm:max-w-[400px]" data-testid="chat-provider-switch-dialog">
       <DialogHeader className="gap-1 pr-6">
-        <DialogTitle>{props.memberTitle ? `Switch “${props.memberTitle}” to ${choice.targetLabel}?` : `Switch to ${choice.targetLabel}?`}</DialogTitle>
+        <DialogTitle>
+          {props.memberTitle
+            ? t("Switch “{title}” to {target}?", { title: props.memberTitle, target: choice.targetLabel })
+            : t("Switch to {target}?", { target: choice.targetLabel })}
+        </DialogTitle>
         <DialogDescription className="text-ui-12 text-ui-text-3">
-          {`${fromLabel} (${props.fromModel}) → ${choice.targetLabel} (${choice.modelLabel})${chosen?.movedBytes ? ` · ${movedTokensText(chosen.movedBytes)}` : ""}`}
+          {`${fromLabel} (${props.fromModel}) → ${choice.targetLabel} (${choice.modelLabel})${chosen?.movedBytes ? ` · ${t(movedTokensText(chosen.movedBytes))}` : ""}`}
         </DialogDescription>
       </DialogHeader>
       <div className="grid gap-0.5">
-        <p>{`${total} ${total === 1 ? "part" : "parts"} of the session only ${fromLabel} can read:`}</p>
-        <p className="text-ui-12 text-ui-text-3">{insertsPartsLine(choice.inserts.counts)}</p>
+        <p>
+          {total === 1
+            ? t("1 part of the session only {from} can read:", { from: fromLabel })
+            : t("{count} parts of the session only {from} can read:", { count: total, from: fromLabel })}
+        </p>
+        <p className="text-ui-12 text-ui-text-3">{t(insertsPartsLine(choice.inserts.counts))}</p>
       </div>
-      <div className="grid gap-1" role="radiogroup" aria-label="What happens to them">
+      <div className="grid gap-1" role="radiogroup" aria-label={t("What happens to them")}>
         {MODES.map((item) => {
           const verdict = choice.byInserts[item];
           const reason = verdict && !verdict.available ? providerSwitchReasonText(verdict) : undefined;
@@ -72,18 +84,18 @@ const ProviderSwitchDialogContent = (props: ProviderSwitchDialogProps & { choice
                 onChange={() => setMode(item)} />
               <span className="grid">
                 <span className={verdict?.available ? undefined : "text-ui-text-disabled"}>{modeLabel(item, total)}</span>
-                {detail && <span className="text-ui-12 text-ui-text-3">{detail}</span>}
+                {detail && <span className="text-ui-12 text-ui-text-3">{t(detail)}</span>}
               </span>
             </label>
           );
         })}
       </div>
-      <p className="text-ui-12 text-ui-text-3">{`Until its first reply on ${choice.targetLabel}, switching back restores everything as it was.`}</p>
+      <p className="text-ui-12 text-ui-text-3">{t("Until its first reply on {target}, switching back restores everything as it was.", { target: choice.targetLabel })}</p>
       <DialogFooter>
         <DialogClose asChild>
-          <Button type="button" variant="outline">Cancel</Button>
+          <Button type="button" variant="outline">{t("Cancel")}</Button>
         </DialogClose>
-        <Button type="button" disabled={!chosen?.available} data-testid="chat-provider-switch-confirm" onClick={() => props.onConfirm(choice, mode)}>Switch</Button>
+        <Button type="button" disabled={!chosen?.available} data-testid="chat-provider-switch-confirm" onClick={() => props.onConfirm(choice, mode)}>{t("Switch")}</Button>
       </DialogFooter>
     </DialogContent>
   );

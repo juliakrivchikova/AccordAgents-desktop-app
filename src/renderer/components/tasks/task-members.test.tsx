@@ -121,9 +121,7 @@ test("the board card of a split task says how many members and not a plan count;
     splitTask({ id: "task-one", members: undefined, assignee: { participantId: "p-taylor", handle: "taylor" }, commentCount: 1, live: running })];
   const joined = joinProjectLists([{ project: board.project, value: { board, tasks, doneTotals: {} } }]);
   const summaries = new Map([["chat-1", { id: "chat-1", title: "Chat", running: true } as ConversationSummary]]);
-  // The chat's name is shown once the View menu asks for it.
-  const shown = { ...DEFAULT_VIEW, show: { ...DEFAULT_VIEW.show, chat: true } };
-  const view = mount(<BoardColumns lanes={boardLanes({ joined, tasks, columns: board.columns, summaries, view: shown, doneLimit: 9, now: Date.now() })} view={shown}
+  const view = mount(<BoardColumns lanes={boardLanes({ joined, tasks, columns: board.columns, summaries, view: DEFAULT_VIEW, doneLimit: 9, now: Date.now() })} view={DEFAULT_VIEW}
     onOpenTask={() => undefined} onShowMore={() => undefined} moveTo={() => ({})} onMove={() => undefined} />);
   const [split, one] = ["task-s", "task-one"].map((id) => view.host.querySelector(`[data-testid=tasks-board-card][data-task-id=${id}]`));
   const members = split!.querySelector("[data-testid=tasks-board-card-members]");

@@ -1,4 +1,5 @@
 import { XIcon } from "@phosphor-icons/react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ChatMessage, ChatParticipant, ChatTurnFinishedNoteMetadata } from "../../../shared/types";
 import { avatarForParticipant } from "../avatar/avatar";
 import { useFocusChatMessage } from "../content/markdown-text";
@@ -18,9 +19,10 @@ export function ChatTurnFinishedNote(props: {
   participant?: ChatParticipant;
   onDismiss?: (messageId: string) => void;
 }): JSX.Element {
+  useLocale();
   const { message, note, participant } = props;
   const focusMessage = useFocusChatMessage();
-  const handleLabel = participant ? `@${participant.handle}` : note.participantLabel || "A member";
+  const handleLabel = participant ? `@${participant.handle}` : note.participantLabel || t("A member");
   const avatar = participant ? avatarForChatParticipant(participant, handleLabel) : avatarForParticipant(handleLabel, note.participantId);
   // The sessions view has no handles: a member by its task, the main session
   // by nothing (its note only says it finished).
@@ -34,7 +36,7 @@ export function ChatTurnFinishedNote(props: {
         <button
           type="button"
           className="chat-turn-finished-note-open"
-          title={label ? `Go to ${label}'s reply` : "Go to the reply"}
+          title={label ? t("Go to {name}'s reply", { name: label }) : t("Go to the reply")}
           // Marked as a move of the highlight, as a link to a message is: the
           // chat drops the highlight on any other click outside it.
           onClick={(event) => {
@@ -49,7 +51,7 @@ export function ChatTurnFinishedNote(props: {
           </span>
           <span className="chat-turn-finished-note-text">
             <span className="chat-turn-finished-note-title">
-              {label ? <><span className={links ? "chat-turn-finished-note-name" : "chat-mention"}>{label}</span> finished answering</> : "Finished answering"} · <ChatMessageWhen createdAt={message.createdAt} />
+              {label ? <><span className={links ? "chat-turn-finished-note-name" : "chat-mention"}>{label}</span> {t("finished answering")}</> : t("Finished answering")} · <ChatMessageWhen createdAt={message.createdAt} />
             </span>
             <span className="chat-turn-finished-note-preview">{message.content}</span>
           </span>
@@ -59,8 +61,8 @@ export function ChatTurnFinishedNote(props: {
             className="chat-turn-finished-note-dismiss"
             size="xs"
             icon={XIcon}
-            label="Dismiss note"
-            tooltip="Dismiss note"
+            label={t("Dismiss note")}
+            tooltip={t("Dismiss note")}
             onClick={() => props.onDismiss?.(message.id)}
           />
         )}

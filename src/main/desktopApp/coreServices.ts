@@ -1,5 +1,6 @@
 import path from "node:path";
 import { app, dialog, MessageChannelMain, protocol, session, utilityProcess } from "electron";
+import { t } from "../../shared/i18n";
 import { TerminalService } from "../terminal/terminalService";
 import { createQuitConfirmation, installQuitConfirmation } from "../terminal/quitConfirmation";
 import { DeviceIdentityService } from "../services/deviceIdentity";
@@ -321,7 +322,7 @@ function recordMainProcessRuntimeError(desktopApp: DesktopApp, kind: "uncaughtEx
   // also with the window closed (Cmd+W) or gone with its renderer: it used
   // to quit then, members' work and all.
   if (!desktopApp.appWindowOpened && !desktopApp.serverUpdateLoaderOpen) {
-    dialog.showErrorBox("AccordAgents failed", details.message);
+    dialog.showErrorBox(t("AccordAgents failed"), details.message);
     app.quit();
   }
 }

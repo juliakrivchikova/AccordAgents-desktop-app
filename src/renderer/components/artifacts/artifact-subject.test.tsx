@@ -3,6 +3,7 @@ import test from "node:test";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ArtifactApproval, ChatParticipant } from "../../../shared/types";
+import { ExternalLinkContext } from "../browser/external-link-context";
 import { ArtifactSubject, subjectRepeatsName } from "./artifact-subject";
 import { ArtifactsContext, type ArtifactsContextValue } from "./artifacts-context";
 
@@ -120,4 +121,30 @@ test("while the document is edited its subject names the documents it points to 
   assert.equal(links[0]!.type, "span");
   assert.equal(links[0]!.props.onClick, undefined);
   assert.deepEqual(opened, []);
+});
+
+test("a web address in the subject opens where a message's does, outside with Cmd; while the document is edited it is words", () => {
+  const opened: Array<[string, string | undefined]> = [];
+  const draw = (linksInert: boolean): ReactTestRenderer => {
+    let renderer: ReactTestRenderer | undefined;
+    act(() => {
+      renderer = create(
+        <ExternalLinkContext.Provider value={(url, where) => opened.push([url, where])}>
+          <ArtifactSubject name="Accord" approval={approval([], [])} linksInert={linksInert}
+            subject="Is it ready (https://example.com/pull/41)? See [the build](https://example.com/build)" />
+        </ExternalLinkContext.Provider>
+      );
+    });
+    return renderer!;
+  };
+  const text = "Is it ready (https://example.com/pull/41)? See the build";
+  const live = draw(false);
+  assert.equal(shown(live)?.text, text);
+  const [address, build] = live.root.findAll(hasClass("external-link"));
+  act(() => address!.props.onClick({ preventDefault: () => undefined }));
+  act(() => build!.props.onClick({ preventDefault: () => undefined, metaKey: true }));
+  assert.deepEqual(opened, [["https://example.com/pull/41", undefined], ["https://example.com/build", "outside"]]);
+  const edited = draw(true);
+  assert.equal(shown(edited)?.text, text);
+  assert.equal(edited.root.findAll((node) => node.type === "a").length, 0);
 });

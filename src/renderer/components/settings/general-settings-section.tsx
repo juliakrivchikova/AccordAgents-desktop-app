@@ -19,6 +19,8 @@ import type {
 import type { AgentsAfterRestart } from "../../../shared/cutMembers";
 import { AgentsAfterRestartRow } from "./agents-after-restart-row";
 import { BetaUpdatesRow } from "./beta-updates-row";
+import { LanguageSettingsRow } from "./language-settings-row";
+import { t, useLocale, type AppText, appSentence, tMessage } from "../../lib/i18n";
 import { SpeechToTextRow } from "./speech-to-text-row";
 import { SemanticSearchRow } from "./semantic-search-row";
 import { BrowserSettingsCard } from "./browser-settings-card";
@@ -87,6 +89,7 @@ export function GeneralSettingsSection(props: {
   setChatAutoWatchWakeLimit: (limit: number) => Promise<void>;
   setChatPromptContext: (settings: ChatPromptContextSettings) => Promise<void>;
 }): JSX.Element {
+  useLocale();
   const [hostEditor, setHostEditor] = useState<ProviderHostEditorState | undefined>();
   const readyCount = props.providers.filter(
     (provider) => deriveAgentReadiness(
@@ -101,8 +104,8 @@ export function GeneralSettingsSection(props: {
     <>
       <section className="gen-section">
         <div className="gen-section-head">
-          <h2 className="gen-section-title">Local CLI setup</h2>
-          <span className="gen-section-meta">{readyCount} of {totalCount} ready</span>
+          <h2 className="gen-section-title">{t("Local CLI setup")}</h2>
+          <span className="gen-section-meta">{t(appSentence(`${readyCount} of ${totalCount} ready`))}</span>
         </div>
         <div className="gen-card">
           <ProviderHostEditorDialog
@@ -149,7 +152,7 @@ export function GeneralSettingsSection(props: {
       </section>
 
       <section className="gen-section" data-testid="new-chats-section">
-        <h2 className="gen-section-title gen-section-title-solo">New chats</h2>
+        <h2 className="gen-section-title gen-section-title-solo">{t("New chats")}</h2>
         <div className="gen-card">
           <NewChatDefaultsRows
             providers={props.providers}
@@ -163,8 +166,8 @@ export function GeneralSettingsSection(props: {
       </section>
 
       <section className="gen-section" data-testid="agents-defaults-section">
-        <h2 className="gen-section-title">Agents</h2>
-        <p className="gen-section-desc">{SUBAGENT_DEFAULTS_DESCRIPTION}</p>
+        <h2 className="gen-section-title">{t("Agents")}</h2>
+        <p className="gen-section-desc">{t(SUBAGENT_DEFAULTS_DESCRIPTION)}</p>
         <div className="gen-card">
           <SubagentDefaultsRows
             providers={props.providers}
@@ -176,15 +179,16 @@ export function GeneralSettingsSection(props: {
         </div>
       </section>
 
-      <Card title="General">
+      <Card title={t("General")}>
+        <LanguageSettingsRow />
         <div className="gen-row">
           <div className="gen-row-text">
-            <div className="gen-row-title">Default file open destination</div>
+            <div className="gen-row-title">{t("Default file open destination")}</div>
             <div className="gen-row-desc">
-              Where files open when you click them in chat or the side panel. With the side panel, files inside and outside the workspace open there and can be edited the same way; other apps ask first for links outside the workspace.
+              {t("Where files open when you click them in chat or the side panel. With the side panel, files inside and outside the workspace open there and can be edited the same way; other apps ask first for links outside the workspace.")}
             </div>
           </div>
-          <FileOpenDropdown action={props.repoFileOpenAction ?? null} ariaLabel="Default file open destination" onChange={props.setRepoFileOpenPreference} />
+          <FileOpenDropdown action={props.repoFileOpenAction ?? null} ariaLabel={t("Default file open destination")} onChange={props.setRepoFileOpenPreference} />
         </div>
         <SpeechToTextRow />
         <SemanticSearchRow />
@@ -193,9 +197,9 @@ export function GeneralSettingsSection(props: {
         <div className="gen-card-divider" />
         <div className="gen-row">
           <div className="gen-row-text">
-            <div className="gen-row-title">Crash and usage reports</div>
+            <div className="gen-row-title">{t("Crash and usage reports")}</div>
             <div className="gen-row-desc">
-              Send error reports (the error, what the app did just before it, the app version and your operating system; when the window crashes or the system closes it, also its exit code, how much memory it used, which screen was open, whether it was visible and how long it had stopped responding) and usage statistics to Sentry: active installs, operating system and language, which supported CLIs are set up, which first steps you have reached (like your first chat), which features you use (like roles and documents), how many members and roles you have, and which model providers you connect. Each record carries a random ID kept on this computer, so records of one installation can be tied together. Usage statistics never include your messages, code, file names or keys; in error reports, file paths, links and secrets are masked and error text is cut to 300 characters. Turning on applies on next restart.
+              {t("Send error reports (the error, what the app did just before it, the app version and your operating system; when the window crashes or the system closes it, also its exit code, how much memory it used, which screen was open, whether it was visible and how long it had stopped responding) and usage statistics to Sentry: active installs, operating system and language, which supported CLIs are set up, which first steps you have reached (like your first chat), which features you use (like roles and documents), how many members and roles you have, and which model providers you connect. Each record carries a random ID kept on this computer, so records of one installation can be tied together. Usage statistics never include your messages, code, file names or keys; in error reports, file paths, links and secrets are masked and error text is cut to 300 characters. Turning on applies on next restart.")}
             </div>
           </div>
           <Switch
@@ -207,17 +211,17 @@ export function GeneralSettingsSection(props: {
         <div className="gen-card-divider" />
         <div className="gen-row">
           <div className="gen-row-text">
-            <div className="gen-row-title">Run timeout</div>
-            <div className="gen-row-desc">Automatically stop an agent run after this many hours.</div>
+            <div className="gen-row-title">{t("Run timeout")}</div>
+            <div className="gen-row-desc">{t("Automatically stop an agent run after this many hours.")}</div>
           </div>
           <CliAgentRunTimeoutControl timeoutMs={props.cliAgentRunTimeoutMs} onChange={props.setCliAgentRunTimeoutMs} />
         </div>
         <div className="gen-card-divider" />
         <div className="gen-row">
           <div className="gen-row-text">
-            <div className="gen-row-title">Prompt context</div>
+            <div className="gen-row-title">{t("Prompt context")}</div>
             <div className="gen-row-desc">
-              Automatically include unseen chat messages when an agent starts. Set Thread and Timeline to Off or 0 to send only the message that started the run.
+              {t("Automatically include unseen chat messages when an agent starts. Set Thread and Timeline to Off or 0 to send only the message that started the run.")}
             </div>
           </div>
           <PromptContextControl settings={props.chatPromptContext} onChange={props.setChatPromptContext} />
@@ -225,9 +229,9 @@ export function GeneralSettingsSection(props: {
         <div className="gen-card-divider" />
         <div className="gen-row">
           <div className="gen-row-text">
-            <div className="gen-row-title" title={AUTO_WATCH_WAKE_LIMIT_HELP}>Auto-watch run limit</div>
+            <div className="gen-row-title" title={t(AUTO_WATCH_WAKE_LIMIT_HELP)}>{t("Auto-watch run limit")}</div>
             <div className="gen-row-desc">
-              {AUTO_WATCH_WAKE_LIMIT_HELP}
+              {t(AUTO_WATCH_WAKE_LIMIT_HELP)}
             </div>
           </div>
           <AutoWatchWakeLimitControl
@@ -238,9 +242,9 @@ export function GeneralSettingsSection(props: {
         <div className="gen-card-divider" />
         <div className="gen-row">
           <div className="gen-row-text">
-            <div className="gen-row-title" title={PARTICIPANT_REQUEST_DEPTH_HELP}>Member request depth</div>
+            <div className="gen-row-title" title={t(PARTICIPANT_REQUEST_DEPTH_HELP)}>{t("Member request depth")}</div>
             <div className="gen-row-desc">
-              {PARTICIPANT_REQUEST_DEPTH_HELP} Use 1 to prevent requested members from asking others.
+              {t(PARTICIPANT_REQUEST_DEPTH_HELP)} {t("Use 1 to prevent requested members from asking others.")}
             </div>
           </div>
           <ParticipantRequestDepthControl
@@ -251,9 +255,9 @@ export function GeneralSettingsSection(props: {
         <div className="gen-card-divider" />
         <div className="gen-row">
           <div className="gen-row-text">
-            <div className="gen-row-title" title={PARTICIPANT_REQUEST_PROMPT_MAX_HELP}>Member request prompt limit</div>
+            <div className="gen-row-title" title={t(PARTICIPANT_REQUEST_PROMPT_MAX_HELP)}>{t("Member request prompt limit")}</div>
             <div className="gen-row-desc">
-              {PARTICIPANT_REQUEST_PROMPT_MAX_HELP}
+              {t(PARTICIPANT_REQUEST_PROMPT_MAX_HELP)}
             </div>
           </div>
           <ParticipantRequestPromptMaxControl
@@ -277,7 +281,7 @@ export function GeneralSettingsSection(props: {
 
 function healthLine(enabled: boolean, health: AgentHealth | undefined): string {
   const readiness = deriveAgentReadiness(health, enabled);
-  const status = readiness === "not-detected"
+  const status: AppText = readiness === "not-detected"
     ? "Not detected"
     : readiness === "failed-to-run"
       ? "Failed to run"
@@ -290,10 +294,13 @@ function healthLine(enabled: boolean, health: AgentHealth | undefined): string {
             : readiness === "checking"
               ? "Checking"
               : "Ready";
-  const stable = health?.version && readiness === "ready" ? `${status} · ${health.version}` : status;
-  const base = health?.checking && readiness !== "checking" ? `${stable} · Checking` : stable;
   const syncIssue = appSkillSyncIssueLine(health?.appSkillSync);
-  return syncIssue ? `${base} · ${syncIssue}` : base;
+  return [
+    t(status),
+    readiness === "ready" ? health?.version : undefined,
+    health?.checking && readiness !== "checking" ? t("Checking") : undefined,
+    syncIssue ? tMessage(syncIssue) : undefined
+  ].filter(Boolean).join(" · ");
 }
 
 function appSkillSyncIssueLine(sync: AgentHealth["appSkillSync"]): string | undefined {

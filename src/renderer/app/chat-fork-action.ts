@@ -6,6 +6,7 @@ import { requestComposerFocus, takeComposerFocusRequest } from "./composer-focus
 import { leaveForkedMessageInComposer } from "./fork-message-draft";
 import { laterLoadingNotice } from "./later-loading-notice";
 import { toast } from "sonner";
+import { t } from "../lib/i18n";
 import { cleanIpcError } from "../lib/ipc-error";
 import type { AppState } from "./app-state";
 import type { ConversationActions } from "./use-conversation-actions";
@@ -48,7 +49,7 @@ export function createChatForkAction(state: AppState, conversationActions: Conve
       state.railViewRef.current === railViewAtClick &&
       (state.openConversationRequestRef.current === openRequestAtClick || state.openConversationTargetRef.current === conversationId);
     // Checking its CLI can take a moment: said at once, gone once it is made.
-    const notice = laterLoadingNotice("Forking to a new chat…");
+    const notice = laterLoadingNotice(t("Forking to a new chat…"));
     let created: Conversation;
     try {
       const result = await window.consensus.createChatConversation({
@@ -86,9 +87,9 @@ export function createChatForkAction(state: AppState, conversationActions: Conve
       if (state.openConversationRequestRef.current !== openRequest) takeComposerFocusRequest(created.id);
     } else {
       const openChat = options.openChat;
-      toast.success(`Forked to a new chat: ${created.title}`, openChat ? {
+      toast.success(t("Forked to a new chat: {title}", { title: created.title }), openChat ? {
         action: {
-          label: "Open",
+          label: t("Open"),
           onClick: () => {
             // A notice hands the keyboard back to what had it before, when
             // focus leaves it or the last notice goes (sonner): let it do so

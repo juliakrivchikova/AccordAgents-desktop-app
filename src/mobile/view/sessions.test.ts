@@ -3,9 +3,11 @@ import test from "node:test";
 import type { PhoneLivePiece } from "../../shared/liveReplyOrder";
 import type { Card } from "../protocol/cards";
 import type { Chat, Member } from "../protocol/chats";
+import { keepSame } from "../data/store";
 import type { Row } from "./rows";
 import { mainItems, memberItems, splitAnswer, type SessionItem } from "./session-items";
-import { sessionHolding, sessionState, sessionsOf } from "./sessions";
+import { documentsOf } from "./documents";
+import { accordsListed, sessionHolding, sessionState, sessionsOf } from "./sessions";
 
 const at = (minute: number): string => new Date(Date.UTC(2026, 11, 25, 10, minute)).toISOString();
 const member = (handle: string, kind: Member["kind"]): Member => ({ id: `${handle}-id`, handle, kind, mentionHandle: `@${handle}`, displayName: handle, roleLabel: "" });
@@ -53,6 +55,22 @@ for (const { name, rows, cards, expected } of REPLIES) test(name, () => assert.d
 test("an Accord she starts with the main session stays one: its first line is not her mention", () => {
   const launch = "@main /accord\n\nSubject:\nWhich schedule?\n\nSelected accord members: drew, taylor.\nRun the accord skill for exactly those selected members and this subject. Use app_chat_request_participants for those members only. The app has enabled them.";
   assert.deepEqual(mainItems(open([mine(1, launch), mine(2, "@main go on")]), []).map((item) => item.row.content), [launch, "go on"]);
+});
+
+test("the sheet lists every Accord that goes on, also one she closed or one without a document yet, and none her stop ended", () => {
+  const launch = (minute: number, lead: Member): Row => mine(minute, `@${lead.handle} /accord\n\nSubject:\nWhich schedule?\n\nSelected accord members: main.\nRun the accord skill for exactly those selected members and this subject. Use app_chat_request_participants for those members only. The app has enabled them.`, lead);
+  const note = (minute: number, content: string): Row => ({ id: `s${minute}`, role: "system", content, status: "done", createdAt: at(minute), accordLaunchMessageId: "u1" });
+  const listed = (rows: Row[], closed: string[] = []) => accordsListed(open(rows), documentsOf(rows, closed)).map(({ launchId }) => launchId);
+  const both = [launch(1, DREW), launch(2, TAYLOR), note(4, "@drew created draft collection [Plan](#artifact:a) · Drafts 0/2")];
+  const working = (more: Partial<Row> = {}): Row => reply(3, TAYLOR, "", { sourceMessageId: "u2", threadId: "u2", status: "pending", ...more });
+  assert.deepEqual(listed([...both, working()], ["u1"]), ["u2", "u1"]);
+  assert.deepEqual(listed([...both, working({ status: "done", goesOnCompacted: true })]), ["u2", "u1"]);
+  assert.deepEqual(listed([...both, working({ status: "error", stopped: true })]), ["u1"]);
+  const signed = [launch(1, DREW), note(4, "@drew published [Plan](#artifact:a) · v1"), note(5, "@drew signed [Plan](#artifact:a) v1 (fully approved)")];
+  assert.deepEqual([listed(signed), listed(signed, ["u1"])], [["u1"], []]);
+  // As the phone holds them: what changed is an object of its own wherever it stands.
+  const held = keepSame(documentsOf(signed.slice(0, 2)), documentsOf(signed));
+  assert.deepEqual(accordsListed(open(signed), held).map(({ launchId }) => launchId), ["u1"], "just signed, it stays");
 });
 
 test("a line of the app names nobody by handle, and a document's note stays the sentence its row is made of", () => {

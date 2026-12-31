@@ -9,6 +9,7 @@ import type { ChatParticipant } from "../../../shared/types";
 import type { DockedAccord } from "./use-accord-progress";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
 import { IconButton } from "../primitives";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { AccordMergeIcon } from "./accord-merge-icon";
 import {
   accordDockClosing, accordDockFolded, accordDockVersion, setAccordDockClosing, setAccordDockFolded, subscribeAccordDock
@@ -60,16 +61,17 @@ interface StageOpeners {
 }
 
 function Stage(props: { stage: AccordStage; participants?: ChatParticipant[]; machines: MachineListResult; open: StageOpeners }): JSX.Element {
+  useLocale();
   const { stage, open } = props;
-  const detail = useSessionsViewText()(stage.detail ?? "");
+  const detail = useSessionsViewText()(t(stage.detail ?? ""));
   const openVersion = stage.key === "publish" ? open.version : undefined;
   return (
     <li className={`chat-accord-progress-stage is-${stage.state}`}>
       <StageMark state={stage.state} />
       <span className="chat-accord-progress-stage-text">
         {openVersion
-          ? <button type="button" className="chat-accord-progress-label is-link" onClick={openVersion}><span className="sr-only">Open </span>{stage.label}</button>
-          : <span className="chat-accord-progress-label">{stage.label}</span>}
+          ? <button type="button" className="chat-accord-progress-label is-link" onClick={openVersion}><span className="sr-only">{`${t("Open")} `}</span>{t(stage.label)}</button>
+          : <span className="chat-accord-progress-label">{t(stage.label)}</span>}
         {detail && <span className="chat-accord-progress-detail">{detail}</span>}
         {stage.members.length > 0 && (
           <span className="member-chips">
@@ -83,7 +85,7 @@ function Stage(props: { stage: AccordStage; participants?: ChatParticipant[]; ma
               return openDraft
                 ? (
                   <button key={member.handle} type="button" className={`${className} is-link`} onClick={() => openDraft(member.handle)}>
-                    <span className="sr-only">Open the draft of </span>
+                    <span className="sr-only">{`${t("Open the draft of")} `}</span>
                     {content}
                   </button>
                 )
@@ -97,12 +99,13 @@ function Stage(props: { stage: AccordStage; participants?: ChatParticipant[]; ma
 }
 
 /** The Accord's name: its document's, as the artifacts know it now, or as
- *  its newest note gave it. */
+ *  its newest note gave it; before the document, what its launch asks. */
 export function accordDisplayTitle(
   artifacts: { byId: ReadonlyMap<string, { name: string }> } | undefined,
   progress: Pick<DockedAccord["progress"], "artifactId" | "title">
 ): string {
-  return artifacts?.byId.get(progress.artifactId)?.name ?? progress.title;
+  const document = progress.artifactId ? artifacts?.byId.get(progress.artifactId) : undefined;
+  return document?.name ?? progress.title;
 }
 
 /** The Accord's card: its head (which folds it into one line), its stages
@@ -117,25 +120,26 @@ export function ChatAccordCard(props: {
   closeLabel?: string;
   onClose?: () => void;
 }): JSX.Element {
+  useLocale();
   const { progress } = props.launch;
   const artifacts = useContext(ArtifactsContext);
   const title = accordDisplayTitle(artifacts, progress);
-  const { version } = progress;
+  const { version, artifactId } = progress;
   const folded = props.folded;
   const appText = useSessionsViewText();
   const machines = useMachineList();
   // A member's draft and the published version open in the document's panel
   // (the User, 2026-11-26).
-  const open: StageOpeners = artifacts
+  const open: StageOpeners = artifacts && artifactId
     ? {
-        draft: (handle) => artifacts.openArtifact(progress.artifactId, { draftAuthor: handle }),
-        ...(version ? { version: () => artifacts.openArtifact(progress.artifactId, { version: version.number }) } : {})
+        draft: (handle) => artifacts.openArtifact(artifactId, { draftAuthor: handle }),
+        ...(version ? { version: () => artifacts.openArtifact(artifactId, { version: version.number }) } : {})
       }
     : {};
   return (
     <section
       className={`chat-accord-dock${progress.reached ? " is-reached" : ""}${folded ? " is-folded" : ""}`}
-      aria-label="Accord"
+      aria-label={t("Accord")}
       data-testid="chat-accord-dock"
     >
       <div className="chat-accord-dock-head">
@@ -144,7 +148,7 @@ export function ChatAccordCard(props: {
             type="button"
             className="chat-accord-dock-toggle"
             aria-expanded={!folded}
-            title={folded ? "Show the Accord's steps" : "Fold into one line"}
+            title={folded ? t("Show the Accord's steps") : t("Fold into one line")}
             onClick={props.onToggleFold}
           >
             <AccordHeading launch={props.launch} title={title} folded={folded} participants={props.participants} machines={machines} />
@@ -156,27 +160,27 @@ export function ChatAccordCard(props: {
           </div>
         )}
         {props.onClose && (
-          <IconButton className="chat-accord-dock-close" size="xs" label={props.closeLabel ?? "Close"} icon={XIcon} onClick={props.onClose} />
+          <IconButton className="chat-accord-dock-close" size="xs" label={props.closeLabel ?? t("Close")} icon={XIcon} onClick={props.onClose} />
         )}
       </div>
       {!folded && (
         <>
-          <ol className="chat-accord-progress-stages" aria-label="Accord progress">
+          <ol className="chat-accord-progress-stages" aria-label={t("Accord progress")}>
             {accordProgressStages(progress).map((stage) => <Stage key={stage.key} stage={stage} participants={props.participants} machines={machines} open={open} />)}
           </ol>
-          {version && (
+          {version && artifactId && (
             <div className="chat-accord-progress-note">
               <span className="chat-accord-progress-note-text">
-                <span className="chat-accord-progress-note-head">{appText(accordProgressNoteHead(version))}</span>
+                <span className="chat-accord-progress-note-head">{appText(t(accordProgressNoteHead(version)))}</span>
                 {version.note && <span className="chat-accord-progress-note-body">{version.note}</span>}
               </span>
               <button
                 type="button"
                 className="chat-accord-progress-open"
-                title={`Open "${title}"`}
-                onClick={() => artifacts?.openArtifact(progress.artifactId)}
+                title={t('Open "{title}"', { title })}
+                onClick={() => artifacts?.openArtifact(artifactId)}
               >
-                Open
+                {t("Open")}
               </button>
             </div>
           )}
@@ -189,15 +193,16 @@ export function ChatAccordCard(props: {
 /** " · led by X · with Y, Z": the main session in the sessions view is
  *  left out (named by nothing there). */
 function AccordHeadingPeople(props: { card: AccordLaunchCard; participants?: ChatParticipant[]; machines: MachineListResult }): JSX.Element {
+  useLocale();
   const unnamed = useIsUnnamedMain();
   const { card } = props;
   const members = card.members.filter((handle) => !unnamed(handle));
   const name = (handle: string): JSX.Element => <MemberChipName handle={handle} participants={props.participants} machines={props.machines} />;
   return (
     <>
-      {!unnamed(card.facilitator) && <> · led by {name(card.facilitator)}</>}
+      {!unnamed(card.facilitator) && <> · {t("led by")} {name(card.facilitator)}</>}
       {members.length > 0 && (
-        <> · with {members.map((handle, index) => <Fragment key={handle}>{index > 0 && ", "}{name(handle)}</Fragment>)}</>
+        <> · {t("with")} {members.map((handle, index) => <Fragment key={handle}>{index > 0 && ", "}{name(handle)}</Fragment>)}</>
       )}
     </>
   );
@@ -210,6 +215,7 @@ function AccordHeading(props: {
   participants?: ChatParticipant[];
   machines: MachineListResult;
 }): JSX.Element {
+  useLocale();
   const { card, progress } = props.launch;
   return (
     <>
@@ -220,12 +226,12 @@ function AccordHeading(props: {
         <span className="chat-accord-dock-title">{props.title}</span>
         {!props.folded && (
           <span className="chat-accord-dock-meta">
-            <span className="chat-accord-dock-kind">Accord</span>
+            <span className="chat-accord-dock-kind">{t("Accord")}</span>
             <AccordHeadingPeople card={card} participants={props.participants} machines={props.machines} />
           </span>
         )}
       </span>
-      <StatusPill complete={progress.reached}>{accordProgressStatus(progress)}</StatusPill>
+      <StatusPill complete={progress.reached}>{t(accordProgressStatus(progress))}</StatusPill>
     </>
   );
 }
@@ -234,21 +240,22 @@ function AccordHeading(props: {
  *  composer in the sessions view, and at the top of its members panel; it
  *  opens the Accord in the right panel. */
 export function ChatAccordRow(props: { launch: DockedAccord; open?: boolean; plain?: boolean; testId: string; onOpen: () => void }): JSX.Element {
+  useLocale();
   const artifacts = useContext(ArtifactsContext);
   const title = accordDisplayTitle(artifacts, props.launch.progress);
-  const status = accordProgressStatus(props.launch.progress);
+  const status = t(accordProgressStatus(props.launch.progress));
   return (
     <button
       type="button"
       className="chat-accord-row"
       aria-pressed={props.open}
-      title={`Open the Accord "${title}"`}
+      title={t('Open the Accord "{title}"', { title })}
       data-testid={props.testId}
       data-launch-id={props.launch.launchId}
       onClick={props.onOpen}
     >
       <AccordMergeIcon className="chat-accord-row-glyph" />
-      <span className="chat-accord-row-kind">Accord</span>
+      <span className="chat-accord-row-kind">{t("Accord")}</span>
       <span className="chat-accord-row-title">{title}</span>
       <span className="chat-accord-row-status">{props.plain ? status.replace(/ · /g, ", ") : status}</span>
       <CaretRightIcon className="chat-accord-row-chevron" size={14} aria-hidden="true" />
@@ -264,6 +271,7 @@ export function ChatAccordDock(props: {
   onOpenInPanel?: (launchId: string) => void;
   panelOpen?: boolean;
 }): JSX.Element | null {
+  useLocale();
   const { launch } = props;
   const choice = useDockChoice(launch.launchId);
   const artifacts = useContext(ArtifactsContext);
@@ -288,9 +296,9 @@ export function ChatAccordDock(props: {
   if (props.onOpenInPanel) {
     const open = props.onOpenInPanel;
     return (
-      <div className="chat-accord-strip" aria-label="Accord" data-testid="chat-accord-strip">
+      <div className="chat-accord-strip" aria-label={t("Accord")} data-testid="chat-accord-strip">
         <ChatAccordRow launch={launch} open={props.panelOpen} testId="chat-accord-strip-open" onOpen={() => open(launch.launchId)} />
-        <IconButton className="chat-accord-dock-close" size="xs" label="Close" icon={XIcon} onClick={() => void close()} />
+        <IconButton className="chat-accord-dock-close" size="xs" label={t("Close")} icon={XIcon} onClick={() => void close()} />
       </div>
     );
   }
@@ -300,7 +308,7 @@ export function ChatAccordDock(props: {
       participants={props.participants}
       folded={choice.folded}
       onToggleFold={() => choice.setFolded(!choice.folded)}
-      closeLabel="Close"
+      closeLabel={t("Close")}
       onClose={() => void close()}
     />
   );

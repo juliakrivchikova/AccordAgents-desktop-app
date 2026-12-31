@@ -67,7 +67,7 @@ export function rustcFlags(target) {
   ];
 }
 
-function findRustc() {
+export function findRustc() {
   const candidates = [
     process.env.RUSTC,
     "rustc",

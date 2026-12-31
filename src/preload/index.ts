@@ -5,9 +5,10 @@ import type { CreateTerminalRequest, TerminalHostStateEvent } from "../shared/te
 import type { BrowserCommand, BrowserEvent, BrowserPreferencesUpdate, BrowserServerCommand, BrowserSlot } from "../shared/browser";
 import type { MachinePageAsk, MachinePageEvent } from "../shared/pageView";
 import type { WindowAppearanceSync } from "../shared/appearance";
+import type { AppLanguage } from "../shared/language";
 import type { AvatarStudioTurnRequest, SaveCustomAvatarRequest } from "../shared/avatarStudio";
 import type { HubInstallRequest, HubSetupCommandRequest, HubSetupState } from "../shared/hubSetup";
-import type { AppUpdateState, CancelReviewOptions, CliImportRequest, DisableSpeechToTextRequest, SpeechToTextState, StopWaitingTaskRequest, TranscribeSpeechRequest } from "../shared/types";
+import type { AppUpdateState, CancelReviewOptions, CliImportRequest, DisableSpeechToTextRequest, SetSpeechModelRequest, SpeechToTextState, StopWaitingTaskRequest, TranscribeSpeechRequest } from "../shared/types";
 import type { SpeechHoldKey } from "../shared/speechToText";
 import type {
   CreateMachineRequest,
@@ -367,6 +368,8 @@ const bridge: AppBridge = {
   browserPreferences: () => ipcRenderer.invoke("browser:preferences"),
   updateBrowserPreferences: (update: BrowserPreferencesUpdate) => ipcRenderer.invoke("browser:update-preferences", update),
   clearBrowserData: (machineId?: string) => ipcRenderer.invoke("browser:clear-data", machineId),
+  browserShows: () => ipcRenderer.invoke("browser:shows"),
+  browserShown: (conversationId) => ipcRenderer.invoke("browser:shown", conversationId),
   browserMachines: () => ipcRenderer.invoke("browser:machines"),
   askMachinePage: (tabId: string, ask: MachinePageAsk, files: unknown[] = []) => ipcRenderer.invoke("browser:on-page", tabId, ask, files.map(pathForFile)),
   onMachinePageEvent: (callback: (event: MachinePageEvent) => void) => {
@@ -397,6 +400,7 @@ const bridge: AppBridge = {
   },
   setRepoFileOpenPreference: (action: RepoFileOpenAction | null) => ipcRenderer.invoke("settings:set-repo-file-open-preference", action),
   readFilePreview: (request) => ipcRenderer.invoke("files:read", request),
+  readVisualization: (file) => ipcRenderer.invoke("files:visualization", file),
   writeFilePreview: (request) => ipcRenderer.invoke("files:write", request),
   watchFilePreview: (request) => ipcRenderer.invoke("files:watch", request),
   unwatchFilePreview: (realPath) => ipcRenderer.invoke("files:unwatch", realPath),
@@ -432,6 +436,12 @@ const bridge: AppBridge = {
     return () => ipcRenderer.removeListener("chat:cut-members-changed", listener);
   },
   setBetaUpdates: (enabled: boolean) => ipcRenderer.invoke("settings:set-beta-updates", enabled),
+  setLanguage: (language: AppLanguage) => ipcRenderer.invoke("settings:set-language", language),
+  onLanguageChanged: (callback: (language: AppLanguage) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, language: AppLanguage) => callback(language);
+    ipcRenderer.on("app:language-changed", listener);
+    return () => ipcRenderer.removeListener("app:language-changed", listener);
+  },
   setCrashReports: (enabled: boolean) => ipcRenderer.invoke("settings:set-crash-reports", enabled),
   setClaudeSilentTurnReminderEveryMinute: (enabled: boolean) => ipcRenderer.invoke("settings:set-claude-silent-turn-reminder", enabled),
   dismissCrashReportsNotice: () => ipcRenderer.invoke("settings:dismiss-crash-reports-notice"),
@@ -607,6 +617,7 @@ const bridge: AppBridge = {
   cancelSpeechToTextDownload: () => ipcRenderer.invoke("speech:cancel-download"),
   disableSpeechToText: (request: DisableSpeechToTextRequest) => ipcRenderer.invoke("speech:disable", request),
   setSpeechToTextHoldKey: (holdKey: SpeechHoldKey) => ipcRenderer.invoke("speech:set-hold-key", holdKey),
+  setSpeechToTextModel: (request: SetSpeechModelRequest) => ipcRenderer.invoke("speech:set-model", request),
   prepareSpeechToText: () => ipcRenderer.invoke("speech:prepare"),
   transcribeSpeech: (request: TranscribeSpeechRequest) => ipcRenderer.invoke("speech:transcribe", request),
   requestMicrophoneAccess: () => ipcRenderer.invoke("speech:request-microphone"),

@@ -1,8 +1,14 @@
 import { ipcMain } from "electron";
 import type { ReadFilePreviewRequest, UnsavedFileEdit, WriteFilePreviewRequest } from "../../../shared/types";
 import type { DesktopApp } from "../desktopApp";
+import { commandEnvironment, ensureLoginShellEnvPrimed } from "../../services/command";
 
 export function registerFilesIpc(desktopApp: DesktopApp): void {
+  ipcMain.handle("files:visualization", async (_event, file: unknown) => {
+    // The same home as CliImportService, independent of member settings.
+    await ensureLoginShellEnvPrimed();
+    return desktopApp.filePreviewService.readVisualization(file, commandEnvironment());
+  });
   ipcMain.handle("files:read", async (_event, request: ReadFilePreviewRequest) => {
     const preview = await desktopApp.filePreviewService.read(request);
     desktopApp.usageMilestones?.reach("file_preview_opened");

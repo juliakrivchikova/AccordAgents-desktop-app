@@ -4,8 +4,8 @@ import type { BrowserDevServers } from "../../../shared/browser";
 import type {
   MachineBrowserAsk, MachineBrowserChat, MachineBrowserNews, MachineBrowserSettings, MachinePickedElement, MachineTabCommand
 } from "../../../shared/machineBrowser";
-import { BrowserStore } from "../browser/browserStore";
-import { ChatTabs, type ChatBrowser, type ChatTabList } from "../browser/chatBrowser";
+import { BrowserStore, type StoredTab } from "../browser/browserStore";
+import { ChatTabs, type ChatBrowser, type ChatTabList, type PageElsewhere } from "../browser/chatBrowser";
 import type { DevServers } from "../browser/devServers";
 import { PageControl } from "../browser/pageControl";
 import { ProjectServers } from "../browser/projectServers";
@@ -220,6 +220,11 @@ export class MachineBrowser implements ChatBrowser {
     return this.chats.of(conversationId).tabs;
   }
 
+  /** The computer does not tell a machine of the chat's other tabs (docs/parity-requirements.md). */
+  elsewhere(): readonly PageElsewhere[] {
+    return [];
+  }
+
   activeTab(conversationId: string): ChromeTab | undefined {
     return this.chats.active(conversationId);
   }
@@ -235,7 +240,10 @@ export class MachineBrowser implements ChatBrowser {
   setOpener(tabId: string, member: string): void {
     this.chats.setOpener(tabId, member);
     const found = this.chats.entries().find(([, { tabs }]) => tabs.some(({ id }) => id === tabId));
-    if (found) this.tellSoon(found[0]);
+    if (!found) return;
+    const [conversationId, { tabs }] = found;
+    tabs.find(({ id }) => id === tabId)!.openedByMember();
+    this.tellSoon(conversationId);
   }
 
   addTab(conversationId: string, url: string, options: { background?: boolean; opener?: string } = {}): ChromeTab {
@@ -259,13 +267,17 @@ export class MachineBrowser implements ChatBrowser {
 
   control(tab: ChromeTab): PageControl {
     let control = this.controls.get(tab);
-    if (!control) this.controls.set(tab, control = new PageControl(tab));
+    if (!control) this.controls.set(tab, control = new PageControl(tab, (action) => tab.actedOn(action)));
     return control;
   }
 
-  showPanel(conversationId: string): void {
+  /** Kept with the tab: a computer that is away now sees it once it is back. */
+  showPanel(conversationId: string, tabId: string): void {
+    const tab = this.chats.of(conversationId).tabs.find(({ id }) => id === tabId);
+    if (tab) tab.openedAt = Date.now();
+    this.remember(conversationId);
     this.tellNow(conversationId);
-    this.deps.tell({ type: "show", conversationId });
+    this.deps.tell({ type: "show", conversationId, tabId });
   }
 
   async keepPicture(conversationId: string, tab: ChromeTab, shown: { url: string; page: number }): Promise<void> {
@@ -375,7 +387,7 @@ export class MachineBrowser implements ChatBrowser {
     return undefined;
   }
 
-  private makeTab(conversationId: string, stored: { id: string; url: string; title: string }, page?: ChromePage): ChromeTab {
+  private makeTab(conversationId: string, stored: StoredTab, page?: ChromePage): ChromeTab {
     const tab: ChromeTab = new ChromeTab({
       ...stored,
       page,
@@ -393,7 +405,11 @@ export class MachineBrowser implements ChatBrowser {
 
   private restore(conversationId: string): ChatTabList<ChromeTab> {
     const saved = this.store.chats.get(conversationId);
-    const tabs = saved?.tabs.map((tab) => this.makeTab(conversationId, tab)) ?? [];
+    const tabs = saved?.tabs.map((stored) => {
+      const tab = this.makeTab(conversationId, stored);
+      tab.openedAt = stored.openedAt;
+      return tab;
+    }) ?? [];
     return { tabs, activeTabId: tabs.find(({ id }) => id === saved?.activeTabId)?.id ?? tabs[0]?.id };
   }
 
@@ -403,7 +419,7 @@ export class MachineBrowser implements ChatBrowser {
     if (tabs.length === 0) this.store.chats.delete(conversationId);
     else {
       this.store.chats.set(conversationId, {
-        tabs: tabs.map((tab) => { const { id, url, title } = tab.state(); return { id, url, title }; }), ...(activeTabId ? { activeTabId } : {})
+        tabs: tabs.map((tab) => { const { id, url, title } = tab.state(); return { id, url, title, openedAt: tab.openedAt, membersPage: tab.membersPage() }; }), ...(activeTabId ? { activeTabId } : {})
       });
     }
     this.store.save();
@@ -413,7 +429,9 @@ export class MachineBrowser implements ChatBrowser {
     const { tabs } = this.chats.of(conversationId);
     return {
       conversationId,
-      tabs: tabs.map((tab) => ({ ...tab.state(), windowOf: this.chats.windowOf(tab.id), ...(this.chats.openerOf(tab.id) ? { byMember: true } : {}) }))
+      tabs: tabs.map((tab) => ({
+        ...tab.state(), windowOf: this.chats.windowOf(tab.id), openedAt: tab.openedAt, membersPage: tab.membersPage(), ...(this.chats.openerOf(tab.id) ? { byMember: true } : {})
+      }))
     };
   }
 

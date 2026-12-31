@@ -103,8 +103,8 @@ export interface CliAgentRunOptions {
   permissions?: ChatAgentPermissions;
   timeoutMs?: number;
   allowEmptyContent?: boolean;
-  /** The app woke the member with a notice it may have nothing to say to (isServerNotice): a turn that
-   *  succeeds without a word is done, as in its CLI. One that fails is still a failure. */
+  /** The User's own message, or a notice the app woke the member with that it may have nothing to say to
+   *  (isServerNotice): a turn that succeeds without a word is done, as in its CLI. One that fails is still a failure. */
   mayEndSilently?: boolean;
   nativeGoal?: NativeGoalRun;
   onProviderActivity?: () => void;
@@ -296,9 +296,32 @@ export type ClaudePermissionDenialLayer =
   | "provider-sandbox-settings-or-os"
   | "unknown-provider-runtime";
 
+/** What a CLI's settings hold under a server's name. */
+export interface SavedMcpServer {
+  /** Its address, when it is reached by one. */
+  url?: string;
+  /** It has headers of its own (a key) or another transport: only the CLI
+   *  itself connects it, as it starts. */
+  onlyAtStart?: boolean;
+}
+
+/** The MCP servers of a member's CLI, for adding one by its address
+ *  (chat/approvals/newMcpServers.ts): each CLI's own way to connect it in the
+ *  live process and to keep it for later sessions. */
+export interface MemberMcpServers {
+  /** A server of this name in the CLI's settings; undefined when there is none. */
+  saved(name: string): Promise<SavedMcpServer | undefined>;
+  /** Connects it in the member's live process and says how it stands. */
+  connect(name: string, url: string, signal?: AbortSignal): Promise<McpServerStatus>;
+  /** Takes back what `connect` did; throws when it may still be in the CLI's settings. */
+  disconnect(name: string): Promise<void>;
+  /** Keeps it in the CLI's settings; the CLI refuses a name it has already. */
+  save(name: string, url: string): Promise<void>;
+}
+
 /** Codex only: signing the member's live app-server in to one of its MCP
  *  servers, as the Codex app does (codex/appServer/appServerMcpSignIn.ts). */
-export interface CodexMcpSignIn {
+export interface CodexMcpSignIn extends MemberMcpServers {
   /** The thread's MCP servers with their state; undefined before it started. */
   servers(): Promise<McpServerStatus[] | undefined>;
   /** One server by its exact name, also one the thread never started
@@ -382,6 +405,10 @@ export interface WarmAgentEntry {
   /** Claude only: one of the CLI's own control requests (`mcp_status`, `mcp_authenticate`, `mcp_reconnect`), answered
    *  while a reply runs too. Its response, or an error with the CLI's words. */
   control?: (request: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal) => Promise<Record<string, unknown>>;
+  /** Claude only: the folder the process runs in (its project's MCP servers are that folder's). */
+  cwd?: string;
+  /** Claude only: the MCP servers the app adds to this process. */
+  claudeMcp?: MemberMcpServers;
   /** Codex only: signs the member's thread in to one of its MCP servers (none until its thread is initialized). */
   codexMcp?: CodexMcpSignIn;
   /** Codex only: a reply of this process is in progress (its turn). */

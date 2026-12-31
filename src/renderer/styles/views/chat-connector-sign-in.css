@@ -20,6 +20,18 @@
   overflow-wrap: anywhere;
 }
 
+/* A new server's whole address: read before it is connected, never cut,
+   and character for character, so without the font's ligatures. */
+.chat-app-tool-approval-panel .chat-connector-sign-in-address {
+  margin: 0;
+  color: var(--app-text-strong);
+  font-family: var(--font-code);
+  font-variant-ligatures: none;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
 .chat-connector-sign-in-reason {
   margin: 0;
   color: var(--app-text-secondary);

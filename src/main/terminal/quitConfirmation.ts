@@ -1,3 +1,5 @@
+import { type AppText, appSentence } from "../../shared/i18n/appText";
+
 /**
  * Asking before a quit stops what runs in the terminal panel, the way
  * Terminal.app does: a quit while a command runs in a terminal waits for the
@@ -142,13 +144,13 @@ export function quitStep<E>(confirmation: QuitConfirmation, step: (event: E) => 
 }
 
 /** The question's text: what quitting stops. */
-export function quitConfirmationDetail(commands: Array<string | null> | undefined): string {
+export function quitConfirmationDetail(commands: Array<string | null> | undefined): AppText {
   const names = [...new Set((commands ?? []).filter((name): name is string => Boolean(name)))];
   if (!names.length) {
     return "A command is still running in the terminal. Quitting stops it.";
   }
   const listed = names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
-  return names.length === 1
+  return appSentence(names.length === 1
     ? `${listed} is still running in the terminal. Quitting stops it.`
-    : `${listed} are still running in the terminal. Quitting stops them.`;
+    : `${listed} are still running in the terminal. Quitting stops them.`);
 }

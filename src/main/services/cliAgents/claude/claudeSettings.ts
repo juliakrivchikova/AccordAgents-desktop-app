@@ -2,7 +2,7 @@ import { claudeProjectsDir } from "../../memberSessionFiles";
 import { readCliHelpText } from "../../cliHelpText";
 import type { ClaudeChromeSetting, ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import { filterAllowedAgentEnvironment } from "../../../../shared/agentEnvironment";
-import { CommandError, commandEnvironment, ensureLoginShellEnvPrimed, resolveCommandPath, runCommand } from "../../command";
+import { CommandError, commandEnvironment, ensureLoginShellEnvPrimed, resolveCommandPath, runCommand, type CommandResult } from "../../command";
 import {
   claudeChromeEditEnvironment, claudeChromeEnvironmentDecides, claudeChromeLaunchFlag, claudeChromeSettingsEdit,
   readClaudeChromeSetting
@@ -37,6 +37,12 @@ export class ClaudeSettings {
     await ensureLoginShellEnvPrimed();
     const manual = filterAllowedAgentEnvironment((await this.deps.manualReadinessEnvironment?.().catch(() => undefined))?.env);
     return commandEnvironment(Object.keys(manual).length > 0 ? manual : undefined, CLAUDE_CODE_COMMAND_ENV_OPTIONS);
+  }
+
+  /** One of Claude Code's own commands, with the environment members get. */
+  async runClaude(args: string[], cwd: string | undefined, timeoutMs: number): Promise<CommandResult> {
+    const env = await this.claudeSettingsEnvironment();
+    return runCommand(await resolveCommandPath("claude", env), args, { cwd, env, exactEnv: true, timeoutMs });
   }
 
   /** Where this device's Claude Code keeps its members' sessions (the

@@ -2,6 +2,7 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { CaretDownIcon } from "@phosphor-icons/react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { IconButton, SidePanelIcon } from "../primitives";
 import type { ChatViewMode } from "../../../shared/types";
 import type { ChatModelAccessAction } from "./chat-model-access-picker";
@@ -10,7 +11,7 @@ import { ChatBackgroundTasksContext } from "./chat-roster-status";
 import { useRestartingMembers } from "../../app/progress-store";
 
 export function chatMembersButtonLabel(runningCount: number): string {
-  return runningCount > 0 ? `Side panel (${runningCount} running)` : "Side panel";
+  return runningCount > 0 ? t("Side panel ({count} running)", { count: runningCount }) : t("Side panel");
 }
 
 /** The main session's … actions (Restart, Fork to new chat), made for the
@@ -49,6 +50,7 @@ export function ChatClassicOnly(props: { children: ReactNode }): JSX.Element | n
  *  panel; the classic view, kept for chats made before the main session, has
  *  nothing here (the User, 2026-11-29: no view switch). */
 export function ChatViewHeaderControls(): JSX.Element | null {
+  useLocale();
   const state = useContext(ChatViewHeaderContext);
   if (!state) {
     return null;
@@ -81,6 +83,7 @@ export function ChatViewHeaderControls(): JSX.Element | null {
 /** The chevron beside the chat's title in the sessions view: its menu holds
  *  the main session's … actions (Restart, Fork to new chat). */
 export function ChatViewTitleMenu(): JSX.Element | null {
+  useLocale();
   const state = useContext(ChatViewHeaderContext);
   const [open, setOpen] = useState(false);
   const backgroundTasks = useContext(ChatBackgroundTasksContext);
@@ -91,7 +94,7 @@ export function ChatViewTitleMenu(): JSX.Element | null {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <IconButton size="xs" icon={CaretDownIcon} label="Chat menu" tooltip="Chat menu" data-testid="chat-title-menu" />
+        <IconButton size="xs" icon={CaretDownIcon} label={t("Chat menu")} tooltip={t("Chat menu")} data-testid="chat-title-menu" />
       </PopoverTrigger>
       <PopoverContent align="start" sideOffset={6} className="chat-title-menu" data-testid="chat-title-menu-content">
         <ChatTitleMenuContent state={state} onPicked={() => setOpen(false)} mainSessionBackgroundTasks={mainTasks} />
@@ -104,6 +107,7 @@ export function ChatViewTitleMenu(): JSX.Element | null {
  *  to new chat), with no label: the sessions view names no main session
  *  (docs/main-session.md). */
 export function ChatTitleMenuContent(props: { state: ChatViewHeaderState; onPicked: () => void; mainSessionBackgroundTasks: number }): JSX.Element | null {
+  useLocale();
   useRestartingMembers();
   const main = props.state.mainSession;
   const mainActions = main ? main.actions(main.id, props.onPicked, props.mainSessionBackgroundTasks) : [];

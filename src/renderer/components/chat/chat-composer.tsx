@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PaperclipIcon } from "@phosphor-icons/react";
 
 import { IconButton, ResizableTextarea } from "@/renderer/components/primitives";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { withPickedElements } from "../../../shared/pickedElements";
 import { AccordMergeIcon } from "./accord-merge-icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -39,6 +40,7 @@ const SEND_AGAIN_MS = 800;
 
 
 export function ChatComposer(props: ChatComposerProps): JSX.Element {
+  useLocale();
   const rootRef = useRef<HTMLDivElement>(null);
   const [footerSlot, setFooterSlot] = React.useState<HTMLElement | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -116,7 +118,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
     images.pendingImages.length === 0 &&
     mentions.selectedSkillMentions.length === 0;
   const hasLeadingPluginToken = draftStartsWithPluginMention(props.draft, mentions.selectedPluginMentions);
-  const accordTooltip = props.accordDisabledReason ?? props.accordHint ?? "Start an Accord: reach agreement among chat members";
+  const accordTooltip = props.accordDisabledReason ?? props.accordHint ?? t("Start an Accord: reach agreement among chat members");
   const activeRunCount = props.activeRunCount ?? 0;
   const activeRunParticipantRows = props.activeRunParticipantRows ?? [];
 
@@ -218,6 +220,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
       ref={rootRef}
       className={["chat-composer", props.className].filter(Boolean).join(" ")}
       data-testid={props.testId}
+      data-in-use={dictation.phase !== "idle" || undefined}
       {...{ [DICTATION_SESSION_ATTRIBUTE]: props.dictationSession ?? props.conversationId ?? "" }}
     >
       {props.status}
@@ -272,6 +275,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
         />
         <ResizableTextarea
           ref={textareaRef}
+          data-kept=""
           value={props.draft}
           className={[
             "border-0 bg-transparent text-sm leading-normal shadow-none focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent",
@@ -318,13 +322,13 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
                 void images.addFiles(files);
               }}
             />
-            <IconButton label="Attach files" tooltip="Attach files" icon={PaperclipIcon} onClick={() => fileInputRef.current?.click()} />
+            <IconButton label={t("Attach files")} tooltip={t("Attach files")} icon={PaperclipIcon} onClick={() => fileInputRef.current?.click()} />
             {props.onOpenAccord && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <span className="composer-accord-tooltip-trigger">
                     <IconButton
-                      label="Start Accord"
+                      label={t("Start Accord")}
                       icon={AccordMergeIcon}
                       disabled={Boolean(props.accordDisabledReason)}
                       data-testid="chat-accord-button"
@@ -353,8 +357,8 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
           <div className="chat-composer-actions">
             {suggestions.offered && (
               <span className="chat-composer-hint" data-testid="chat-composer-suggestion-hint">
-                <kbd>Tab</kbd> to use
-                {suggestions.count > 1 && <><em>·</em><kbd>↑</kbd><kbd>↓</kbd> {suggestions.position} of {suggestions.count}</>}
+                <kbd>Tab</kbd> {t("to use")}
+                {suggestions.count > 1 && <><em>·</em><kbd>↑</kbd><kbd>↓</kbd> {t("{position} of {count}", { position: suggestions.position, count: suggestions.count })}</>}
               </span>
             )}
             <span ref={setFooterSlot} className="chat-composer-footer-slot" />

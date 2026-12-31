@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { SealCheckIcon, CheckIcon, CaretRightIcon, ClockCounterClockwiseIcon } from "@phosphor-icons/react";
 import { DropdownMenu } from "radix-ui";
 
+import { t, useLocale, type AppText, appSentence, tOwn } from "@/renderer/lib/i18n";
 import type { ArtifactDraftView, ArtifactVersionMeta } from "../../../shared/types";
 import { artifactMemberLabel } from "../../../shared/artifacts";
 
@@ -38,11 +39,11 @@ function formatWhen(value: string): string {
 }
 
 export function artifactDraftLabel(draft: ArtifactDraftView): string {
-  return `Draft by ${artifactMemberLabel(draft.author)}`;
+  return t("Draft by {author}", { author: tOwn(artifactMemberLabel(draft.author), "User") });
 }
 
 function draftStateLabel(draft: ArtifactDraftView): string {
-  return `${draft.state.charAt(0).toUpperCase()}${draft.state.slice(1)}`;
+  return t(appSentence(`${draft.state.charAt(0).toUpperCase()}${draft.state.slice(1)}`));
 }
 
 // Rows of the header's version picker: every version (newest first) and every draft.
@@ -55,8 +56,8 @@ export function artifactPickerEntries(props: {
   const required = props.requiredSigners ?? [];
   const versions = [...props.history].sort((left, right) => right.version - left.version).map((version) => ({
     value: artifactVersionEntryValue(version.version),
-    title: `v${version.version}${version.version === props.headVersion ? " · Current" : ""}`,
-    meta: `${artifactMemberLabel(version.author)} · ${formatWhen(version.createdAt)}`,
+    title: version.version === props.headVersion ? t("v{version} · Current", { version: version.version }) : `v${version.version}`,
+    meta: `${tOwn(artifactMemberLabel(version.author), "User")} · ${formatWhen(version.createdAt)}`,
     note: version.note,
     signed: required.length > 0
       ? { count: version.signatures.filter((signature) => required.includes(signature.signer)).length, required: required.length }
@@ -98,12 +99,12 @@ export function artifactSubtitleParts(input: {
   draft?: ArtifactDraftView;
   submittedDraftCount: number;
   requiredDraftCount: number;
-  updatedLabel: string;
+  updatedLabel: AppText;
 }): ArtifactSubtitleParts {
-  const archived = input.archived ? "Archived · " : "";
+  const archived = input.archived ? `${t("Archived")} · ` : "";
   const draftLabel = input.draft ? artifactDraftLabel(input.draft) : "";
   if (input.lifecycle === "collecting_drafts") {
-    const progress = `Collecting drafts ${input.submittedDraftCount}/${input.requiredDraftCount}`;
+    const progress = t("Collecting drafts {submitted}/{required}", { submitted: input.submittedDraftCount, required: input.requiredDraftCount });
     return {
       prefix: `${archived}${progress}${draftLabel ? " · " : ""}`,
       strong: draftLabel,
@@ -118,7 +119,7 @@ export function artifactSubtitleParts(input: {
   return {
     prefix: archived,
     strong: version ? `v${version.version}` : "",
-    suffix: version ? ` by ${artifactMemberLabel(version.author)} · ${input.updatedLabel}` : input.updatedLabel
+    suffix: version ? ` ${t("by {author}", { author: tOwn(artifactMemberLabel(version.author), "User") })} · ${t(input.updatedLabel)}` : t(input.updatedLabel)
   };
 }
 
@@ -137,6 +138,7 @@ export function ArtifactVersionSubmenu(props: {
   onShowVersion: (version: number) => void;
   onShowDraft: (draftId: string) => void;
 }): JSX.Element {
+  useLocale();
   const selectedEntry = props.selectedDraftId
     ? artifactDraftEntryValue(props.selectedDraftId)
     : props.selectedVersion !== undefined ? artifactVersionEntryValue(props.selectedVersion) : "";
@@ -149,7 +151,7 @@ export function ArtifactVersionSubmenu(props: {
       <DropdownMenu.SubTrigger className="artifact-menu-item artifact-version-subtrigger" disabled={props.disabled} data-testid="artifact-version-selector">
         <ClockCounterClockwiseIcon aria-hidden />
         <span className="artifact-menu-item-label">
-          <span>Version</span>
+          <span>{t("Version")}</span>
           <span className="artifact-version-subtrigger-meta">{props.label}</span>
         </span>
         <CaretRightIcon className="artifact-menu-chevron" aria-hidden />
@@ -158,14 +160,14 @@ export function ArtifactVersionSubmenu(props: {
         <DropdownMenu.SubContent className="artifact-menu artifact-version-menu ui-motion-popup" sideOffset={6} collisionPadding={12}>
           {isEmpty && (
             <DropdownMenu.Item className="artifact-menu-item" disabled>
-              <span className="artifact-menu-item-label">No versions or drafts yet</span>
+              <span className="artifact-menu-item-label">{t("No versions or drafts yet")}</span>
             </DropdownMenu.Item>
           )}
           <DropdownMenu.RadioGroup value={selectedEntry} onValueChange={selectEntry}>
-            {entries.versions.length > 0 && <DropdownMenu.Label className="artifact-menu-label">Versions</DropdownMenu.Label>}
+            {entries.versions.length > 0 && <DropdownMenu.Label className="artifact-menu-label">{t("Versions")}</DropdownMenu.Label>}
             {entries.versions.map((entry) => <ArtifactPickerRow key={entry.value} entry={entry} />)}
             {entries.versions.length > 0 && entries.drafts.length > 0 && <DropdownMenu.Separator className="artifact-menu-separator" />}
-            {entries.drafts.length > 0 && <DropdownMenu.Label className="artifact-menu-label">Drafts</DropdownMenu.Label>}
+            {entries.drafts.length > 0 && <DropdownMenu.Label className="artifact-menu-label">{t("Drafts")}</DropdownMenu.Label>}
             {entries.drafts.map((entry) => <ArtifactPickerRow key={entry.value} entry={entry} />)}
           </DropdownMenu.RadioGroup>
         </DropdownMenu.SubContent>
@@ -175,6 +177,7 @@ export function ArtifactVersionSubmenu(props: {
 }
 
 function ArtifactPickerRow({ entry }: { entry: ArtifactPickerEntry }): JSX.Element {
+  useLocale();
   const complete = Boolean(entry.signed && entry.signed.count >= entry.signed.required);
   return (
     <DropdownMenu.RadioItem value={entry.value} className="artifact-menu-item artifact-version-item">
@@ -187,7 +190,7 @@ function ArtifactPickerRow({ entry }: { entry: ArtifactPickerEntry }): JSX.Eleme
           {entry.signed ? (
             <span className={`artifact-version-signed${complete ? " is-complete" : ""}`}>
               {complete ? <SealCheckIcon size={13} aria-hidden /> : null}
-              Signed {entry.signed.count}/{entry.signed.required}
+              {t("Signed {signed}/{required}", { signed: entry.signed.count, required: entry.signed.required })}
             </span>
           ) : null}
         </span>

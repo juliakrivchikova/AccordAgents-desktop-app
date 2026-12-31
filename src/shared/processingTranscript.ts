@@ -1,6 +1,7 @@
 import { endsAtSentenceOrParagraph, lowerBound, nextSentenceOrParagraphEnd, sentenceBreaks, type SentenceBreaks } from "./sentenceBreaks";
 import { isReplyCardEvent } from "./replyCards";
 import type { ChatAgentActivityEvent } from "./types";
+import { type AppText, appSentence } from "./i18n/appText";
 
 export interface ChatTranscriptSegment {
   key: "prefix" | "final" | "full";
@@ -65,8 +66,8 @@ export function chatActivityStandsAlone(event: Pick<ChatAgentActivityEvent, "kin
   return event.kind === "status" || event.kind === "warning" || (event.kind === "approval" && event.status === "failed") || (event.id !== undefined && isReplyCardEvent({ id: event.id }));
 }
 
-export function chatActivityGroupSummary(count: number): string {
-  return `${count} ${count === 1 ? "command" : "commands"}`;
+export function chatActivityGroupSummary(count: number): AppText {
+  return appSentence(`${count} ${count === 1 ? "command" : "commands"}`);
 }
 
 export function chatProcessingTranscriptPrefix(transcriptContent: string, finalContent: string): string {

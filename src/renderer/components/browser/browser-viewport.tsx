@@ -6,6 +6,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { BROWSER_VIEWPORT_PRESETS, type BrowserColorScheme, type BrowserTabState, type BrowserViewport } from "../../../shared/browser";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { IconButton } from "../primitives";
 import { browserCommand } from "./browser-commands";
 
@@ -28,6 +29,7 @@ interface ViewportMenuProps {
 
 /** The size and the color scheme the page is shown in. */
 export const ViewportMenu = ({ conversationId, tab, pageSize }: ViewportMenuProps): JSX.Element => {
+  useLocale();
   const viewport = tab?.viewport;
   const setViewport = (next?: BrowserViewport): void => void browserCommand(conversationId, { type: "viewport", viewport: next });
   const custom = Boolean(viewport) && !isViewport(viewport, MOBILE) && !isViewport(viewport, TABLET);
@@ -38,35 +40,35 @@ export const ViewportMenu = ({ conversationId, tab, pageSize }: ViewportMenuProp
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton label="Page size and theme" tooltip="Page size and theme" tooltipSide="top" icon={viewport?.mobile ? DeviceMobileIcon : DesktopIcon} pressed={Boolean(viewport ?? tab?.colorScheme)} disabled={!tab?.url || Boolean(tab.problem)} />
+        <IconButton label={t("Page size and theme")} tooltip={t("Page size and theme")} tooltipSide="top" icon={viewport?.mobile ? DeviceMobileIcon : DesktopIcon} pressed={Boolean(viewport ?? tab?.colorScheme)} disabled={!tab?.url || Boolean(tab.problem)} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-52">
         <DropdownMenuCheckboxItem checked={!viewport} onCheckedChange={() => setViewport()}>
           <DesktopIcon aria-hidden />
-          <span>Fit the panel</span>
+          <span>{t("Fit the panel")}</span>
         </DropdownMenuCheckboxItem>
         <DropdownMenuCheckboxItem checked={isViewport(viewport, MOBILE)} onCheckedChange={() => setViewport(MOBILE)}>
           <DeviceMobileIcon aria-hidden />
-          <span>Mobile</span>
+          <span>{t("Mobile")}</span>
           <DropdownMenuShortcut className="tracking-normal">{sizeLabel(MOBILE)}</DropdownMenuShortcut>
         </DropdownMenuCheckboxItem>
         <DropdownMenuCheckboxItem checked={isViewport(viewport, TABLET)} onCheckedChange={() => setViewport(TABLET)}>
           <DeviceTabletIcon aria-hidden />
-          <span>Tablet</span>
+          <span>{t("Tablet")}</span>
           <DropdownMenuShortcut className="tracking-normal">{sizeLabel(TABLET)}</DropdownMenuShortcut>
         </DropdownMenuCheckboxItem>
         <DropdownMenuItem disabled={custom} onSelect={() => setViewport({ ...pageSize(), mobile: false })}>
           <FrameCornersIcon className="size-4" aria-hidden />
-          <span>Custom size</span>
+          <span>{t("Custom size")}</span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuCheckboxItem {...scheme("light")}>
           <SunIcon aria-hidden />
-          <span>Light theme</span>
+          <span>{t("Light theme")}</span>
         </DropdownMenuCheckboxItem>
         <DropdownMenuCheckboxItem {...scheme("dark")}>
           <MoonIcon aria-hidden />
-          <span>Dark theme</span>
+          <span>{t("Dark theme")}</span>
         </DropdownMenuCheckboxItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -96,13 +98,14 @@ const SideField = ({ label, value, onChange }: { label: string; value: number; o
 
 /** The set size over the page, to change it or go back to the panel's own. */
 export const ViewportBar = ({ conversationId, viewport }: { conversationId: string; viewport: BrowserViewport }): JSX.Element => {
+  useLocale();
   const change = (next: Partial<BrowserViewport>): void => void browserCommand(conversationId, { type: "viewport", viewport: { ...viewport, ...next } });
   return (
     <div className="flex items-center justify-center gap-1.5 pb-1.5 text-ui-12 text-ui-text-3" data-testid="browser-viewport-bar">
-      <SideField label="Width" value={viewport.width} onChange={(width) => change({ width })} />
+      <SideField label={t("Width")} value={viewport.width} onChange={(width) => change({ width })} />
       <span aria-hidden>×</span>
-      <SideField label="Height" value={viewport.height} onChange={(height) => change({ height })} />
-      <IconButton size="xs" label="Fit the panel" tooltip="Fit the panel" tooltipSide="top" icon={XIcon} onClick={() => void browserCommand(conversationId, { type: "viewport" })} />
+      <SideField label={t("Height")} value={viewport.height} onChange={(height) => change({ height })} />
+      <IconButton size="xs" label={t("Fit the panel")} tooltip={t("Fit the panel")} tooltipSide="top" icon={XIcon} onClick={() => void browserCommand(conversationId, { type: "viewport" })} />
     </div>
   );
 };

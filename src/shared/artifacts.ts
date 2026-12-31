@@ -1,5 +1,6 @@
 import { ARTIFACT_USER_MEMBER } from "./types";
 import type { ArtifactApproval, ArtifactSignature, ArtifactSummary, ChatParticipant, Conversation } from "./types";
+import { type AppText, appSentence } from "./i18n/appText";
 
 // metadata.appMessageSource marker for the brief system notes artifacts post
 // into the chat timeline. These notes stay visible (system messages are
@@ -64,28 +65,6 @@ export function artifactReference(artifactId: string, label: string): string {
   return `[${safeLabel}](#artifact:${artifactId})`;
 }
 
-/** A piece of a plain text that may name documents (a subject): words as
- *  written, or a document reference shown as its link. */
-export type ArtifactTextPiece = { text: string } | { artifactId: string; label?: string };
-
-const ARTIFACT_REFERENCE = /\[([^\]\n]+)\]\((?:#artifact:|artifact:\/\/)([A-Za-z0-9][\w-]*)\)|#artifact:([A-Za-z0-9][\w-]*)/g;
-
-/** A plain text split at its document references (`[label](#artifact:<id>)`
- *  or a bare `#artifact:<id>`), so a subject that points to a document shows
- *  its link, not the markup; everything else stays as written. */
-export function artifactTextPieces(text: string): ArtifactTextPiece[] {
-  const pieces: ArtifactTextPiece[] = [];
-  let cursor = 0;
-  for (const match of text.matchAll(ARTIFACT_REFERENCE)) {
-    const index = match.index ?? 0;
-    if (index > cursor) pieces.push({ text: text.slice(cursor, index) });
-    pieces.push(match[1] !== undefined ? { artifactId: match[2]!, label: match[1] } : { artifactId: match[3]! });
-    cursor = index + match[0].length;
-  }
-  if (cursor < text.length) pieces.push({ text: text.slice(cursor) });
-  return pieces;
-}
-
 export function computeArtifactApproval(
   requiredSigners: string[],
   headSignatures: ArtifactSignature[]
@@ -118,9 +97,9 @@ export function artifactApprovalShortLabel(approval: ArtifactApproval): string {
 
 export function artifactSummaryStatusLabel(
   summary: Pick<ArtifactSummary, "lifecycle" | "submittedDraftCount" | "requiredDraftCount" | "headVersion" | "approval">
-): string {
+): AppText {
   if (summary.lifecycle === "collecting_drafts") {
-    return `Collecting drafts · ${summary.submittedDraftCount}/${summary.requiredDraftCount} submitted`;
+    return appSentence(`Collecting drafts · ${summary.submittedDraftCount}/${summary.requiredDraftCount} submitted`);
   }
-  return `v${summary.headVersion} · ${artifactApprovalShortLabel(summary.approval)}`;
+  return appSentence(`v${summary.headVersion} · ${artifactApprovalShortLabel(summary.approval)}`);
 }

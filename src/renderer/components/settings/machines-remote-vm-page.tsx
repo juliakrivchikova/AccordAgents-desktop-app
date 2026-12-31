@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { MachineListResult } from "../../../shared/machineLink";
 import { machineRemoveRowDescription } from "../../../shared/machineStartTexts";
 import { machineStartWaiting } from "../../../shared/machineDiskKey";
@@ -40,6 +41,7 @@ export function RemoteVmPage(props: RemoteVmPageProps): JSX.Element | null {
 }
 
 function RemoteVmPageBody(props: RemoteVmPageProps): JSX.Element | null {
+  useLocale();
   const [confirming, setConfirming] = useState(false);
   const machine = props.list?.machines.find((item) => item.id === props.machineId);
   const link = props.list?.status.find((item) => item.machineId === props.machineId);
@@ -56,28 +58,28 @@ function RemoteVmPageBody(props: RemoteVmPageProps): JSX.Element | null {
         <Summary stateTestId="remote-vm-state" state={<RemoteVmState machine={machine} connected={connected} waitingStart={Boolean(start)} place="page" />}
           specsTestId="remote-vm-specs" specs={remoteVmSpecs(machine).map((spec) => <span key={spec}>{spec}</span>)} />
       </Card>
-      <Card title="Cloud program">
+      <Card title={t("Cloud program")}>
         {machine.lastReport?.program
           ? <MachineProgramRow machineId={machine.id} report={machine.lastReport.program} place="VM" connected={connected} testId="remote-vm-version" />
-          : <Row testId="remote-vm-version" title={version ? `Version ${version}` : "Version unknown"} />}
+          : <Row testId="remote-vm-version" title={version ? t("Version {version}", { version }) : t("Version unknown")} />}
         <div className="gen-card-divider" />
         {remoteVmMoveUnfinished(machine)
-          ? <Row testId="remote-vm-connection" title="Connection" error={remoteVmMoveText(machine)} />
-          : <Row testId="remote-vm-connection" title="Connection" desc={remoteVmConnectionText(machine, connected, start?.requestedAt)} />}
+          ? <Row testId="remote-vm-connection" title={t("Connection")} error={remoteVmMoveText(machine)} />
+          : <Row testId="remote-vm-connection" title={t("Connection")} desc={remoteVmConnectionText(machine, connected, start?.requestedAt)} />}
       </Card>
       <MachineAccountsSection machineId={machine.id} place="VM" report={props.checks.report} error={props.checks.error} connected={connected} locked={props.settingUp} />
       <MachineSharingSection machineId={machine.id} place="VM" />
       <AwsProjectsSection running={connected} disk={disk} />
       <MachineDiskSection running={connected} disk={disk} />
-      <Card title="VM">
-        <Row title="Size" desc="Set by whoever hosts it. Ask them to change it." />
+      <Card title={t("VM")}>
+        <Row title={t("Size")} desc={t("Set by whoever hosts it. Ask them to change it.")} />
         {encrypted ? <>
           <div className="gen-card-divider" />
-          <Row testId="remote-vm-encrypted" title="Disk encrypted" desc="The key is kept on the server. Every start of the VM needs confirmation." />
+          <Row testId="remote-vm-encrypted" title={t("Disk encrypted")} desc={t("The key is kept on the server. Every start of the VM needs confirmation.")} />
         </> : null}
         <div className="gen-card-divider" />
-        <Row title="Remove from my machines" desc={machineRemoveRowDescription(encrypted)}
-          action={{ label: "Remove…", onClick: () => setConfirming(true), testId: "remote-vm-remove" }} />
+        <Row title={t("Remove from my machines")} desc={t(machineRemoveRowDescription(encrypted))}
+          action={{ label: t("Remove…"), onClick: () => setConfirming(true), testId: "remote-vm-remove" }} />
       </Card>
       <MachineRemoveDialog open={confirming} name={machine.name} encrypted={encrypted} online={connected} testId="remote-vm-remove-dialog"
         remove={() => window.consensus.removeMachine({ id: machine.id })} onRemoved={props.onRemoved} onClose={() => setConfirming(false)} />

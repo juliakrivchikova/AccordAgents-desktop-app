@@ -1,24 +1,21 @@
 import { ChartBarIcon, ClockIcon } from "@phosphor-icons/react";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties } from "react";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import "./loading-states.css";
 import { Spinner } from "@/components/ui/spinner";
 import { useDelayedFlag } from "@/components/ui/delayed";
+import { t, useLocale, type AppText } from "../../lib/i18n";
 
 export interface AppLoadingStateProps {
-  title?: string;
-  description?: ReactNode;
+
   /** The wait before it shows (LOADING_DELAY_MS); 0 when the wait has
    *  already been sat through elsewhere. */
   delayMs?: number;
 }
 
-export function AppLoadingState({
-  title = "Preparing workspace",
-  description = "Loading settings, agents, and recent consensus history.",
-  delayMs
-}: AppLoadingStateProps): JSX.Element {
+export function AppLoadingState({ delayMs }: AppLoadingStateProps): JSX.Element {
+  useLocale();
   // A quick load shows an empty area, not a loader that flashes.
   if (!useDelayedFlag(true, delayMs)) return <div className="app-loading-state" aria-busy="true" />;
   return (
@@ -28,8 +25,8 @@ export function AppLoadingState({
           <Spinner />
         </div>
         <div className="app-loading-state__copy">
-          <h2>{title}</h2>
-          <p>{description}</p>
+          <h2>{t("Preparing workspace")}</h2>
+          <p>{t("Loading settings, agents, and recent consensus history.")}</p>
         </div>
         <div className="app-loading-state__skeleton" aria-hidden>
           <Skeleton className="h-3 w-2/5" />
@@ -42,12 +39,13 @@ export function AppLoadingState({
 }
 
 export function HistoryLoadingState(): JSX.Element | null {
+  useLocale();
   if (!useDelayedFlag(true)) return null;
   return (
-    <div className="history-loading-state" role="status" aria-live="polite" aria-label="Loading history">
+    <div className="history-loading-state" role="status" aria-live="polite" aria-label={t("Loading history")}>
       <div className="history-loading-state__label">
         <ClockIcon aria-hidden />
-        <span>Syncing history</span>
+        <span>{t("Syncing history")}</span>
       </div>
       {Array.from({ length: 7 }, (_, index) => (
         <div className="history-loading-state__row" key={index} aria-hidden>
@@ -60,14 +58,15 @@ export function HistoryLoadingState(): JSX.Element | null {
 }
 
 export interface ChartLoadingStateProps {
-  title?: string;
-  description?: string;
+  title?: AppText;
+  description?: AppText;
 }
 
 export function ChartLoadingState({
   title = "Building point map",
   description = "Consensus points will populate as agents finish their passes."
 }: ChartLoadingStateProps): JSX.Element {
+  useLocale();
   return (
     <div className="chart-loading-state" role="status" aria-live="polite">
       <div className="chart-loading-state__header">
@@ -75,8 +74,8 @@ export function ChartLoadingState({
           <ChartBarIcon aria-hidden />
         </div>
         <div>
-          <h2>{title}</h2>
-          <p>{description}</p>
+          <h2>{t(title)}</h2>
+          <p>{t(description)}</p>
         </div>
       </div>
       <div className="chart-loading-state__bars" aria-hidden>

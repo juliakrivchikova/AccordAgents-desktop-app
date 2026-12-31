@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { t, tc, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { AWS_WORKER_INSTANCE_TYPE_OPTIONS } from "../../../shared/cloudRuns";
 import type { AwsWorkerOperationSnapshot } from "../../../shared/types";
 import { AwsCommandBox, AwsConfirmDialog, AwsDialog, AwsWaiting } from "./aws-dialog";
 import { Row } from "./aws-row";
-import { ADMIN_COMMAND_TEXT, AwsPasteField, CONFIRM_TEXT, instanceTypeSpecs } from "./aws-shared";
+import { adminCommandShell, AwsPasteField, CONFIRM_TEXT, instanceTypeSpecs } from "./aws-shared";
 import type { AwsWorkerControl } from "./use-aws-worker-control";
 import { AppSelect } from "../primitives";
 
@@ -15,6 +16,7 @@ const UNAVAILABLE_RECHECK_MS = 5 * 60_000;
 /** The instance itself: its type, whether this app may still manage it in
  *  AWS, and deleting it. Each change opens a dialog that says what happens. */
 export function AwsInstanceSection(props: { control: AwsWorkerControl }): JSX.Element {
+  useLocale();
   const c = props.control;
   const actual = c.actual;
   const [dialog, setDialog] = useState<"type" | "access" | "delete">();
@@ -47,37 +49,37 @@ export function AwsInstanceSection(props: { control: AwsWorkerControl }): JSX.El
   return (
     <section className="gen-section">
       <div className="gen-section-head">
-        <h2 className="gen-section-title">Instance</h2>
+        <h2 className="gen-section-title">{t("Instance")}</h2>
         {actual ? <span className="gen-section-meta">{actual.instanceId}</span> : null}
       </div>
       <div className="gen-card">
-        <Row title={`Instance type ${actual?.instanceType ?? c.baseSpec.instanceType}`} testId="aws-instance-type"
-          desc={`${typeSpecs ? `${typeSpecs}. ` : ""}Changing it replaces the instance with a new one.`}
-          action={actual ? { label: "Change type…", onClick: () => setDialog("type"), disabled: c.locked, testId: "aws-instance-type-change" } : undefined} />
+        <Row title={t("Instance type {type}", { type: actual?.instanceType ?? c.baseSpec.instanceType })} testId="aws-instance-type"
+          desc={typeSpecs ? t("{specs}. Changing it replaces the instance with a new one.", { specs: typeSpecs }) : t("Changing it replaces the instance with a new one.")}
+          action={actual ? { label: t("Change type…"), onClick: () => setDialog("type"), disabled: c.locked, testId: "aws-instance-type-change" } : undefined} />
         <div className="gen-card-divider" />
         {failure ? (
-          <Row title="AWS access" testId="aws-instance-access"
-            error={missing ? `This app's AWS access is missing permissions: ${missing}.` : "AWS refuses this app's keys: they were changed or removed in AWS."}
-            action={{ label: "Fix access…", onClick: () => setDialog("access"), testId: "aws-worker-authorization-toggle" }} />
+          <Row title={t("AWS access")} testId="aws-instance-access"
+            error={missing ? t("This app's AWS access is missing permissions: {missing}.", { missing }) : t("AWS refuses this app's keys: they were changed or removed in AWS.")}
+            action={{ label: t("Fix access…"), onClick: () => setDialog("access"), testId: "aws-worker-authorization-toggle" }} />
         ) : checking ? (
-          <Row title="AWS access" testId="aws-instance-access" desc={<AwsWaiting>Checking AWS access…</AwsWaiting>} />
+          <Row title={t("AWS access")} testId="aws-instance-access" desc={<AwsWaiting>{t("Checking AWS access…")}</AwsWaiting>} />
         ) : checkFailed ? (
-          <Row title="AWS access" testId="aws-instance-access" error={checkFailed} />
+          <Row title={t("AWS access")} testId="aws-instance-access" error={tMessage(checkFailed)} />
         ) : (
-          <Row title="AWS access" testId="aws-instance-access" desc={c.statusUnavailable ? "AWS is not answering right now; checking again by itself." : "This app's keys work."} />
+          <Row title={t("AWS access")} testId="aws-instance-access" desc={c.statusUnavailable ? t("AWS is not answering right now; checking again by itself.") : t("This app's keys work.")} />
         )}
         <div className="gen-card-divider" />
-        <Row title="Delete instance" desc="Removes the instance and its disk with everything on it."
-          action={{ label: "Delete…", onClick: () => setDialog("delete"), disabled: c.locked, testId: "aws-instance-delete" }} />
-        {c.feedback?.failed && c.feedback.action === "delete" ? <div className="gen-row gen-row-stack"><div className="gen-row-error" role="alert" data-testid="aws-delete-error">Delete failed: {c.feedback.message}</div></div> : null}
+        <Row title={t("Delete instance")} desc={t("Removes the instance and its disk with everything on it.")}
+          action={{ label: t("Delete…"), onClick: () => setDialog("delete"), disabled: c.locked, testId: "aws-instance-delete" }} />
+        {c.feedback?.failed && c.feedback.action === "delete" ? <div className="gen-row gen-row-stack"><div className="gen-row-error" role="alert" data-testid="aws-delete-error">{t("Delete failed: {reason}", { reason: c.feedback.message })}</div></div> : null}
       </div>
       <AwsTypeDialog open={dialog === "type"} control={c} onClose={() => setDialog(undefined)} />
       <AwsAccessDialog open={dialog === "access"} control={c} onClose={() => setDialog(undefined)} />
       <AwsConfirmDialog
         open={dialog === "delete"}
-        title="Delete the instance?"
+        title={t("Delete the instance?")}
         description={CONFIRM_TEXT.delete}
-        confirmLabel="Delete instance"
+        confirmLabel={t("Delete instance")}
         testId="aws-delete-dialog"
         onClose={() => setDialog(undefined)}
         onConfirm={() => { setDialog(undefined); void c.remove(); }}
@@ -87,6 +89,7 @@ export function AwsInstanceSection(props: { control: AwsWorkerControl }): JSX.El
 }
 
 function AwsTypeDialog(props: { open: boolean; control: AwsWorkerControl; onClose: () => void }): JSX.Element {
+  useLocale();
   const c = props.control;
   const current = c.actual?.instanceType ?? c.baseSpec.instanceType;
   const [type, setType] = useState(current);
@@ -95,24 +98,29 @@ function AwsTypeDialog(props: { open: boolean; control: AwsWorkerControl; onClos
   return (
     <AwsDialog
       open={props.open}
-      title="Change instance type"
+      title={t("Change instance type")}
       testId="aws-type-dialog"
       onClose={props.onClose}
-      description={`The app replaces the instance with a new one of the chosen type; the disk keeps its size. Cloud environments, sessions and sign-ins on it are lost.${stopped ? " The new instance starts right away." : ""}`}
+      description={stopped
+        ? t("The app replaces the instance with a new one of the chosen type; the disk keeps its size. Cloud environments, sessions and sign-ins on it are lost. The new instance starts right away.")
+        : t("The app replaces the instance with a new one of the chosen type; the disk keeps its size. Cloud environments, sessions and sign-ins on it are lost.")}
       actions={<>
-        <Button type="button" variant="outline" size="sm" onClick={props.onClose}>Cancel</Button>
+        <Button type="button" variant="outline" size="sm" onClick={props.onClose}>{t("Cancel")}</Button>
         <Button type="button" size="sm" data-testid="aws-type-apply" disabled={type === current || c.locked}
-          onClick={() => { props.onClose(); void c.changeType(type); }}>Replace instance</Button>
+          onClick={() => { props.onClose(); void c.changeType(type); }}>{t("Replace instance")}</Button>
       </>}
     >
       <label className="gen-aws-field">
-        <span>Type</span>
+        <span>{tc("aws", "Type")}</span>
         <AppSelect
           className="w-full"
           value={type}
-          placeholder="Instance type"
-          ariaLabel="Instance type"
-          options={AWS_WORKER_INSTANCE_TYPE_OPTIONS.map((option) => ({ value: option, label: `${option} · ${instanceTypeSpecs(option)}${option === current ? " (now)" : ""}` }))}
+          placeholder={t("Instance type")}
+          ariaLabel={t("Instance type")}
+          options={AWS_WORKER_INSTANCE_TYPE_OPTIONS.map((option) => ({
+            value: option,
+            label: option === current ? t("{option} · {specs} (now)", { option, specs: instanceTypeSpecs(option) }) : `${option} · ${instanceTypeSpecs(option)}`
+          }))}
           onValueChange={setType}
         />
       </label>
@@ -126,6 +134,7 @@ function AwsTypeDialog(props: { open: boolean; control: AwsWorkerControl; onClos
  * otherwise the setup command makes new keys to paste here.
  */
 function AwsAccessDialog(props: { open: boolean; control: AwsWorkerControl; onClose: () => void }): JSX.Element {
+  useLocale();
   const c = props.control;
   // The failure that opened the dialog stays its subject while a check runs:
   // the dialog does not switch between its two kinds mid-way.
@@ -148,24 +157,29 @@ function AwsAccessDialog(props: { open: boolean; control: AwsWorkerControl; onCl
   return (
     <AwsDialog
       open={props.open}
-      title="Fix AWS access"
+      title={t("Fix AWS access")}
       testId="aws-worker-authorization-recovery"
       onClose={onClose}
       description={updatesPolicy
-        ? `${ADMIN_COMMAND_TEXT}. It gives this app's AWS user (${failure?.awsPrincipalUserName}) its access back and does not create a new key.`
-        : `${ADMIN_COMMAND_TEXT}, then paste its result here. It makes new keys for this app.`}
-      note={updatesPolicy ? <AwsWaiting>Waiting for AWS to accept the keys…</AwsWaiting> : undefined}
+        ? t("Run this command once in {shell} with an AWS administrator account. It gives this app's AWS user ({user}) its access back and does not create a new key.", {
+          shell: adminCommandShell(),
+          user: String(failure?.awsPrincipalUserName)
+        })
+        : t("Run this command once in {shell} with an AWS administrator account, then paste its result here. It makes new keys for this app.", {
+          shell: adminCommandShell()
+        })}
+      note={updatesPolicy ? <AwsWaiting>{t("Waiting for AWS to accept the keys…")}</AwsWaiting> : undefined}
       actions={updatesPolicy
-        ? <Button type="button" variant="outline" size="sm" onClick={onClose}>Close</Button>
+        ? <Button type="button" variant="outline" size="sm" onClick={onClose}>{t("Close")}</Button>
         : <>
-          <Button type="button" variant="outline" size="sm" onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="outline" size="sm" onClick={onClose}>{t("Cancel")}</Button>
           <Button type="button" size="sm" data-testid="aws-worker-apply-authorization" disabled={!c.blob.trim() || c.locked}
-            onClick={() => void c.start(undefined, c.baseSpec, retryIntent)}>Apply</Button>
+            onClick={() => void c.start(undefined, c.baseSpec, retryIntent)}>{t("Apply")}</Button>
         </>}
     >
-      <AwsCommandBox command={c.command} error={c.commandError} label="Copy AWS access command" testId="aws-worker-command" />
+      <AwsCommandBox command={c.command} error={c.commandError} label={t("Copy AWS access command")} testId="aws-worker-command" />
       {updatesPolicy ? null : <AwsPasteField value={c.blob} disabled={c.locked} onChange={c.setBlob} />}
-      {c.feedback?.failed && c.feedback.action !== "check" ? <div className="gen-row-error" role="alert">{c.feedback.message}</div> : null}
+      {c.feedback?.failed && c.feedback.action !== "check" ? <div className="gen-row-error" role="alert">{tMessage(c.feedback.message)}</div> : null}
     </AwsDialog>
   );
 }

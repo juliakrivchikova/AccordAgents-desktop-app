@@ -3,6 +3,7 @@ import { cleanIpcError } from "../../lib/ipc-error";
 import { PlusIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { LoadingBar } from "@/components/ui/loading-bar";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { CloudRunsSettings } from "../../../shared/types";
 import { AwsConnectDialog } from "./aws-connect-section";
 import { AwsInstancePage } from "./aws-settings-page";
@@ -31,7 +32,6 @@ import { useMachineList } from "./use-machine-list";
 export type MachinePage = { id: "aws"; title: string } | { id: "remote-vm"; machineId: string; title: string } | { id: "hosted"; vmId: string; title: string };
 
 type MachinesTab = "hosted" | "remote";
-const TABS: ReadonlyArray<{ key: MachinesTab; label: string }> = [{ key: "hosted", label: "Hosted" }, { key: "remote", label: "Remote" }];
 
 /**
  * Settings → Machines (the User, 2026-12-17): This machine on top, then
@@ -45,6 +45,7 @@ export function MachinesSettingsPage(props: {
   page: MachinePage | undefined;
   onPage: (page: MachinePage | undefined) => void;
 }): JSX.Element | null {
+  useLocale();
   const { page, onPage } = props;
   const control = useAwsWorkerControl(props.settings, async () => { onPage(undefined); await props.onAwsDeleted(); });
   // One setup window for the whole screen: it stays when the instance
@@ -115,9 +116,9 @@ export function MachinesSettingsPage(props: {
     <RemoteVmSetupDialog setup={vmSetup.dialog} />
     <MachineChoiceDialog open={Boolean(awsChoice) && awsChoice !== awsChoiceClosed} busy={control.locked} onCancel={() => setAwsChoiceClosed(awsChoice)}
       onContinue={(choice) => void control.start(undefined, control.baseSpec, "setup", choice)}
-      machineName="AWS instance" machineId={control.machineChoice?.machineId} />
+      machineName={t("AWS instance")} machineId={control.machineChoice?.machineId} />
     <MachineChoiceDialog open={Boolean(vmSetup.choice.machineId)} machineId={vmSetup.choice.machineId} onCancel={vmSetup.choice.cancel} onContinue={vmSetup.choice.choose}
-      machineName={machineList.machines?.machines.find((machine) => machine.id === vmSetup.choice.machineId)?.name ?? "The VM"} />
+      machineName={machineList.machines?.machines.find((machine) => machine.id === vmSetup.choice.machineId)?.name ?? t("The VM")} />
     <AwsConnectDialog control={control} setupView={setupView} hasCredentials={props.settings.hasAwsCredentials}
       open={connecting} onClose={() => setConnecting(false)} />
     <HostedPrepareDialog snapshot={hosted.preparation} open={Boolean(preparingId)} onClose={() => setPreparingId(undefined)}
@@ -131,8 +132,9 @@ export function MachinesSettingsPage(props: {
   if (page?.id === "remote-vm") return <>{dialogs}<RemoteVmPage list={machineList.machines} machineId={page.machineId} checks={vmSetup.checks(page.machineId)} settingUp={vmSetup.running(page.machineId)} onRemoved={() => onPage(undefined)} /></>;
   // The first read of this computer is quick; until it is in, the page
   // shows no tabs that would change under the pointer.
-  if (thisMachine === undefined) return <div className="relative" data-testid="machines-page-loading">{dialogs}<LoadingBar label="Reading this computer" /></div>;
-  const tabs = thisMachine?.canHostMachines ? TABS : TABS.filter((item) => item.key === "remote");
+  if (thisMachine === undefined) return <div className="relative" data-testid="machines-page-loading">{dialogs}<LoadingBar label={t("Reading this computer")} /></div>;
+  const allTabs: ReadonlyArray<{ key: MachinesTab; label: string }> = [{ key: "hosted", label: t("Hosted") }, { key: "remote", label: t("Remote") }];
+  const tabs = thisMachine?.canHostMachines ? allTabs : allTabs.filter((item) => item.key === "remote");
   const shown = tabs.some((item) => item.key === tab) ? tab : "remote";
   return (
     <div className="machines-page" data-testid="machines-page">
@@ -140,15 +142,15 @@ export function MachinesSettingsPage(props: {
       <ThisMachineSection info={thisMachine}>{hosted.view ? <HostedBars view={hosted.view} /> : null}</ThisMachineSection>
       <section className="gen-section">
         <div className="roles-toolbar">
-          {tabs.length > 1 ? <SettingsFilterTabs label="Machines" tabs={tabs} selected={shown} onSelect={setTab} testId="machines-tab" /> : null}
+          {tabs.length > 1 ? <SettingsFilterTabs label={t("Machines")} tabs={tabs} selected={shown} onSelect={setTab} testId="machines-tab" /> : null}
           <div className="roles-toolbar-spacer" />
           <Button type="button" className="roles-new-button" data-testid={shown === "hosted" ? "machines-create" : "machines-add"}
             disabled={shown === "hosted" && !hosted.view} onClick={shown === "hosted" ? createMachine : () => setAdding(true)}>
             <PlusIcon size={15} aria-hidden />
-            {shown === "hosted" ? "Create machine" : "Add machine"}
+            {shown === "hosted" ? t("Create machine") : t("Add machine")}
           </Button>
         </div>
-        {prepareError && shown === "hosted" ? <div className="gen-row-error" role="alert" data-testid="machines-create-error">{prepareError}</div> : null}
+        {prepareError && shown === "hosted" ? <div className="gen-row-error" role="alert" data-testid="machines-create-error">{tMessage(prepareError)}</div> : null}
         <div className="gen-card machines-list">
           {shown === "hosted" ? <HostedMachines view={hosted.view} error={hosted.error} onOpen={(item) => {
             // A machine still being created opens its steps, not its page.
@@ -159,7 +161,7 @@ export function MachinesSettingsPage(props: {
             <RemoteMachines control={control} setupView={setupView} connectOpen={connecting}
               attention={attention} list={machineList.machines} vmSetup={vmSetup} waiting={waiting} awsMachineId={awsMachineId}
               onOpenRemoteVm={(machine) => onPage({ id: "remote-vm", machineId: machine.id, title: machine.name })}
-              onOpenAws={() => onPage({ id: "aws", title: "AWS instance" })} />
+              onOpenAws={() => onPage({ id: "aws", title: t("AWS instance") })} />
           )}
         </div>
       </section>

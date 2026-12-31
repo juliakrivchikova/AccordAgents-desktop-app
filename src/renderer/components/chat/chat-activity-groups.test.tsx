@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
+import { formatChatTime } from "./chat-format";
 import { ChatMessageWhen } from "./chat-streaming";
+import { ChatTimeHint } from "./chat-time";
 import {
   ActivityDisclosureHarness,
   activityEvent,
@@ -201,14 +203,13 @@ test("a running reply's header shows its running time, and a finished one when i
   const running = renderer!.root.findByType("span");
   assert.equal(textContent(running), "1m 5s", "a duration, never a clock-like 1:05");
   assert.equal(running.props.className, "message-when is-elapsed");
-  const sentAt = running.props.title;
-  assert.ok(sentAt, "the sent time stays reachable as the tooltip");
+  assert.equal(renderer!.root.findByType(ChatTimeHint).props.at, createdAt, "the sent time stays reachable as the tooltip");
 
   await act(async () => {
     renderer!.update(<ChatMessageWhen createdAt={createdAt} />);
   });
-  const finished = renderer!.root.findByType("span");
+  const finished = renderer!.root.findByType("time");
   assert.equal(finished.props.className, "message-when");
-  assert.equal(textContent(finished), sentAt, "the finished header shows the sent time again");
+  assert.equal(textContent(finished), formatChatTime(createdAt), "the finished header shows the sent time again");
   await act(async () => renderer!.unmount());
 });

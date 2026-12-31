@@ -1,7 +1,9 @@
 import { app, autoUpdater, dialog } from "electron";
+import { t } from "../../shared/i18n";
+import type { SecondLaunch } from "../secondLaunch";
 import { currentUpdateWindows } from "../services/appUpdater";
 import { bringWindowForward, showWindow } from "../services/backgroundTestCopy";
-import { chatRunsAfterEnd, endMembersForUpdate } from "./quit";
+import { chatRunsAfterEnd, endMembersForUpdate, openAfterQuit } from "./quit";
 import { createWindow, openAppWindow } from "./windows";
 import type { DesktopApp } from "./desktopApp";
 
@@ -16,7 +18,17 @@ export function listenToAppEvents(desktopApp: DesktopApp): void {
     }
   });
 
-  app.on("second-instance", () => showMainWindow(desktopApp));
+  app.on("second-instance", (_event, _argv, _directory, launch) => {
+    const mac = process.platform === "darwin";
+    desktopApp.debugLogService.writeNow("app-second-launch", { quitting: desktopApp.quitCleanupStarted, forUpdate: desktopApp.quittingForUpdate });
+    if (mac && desktopApp.quitCleanupStarted) {
+      openAfterQuit(desktopApp, launch as SecondLaunch);
+      return;
+    }
+    // The installer opens the app; a window made now could hold it up.
+    if (mac && desktopApp.quittingForUpdate && !desktopApp.updateRestartStalled) return;
+    showMainWindow(desktopApp, { stealFocus: mac });
+  });
 
   autoUpdater.on("before-quit-for-update", () => {
     if (!desktopApp.updateRestartRequested) {
@@ -57,9 +69,9 @@ export function listenToAppEvents(desktopApp: DesktopApp): void {
         if (!window.isVisible()) showWindow(window);
         void dialog.showMessageBox(window, {
           type: "warning",
-          buttons: ["OK"],
-          message: "The update was not installed",
-          detail: "Quit AccordAgents and open it again to finish installing it."
+          buttons: [t("OK")],
+          message: t("The update was not installed"),
+          detail: t("Quit AccordAgents and open it again to finish installing it.")
         }).then(() => { void desktopApp.debugLogService.write("app-update-restart-failed-shown", {}); });
       };
       if (window.webContents.isLoading()) window.webContents.once("did-finish-load", say);
@@ -68,18 +80,21 @@ export function listenToAppEvents(desktopApp: DesktopApp): void {
   });
 }
 
-/** A second launch on Windows (see launcher.ts) and the tray icon open the
- *  window; before the first one has opened, it is on its way anyway. */
-export function showMainWindow(desktopApp: DesktopApp): void {
+/** A second launch (see launcher.ts) and the tray icon on Windows open the
+ *  window; before the first one has opened, it is on its way anyway.
+ *  stealFocus brings it over other apps on macOS, where the app that made the
+ *  second launch is the active one. */
+export function showMainWindow(desktopApp: DesktopApp, options: { stealFocus?: boolean } = {}): void {
   if (!desktopApp.appWindowOpened) return;
   // The app's own window, also one whose page crashed: that one is reloaded,
   // not joined by a second window.
   const window = openAppWindow(desktopApp);
   if (!window) {
     createWindow(desktopApp);
+    if (options.stealFocus && desktopApp.mainWindow) bringWindowForward(desktopApp.mainWindow, options);
     return;
   }
   if (window.webContents.isCrashed()) window.webContents.reload();
   if (window.isMinimized()) window.restore();
-  bringWindowForward(window);
+  bringWindowForward(window, options);
 }

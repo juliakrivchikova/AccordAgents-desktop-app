@@ -450,18 +450,20 @@ machines and members reach them through it; nothing keeps a copy.
   are shown (the name alone, no letter badge before it) and, at the end, its
   assignee by name, with its CLI's mark and, for a split task, how many
   members it has. Then the title. Then its type and the fields marked "on
-  cards", against its plan's and its checklist's counts. Last, how its agent
-  is doing (Status words, above). A closed card shows the day it was closed
-  and no counts; one that waits for her has a yellow edge.
+  cards", against its plan's and its checklist's counts. Then how its agent
+  is doing (Status words, above). Last, its chat's name (the User,
+  2026-12-29). A closed card shows the day it was closed and no counts; one
+  that waits for her has a yellow edge.
 - **View is how she looks at the board, Board settings are the board itself.**
   View (`board/board-view.ts`; the User, 2026-12-24) holds on this computer
   only and applies at once: the order of the cards, their density (Standard or
   Compact), whether empty columns show (empty: no task there that the filters
   and the search let through), and what cards show: project,
-  priority, type, chat (off at first, as it is in the task), plan, checklist
-  and each field marked "on cards". Reset is there while it differs from the
-  usual view. Board settings change the board for everyone, agents included,
-  as `app_tasks_board` does: Columns (each kind says in its list what it
+  priority, type, chat, plan, checklist and each field marked "on cards", all
+  on at first (chat since the User, 2026-12-29; a view kept before that under
+  `accordagents.tasks.boardView.v1` is read without its `chat`). Reset is
+  there while it differs from the usual view. Board settings change the board
+  for everyone, agents included, as `app_tasks_board` does: Columns (each kind says in its list what it
   means), Types, and Fields with the built-in Priority. Their entries are
   renamed in place and moved by their handle (dragged, or with the arrow keys
   on it), and one Save sends all three, a field typed in the last row and not
@@ -507,7 +509,7 @@ machines and members reach them through it; nothing keeps a copy.
   value. The row of columns under the board, while it shows, has a list of them.
 - **What the board remembers on this computer** (`localStorage`, never the
   server): the projects chosen, the filters of each choice of projects (both
-  under "Where things are"), View (`accordagents.tasks.boardView.v1`) and the
+  under "Where things are"), View (`accordagents.tasks.boardView.v2`) and the
   width of the open task's panel (`accordagents.tasks.boardPanelWidth.v1`; the
   User, 2026-12-24). It does not remember the chat filter, which follows where
   the board was opened (the User, 2026-12-03), nor the words searched.

@@ -414,6 +414,7 @@ export class ClaudeProcess {
           windowFromCli: true
         });
       },
+      cwd: repoPath,
       control: async (request: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal) => {
         if (closed || child.exitCode !== null || child.killed) throw new Error("The member's Claude Code process has ended.");
         if (signal?.aborted) throw new Error(CLAUDE_WARM_CANCELLED_MESSAGE);

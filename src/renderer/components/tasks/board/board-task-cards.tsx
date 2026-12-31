@@ -8,10 +8,11 @@ import type {
 } from "../../../../shared/types";
 import { Button } from "@/components/ui/button";
 import { Delayed } from "@/components/ui/delayed";
+import { t, useLocale } from "@/renderer/lib/i18n";
+import { markTyped } from "../../../lib/unsaved-text";
 import { ChatSessionsPresentationContext } from "../../chat/chat-member-mark";
 import { taskCardMember, taskCards, type TaskCard } from "../task-cards-data";
 import { TaskWaitCards } from "../task-wait-cards";
-import { markTyped } from "./unsaved-text";
 
 /** Messages of a chat the panel reads its cards from: the newest. */
 const CHAT_WINDOW = 60;
@@ -62,6 +63,7 @@ export interface BoardTaskCardsProps {
  *  same calls the chat makes; a split task waits on its members' cards. Where
  *  they cannot be shown, the way to them. */
 export const BoardTaskCards = ({ task, conversationId, onOpenInChat }: BoardTaskCardsProps): JSX.Element | null => {
+  useLocale();
   const { conversation, settings, failed, reload } = useTaskChat(conversationId);
   const people = task.members?.length ? task.members : task.assignee ? [task.assignee] : [];
   const cards = conversation ? taskCards(conversation, people.map((member) => member.participantId), task.id) : [];
@@ -69,7 +71,7 @@ export const BoardTaskCards = ({ task, conversationId, onOpenInChat }: BoardTask
   const answered = useRef(false);
   if (conversation && settings && cards.length > 0) {
     return (
-      <section className="task-waitbox tasks-board-questions" aria-label="Waits for answer" onInput={markTyped} data-testid="task-waiting">
+      <section className="task-waitbox tasks-board-questions" aria-label={t("Waits for answer")} onInput={markTyped} data-testid="task-waiting">
         <AnsweredCards title={task.title} conversation={conversation} settings={settings} cards={cards} onOpenInChat={onOpenInChat} reload={reload}
           onAnswered={() => { answered.current = true; }} />
       </section>
@@ -80,8 +82,8 @@ export const BoardTaskCards = ({ task, conversationId, onOpenInChat }: BoardTask
   return (
     <Delayed>
       <div className="tasks-board-start" data-testid="task-waiting-in-chat">
-        <p>{failed ? "Could not read its question here." : "Its question is further back in its chat."}</p>
-        <Button size="sm" variant="outline" className="bg-transparent" onClick={() => onOpenInChat({})}>Open in chat</Button>
+        <p>{t(failed ? "Could not read its question here." : "Its question is further back in its chat.")}</p>
+        <Button size="sm" variant="outline" className="bg-transparent" onClick={() => onOpenInChat({})}>{t("Open in chat")}</Button>
       </div>
     </Delayed>
   );
@@ -99,6 +101,7 @@ interface AnsweredCardsProps {
 
 /** A question about members it mentioned is answered in the chat. */
 const AnsweredCards = ({ title, conversation, settings, cards, reload, onAnswered, onOpenInChat }: AnsweredCardsProps): JSX.Element => {
+  useLocale();
   /** The cards answered: on their way, or taken while the chat was as this read of it had it. */
   const [answers, setAnswers] = useState<ReadonlyMap<string, "sending" | Conversation>>(new Map());
   const read = useRef(conversation);
@@ -111,7 +114,10 @@ const AnsweredCards = ({ title, conversation, settings, cards, reload, onAnswere
       await send();
     } catch (caught) {
       // Said wherever the User is by now: another task may be open in its place.
-      toast.error(`Your answer to "${title}" was not taken: ${caught instanceof Error ? caught.message : String(caught)}`);
+      toast.error(t('Your answer to "{title}" was not taken: {reason}', {
+        title,
+        reason: caught instanceof Error ? caught.message : String(caught)
+      }));
       await reload();
       setAnswers((current) => new Map([...current].filter(([entry]) => entry !== id)));
       return;

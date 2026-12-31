@@ -1,4 +1,5 @@
 import { isWindowsPlatform } from "../../lib/platform";
+import { t, useLocale } from "../../lib/i18n";
 import { Switch } from "@/components/ui/switch";
 
 interface BetaUpdatesRowProps {
@@ -9,6 +10,7 @@ interface BetaUpdatesRowProps {
 // Betas have no Windows build, so Windows always gets stable updates and has
 // nothing to switch.
 export const BetaUpdatesRow = ({ enabled, onChange }: BetaUpdatesRowProps) => {
+  useLocale();
   if (isWindowsPlatform()) {
     return null;
   }
@@ -17,8 +19,8 @@ export const BetaUpdatesRow = ({ enabled, onChange }: BetaUpdatesRowProps) => {
       <div className="gen-card-divider" />
       <div className="gen-row">
         <div className="gen-row-text">
-          <div className="gen-row-title">Beta updates</div>
-          <div className="gen-row-desc">Receive beta releases.</div>
+          <div className="gen-row-title">{t("Beta updates")}</div>
+          <div className="gen-row-desc">{t("Receive beta releases.")}</div>
         </div>
         <Switch
           data-testid="beta-updates-toggle"

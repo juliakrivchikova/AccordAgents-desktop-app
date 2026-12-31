@@ -1,5 +1,6 @@
 import { reasoningEffortOptionsForProvider } from "./reasoningEffort";
 import type { ChatProviderKind, ChatReasoningEffort } from "./types";
+import type { AppText } from "./i18n/appText";
 
 // Providers that can actually produce a picture: Codex through its own image
 // tool, Claude by writing SVG. Antigravity has neither in our run mode, so it is
@@ -127,7 +128,7 @@ export function avatarStudioNeedsSeed(
  */
 export function avatarStudioReasoningOptions(
   kind: AvatarStudioProviderKind
-): Array<{ value: string; label: string }> {
+): Array<{ value: string; label: AppText }> {
   return [
     { value: "", label: "CLI default" },
     ...reasoningEffortOptionsForProvider(kind).map((option) => ({ value: option.id, label: option.label }))

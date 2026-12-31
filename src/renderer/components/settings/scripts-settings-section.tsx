@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 import type { ScheduledScriptSummary } from "../../../shared/scripts";
 import { errorText } from "../../app/conversation-helpers";
@@ -9,6 +10,7 @@ import { Delayed } from "@/components/ui/delayed";
  *  machines, its state, history and keys, with the direct controls (on/off,
  *  Run now, Delete). Each item names the host it runs on. */
 export function ScriptsSettingsSection(): JSX.Element {
+  useLocale();
   const [scripts, setScripts] = useState<ScheduledScriptSummary[] | undefined>();
   const [error, setError] = useState<string | undefined>();
 
@@ -33,21 +35,20 @@ export function ScriptsSettingsSection(): JSX.Element {
   return (
     <section className="gen-section" data-testid="scripts-settings">
       <div className="gen-section-head">
-        <h2 className="gen-section-title">Scheduled tasks</h2>
+        <h2 className="gen-section-title">{t("Scheduled tasks")}</h2>
         <span className="gen-section-meta">
-          {scripts ? `${scripts.length} ${scripts.length === 1 ? "task" : "tasks"}` : <Delayed>Loading</Delayed>}
+          {scripts ? (scripts.length === 1 ? t("1 task") : t("{count} tasks", { count: scripts.length })) : <Delayed>{t("Loading")}</Delayed>}
         </span>
       </div>
       <p className="scripts-settings-meta">
-        Small programs a chat member wrote for you and you approved. They run on a schedule and wake members only when they find
-        something. To add one, ask a member in a chat, for example: “check #alerts every minute and wake @taylor when something fires”.
+        {t("Small programs a chat member wrote for you and you approved. They run on a schedule and wake members only when they find something. To add one, ask a member in a chat, for example: “check #alerts every minute and wake @taylor when something fires”.")}
       </p>
       {error && <div className="scripts-settings-error">{error}</div>}
       {scripts && scripts.length === 0 && (
         <div className="gen-card">
           <div className="gen-row">
             <div className="gen-row-text">
-              <div className="gen-row-desc">No scheduled tasks yet.</div>
+              <div className="gen-row-desc">{t("No scheduled tasks yet.")}</div>
             </div>
           </div>
         </div>

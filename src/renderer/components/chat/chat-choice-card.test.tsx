@@ -3,6 +3,7 @@ import test from "node:test";
 import { act, create, type ReactTestInstance } from "react-test-renderer";
 
 import type { ChatAwaitingItem } from "../../../shared/awaitingItems";
+import { setActiveLocale } from "../../../shared/i18n";
 import type { ChatMessage, ChatPendingChoice } from "../../../shared/types";
 import { ChatAnsweredCardsProvider, useCardSettleClass } from "./chat-answered-cards";
 import { ChatChoiceCard } from "./chat-choice-card";
@@ -65,6 +66,20 @@ test("a used choice is one line: its title, then who asked, the answer and when 
 
   const expired = rendered({ ...ASKED, status: "cancelled", cancelledAt: at, expiredAt: at });
   assert.equal(textOf(expired.byClass("chat-card-row-outcome")[0]!), `@taylor · Expired ${formatChatTime(at)}`);
+});
+
+test("a translated choice keeps the original options and descriptions when reopened", () => {
+  try {
+    act(() => setActiveLocale("zh-CN"));
+    const options = [{ id: "o1", label: "Settings", description: "1m" }, { id: "o2", label: "设置" }];
+    const used = rendered({ ...ASKED, question: "Projects", options, status: "selected", selectedOptionId: "o1" });
+    act(() => used.byClass("chat-card-row")[0]!.props.onClick());
+    const body = used.byClass("chat-used-card-body")[0]!;
+    assert.deepEqual(body.findAllByType("strong").map(textOf), options.map((item) => item.label));
+    assert.match(textOf(body), /Projects.*1m/);
+  } finally {
+    act(() => setActiveLocale("en"));
+  }
 });
 
 test("a choice that still asks is the whole card, with its options and buttons", () => {

@@ -9,6 +9,7 @@ export type MarkdownPiece = Exclude<MarkdownInlineNode, { type: "text" | "strong
 /** What each app draws its own way. Keep it the same object between renders: with another one every block is drawn again. */
 export interface MarkdownParts {
   code: (content: string, language?: string) => ReactNode;
+  visualization?: (path: string) => ReactNode;
   piece: (piece: MarkdownPiece) => ReactNode;
   /** Around a table; without it, a plain box. */
   table?: (table: JSX.Element) => ReactNode;
@@ -21,7 +22,8 @@ export interface MarkdownParts {
 
 /** Markdown as both apps read it. The look is each app's own, by the classes `markdown-*`. */
 export const Markdown = ({ content, parts }: { content: string; parts: MarkdownParts }): JSX.Element => {
-  const blocks = useMemo(() => markdownBlocks(content), [content]);
+  const visualizations = Boolean(parts.visualization && content.includes("\ue200visualize"));
+  const blocks = useMemo(() => markdownBlocks(content, 0, visualizations), [content, visualizations]);
   return <div className="markdown-text">{blocks.map((block, index) => <Block key={index} block={block} parts={parts} />)}</div>;
 };
 
@@ -46,6 +48,8 @@ const Block = memo(
         return <h4 dir={parts.dir} className={`markdown-heading markdown-heading-${block.level}`} aria-level={block.level + 3}><MarkdownLines text={block.text} parts={parts} /></h4>;
       case "code":
         return <>{parts.code(block.content, block.language)}</>;
+      case "visualization":
+        return <>{parts.visualization?.(block.path)}</>;
       case "ol":
         return <ol dir={parts.dir} className="markdown-list" start={block.start} data-indent={block.indent || undefined}>{itemsOf(block.items, parts)}</ol>;
       case "ul":

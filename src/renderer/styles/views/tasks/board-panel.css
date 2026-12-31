@@ -106,7 +106,19 @@
   opacity: 0.6;
 }
 
+/* The copy button stands after the title's hover, level with its first line. */
+.tasks-board-task-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.tasks-board-task-title-row > .aa-icon-button {
+  margin-top: 2px;
+}
+
 .tasks-board-task-title {
+  min-width: 0;
   margin: 0;
   font-size: var(--ui-fs-16);
   font-weight: 600;

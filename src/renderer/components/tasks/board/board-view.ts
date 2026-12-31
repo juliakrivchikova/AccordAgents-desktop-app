@@ -19,30 +19,33 @@ export interface BoardView {
   hiddenFields: string[];
 }
 
-/** The cards go by priority (the User, 2026-12-24). A chat's name stays off
- *  them: it is in the task. */
+/** The cards go by priority (the User, 2026-12-24) and say their chat's name
+ *  (the User, 2026-12-29). */
 export const DEFAULT_VIEW: BoardView = {
   order: "priority", compact: false, showEmpty: true,
-  show: { project: true, priority: true, type: true, chat: false, plan: true, checklist: true },
+  show: { project: true, priority: true, type: true, chat: true, plan: true, checklist: true },
   hiddenFields: []
 };
 
-const KEY = "accordagents.tasks.boardView.v1";
+const KEY = "accordagents.tasks.boardView.v2";
+/** Views kept while a chat's name was off the cards at first. */
+const OLD_KEY = "accordagents.tasks.boardView.v1";
 
 export function isDefaultView(view: BoardView): boolean {
   return view.order === DEFAULT_VIEW.order && view.compact === DEFAULT_VIEW.compact && view.showEmpty === DEFAULT_VIEW.showEmpty
     && view.hiddenFields.length === 0 && CARD_PROPERTY_IDS.every((id) => view.show[id] === DEFAULT_VIEW.show[id]);
 }
 
-/** A view as kept, whatever was stored. */
-export function keptView(raw: unknown): BoardView {
+/** A view as kept, whatever was stored. An old one held "chat: false" without
+ *  the User ever choosing it, so its chat is not read. */
+export function keptView(raw: unknown, old = false): BoardView {
   if (!raw || typeof raw !== "object") return DEFAULT_VIEW;
   const kept = raw as Partial<Record<keyof BoardView, unknown>>;
   const shown = (kept.show && typeof kept.show === "object" ? kept.show : {}) as Partial<Record<CardProperty, unknown>>;
   const show = { ...DEFAULT_VIEW.show };
   for (const id of CARD_PROPERTY_IDS) {
     const value = shown[id];
-    if (typeof value === "boolean") show[id] = value;
+    if (typeof value === "boolean" && !(old && id === "chat")) show[id] = value;
   }
   return {
     order: typeof kept.order === "string" && Object.keys(BOARD_ORDERS).includes(kept.order) ? kept.order as BoardOrder : DEFAULT_VIEW.order,
@@ -55,7 +58,8 @@ export function keptView(raw: unknown): BoardView {
 
 function readView(): BoardView {
   try {
-    return keptView(JSON.parse(globalThis.localStorage?.getItem(KEY) ?? "null"));
+    const kept = globalThis.localStorage?.getItem(KEY);
+    return keptView(JSON.parse(kept ?? globalThis.localStorage?.getItem(OLD_KEY) ?? "null"), !kept);
   } catch {
     return DEFAULT_VIEW;
   }
@@ -75,6 +79,7 @@ export function useBoardView(): BoardViewState {
     try {
       if (isDefaultView(next)) globalThis.localStorage?.removeItem(KEY);
       else globalThis.localStorage?.setItem(KEY, JSON.stringify(next));
+      globalThis.localStorage?.removeItem(OLD_KEY);
     } catch {
       // Not kept: it holds until the window closes.
     }

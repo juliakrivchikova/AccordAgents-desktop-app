@@ -2,6 +2,7 @@ import { useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode }
 import { ArrowElbowDownLeftIcon, ArrowsInSimpleIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { ChatAppToolApproval, ChatAppToolApprovalScope, ChatParticipant, ChatSelfCompactionRequest } from "../../../shared/types";
 import {
   COMPACTION_CARD_CHAT_SCOPE,
@@ -12,8 +13,8 @@ import {
   compactionCardEnding,
   compactionCardPreview,
   compactionCardSentence,
-  compactionCardTitle,
-  compactionMeterLabel
+  compactionCardTarget,
+  compactionCardTitle
 } from "../../../shared/compactionCard";
 import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
@@ -45,6 +46,7 @@ export function ChatCompactionApprovalCard(props: {
   footerAction?: ReactNode;
   onRespond: (approvalId: string, approve: boolean, scope?: ChatAppToolApprovalScope) => Promise<void>;
 }): JSX.Element {
+  useLocale();
   const { approval, request } = props;
   const [dontAskAgain, setDontAskAgainState] = useState(() => tickedCards.has(props.approval.id));
   const setDontAskAgain = (value: boolean): void => {
@@ -61,7 +63,8 @@ export function ChatCompactionApprovalCard(props: {
     ? avatarForChatParticipant(requester, requesterLabel)
     : avatarForParticipant(requesterLabel, approval.requesterParticipantId);
   const queuedDecision = approval.machineDecisionPending;
-  const title = compactionCardTitle(request);
+  const target = compactionCardTarget(request);
+  const title = target ? t("Compact @{handle}'s conversation?", { handle: target.handle }) : t(compactionCardTitle(request));
   // Focused by a click on its text (a pointer press on it since it last had
   // focus): Enter is not Compact then. Chromium shows :focus-visible as soon
   // as a key is pressed, so the ring alone cannot tell.
@@ -74,26 +77,32 @@ export function ChatCompactionApprovalCard(props: {
         data-app-tool-approval-id={approval.id} tabIndex={-1}>
         <ChatMemberMark className="message-avatar chat-app-tool-approval-avatar" markClassName="is-large" avatar={requesterAvatar} member={requester} />
         <div className="chat-app-tool-approval-body">
-          <strong>{queuedDecision.approve ? "Approval saved" : "Refusal saved"}</strong>
-          <p>Waiting for {queuedDecision.machineName} to confirm the decision.</p>
+          <strong>{t(queuedDecision.approve ? "Approval saved" : "Refusal saved")}</strong>
+          <p>{t("Waiting for {machine} to confirm the decision.", { machine: queuedDecision.machineName })}</p>
         </div>
       </section>
     );
   }
 
   if (approval.status !== "pending") {
+    const ending = compactionCardEnding(approval);
     return (
       <ChatUsedApprovalLine
         approval={approval}
-        kind="Compaction"
+        kind={t("Compaction")}
         icon={ArrowsInSimpleIcon}
-        preview={compactionCardPreview(request)}
-        {...compactionCardEnding(approval)}
+        preview={target ? t("Compact @{handle}'s conversation", { handle: target.handle }) : t(compactionCardPreview(request))}
+        ended={t(ending.ended)}
+        {...(ending.detail ? { detail: tMessage(ending.detail) } : {})}
       />
     );
   }
 
   const percentage = request.contextPercentage;
+  const meterText = percentage !== undefined ? t("{percentage}% of context used", { percentage }) : "";
+  const sentence = target
+    ? t("The older part of @{handle}'s conversation is replaced by a short summary, and its work continues from it.", { handle: target.handle })
+    : t(compactionCardSentence(request));
   const lastRefusal = approval.cardRefusals?.at(-1);
   // The box goes with either answer: Compact and Not now alike hold for the
   // rest of the chat while it is ticked (the User, 2026-12-02).
@@ -138,19 +147,19 @@ export function ChatCompactionApprovalCard(props: {
           <span className="chat-compaction-card-icon" aria-hidden="true"><ArrowsInSimpleIcon size={16} /></span>
           <div className="chat-compaction-card-text">
             <h3 className="chat-compaction-card-title">{title}</h3>
-            <p className="chat-compaction-card-desc">{compactionCardSentence(request)}</p>
-            {lastRefusal && <p className="chat-compaction-card-refusal">Your earlier answer was not applied: {appText(lastRefusal.reason)}</p>}
+            <p className="chat-compaction-card-desc">{sentence}</p>
+            {lastRefusal && <p className="chat-compaction-card-refusal">{t("Your earlier answer was not applied:")} {appText(tMessage(lastRefusal.reason))}</p>}
             {percentage !== undefined && (
               <div className="chat-compaction-card-meter">
                 <div className="chat-compaction-card-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentage}
-                  aria-label={COMPACTION_CARD_METER_NAME} aria-valuetext={compactionMeterLabel(percentage)}>
+                  aria-label={t(COMPACTION_CARD_METER_NAME)} aria-valuetext={meterText}>
                   <span style={{ width: `${percentage}%` }} />
                 </div>
-                <span className="chat-compaction-card-meter-label" aria-hidden="true">{compactionMeterLabel(percentage)}</span>
+                <span className="chat-compaction-card-meter-label" aria-hidden="true">{meterText}</span>
               </div>
             )}
             {request.instructions && (
-              <p className="chat-compaction-card-keeps" title={request.instructions}><b>{COMPACTION_CARD_KEEPS}</b> {request.instructions}</p>
+              <p className="chat-compaction-card-keeps" title={request.instructions}><b>{t(COMPACTION_CARD_KEEPS)}</b> {request.instructions}</p>
             )}
           </div>
         </div>
@@ -158,14 +167,14 @@ export function ChatCompactionApprovalCard(props: {
           <label className="chat-compaction-card-check">
             <input type="checkbox" checked={dontAskAgain} disabled={props.submitting}
               onChange={(event) => setDontAskAgain(event.target.checked)} />
-            <span>{COMPACTION_CARD_CHAT_SCOPE}</span>
+            <span>{t(COMPACTION_CARD_CHAT_SCOPE)}</span>
           </label>
           <button type="button" className="chat-compaction-card-not-now" disabled={props.submitting}
             onClick={() => answer(false)}>
-            {COMPACTION_CARD_NOT_NOW}
+            {t(COMPACTION_CARD_NOT_NOW)}
           </button>
           <Button type="button" variant="default" size="sm" className="chat-compaction-card-compact" disabled={props.submitting} onClick={compact}>
-            <span>{COMPACTION_CARD_COMPACT}</span>
+            <span>{t(COMPACTION_CARD_COMPACT)}</span>
             <ArrowElbowDownLeftIcon size={14} aria-hidden />
           </Button>
           {props.footerAction}

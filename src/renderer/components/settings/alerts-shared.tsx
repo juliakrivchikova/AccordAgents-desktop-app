@@ -2,6 +2,7 @@ import { CheckIcon } from "@phosphor-icons/react";
 import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { t, tc, useLocale } from "@/renderer/lib/i18n";
 import type { HubAlertResult, UrgentAlertSettingsView, UrgentAlertUserRequest } from "../../../shared/urgentAlerts";
 
 // What the Alerts page and its two connect dialogs share: asking the server,
@@ -12,7 +13,7 @@ export async function alertRequest<T>(request: UrgentAlertUserRequest): Promise<
     const result = await window.consensus.urgentAlertRequest(request) as HubAlertResult<T>;
     // A server not yet updated to this app knows the alerts but not this step.
     if (!result.ok && /^Unknown alert action/.test(result.error.message)) {
-      return { ok: false, error: { code: result.error.code, message: "The server is older than this app and can't do this yet; it will once it updates." } };
+      return { ok: false, error: { code: result.error.code, message: t("The server is older than this app and can't do this yet; it will once it updates.") } };
     }
     return result;
   } catch (error) {
@@ -48,6 +49,7 @@ export function AlertsWizard(props: {
   actions: ReactNode;
   children: ReactNode;
 }): JSX.Element {
+  useLocale();
   const { initialFocus, steps, current, focusKey, open } = props;
   const body = useRef<HTMLDivElement>(null);
   const shownKey = useRef<string | undefined>(undefined);
@@ -72,7 +74,9 @@ export function AlertsWizard(props: {
     }, 0);
     return () => clearTimeout(timer);
   }, [open, focusKey]);
-  const stepWords = current < steps.length ? `Step ${current + 1} of ${steps.length}: ${steps[current]}` : "All steps done";
+  const stepWords = current < steps.length
+    ? t("Step {current} of {total}: {step}", { current: current + 1, total: steps.length, step: steps[current] })
+    : t("All steps done");
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next && !props.busy) props.onClose(); }}>
       <DialogContent
@@ -107,8 +111,8 @@ export function AlertsWizard(props: {
         <DialogFooter>
           {props.onBack || props.note ? (
             <span className="alerts-wizard-left">
-              {props.onBack ? <Button type="button" variant="outline" size="sm" disabled={props.backDisabled} onClick={props.onBack} data-testid="alerts-wizard-back">Back</Button> : null}
-              {props.note ? <span className="gen-aws-dialog-note">{props.note}</span> : null}
+              {props.onBack ? <Button type="button" variant="outline" size="sm" disabled={props.backDisabled} onClick={props.onBack} data-testid="alerts-wizard-back">{tc("wizard", "Back")}</Button> : null}
+              {props.note ? <span className="gen-aws-dialog-note">{typeof props.note === "string" ? props.note : props.note}</span> : null}
             </span>
           ) : null}
           {props.actions}

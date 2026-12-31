@@ -4,6 +4,7 @@ import {
 } from "react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { t, tc, useLocale } from "@/renderer/lib/i18n";
 
 /**
  * The popup every trigger of a composer opens ("/", "#", "@"): one column the
@@ -27,6 +28,7 @@ interface ComposerPopupListProps {
 }
 
 export const ComposerPopupList = (props: ComposerPopupListProps) => {
+  useLocale();
   const listRef = useRef<HTMLDivElement>(null);
   const pointerMovedRef = useRef(false);
   const onHover = (index: number): void => {
@@ -52,24 +54,30 @@ export const ComposerPopupList = (props: ComposerPopupListProps) => {
   );
 };
 
-export const ComposerPopupGroup = (props: { title: string; count?: number }) => (
-  <div className="slash-menu-group" role="presentation">
-    <span>{props.title}</span>
-    {props.count !== undefined && <span className="slash-menu-group-count">{props.count}</span>}
-  </div>
-);
+export const ComposerPopupGroup = (props: { title: string; count?: number }) => {
+  useLocale();
+  return (
+    <div className="slash-menu-group" role="presentation">
+      <span>{props.title}</span>
+      {props.count !== undefined && <span className="slash-menu-group-count">{props.count}</span>}
+    </div>
+  );
+};
 
-export const ComposerPopupFooter = (props: { children?: ReactNode; canInsert: boolean }) => (
-  <div className={props.children === undefined ? "slash-menu-footer is-keys-only" : "slash-menu-footer"}>
-    <span className="slash-menu-footer-lead">{props.children}</span>
-    <span className="slash-menu-keys" aria-hidden="true">
-      {/* With nothing to insert, Enter sends the message: no hint claims otherwise. */}
-      {props.canInsert && <span><kbd>↑</kbd><kbd>↓</kbd>Move</span>}
-      {props.canInsert && <span><kbd>Enter</kbd>Insert</span>}
-      <span><kbd>Esc</kbd>Close</span>
-    </span>
-  </div>
-);
+export const ComposerPopupFooter = (props: { children?: ReactNode; canInsert: boolean }) => {
+  useLocale();
+  return (
+    <div className={props.children === undefined ? "slash-menu-footer is-keys-only" : "slash-menu-footer"}>
+      <span className="slash-menu-footer-lead">{props.children}</span>
+      <span className="slash-menu-keys" aria-hidden="true">
+        {/* With nothing to insert, Enter sends the message: no hint claims otherwise. */}
+        {props.canInsert && <span><kbd>↑</kbd><kbd>↓</kbd>{tc("popup_key", "Move")}</span>}
+        {props.canInsert && <span><kbd>Enter</kbd>{t("Insert")}</span>}
+        <span><kbd>Esc</kbd>{t("Close")}</span>
+      </span>
+    </div>
+  );
+};
 
 export interface ComposerPopupRowEvents {
   index: number;

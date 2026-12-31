@@ -5,11 +5,12 @@ import {
 } from "./appMcpToolContracts/toolNames";
 import { CLAUDE_PLAN_APPROVAL_TITLE, CLAUDE_PLAN_KEEP_PLANNING_ID, claudePlanApprovalOption, isClaudePlanApprovalRequest } from "./claudePlanApproval";
 import { compactionCardEnding, selfCompactionRequestOf } from "./compactionCard";
-import { isConnectorSignInRequest } from "./connectorSignIn";
+import { connectorSignInEnding, isConnectorSignInRequest } from "./connectorSignIn";
 import { MEMBER_CLI_CODEX_APPROVAL_TOOL, memberApprovalChoices } from "./memberApprovalChoices";
 import { controlCardFromApproval, type MobileControlCard } from "./mobileControlCards";
 import { usedQuestions, type UsedCardView } from "./usedCards";
 import { chatUserQuestionSet, userQuestionAnswerLine, userQuestionSummary } from "./userQuestions";
+import { type AppText, appSentence } from "./i18n/appText";
 
 /** The app's own cards that leave their line in the chat once used. */
 const APP_CARD_TOOLS: ReadonlySet<string> = new Set([
@@ -35,8 +36,9 @@ export function usedApprovalInTimeline(approval: ChatAppToolApproval): boolean {
 }
 
 /** An approval card no longer asking, opened: what it asked, the answer it
- *  offered that was given, her words, who answered. */
-export function usedApprovalView(approval: ChatAppToolApproval): UsedCardView {
+ *  offered that was given, her words, who answered. `say` puts the answers
+ *  the app words itself in a language; Codex's keep theirs. */
+export function usedApprovalView(approval: ChatAppToolApproval, say: (text: AppText) => string = (text) => text): UsedCardView {
   const asked = controlCardFromApproval(approval.conversationId, { ...approval, status: "pending" });
   const by = answerer(approval);
   const base: UsedCardView = {
@@ -61,7 +63,7 @@ export function usedApprovalView(approval: ChatAppToolApproval): UsedCardView {
         ...(planApproval.planCut ? { cut: true as const } : {}),
         ...(planApproval.planFilePath ? { path: planApproval.planFilePath } : {})
       },
-      options: asked.options.map((option) => ({ id: option.id, label: option.label, ...(option.id === decision?.optionId ? { picked: true as const } : {}) })),
+      options: asked.options.map((option) => ({ id: option.id, label: say(appSentence(option.label)), ...(option.id === decision?.optionId ? { picked: true as const } : {}) })),
       words: feedback ? [{ label: "What to change", text: feedback }] : [],
       ...(decision && (approval.status === "approved" || approval.status === "denied") ? { ended: "Answered" } : {})
     };
@@ -73,7 +75,7 @@ export function usedApprovalView(approval: ChatAppToolApproval): UsedCardView {
     return {
       ...base,
       details: [...toolInputLines(toolPermission), ...(base.details ?? [])],
-      options: choices.map((choice) => ({ id: choice.id, label: choice.label, ...(choice.id === pickedId ? { picked: true as const } : {}) }))
+      options: choices.map((choice) => ({ id: choice.id, label: say(appSentence(choice.label)), ...(choice.id === pickedId ? { picked: true as const } : {}) }))
     };
   }
   if (approval.toolName === MEMBER_CLI_CODEX_APPROVAL_TOOL && asked.optionAnswers) {
@@ -97,7 +99,7 @@ export function usedApprovalView(approval: ChatAppToolApproval): UsedCardView {
     return {
       ...base,
       ...(keeps.length ? { details: [...(base.details ?? []), ...keeps] } : {}),
-      options: asked.options.map((option) => ({ id: option.id, label: option.label, ...(option.id === pickedId ? { picked: true as const } : {}) }))
+      options: asked.options.map((option) => ({ id: option.id, label: say(appSentence(option.label)), ...(option.id === pickedId ? { picked: true as const } : {}) }))
     };
   }
   // The app's own cards (rights, roles, members, a scheduled task, a saved
@@ -109,6 +111,8 @@ export function usedApprovalView(approval: ChatAppToolApproval): UsedCardView {
  *  its turn or the app closed it). */
 function answerer(approval: ChatAppToolApproval): "you" | "main" | undefined {
   if (approval.answeredBy) return "main";
+  // A server that did not connect: the line says that, which nobody chose.
+  if (approval.status === "approved" && approval.error && isConnectorSignInRequest(approval.request)) return undefined;
   if (approval.status === "approved" || approval.status === "denied") return "you";
   if (approval.status === "cancelled" && (approval.declinedByMessageId || !approval.error)) return "you";
   return undefined;
@@ -156,7 +160,9 @@ export function usedApprovalCard(approval: ChatAppToolApproval, messages: readon
   const plan = view.plan?.text && view.plan.text.length > PHONE_USED_PLAN_CHARS
     ? { ...view.plan, text: view.plan.text.slice(0, PHONE_USED_PLAN_CHARS), cut: true as const }
     : view.plan;
-  const details = view.details?.slice(0, PHONE_USED_DETAIL_LINES)
+  // Why a server is not connected: the desktop's opened card says it below.
+  const failed = isConnectorSignInRequest(approval.request) && approval.status === "approved" ? approval.error : undefined;
+  const details = (failed ? [...(view.details ?? []), failed] : view.details)?.slice(0, PHONE_USED_DETAIL_LINES)
     .map((detail) => detail.length > PHONE_USED_DETAIL_CHARS ? `${detail.slice(0, PHONE_USED_DETAIL_CHARS)}…` : detail);
   const line = usedApprovalLine(approval);
   return {
@@ -195,24 +201,26 @@ function askingReply(approval: ChatAppToolApproval, messages: readonly ChatMessa
 }
 
 /** A question's or a proposal's line: what was asked, the answer and who
- *  gave it (the User, 2026-12-26), else how it closed without one. */
-export function usedQuestionLine(approval: ChatAppToolApproval, set: ChatUserQuestionSet): { preview: string; ended: string; answered?: true; detail?: string } {
+ *  gave it (the User, 2026-12-26), else how it closed without one. `error`:
+ *  why the answer went no further, as it came. */
+export function usedQuestionLine(approval: ChatAppToolApproval, set: ChatUserQuestionSet):
+  { preview: string; ended: string; answer?: string; detail?: AppText; error?: string } {
   const preview = userQuestionSummary(set);
   if (approval.status === "approved") {
     // Recorded, but its call ended and it could not be sent on (the chat
     // archived, the member gone): the card says so, as the chat does.
     const undelivered = approval.questionDetachedAt ? approval.error : undefined;
     return {
-      preview, answered: true, ...(undelivered ? { detail: undelivered } : {}),
-      ended: `${userQuestionAnswerLine(set, approval.questionAnswers) || "Answered"} · ${approval.answeredBy ? "main session" : "you"}`
+      preview, ended: "Answered", answer: userQuestionAnswerLine(set, approval.questionAnswers),
+      ...(undelivered ? { error: undelivered } : {})
     };
   }
   // She wrote to the member instead (the User, 2026-12-01).
-  if (approval.declinedByMessageId) return { preview, ended: "Declined", detail: `You wrote to @${approval.requesterHandle} instead.` };
+  if (approval.declinedByMessageId) return { preview, ended: "Declined", detail: appSentence(`You wrote to @${approval.requesterHandle} instead.`) };
   if (approval.taskCardClosed) return { preview, ended: approval.taskCardClosed };
   // Her Cancel (or the main session's); a card its turn closed says why.
   if ((approval.status === "denied" || approval.status === "cancelled") && !approval.error) return { preview, ended: "Cancelled" };
-  return { preview, ended: "Not answered", detail: approval.error ? `Closed: ${approval.error}` : "Closed without an answer." };
+  return { preview, ended: "Not answered", detail: approval.error ? appSentence(`Closed: ${approval.error}`) : "Closed without an answer." };
 }
 
 /** The used card's one line on the phone: what it was about and how it
@@ -221,8 +229,10 @@ export function usedApprovalLine(approval: ChatAppToolApproval): { preview: stri
   const byMain = approval.answeredBy ? " by the main session" : "";
   const question = chatUserQuestionSet(approval.request);
   if (question) {
-    const { preview, ended, answered } = usedQuestionLine(approval, question);
-    return { preview, ended: ended + (answered || ended === "Not answered" ? "" : byMain), icon: "question" };
+    const { preview, ended, answer } = usedQuestionLine(approval, question);
+    const outcome = answer !== undefined ? `${answer || ended} · ${approval.answeredBy ? "main session" : "you"}`
+      : ended + (ended === "Not answered" ? "" : byMain);
+    return { preview, ended: outcome, icon: "question" };
   }
   if (isClaudePlanApprovalRequest(approval.request)) {
     const picked = claudePlanApprovalOption(approval.request.planApproval, approval.planDecision?.optionId);
@@ -240,6 +250,8 @@ export function usedApprovalLine(approval: ChatAppToolApproval): { preview: stri
   if (approval.toolName === MEMBER_CLI_CODEX_APPROVAL_TOOL && (approval.request as { kind?: unknown }).kind === "codexApproval") {
     return { preview: approval.summary, ended: status + byMain, icon: "terminal" };
   }
-  const preview = isConnectorSignInRequest(approval.request) ? approval.request.connector : approval.summary;
-  return { preview, ended: status + byMain, icon: "card" };
+  if (isConnectorSignInRequest(approval.request)) {
+    return { preview: approval.request.connector, ended: connectorSignInEnding(approval, approval.request).ended + byMain, icon: "card" };
+  }
+  return { preview: approval.summary, ended: status + byMain, icon: "card" };
 }

@@ -7,6 +7,7 @@ import { chatDraftKey, draftKey, isEmptyDraftList, isEmptyDraftText, setStoredDr
 import { composerCaret } from "../../app/composer-focus-request";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { draftHasFileMention, insertFileMentionAt } from "../chat/chat-composer-draft-utils";
+import { type AppText, t } from "../../lib/i18n";
 
 /** What the project tree asks of the app around it: the terminal panel lives with the window, not the chat. */
 export interface ProjectFilesAppActions {
@@ -17,8 +18,8 @@ export interface ProjectFilesAppActions {
 export const ProjectFilesAppContext = createContext<ProjectFilesAppActions>({ openTerminal: () => undefined });
 
 /** "Reveal in Finder" for a row, "Open in Finder" for the folder itself. */
-export function folderOpenLabel(revealLabel: string): string {
-  return revealLabel.replace(/^(Reveal|Show) in /, "Open in ");
+export function folderOpenLabel(revealLabel: AppText): string {
+  return t(revealLabel === "Reveal in Finder" ? "Open in Finder" : revealLabel === "Show in File Explorer" ? "Open in File Explorer" : "Open in file manager");
 }
 
 /** A path of the project as the system writes it, from its real folder. */

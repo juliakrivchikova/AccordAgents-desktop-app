@@ -5,13 +5,14 @@ import { Delayed } from "@/components/ui/delayed";
 import { Spinner } from "@/components/ui/spinner";
 import { opensAsFolder, sortsAsFolder } from "../../../shared/projectTree";
 import type { ProjectTreeEntryKind, ProjectTreeGitStatus } from "../../../shared/types";
+import { t, tMessage, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { FileTypeIcon } from "../files/file-type-icon";
 import { moreRowLabel, type TreeRow } from "./project-tree-rows";
 
 export const TREE_ROW_HEIGHT = 24;
 const INDENT = 12;
 
-const STATUS_LABELS: Record<ProjectTreeGitStatus, string> = { M: "Modified", U: "Untracked" };
+const STATUS_LABELS: Record<ProjectTreeGitStatus, AppText> = { M: "Modified", U: "Untracked" };
 
 /** The row's id for aria-activedescendant: paths can hold any character. */
 export function treeRowId(treeId: string, index: number): string {
@@ -36,8 +37,8 @@ function Guides(props: { depth: number }): JSX.Element {
 }
 
 function linkNote(kind: ProjectTreeEntryKind, target?: string): string | undefined {
-  if (kind === "broken-link") return "Target not found";
-  if (kind === "outside-link") return target ? `${target} (outside the project)` : "Outside the project";
+  if (kind === "broken-link") return t("Target not found");
+  if (kind === "outside-link") return target ? t("{target} (outside the project)", { target }) : t("Outside the project");
   if (kind === "dir-link" || kind === "file-link" || kind === "loop-link") return target;
   return undefined;
 }
@@ -54,12 +55,13 @@ interface RowViewProps {
 
 /** One row of the project tree; the list handles its clicks and keys (event delegation). */
 export const ProjectTreeRowView = memo(function ProjectTreeRowView({ row, treeId, index, start, selected, active, menuOpen }: RowViewProps): JSX.Element {
+  useLocale();
   const style = { transform: `translateY(${start}px)`, paddingLeft: 4 + INDENT * row.depth };
   if (row.type === "note") {
     return (
       <div className={`pt-row pt-note${row.tone === "error" ? " is-error" : ""}`} style={{ ...style, paddingLeft: 4 + INDENT * row.depth + 18 }} role="none">
         <Guides depth={row.depth} />
-        <span className="pt-name">{row.text}</span>
+        <span className="pt-name">{tMessage(row.text)}</span>
       </div>
     );
   }
@@ -68,7 +70,7 @@ export const ProjectTreeRowView = memo(function ProjectTreeRowView({ row, treeId
       <div id={treeRowId(treeId, index)} className={`pt-row pt-more${active ? " is-active" : ""}`} style={{ ...style, paddingLeft: 4 + INDENT * row.depth + 18 }}
         role="treeitem" aria-level={row.depth + 1} data-row-index={index}>
         <Guides depth={row.depth} />
-        <span className="pt-name">{moreRowLabel(row.left)}</span>
+        <span className="pt-name">{t(moreRowLabel(row.left))}</span>
       </div>
     );
   }
@@ -105,9 +107,14 @@ export const ProjectTreeRowView = memo(function ProjectTreeRowView({ row, treeId
       <span className="pt-name"><Highlighted name={row.name} ranges={row.highlight} /></span>
       <span className="pt-end">
         {note && <span className="pt-link"><LinkSimpleIcon size={12} aria-hidden />{note}</span>}
-        {row.loading && <Delayed><Spinner size={12} label="Loading folder" /></Delayed>}
-        {row.status && !folder && <span className="pt-status" aria-label={STATUS_LABELS[row.status]}>{row.status}</span>}
-        {row.mark && <i className={`pt-dot ${row.mark === "M" ? "st-mod" : "st-new"}`} aria-label={`Has ${STATUS_LABELS[row.mark].toLowerCase()} files`} />}
+        {row.loading && <Delayed><Spinner size={12} label={t("Loading folder")} /></Delayed>}
+        {row.status && !folder && <span className="pt-status" aria-label={t(STATUS_LABELS[row.status])}>{row.status}</span>}
+        {row.mark && (
+          <i
+            className={`pt-dot ${row.mark === "M" ? "st-mod" : "st-new"}`}
+            aria-label={row.mark === "M" ? t("Has modified files") : t("Has untracked files")}
+          />
+        )}
       </span>
     </div>
   );

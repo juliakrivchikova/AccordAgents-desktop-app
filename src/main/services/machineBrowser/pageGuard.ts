@@ -284,7 +284,9 @@ interface FrameTree {
 /** A frame as Chrome tells of it. */
 export interface PageFrame {
   id: string;
+  /** Without its `#…`. */
   url: string;
+  urlFragment?: string;
   /** The address of an error page. */
   unreachableUrl?: string;
 }

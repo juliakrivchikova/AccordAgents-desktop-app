@@ -1,4 +1,5 @@
 import { MAIN_SESSION_ROLE_ID } from "../../../../shared/mainSession";
+import { chatInterimPostsOf } from "../../../../shared/interimPosts";
 import { NOTHING_NEW, withoutNothingNew } from "../../../../shared/nothingNew";
 import type { ChatMessage, ChatMessageMetadata, ChatParticipant, Conversation } from "../../../../shared/types";
 import { cliFailureNoticeText } from "../../../../shared/warnings";
@@ -6,12 +7,24 @@ import type { ParticipantRunResult } from "../../providers";
 import { servedRequestId } from "../requests/requestAnswers";
 import { isUsersOwnWords } from "./promptSections";
 
-/** Whether a turn owes an answer: to the User's own words, those of the
- *  running turn it joins included, or to a member's request. */
-export function owesAnswer(conversation: Pick<Conversation, "messages">, participant: ChatParticipant, triggers: readonly ChatMessage[], continuesRunIds: readonly string[] = []): boolean {
-  return triggers.some((trigger) => isUsersOwnWords(participant, trigger)) || Boolean(servedRequestId(conversation, triggers[0], participant.id)) ||
-    conversation.messages.some((reply) => reply.participantId === participant.id && Boolean(reply.metadata?.runId) && continuesRunIds.includes(reply.metadata!.runId!) &&
-      owesAnswer(conversation, participant, conversation.messages.filter((message) => message.id === reply.metadata?.sourceMessageId), reply.metadata?.continuesRunIds));
+/** Whom a turn owes an answer: a member whose request it serves, else the
+ *  User, whose own words it answers; those of the running turn it joins
+ *  included. None for a turn the app or a scheduled task woke. */
+export function answerOwedTo(conversation: Pick<Conversation, "messages">, participant: ChatParticipant, triggers: readonly ChatMessage[], continuesRunIds: readonly string[] = []): "member" | "user" | undefined {
+  if (triggers.some((trigger) => servedRequestId(conversation, trigger, participant.id))) return "member";
+  let hers = triggers.some((trigger) => isUsersOwnWords(participant, trigger));
+  // Each joined run once: every message sent into a running turn names all the runs before it.
+  const runIds = new Set(continuesRunIds);
+  const replies = runIds.size > 0 ? conversation.messages.filter((reply) => reply.participantId === participant.id && reply.metadata?.runId) : [];
+  for (const runId of runIds) {
+    for (const { metadata } of replies.filter((reply) => reply.metadata!.runId === runId)) {
+      const trigger = conversation.messages.find((message) => message.id === metadata!.sourceMessageId);
+      if (servedRequestId(conversation, trigger, participant.id)) return "member";
+      hers ||= Boolean(trigger && isUsersOwnWords(participant, trigger));
+      for (const earlier of metadata!.continuesRunIds ?? []) runIds.add(earlier);
+    }
+  }
+  return hers ? "user" : undefined;
 }
 
 /**
@@ -42,18 +55,24 @@ export function handledMembers(participant: Pick<ChatParticipant, "roleConfigId"
 }
 
 /** What the CLI answered, without the words the User is never shown. A turn
- *  that owed an answer and gave only them failed, as one that wrote nothing. */
-export function resultWithoutNothingNew(participant: Pick<ChatParticipant, "roleConfigId">, result: ParticipantRunResult, owes = false): ParticipantRunResult {
+ *  that owed a member an answer and gave only them failed: its request comes
+ *  back unanswered. One on the User's own message ends quietly (noteNothingNew). */
+export function resultWithoutNothingNew(participant: Pick<ChatParticipant, "roleConfigId">, result: ParticipantRunResult, owedTo?: "member" | "user"): ParticipantRunResult {
   if (participant.roleConfigId !== MAIN_SESSION_ROLE_ID || !result.content) return result;
   const content = withoutNothingNew(result.content);
-  if (content || !owes || !result.ok || result.turnContinues) return { ...result, content };
+  if (content || owedTo !== "member" || !result.ok || result.turnContinues) return { ...result, content };
   const error = "The turn ended without an answer.";
   return { ...result, ok: false, content: cliFailureNoticeText(error, { label: result.participant.label }), error };
 }
 
-/** Marks the main session's reply that ended with nothing said. */
-export function noteNothingNew(participant: Pick<ChatParticipant, "roleConfigId">, reply: ChatMessage): void {
-  if (participant.roleConfigId === MAIN_SESSION_ROLE_ID && reply.status === "done" && !reply.content.trim() && !reply.metadata?.turnContinues) {
-    reply.metadata = { ...reply.metadata, nothingNew: true };
-  }
+/** Marks a reply that ended with nothing said: the main session's to what the
+ *  app woke it with, and any member's to the User's own message (the User,
+ *  2026-12-29), as Claude Code shows such a turn: only how long it worked. One
+ *  that posted or showed something during its turn did say it: `saved` is the
+ *  reply as the chat has it now, since posts are saved on another copy. */
+export function noteNothingNew(participant: Pick<ChatParticipant, "roleConfigId">, reply: ChatMessage, owedTo?: "member" | "user", saved: ChatMessage = reply): void {
+  if (owedTo === "member" || (!owedTo && participant.roleConfigId !== MAIN_SESSION_ROLE_ID)) return;
+  if (reply.status !== "done" || reply.content.trim() || reply.metadata?.turnContinues) return;
+  if (owedTo && [reply, saved].some((copy) => chatInterimPostsOf(copy).length > 0 || copy.metadata?.imageAttachments?.length)) return;
+  reply.metadata = { ...reply.metadata, nothingNew: true };
 }

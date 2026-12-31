@@ -2,6 +2,7 @@ import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 
 import { useArrivalClass, useSettled } from "@/components/ui/use-arrival";
 import { cn } from "@/lib/utils";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { AppSettings, ChatAppToolApproval, ChatMessage, ChatParticipant } from "../../../shared/types";
 import { authorForMessage } from "../conversation/conversation-display";
 import { ChatAppToolApprovalList } from "./chat-app-tool-approvals";
@@ -40,6 +41,7 @@ interface ChatAwaitingDockSlotProps {
  * from script (that raised the phone's keyboard over its fields).
  */
 export const ChatAwaitingDockSlot = (props: ChatAwaitingDockSlotProps): JSX.Element => {
+  useLocale();
   const wrapRef = useRef<HTMLDivElement>(null);
   const keepAtLatest = useRef(props.keepAtLatest);
   keepAtLatest.current = props.keepAtLatest;
@@ -66,7 +68,7 @@ export const ChatAwaitingDockSlot = (props: ChatAwaitingDockSlotProps): JSX.Elem
       {props.children}
       {pinned && (
         // The 6px a card rises from is room of the dock's own, under the composer: past its end it would show a scrollbar.
-        <div className="chat-awaiting-dock -mb-1.5 pb-1.5" role="region" aria-label="Waiting for your answer" data-testid="chat-awaiting-dock"
+        <div className="chat-awaiting-dock -mb-1.5 pb-1.5" role="region" aria-label={t("Waiting for your answer")} data-testid="chat-awaiting-dock"
           style={{ "--awaiting-lines": props.items.length - open.size } as CSSProperties}>
           {props.items.map((item) => (
             <ChatAwaitingDockItem key={item.id} kind={item.kind} arrives={settled}>

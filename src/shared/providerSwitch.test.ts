@@ -1,19 +1,30 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { memberProviderAt, movedTokensText, PROVIDER_SWITCH_BASE_TOKENS, providerSwitchReasonText, providerSwitchTokenBound, providerSwitchVerdict, insertsApproximateText, insertsPartsLine } from "./providerSwitch";
-import type { ProviderSwitchUnavailableReason, SessionSnapshotMeasure, SessionTransferBlockCode } from "./types";
+import { memberProviderAt, movedTokensText, providerSwitchReasonText, providerSwitchTokenEstimate, providerSwitchVerdict, insertsApproximateText, insertsPartsLine } from "./providerSwitch";
+import type { ChatProviderKind, ProviderSwitchUnavailableReason, SessionSnapshotMeasure, SessionTransferBlockCode } from "./types";
 
 function measure(patch: Partial<SessionSnapshotMeasure> = {}): SessionSnapshotMeasure {
-  return { textBytes: 100_000, items: 200, images: 0, imageBytes: 0, longestToolResultBytes: 1_000, reasoningBytes: 0, ...patch };
+  return { textBytes: 100_000, items: 200, images: 0, imageBytes: 0, imageSizes: [], imageTypes: [], longestToolResultBytes: 1_000, reasoningBytes: 0, ...patch };
 }
 
-test("the size bound counts a token for every byte of text, the target's own part, framing and pictures", () => {
-  const bound = providerSwitchTokenBound(measure({ reasoningBytes: 5_000, images: 2 }), "codex-cli");
-  assert.equal(bound, PROVIDER_SWITCH_BASE_TOKENS["codex-cli"] + 100_000 + 5_000 + 200 * 32 + 2 * 16_000);
+test("a session's size is the target's own part, its rate for the text and own reasoning, the framing and the pictures", () => {
+  assert.equal(providerSwitchTokenEstimate(measure({ reasoningBytes: 5_000 }), "codex-cli"), 60_000 + 105_000 * 0.35 + 200 * 100);
+  assert.equal(providerSwitchTokenEstimate(measure(), "grok-cli"), 60_000 + 50_000 + 20_000);
+});
+
+test("a picture counts by its size where the target does, and as the most it takes when the size is not known", () => {
+  const pictures = (kind: ChatProviderKind, ...imageSizes: SessionSnapshotMeasure["imageSizes"]) =>
+    providerSwitchTokenEstimate(measure({ images: imageSizes.length, imageSizes }), kind) - providerSwitchTokenEstimate(measure(), kind);
+  const screenshot = { width: 1280, height: 800 };
+  assert.deepEqual([pictures("claude-code", screenshot), pictures("codex-cli", screenshot)], [46 * 29, 1_200]);
+  const huge = { width: 8_000, height: 8_000 };
+  for (const [kind, most] of [["claude-code", 4_784], ["codex-cli", 12_000], ["gemini-cli", 4_500], ["grok-cli", 12_000]] as const) {
+    assert.deepEqual([pictures(kind, undefined), pictures(kind, huge, undefined)], [most, 2 * most], kind);
+  }
 });
 
 test("a model is offered only when the session fits whole below the point its CLI compacts", () => {
-  const needed = providerSwitchTokenBound(measure(), "claude-code");
+  const needed = providerSwitchTokenEstimate(measure(), "claude-code");
   assert.deepEqual(providerSwitchVerdict(measure(), "claude-code", { autoCompactTokens: needed + 1, acceptsImages: true }),
     { available: true, neededTokens: needed, limitTokens: needed + 1, movedBytes: 100_000 });
   assert.equal(providerSwitchVerdict(measure(), "claude-code", { autoCompactTokens: needed, acceptsImages: true }).reason, "too-large");
@@ -23,6 +34,10 @@ test("a model is offered only when the session fits whole below the point its CL
 test("how much moved is said roughly, the same in the switch's dialog and its chat line", () => {
   assert.equal(movedTokensText(100_000), "~25k tokens");
   assert.equal(movedTokensText(900), "~1k tokens", "never ~0k");
+  for (const kind of ["claude-code", "codex-cli", "gemini-cli", "grok-cli"] as const) {
+    const needed = providerSwitchTokenEstimate(measure({ textBytes: 10_000_000 }), kind);
+    assert.ok(needed / 1_000 > Number.parseInt(movedTokensText(10_000_000).slice(1), 10), `${kind}: never more than the size its fit was judged by`);
+  }
 });
 
 test("pictures, long results and the request cap each keep a model out, before its size", () => {
@@ -33,6 +48,9 @@ test("pictures, long results and the request cap each keep a model out, before i
   const cap = { ...limits, picturesDroppedAboveBytes: 1_000_000 };
   assert.equal(providerSwitchVerdict(measure({ images: 1, imageBytes: 676_000 }), "grok-cli", cap).reason, "images-too-large", "text and base64 pictures together");
   assert.equal(providerSwitchVerdict(measure({ images: 1, imageBytes: 600_000 }), "grok-cli", cap).available, true);
+  const types = (imageTypes: string[]) => providerSwitchVerdict(measure({ images: 2, imageTypes }), "grok-cli", { ...limits, imageTypes: ["image/png"] });
+  assert.equal(types(["image/png"]).available, true);
+  assert.equal(types(["image/png", "image/gif"]).reason, "images-not-accepted", "a type the target does not keep as it is");
   assert.equal(providerSwitchVerdict(measure({ textBytes: 2_000_000 }), "grok-cli", cap).available, true, "a cap on pictures: without any, no matter");
 });
 

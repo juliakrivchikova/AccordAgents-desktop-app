@@ -1,6 +1,7 @@
 import path from "node:path";
 import { BrowserWindow } from "electron";
 
+import { t } from "../../shared/i18n";
 import type { TaskChatTarget, TasksBoardTarget } from "../../shared/tasks";
 import { MAIN_DIRECTORY } from "../mainDirectory";
 import { CRASH_REPORTS_ACTIVE_ARG, crashReportingActive } from "../services/crashReporting";
@@ -47,7 +48,7 @@ export function openTasksBoard(desktopApp: DesktopApp, raw: unknown): void {
   const size = { width: 1280, height: 800, minWidth: 900, minHeight: 560 };
   const window = new BrowserWindow({
     ...sizeOnScreen(size),
-    title: "Tasks",
+    title: t("Tasks"),
     show: showOnCreate(),
     backgroundColor: desktopApp.windowBackgroundColor ?? "#f7f7f8",
     ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 16 } } : {}),
@@ -70,6 +71,8 @@ export function openTasksBoard(desktopApp: DesktopApp, raw: unknown): void {
     return { action: "deny" };
   });
   window.webContents.on("will-navigate", (event) => event.preventDefault());
+  // "Tasks" in the Window menu, not the page's own title (the app's name, as on the main window).
+  window.on("page-title-updated", (event) => event.preventDefault());
   window.on("closed", () => {
     if (desktopApp.boardWindow === window) desktopApp.boardWindow = undefined;
   });

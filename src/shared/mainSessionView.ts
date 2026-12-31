@@ -17,6 +17,7 @@ import {
 import { taskBlockOf } from "./taskCards";
 import { requestsLeftQueue } from "./waitingMessages";
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem, ChatProviderKind } from "./types";
+import { type AppText, appSentence } from "./i18n/appText";
 
 /** The ordinary member's role: the sessions view names no role for it. */
 const GENERIC_MEMBER_ROLE_ID = "generic-participant";
@@ -24,7 +25,7 @@ const GENERIC_MEMBER_ROLE_ID = "generic-participant";
 /** A task's or a member's state as the sessions view names it. */
 export type SessionsWorkStatus = "running" | "waiting" | "done" | "failed" | "stopped" | "idle";
 
-export const SESSIONS_WORK_STATUS_LABELS: Record<SessionsWorkStatus, string> = {
+export const SESSIONS_WORK_STATUS_LABELS: Record<SessionsWorkStatus, AppText> = {
   running: "Running",
   waiting: "Waiting for you",
   done: "Done",
@@ -130,10 +131,10 @@ export function sessionsMembersWaitingOnOwnRequests(messages: readonly ChatMessa
 
 /** What a member waiting on its own requests waits for, in its line (the
  *  User, 2026-11-28): "Waiting for @y", "Waiting for your decision". */
-export function sessionsOwnRequestWaitLabel(wait: Pick<SessionsOwnRequestWait, "handles" | "decision">): string {
+export function sessionsOwnRequestWaitLabel(wait: Pick<SessionsOwnRequestWait, "handles" | "decision">): AppText {
   const members = wait.handles.map((handle) => `@${handle}`).join(", ");
-  if (wait.decision) return members ? `Waiting for ${members} and your decision` : "Waiting for your decision";
-  return members ? `Waiting for ${members}` : "Waiting";
+  if (wait.decision) return members ? appSentence(`Waiting for ${members} and your decision`) : "Waiting for your decision";
+  return members ? appSentence(`Waiting for ${members}`) : "Waiting";
 }
 
 /** A member's state in the members panel: what it does now, else how its
@@ -470,8 +471,9 @@ export function sessionsMemberDetail(parts: {
 
 /** Over what another member asked of the one whose session it is: who asks
  *  (the User, 2026-12-26). None: the main session. */
-export function sessionsRequestTitle(requester?: { title?: string }): string {
-  return `Message from ${!requester ? "the main session" : requester.title ? `“${requester.title}”` : "another session"}`;
+export function sessionsRequestTitle(requester?: { title?: string }, say: (text: AppText) => string = (text) => text): string {
+  if (!requester) return say("Message from the main session");
+  return requester.title ? say(appSentence(`Message from “${requester.title}”`)) : say("Message from another session");
 }
 
 /** The summary heading the delegations inside a reply's "Worked for …". */
@@ -618,14 +620,14 @@ const WHOLE_HOURS_FROM_MINUTES = 600;
 
 /** A duration as T3 Code's agent row says it: "5s", "8m", "1.5h", "12h";
  *  the side panel's rows, desktop and phone. */
-export function sessionsCompactDuration(ms: number): string {
+export function sessionsCompactDuration(ms: number): AppText {
   const seconds = Math.max(0, Math.floor(ms / 1000));
-  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 60) return appSentence(`${seconds}s`);
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  if (minutes >= WHOLE_HOURS_FROM_MINUTES) return `${Math.floor(minutes / 60)}h`;
+  if (minutes < 60) return appSentence(`${minutes}m`);
+  if (minutes >= WHOLE_HOURS_FROM_MINUTES) return appSentence(`${Math.floor(minutes / 60)}h`);
   // Tenths of an hour, rounded down: 90 minutes is "1.5h".
-  return `${Math.floor(minutes / 6) / 10}h`;
+  return appSentence(`${Math.floor(minutes / 6) / 10}h`);
 }
 
 /** How long the turn a finished reply ended worked, with its parts before
@@ -853,13 +855,13 @@ export interface SessionsMemberRow {
   participant: ChatParticipant;
   status: SessionsWorkStatus;
   /** Its state in words where its status's name says too little. */
-  statusLabel?: string;
+  statusLabel?: AppText;
   task?: SessionsMemberTask;
 }
 
 /** A running member that compacts its context, by /compact or inside its
  *  turn, reads "Compacting", as its CLI says it (the User, 2026-12-18). */
-export function sessionsMemberStatusLabel(memberStatus: ChatParticipantRosterStatus | undefined, status: SessionsWorkStatus): string | undefined {
+export function sessionsMemberStatusLabel(memberStatus: ChatParticipantRosterStatus | undefined, status: SessionsWorkStatus): AppText | undefined {
   return memberStatus === "compacting" && status === "running" ? "Compacting" : undefined;
 }
 

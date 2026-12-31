@@ -1,4 +1,5 @@
 import type { FindingSeverity } from "../../../shared/types";
+import { t, useLocale } from "../../lib/i18n";
 import { StatusBadge, type StatusBadgeTone } from "./status-badge";
 
 const SEVERITY_TONE: Record<FindingSeverity, StatusBadgeTone> = {
@@ -14,8 +15,11 @@ export interface SeverityBadgeProps {
   className?: string;
 }
 
-export const SeverityBadge = ({ severity, className }: SeverityBadgeProps): JSX.Element => (
-  <StatusBadge tone={SEVERITY_TONE[severity]} className={className} uppercase>
-    {severity}
-  </StatusBadge>
-);
+export const SeverityBadge = ({ severity, className }: SeverityBadgeProps): JSX.Element => {
+  useLocale();
+  return (
+    <StatusBadge tone={SEVERITY_TONE[severity]} className={className} uppercase>
+      {t(severity)}
+    </StatusBadge>
+  );
+};

@@ -1,3 +1,4 @@
+import { t, tc, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { HostedMachinesView, HostedVm } from "../../../shared/types";
 import { AwsWaiting } from "./aws-dialog";
 import { Row } from "./aws-row";
@@ -17,29 +18,34 @@ export function hostedColor(view: HostedMachinesView, vm: HostedVm): number {
 }
 
 export function hostedSpecs(vm: HostedVm): string {
-  return `${gb(vm.memoryBytes)} GB · ${vm.cpus} cores · ${gb(vm.diskBytes)} GB disk`;
+  return t("{memory} GB · {cpus} cores · {disk} GB disk", {
+    memory: gb(vm.memoryBytes),
+    cpus: vm.cpus,
+    disk: gb(vm.diskBytes)
+  });
 }
 
 /** Where a machine on this Mac stands, in its row and on its page. Impersonal:
  *  no person is named (the User, 2026-12-20). */
 export function HostedVmState(props: { vm: HostedVm }): JSX.Element {
+  useLocale();
   const { vm } = props;
   switch (vm.state) {
-    case "running": return <>Running · connected to the server</>;
-    case "creating": return <AwsWaiting>Creating…</AwsWaiting>;
-    case "setting-up": return <AwsWaiting>Setting up…</AwsWaiting>;
-    case "starting": return <AwsWaiting>Starting…</AwsWaiting>;
-    case "waiting-owner": return <>Waiting to be accepted</>;
-    case "waiting-link": return <>Waiting for its Server link</>;
-    case "stopped": return <>Stopped</>;
-    case "failed": return <>Needs attention</>;
+    case "running": return <>{t("Running · connected to the server")}</>;
+    case "creating": return <AwsWaiting>{t("Creating…")}</AwsWaiting>;
+    case "setting-up": return <AwsWaiting>{t("Setting up…")}</AwsWaiting>;
+    case "starting": return <AwsWaiting>{t("Starting…")}</AwsWaiting>;
+    case "waiting-owner": return <>{t("Waiting to be accepted")}</>;
+    case "waiting-link": return <>{t("Waiting for its Server link")}</>;
+    case "stopped": return <>{t("Stopped")}</>;
+    case "failed": return <>{t("Needs attention")}</>;
     // Its encrypted disk (agreement on disk encryption, §12; mockup v16 E3).
-    case "waiting-start": return <>Waiting for start confirmation</>;
-    case "waiting-server": return <>Waiting for the server</>;
-    case "removed": return <>Removed on the server. The server no longer releases its disk key</>;
-    case "old-copy": return <>This disk is an old copy and cannot be opened</>;
-    case "copy-running": return <>Another copy of this machine is connected to the server</>;
-    case "disk-failed": return <>Could not finish its encrypted disk. Delete it and create it again with a new link</>;
+    case "waiting-start": return <>{t("Waiting for start confirmation")}</>;
+    case "waiting-server": return <>{t("Waiting for the server")}</>;
+    case "removed": return <>{t("Removed on the server. The server no longer releases its disk key")}</>;
+    case "old-copy": return <>{t("This disk is an old copy and cannot be opened")}</>;
+    case "copy-running": return <>{t("Another copy of this machine is connected to the server")}</>;
+    case "disk-failed": return <>{t("Could not finish its encrypted disk. Delete it and create it again with a new link")}</>;
   }
 }
 
@@ -49,13 +55,14 @@ export function HostedMachines(props: {
   error: string | undefined;
   onOpen: (vm: HostedVm) => void;
 }): JSX.Element {
+  useLocale();
   const { view } = props;
-  if (!view) return props.error ? <Row title="Machines on this Mac" error={props.error} /> : <Row title={<AwsWaiting>Reading this Mac…</AwsWaiting>} />;
+  if (!view) return props.error ? <Row title={t("Machines on this Mac")} error={tMessage(props.error)} /> : <Row title={<AwsWaiting>{t("Reading this Mac…")}</AwsWaiting>} />;
   if (view.host.otherAccount) {
-    return <Row testId="machines-hosted-other-account" title="Prepared for another account"
-      desc="Another account of this Mac manages its machines. Create machine prepares this Mac for machines of this account, with an administrator's password." />;
+    return <Row testId="machines-hosted-other-account" title={t("Prepared for another account")}
+      desc={t("Another account of this Mac manages its machines. Create machine prepares this Mac for machines of this account, with an administrator's password.")} />;
   }
-  if (view.error && view.vms.length === 0) return <Row title="Machines on this Mac" error={view.error} />;
+  if (view.error && view.vms.length === 0) return <Row title={t("Machines on this Mac")} error={tMessage(view.error)} />;
   if (view.vms.length === 0) return <HostedEmpty />;
   return <>
     {view.vms.map((vm, index) => (
@@ -66,21 +73,23 @@ export function HostedMachines(props: {
           specs={<><span>{hostedSpecs(vm)}</span><span><HostedVmState vm={vm} /></span></>} />
       </div>
     ))}
-    {view.error ? <Row title="Machines on this Mac" error={view.error} /> : null}
+    {view.error ? <Row title={t("Machines on this Mac")} error={tMessage(view.error)} /> : null}
   </>;
 }
 
 /** Hosted with no virtual machine on this Mac yet. */
 export function HostedEmpty(): JSX.Element {
+  useLocale();
   return (
-    <Row testId="machines-hosted-empty" title="No virtual machines on this Mac yet"
-      desc="Each machine runs here and connects to the server whose link is pasted when it is created. The first one also prepares this Mac." />
+    <Row testId="machines-hosted-empty" title={t("No virtual machines on this Mac yet")}
+      desc={t("Each machine runs here and connects to the server whose link is pasted when it is created. The first one also prepares this Mac.")} />
   );
 }
 
 /** This machine, once it hosts machines (mockup A5): that they run and
  *  start with the Mac, and how its memory and disk are shared. */
 export function HostedBars(props: { view: HostedMachinesView }): JSX.Element | null {
+  useLocale();
   const { view } = props;
   if (view.vms.length === 0) return null;
   const { capacity } = view;
@@ -89,12 +98,12 @@ export function HostedBars(props: { view: HostedMachinesView }): JSX.Element | n
   const diskGiven = view.vms.reduce((sum, vm) => sum + vm.diskBytes, 0);
   return <>
     <div className="gen-card-divider" />
-    <Row testId="this-machine-hosting" title="Virtual machines" desc="Running · start with the Mac" />
+    <Row testId="this-machine-hosting" title={t("Virtual machines")} desc={t("Running · start with the Mac")} />
     <div className="gen-card-divider" />
-    <SharedRow testId="this-machine-memory" title="Memory" view={view} size={(vm) => vm.memoryBytes}
+    <SharedRow testId="this-machine-memory" title={tc("machine", "Memory")} view={view} size={(vm) => vm.memoryBytes}
       given={memoryGiven} free={memoryFree} kept={capacity.keptMemoryBytes} />
     <div className="gen-card-divider" />
-    <SharedRow testId="this-machine-disk" title="Disk" view={view} size={(vm) => vm.diskBytes}
+    <SharedRow testId="this-machine-disk" title={t("Disk")} view={view} size={(vm) => vm.diskBytes}
       given={diskGiven} free={capacity.freeDiskBytes} kept={capacity.keptDiskBytes} />
   </>;
 }
@@ -103,7 +112,12 @@ function SharedRow(props: {
   title: string; view: HostedMachinesView; size: (vm: HostedVm) => number;
   given: number; free: number; kept: number; testId: string;
 }): JSX.Element {
-  const text = `${gb(props.given)} GB given · ${gb(props.free)} GB free · ${gb(props.kept)} GB kept for macOS`;
+  useLocale();
+  const text = t("{given} GB given · {free} GB free · {kept} GB kept for macOS", {
+    given: gb(props.given),
+    free: gb(props.free),
+    kept: gb(props.kept)
+  });
   return (
     <div className="gen-row gen-row-stack" data-testid={props.testId}>
       <div className="gen-row-text">

@@ -3,54 +3,55 @@ import { CalendarDotsIcon, CheckIcon } from "@phosphor-icons/react";
 
 import { Fold, FoldCaret } from "@/components/ui/fold";
 import { Input } from "@/components/ui/input";
+import { t, tc, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import type { ChatAppToolApproval, ChatAppToolApprovalScope, ChatParticipant } from "../../../shared/types";
 import type { ChatScriptChangeRequest } from "../../../shared/scripts";
 import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
 import { avatarForChatParticipant } from "./chat-avatars";
 import { ChatMemberMark } from "./chat-member-mark";
-import { formatChatTime } from "./chat-format";
+import { ChatTime } from "./chat-time";
 import { ChatAppToolReviewFooter } from "./chat-app-tool-approval-review";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
-import { ChatScriptApprovalDetails } from "./chat-script-approval-details";
+import { ChatScriptApprovalDetails, scriptHostText } from "./chat-script-approval-details";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
 import { useScriptApprovalKeys, type ScriptApprovalKeys } from "./use-script-approval-keys";
 
 function scriptApprovalTitle(handle: string, request: ChatScriptChangeRequest): string {
   const who = chatParticipantReference(handle);
   switch (request.op) {
-    case "create": return `${who} wants to add a scheduled task`;
-    case "update": return `${who} wants to change a scheduled task`;
-    case "delete": return `${who} wants to delete a scheduled task`;
-    case "enable": return `${who} wants to switch on a scheduled task`;
-    case "disable": return `${who} wants to switch off a scheduled task`;
+    case "create": return t("{who} wants to add a scheduled task", { who });
+    case "update": return t("{who} wants to change a scheduled task", { who });
+    case "delete": return t("{who} wants to delete a scheduled task", { who });
+    case "enable": return t("{who} wants to switch on a scheduled task", { who });
+    case "disable": return t("{who} wants to switch off a scheduled task", { who });
   }
 }
 
-function scriptApprovedEnding(request: ChatScriptChangeRequest, schedule: string | undefined, withoutCard: boolean): string {
-  const done = request.op === "delete" ? "Deleted" : request.op === "disable" ? "Switched off" : request.op === "enable" ? "Switched on"
-    : !withoutCard ? "Approved" : request.op === "create" ? "Created" : "Updated";
-  return schedule ? `${done} · ${schedule}` : done;
+function scriptApprovedEnding(request: ChatScriptChangeRequest, schedule: AppText | undefined, withoutCard: boolean): string {
+  const done = tc("change", request.op === "delete" ? "Deleted" : request.op === "disable" ? "Switched off" : request.op === "enable" ? "Switched on"
+    : !withoutCard ? "Approved" : request.op === "create" ? "Created" : "Updated");
+  return schedule ? `${done} · ${t(schedule)}` : done;
 }
 
 function scriptApprovalPrimaryLabel(request: ChatScriptChangeRequest): string {
   switch (request.op) {
-    case "create": return "Approve and run";
-    case "update": return "Approve change";
-    case "delete": return "Delete task";
-    case "enable": return "Switch on";
-    case "disable": return "Switch off";
+    case "create": return t("Approve and run");
+    case "update": return t("Approve change");
+    case "delete": return t("Delete task");
+    case "enable": return t("Switch on");
+    case "disable": return t("Switch off");
   }
 }
 
 /** What the card proposes, beside who proposes it. */
 function scriptProposal(op: ChatScriptChangeRequest["op"]): string {
   switch (op) {
-    case "create": return "Proposes a scheduled task";
-    case "update": return "Proposes a change to a scheduled task";
-    case "delete": return "Proposes to delete a scheduled task";
-    case "enable": return "Proposes to switch on a scheduled task";
-    case "disable": return "Proposes to switch off a scheduled task";
+    case "create": return t("Proposes a scheduled task");
+    case "update": return t("Proposes a change to a scheduled task");
+    case "delete": return t("Proposes to delete a scheduled task");
+    case "enable": return t("Proposes to switch on a scheduled task");
+    case "disable": return t("Proposes to switch off a scheduled task");
   }
 }
 
@@ -70,6 +71,7 @@ export function ChatScriptApprovalCard(props: {
   footerAction?: ReactNode;
   onRespond: (approvalId: string, approve: boolean, scope?: ChatAppToolApprovalScope) => Promise<void>;
 }): JSX.Element {
+  useLocale();
   const { approval, request } = props;
   const requester = props.participants.find((participant) => participant.id === approval.requesterParticipantId);
   const requesterLabel = requester ? chatParticipantDisplayName(requester) : chatParticipantReference(approval.requesterHandle);
@@ -101,7 +103,7 @@ export function ChatScriptApprovalCard(props: {
   const chats = request.permissions.chatIds.map((chatId) => request.chatLabels[chatId] ?? chatId);
   const members = request.permissions.participantIds.map((participantId) => {
     const label = request.participantLabels[participantId] ?? participantId;
-    return nameOf(label) || (label.startsWith("@") ? "this chat" : label);
+    return nameOf(label) || (label.startsWith("@") ? t("this chat") : label);
   });
   const title = appText(scriptApprovalTitle(approval.requesterHandle, request));
 
@@ -113,8 +115,8 @@ export function ChatScriptApprovalCard(props: {
         data-app-tool-approval-id={approval.id} tabIndex={-1}>
         <ChatMemberMark className="message-avatar chat-app-tool-approval-avatar" markClassName="is-large" avatar={requesterAvatar} member={requester} />
         <div className="chat-app-tool-approval-body">
-          <strong>{queuedDecision.approve ? "Approval saved" : "Refusal saved"}</strong>
-          <p>Waiting for {queuedDecision.machineName} to confirm the decision.</p>
+          <strong>{t(queuedDecision.approve ? "Approval saved" : "Refusal saved")}</strong>
+          <p>{t("Waiting for {machine} to confirm the decision.", { machine: queuedDecision.machineName })}</p>
         </div>
       </section>
     );
@@ -130,10 +132,10 @@ export function ChatScriptApprovalCard(props: {
     const runs = applied && request.op !== "delete" && request.op !== "disable";
     const schedule = runs && request.scheduleText ? request.scheduleText : undefined;
     const ended = applied ? scriptApprovedEnding(request, schedule, withoutCard)
-      : approval.status === "denied" ? "Declined" : approval.status === "cancelled" ? "Cancelled" : "Expired";
+      : t(approval.status === "denied" ? "Declined" : approval.status === "cancelled" ? "Cancelled" : "Expired");
     return (
-      <ChatUsedApprovalLine approval={approval} kind="Scheduled task" icon={CalendarDotsIcon} preview={request.name} ended={ended}
-        withoutTime={Boolean(schedule)} detail={approval.error} />
+      <ChatUsedApprovalLine approval={approval} kind={t("Scheduled task")} icon={CalendarDotsIcon} preview={request.name} ended={ended}
+        withoutTime={Boolean(schedule)} detail={approval.error ? tMessage(approval.error) : undefined} />
     );
   }
 
@@ -149,23 +151,23 @@ export function ChatScriptApprovalCard(props: {
         <div className="chat-app-tool-approval-meta">
           {requesterName && <strong>{requesterName}</strong>}
           <span className="message-provider">{scriptProposal(request.op)}</span>
-          <span className="message-when">{formatChatTime(approval.createdAt)}</span>
+          <ChatTime className="message-when" at={approval.createdAt} />
         </div>
         <div className="chat-app-tool-approval-panel is-review-change">
           <div className="chat-script-approval-content">
             <div className="chat-script-approval-head">
               <CalendarDotsIcon size={14} aria-hidden />
               <strong className="chat-script-approval-name">{request.name}</strong>
-              <span className="chat-script-approval-schedule">{request.scheduleText} on {request.hostPhrase}</span>
+              <span className="chat-script-approval-schedule">{t("{schedule} on {host}", { schedule: t(request.scheduleText), host: scriptHostText(request.hostPhrase) })}</span>
             </div>
             {approval.cardRefusals?.length ? (
-              <p className="chat-script-approval-error">Your earlier answer was not applied: {appText(approval.cardRefusals[approval.cardRefusals.length - 1].reason)}</p>
+              <p className="chat-script-approval-error">{t("Your earlier answer was not applied:")} {appText(tMessage(approval.cardRefusals[approval.cardRefusals.length - 1].reason))}</p>
             ) : null}
             {keys.names.map((name) => <ChatScriptApprovalKey key={name} name={name} keys={keys} />)}
-            {keys.error && <p className="chat-script-approval-error">{keys.error}</p>}
+            {keys.error && <p className="chat-script-approval-error">{tMessage(keys.error)}</p>}
             <button type="button" className="chat-script-approval-toggle" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}>
               <FoldCaret />
-              Details
+              {t("Details")}
             </button>
             <Fold open={detailsOpen} motion="fade"><ChatScriptApprovalDetails request={request} hostId={hostId} chats={chats} members={members} installs={installs} asksKeys={keys.names.length > 0} /></Fold>
           </div>
@@ -173,7 +175,7 @@ export function ChatScriptApprovalCard(props: {
             primaryLabel={scriptApprovalPrimaryLabel(request)}
             submitting={props.submitting || keys.saving}
             approveDisabled={!keys.complete}
-            cancelLabel="Decline"
+            cancelLabel={t("Decline")}
             extra={props.footerAction}
             onCancel={() => void props.onRespond(approval.id, false)}
             onApprove={() => void approve()}
@@ -189,26 +191,29 @@ interface ChatScriptApprovalKeyProps {
   keys: ScriptApprovalKeys;
 }
 
-const ChatScriptApprovalKey = ({ name, keys }: ChatScriptApprovalKeyProps): JSX.Element => (
-  <div className="chat-script-approval-key">
-    <code>{name}</code>
-    {keys.isSaved(name) ? (
-      <span className="chat-script-approval-key-saved">
-        <CheckIcon size={13} aria-hidden /> Saved
-        <button type="button" className="chat-script-approval-link" onClick={() => keys.replace(name)}>Replace</button>
-      </span>
-    ) : (
-      <Input
-        type="password"
-        autoComplete="off"
-        spellCheck={false}
-        className="chat-script-approval-key-field focus-visible:ring-0"
-        aria-label={`Value for ${name}`}
-        placeholder="Paste value"
-        disabled={keys.saving}
-        value={keys.valueOf(name)}
-        onChange={(event) => keys.onChange(name, event.target.value)}
-      />
-    )}
-  </div>
-);
+const ChatScriptApprovalKey = ({ name, keys }: ChatScriptApprovalKeyProps): JSX.Element => {
+  useLocale();
+  return (
+    <div className="chat-script-approval-key">
+      <code>{name}</code>
+      {keys.isSaved(name) ? (
+        <span className="chat-script-approval-key-saved">
+          <CheckIcon size={13} aria-hidden /> {t("Saved")}
+          <button type="button" className="chat-script-approval-link" onClick={() => keys.replace(name)}>{t("Replace")}</button>
+        </span>
+      ) : (
+        <Input
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          className="chat-script-approval-key-field focus-visible:ring-0"
+          aria-label={t("Value for {name}", { name })}
+          placeholder={t("Paste value")}
+          disabled={keys.saving}
+          value={keys.valueOf(name)}
+          onChange={(event) => keys.onChange(name, event.target.value)}
+        />
+      )}
+    </div>
+  );
+};

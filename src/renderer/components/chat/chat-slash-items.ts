@@ -1,3 +1,4 @@
+import { t, tc, type AppText, tMessage } from "@/renderer/lib/i18n";
 import type {
   ChatParticipant,
   ChatProviderKind,
@@ -93,12 +94,12 @@ export function chatSlashUnavailable(skill: UserSkillSummary, hasTarget: boolean
     return undefined;
   }
   if (skill.ambiguous) {
-    return { short: "Ambiguous", reason: skill.statusMessage ?? "Duplicate skill variants are ambiguous." };
+    return { short: t("Ambiguous"), reason: skill.statusMessage ? tMessage(skill.statusMessage) : t("Duplicate skill variants are ambiguous.") };
   }
   if (!hasTarget) {
-    return { reason: skill.statusMessage ?? "Mention a member before selecting a skill." };
+    return { reason: skill.statusMessage ? tMessage(skill.statusMessage) : t("Mention a member before selecting a skill.") };
   }
-  return { short: "Unavailable", reason: skill.statusMessage ?? "This skill is not selectable for the current target." };
+  return { short: t("Unavailable"), reason: skill.statusMessage ? tMessage(skill.statusMessage) : t("This skill is not selectable for the current target.") };
 }
 
 export function chatSlashTarget(target: UserSkillTargetSummary | undefined, participants: readonly ChatParticipant[]): ChatSlashTarget | undefined {
@@ -119,14 +120,7 @@ export function chatSlashProviderKinds(option: ChatSlashSuggestion): ChatProvide
   return option.kind === "plugin" ? pluginSlashProviderKinds(option.item) : [];
 }
 
-const KIND_WORDS: Record<SlashKind, [string, string]> = {
-  command: ["command", "commands"],
-  prompt: ["prompt", "prompts"],
-  skill: ["skill", "skills"],
-  plugin: ["plugin", "plugins"]
-};
-
-export const SLASH_KIND_TITLES: Record<SlashKind, string> = {
+export const SLASH_KIND_TITLES: Record<SlashKind, AppText> = {
   command: "Commands",
   prompt: "Prompts",
   skill: "Skills",
@@ -134,7 +128,10 @@ export const SLASH_KIND_TITLES: Record<SlashKind, string> = {
 };
 
 export function slashKindCount(kind: SlashKind, count: number): string {
-  return `${count} ${KIND_WORDS[kind][count === 1 ? 0 : 1]}`;
+  if (kind === "command") return count === 1 ? t("1 command") : t("{count} commands", { count });
+  if (kind === "prompt") return count === 1 ? t("1 prompt") : t("{count} prompts", { count });
+  if (kind === "skill") return count === 1 ? t("1 skill") : t("{count} skills", { count });
+  return count === 1 ? t("1 plugin") : t("{count} plugins", { count });
 }
 
 /** "2 commands, 6 prompts and 80 skills": what an empty search looked through. */
@@ -146,5 +143,5 @@ export function slashSearchedSummary(items: readonly ChatSlashItem[]): string {
   if (parts.length < 2) {
     return parts[0] ?? "";
   }
-  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  return t("{head} and {last}", { head: parts.slice(0, -1).join(tc("list_sep", ", ")), last: parts[parts.length - 1]! });
 }

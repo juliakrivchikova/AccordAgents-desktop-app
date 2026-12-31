@@ -6,6 +6,7 @@ import { Dialog, DialogClose, DialogDescription, DialogScreen, DialogTitle } fro
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import type { RepoFileOpenAction } from "../../../shared/types";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { isMacPlatform } from "../../lib/platform";
 import { formatChatMoment } from "../chat/chat-format";
 import { useSessionsViewLabel } from "../chat/chat-sessions-links";
@@ -36,7 +37,7 @@ function pictureByline(
   participants: PictureViewerProps["participants"],
   viewLabel: (label: string) => string
 ): string {
-  const who = picture.role === "user" ? "You" : picture.role === "participant" ? formatReplyAuthor(picture, participants, viewLabel) : "";
+  const who = picture.role === "user" ? t("You") : picture.role === "participant" ? formatReplyAuthor(picture, participants, viewLabel) : "";
   return [who, picture.createdAt && formatChatMoment(picture.createdAt)].filter(Boolean).join(", ");
 }
 
@@ -48,6 +49,7 @@ function pictureByline(
  * window. Escape, X or a click beside the picture closes it.
  */
 export const PictureViewer = (props: PictureViewerProps): JSX.Element | null => {
+  useLocale();
   const { pictures } = props;
   const viewLabel = useSessionsViewLabel();
   const press = useRef<{ x: number; y: number; beside: boolean } | undefined>();
@@ -86,7 +88,7 @@ export const PictureViewer = (props: PictureViewerProps): JSX.Element | null => 
     <IconButton
       icon={step < 0 ? CaretLeftIcon : CaretRightIcon}
       iconClassName="size-[22px]"
-      label={step < 0 ? "Previous picture" : "Next picture"}
+      label={step < 0 ? t("Previous picture") : t("Next picture")}
       className={cn(STEP_BUTTON, step < 0 ? "left-7" : "right-7")}
       // Not `disabled`: at the last picture the button would drop the focus, and the arrow keys with it.
       aria-disabled={!pictures[index + step]}
@@ -115,14 +117,14 @@ export const PictureViewer = (props: PictureViewerProps): JSX.Element | null => 
         <div className={cn("flex h-[var(--app-header-height)] items-center gap-1 bg-linear-to-b from-ui-picture-ground from-70% to-transparent pr-3", isMacPlatform() ? "pl-[104px]" : "pl-4")}>
           <div className="min-w-0 flex-1">
             <DialogTitle className="truncate font-sans text-ui-13 font-medium text-ui-text">{picture.filename}</DialogTitle>
-            <DialogDescription className={cn("truncate text-ui-12 text-ui-text-2", !byline && "sr-only")}>{byline || "Picture"}</DialogDescription>
+            <DialogDescription className={cn("truncate text-ui-12 text-ui-text-2", !byline && "sr-only")}>{byline || t("Picture")}</DialogDescription>
           </div>
-          <IconButton label="Zoom out" tooltip="Zoom out" icon={MinusIcon} onClick={zoom.zoomOut} />
+          <IconButton label={t("Zoom out")} tooltip={t("Zoom out")} icon={MinusIcon} onClick={zoom.zoomOut} />
           <span className="min-w-11 text-center text-ui-12 text-ui-text-2 tabular-nums" data-testid="picture-zoom">{image ? `${zoom.percent}%` : ""}</span>
-          <IconButton label="Zoom in" tooltip="Zoom in" icon={PlusIcon} onClick={zoom.zoomIn} />
-          <FileOpenMenu label={`Open ${picture.filename} in…`} testId="picture-open-in" onSelect={(action) => props.onOpenIn(picture, action)} />
+          <IconButton label={t("Zoom in")} tooltip={t("Zoom in")} icon={PlusIcon} onClick={zoom.zoomIn} />
+          <FileOpenMenu label={t("Open {name} in…", { name: picture.filename })} testId="picture-open-in" onSelect={(action) => props.onOpenIn(picture, action)} />
           <DialogClose asChild>
-            <IconButton label="Close" tooltip="Close" icon={XIcon} data-testid="picture-close" />
+            <IconButton label={t("Close")} tooltip={t("Close")} icon={XIcon} data-testid="picture-close" />
           </DialogClose>
         </div>
         <div
@@ -149,14 +151,14 @@ export const PictureViewer = (props: PictureViewerProps): JSX.Element | null => 
           )}
           {!image && (
             <div className="pointer-events-none grid h-full place-items-center text-ui-text-2">
-              {loaded === "failed" ? "This image could not be shown." : <Delayed key={picture.id}><Spinner size={20} label="Loading picture" /></Delayed>}
+              {loaded === "failed" ? t("This image could not be shown.") : <Delayed key={picture.id}><Spinner size={20} label={t("Loading picture")} /></Delayed>}
             </div>
           )}
         </div>
         {flips && stepButton(-1)}
         {flips && stepButton(1)}
         <div className="pointer-events-none absolute inset-x-0 bottom-5 text-center text-ui-text-2 tabular-nums" role="status" data-testid="picture-count">
-          {flips && props.listed ? `${index + 1} of ${pictures.length}` : ""}
+          {flips && props.listed ? t("{current} of {total}", { current: index + 1, total: pictures.length }) : ""}
         </div>
       </DialogScreen>
     </Dialog>

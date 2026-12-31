@@ -5,6 +5,7 @@ import { Fragment, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 import type { MachineListResult } from "../../../shared/machineLink";
 import type { AgentHealth, ChatProviderKind, ProviderSettings, SubagentDefaultUpdate, SubagentProviderEntry } from "../../../shared/types";
@@ -24,6 +25,7 @@ import { ChatProviderMark } from "../chat/chat-member-mark";
 import { chipModelLabel, memberDefaultModelName, useMemberModelCatalog } from "../chat/chat-member-model-name";
 import { defaultModelOf, effortOptions, explicitModels } from "../chat/chat-model-access-picker";
 import { machineOf, useCliStartDefaults, useMachineList } from "../chat/use-cli-start-defaults";
+import { effortText } from "../chat/use-model-effort-choices";
 
 /** New chats' select, filling its column so every CLI's pickers line up. */
 const SELECT_CLASS_NAME = "assistant-provider-select min-h-7 w-full border-ui-border bg-ui-bg text-ui-13";
@@ -42,6 +44,7 @@ export function SubagentDefaultsRows(props: {
   homeMachineId?: string;
   setSubagentDefault: (update: SubagentDefaultUpdate) => Promise<void>;
 }): JSX.Element {
+  useLocale();
   const machines = useMachineList();
   const [confirming, setConfirming] = useState<{ kind: ChatProviderKind; option: ChatAccessOption }>();
   // The question in the words of the CLI whose mode it is (Codex or Claude
@@ -71,8 +74,8 @@ export function SubagentDefaultsRows(props: {
       <Dialog open={Boolean(confirming)} onOpenChange={(open) => { if (!open) setConfirming(undefined); }}>
         <DialogContent className="settings-delete-dialog" showCloseButton={false} data-testid="new-chat-full-access-confirm">
           <DialogHeader>
-            <DialogTitle>{words.title}</DialogTitle>
-            <DialogDescription>{words.body}</DialogDescription>
+            <DialogTitle>{t(words.title)}</DialogTitle>
+            <DialogDescription>{t(words.body)}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button
@@ -83,7 +86,7 @@ export function SubagentDefaultsRows(props: {
               onClick={() => setConfirming(undefined)}
               data-testid="new-chat-full-access-cancel"
             >
-              {words.cancel.label}
+              {t(words.cancel.label)}
             </Button>
             <Button
               type="button"
@@ -96,7 +99,7 @@ export function SubagentDefaultsRows(props: {
                 if (pending) void props.setSubagentDefault({ kind: pending.kind, access: pending.option.id });
               }}
             >
-              {words.confirm.label}
+              {t(words.confirm.label)}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -114,6 +117,7 @@ function SubagentDefaultRow(props: {
   setSubagentDefault: (update: SubagentDefaultUpdate) => Promise<void>;
   onConfirmFullAccess: (option: ChatAccessOption) => void;
 }): JSX.Element {
+  useLocale();
   const { kind, entry } = props;
   const label = cliProviderMetadata(kind).label;
   const { catalog } = useMemberModelCatalog({ kind }, props.ready);
@@ -132,8 +136,8 @@ function SubagentDefaultRow(props: {
   const effort = entry?.reasoningEffort;
   const configEffort = !model ? efforts.find((item) => item.id === start?.reasoningEffort) : undefined;
   const effortSelectOptions = [
-    { value: CLI_OWN, label: configEffort ? `Default (${configEffort.label})` : "Default" },
-    ...efforts.map((item) => ({ value: item.id, label: item.label })),
+    { value: CLI_OWN, label: configEffort ? t("Default ({effort})", { effort: effortText(configEffort.label) }) : t("Default") },
+    ...efforts.map((item) => ({ value: item.id, label: effortText(item.label) })),
     // A saved effort the model no longer lists is still shown, not hidden behind Default.
     ...(effort && !efforts.some((item) => item.id === effort) ? [{ value: effort, label: effort }] : [])
   ];
@@ -141,12 +145,12 @@ function SubagentDefaultRow(props: {
   const nativeAccess = startChatAccessOption(kind, start?.access);
   const access = savedAccess ?? nativeAccess;
   const modesReason = machineModesUnavailableReason({ kind, homeMachineId: props.homeMachineId }, machineOf(props.machines, props.homeMachineId));
-  const defaultAccessLabel = nativeAccess.label.toLowerCase() === "default" ? "CLI default" : `Default (${nativeAccess.label})`;
+  const defaultAccessLabel = nativeAccess.label.toLowerCase() === "default" ? t("CLI default") : t("Default ({mode})", { mode: t(nativeAccess.label) });
   const accessSelectOptions = [
     { value: CLI_OWN, label: defaultAccessLabel },
     ...chatAccessMenuOptions(kind, access).map((option) => ({
       value: option.id,
-      label: option.label,
+      label: t(option.label),
       disabled: option.agentMode === "full-access" && option.id !== savedAccess?.id && Boolean(modesReason)
     }))
   ];
@@ -155,14 +159,14 @@ function SubagentDefaultRow(props: {
       <ChatProviderMark member={{ kind }} className="is-mini" />
       <div className="gen-row-text">
         <div className="gen-row-title">{label}</div>
-        {modesReason && <div className="gen-row-desc">{modesReason}</div>}
+        {modesReason && <div className="gen-row-desc">{t(modesReason)}</div>}
       </div>
       <div className="gen-subagent-controls">
         <AppSelect
           value={model ?? CLI_OWN}
           options={modelOptions}
-          placeholder="Choose model"
-          ariaLabel={`${label} model`}
+          placeholder={t("Choose model")}
+          ariaLabel={t("{provider} model", { provider: label })}
           testId="subagent-default-model"
           size="sm"
           className={SELECT_CLASS_NAME}
@@ -181,8 +185,8 @@ function SubagentDefaultRow(props: {
           <AppSelect
             value={effort ?? CLI_OWN}
             options={effortSelectOptions}
-            placeholder="Choose effort"
-            ariaLabel={`${label} effort`}
+            placeholder={t("Choose effort")}
+            ariaLabel={t("{provider} effort", { provider: label })}
             testId="subagent-default-effort"
             size="sm"
             className={SELECT_CLASS_NAME}
@@ -195,8 +199,8 @@ function SubagentDefaultRow(props: {
         <AppSelect
           value={savedAccess?.id ?? CLI_OWN}
           options={accessSelectOptions}
-          placeholder="Choose mode"
-          ariaLabel={`${label} ${chatAccessModeSet(kind).title.toLowerCase()}`}
+          placeholder={t("Choose mode")}
+          ariaLabel={t("{provider} {modeTitle}", { provider: label, modeTitle: t(chatAccessModeSet(kind).title).toLowerCase() })}
           testId="subagent-default-mode"
           size="sm"
           className={MODE_SELECT_CLASS_NAME}

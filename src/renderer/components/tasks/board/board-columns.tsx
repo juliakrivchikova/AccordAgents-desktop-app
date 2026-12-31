@@ -6,10 +6,11 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DeferredPopups } from "@/components/ui/deferred-popups";
 import { useDelayedFlag } from "@/components/ui/delayed";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { TaskColumn, TaskSummary } from "../../../../shared/tasks";
 import { BoardCard } from "./board-card";
 import { BoardColumnStrip } from "./board-column-strip";
-import { ColumnIcon } from "./board-icons";
+import { boardName, ColumnIcon } from "./board-icons";
 import type { BoardLane, BoardMove } from "./board-lanes";
 import type { BoardView } from "./board-view";
 import { useCardGlide, useOpenTaskInSight } from "./card-motion";
@@ -37,6 +38,7 @@ export interface BoardColumnsProps {
  *  chosen (the User, 2026-12-24: by priority), a closed column's newest few;
  *  a card is opened with a click and moved by dragging it to a column. */
 export const BoardColumns = (props: BoardColumnsProps): JSX.Element => {
+  useLocale();
   const { view, openTaskId, moveTo } = props;
   const lanes = view.showEmpty ? props.lanes : props.lanes.filter((lane) => lane.count > 0);
   const scroller = useRef<HTMLDivElement>(null);
@@ -65,9 +67,9 @@ export const BoardColumns = (props: BoardColumnsProps): JSX.Element => {
     <div className="tasks-board-work" data-compact={view.compact || undefined} data-dragging={drag ? "" : undefined} data-board-steps {...areaProps}>
       <div ref={scroller} className="tasks-board-columns" aria-busy={dimmed || undefined} data-testid="tasks-board-columns">
         {lanes.map(({ column, cards: shown, count }) => (
-          <section key={column.id} className="tasks-board-column" aria-label={column.name} data-testid="tasks-board-column" data-column-id={column.id} data-drop={dropOn(column.id)}>
-            <h2 className="tasks-board-column-head"><ColumnIcon kind={column.kind} /><span>{column.name}</span><span className="tasks-board-count">{count}</span></h2>
-            {count === 0 && <p className="tasks-board-column-empty">No tasks</p>}
+          <section key={column.id} className="tasks-board-column" aria-label={boardName(column.name)} data-testid="tasks-board-column" data-column-id={column.id} data-drop={dropOn(column.id)}>
+            <h2 className="tasks-board-column-head"><ColumnIcon kind={column.kind} /><span>{boardName(column.name)}</span><span className="tasks-board-count">{count}</span></h2>
+            {count === 0 && <p className="tasks-board-column-empty">{t("No tasks")}</p>}
             {shown.map((card) => (
               <DeferredPopups key={card.task.id}>
                 <BoardCard card={card} show={view.show} aria-pressed={card.task.id === openTaskId} data-held={card.task.id === drag?.taskId || undefined}
@@ -76,7 +78,7 @@ export const BoardColumns = (props: BoardColumnsProps): JSX.Element => {
             ))}
             {count > shown.length && (
               <Button variant="ghost" size="sm" className="text-ui-text-2" onClick={props.onShowMore} data-testid="tasks-board-show-more">
-                <ArrowDownIcon aria-hidden="true" />Show more ({count - shown.length})
+                <ArrowDownIcon aria-hidden="true" />{t("Show more ({count})", { count: count - shown.length })}
               </Button>
             )}
           </section>
@@ -84,13 +86,13 @@ export const BoardColumns = (props: BoardColumnsProps): JSX.Element => {
       </div>
       {nothing && (
         <div className="tasks-board-nothing">
-          <p>{nothing}</p>
-          {props.onClearFilters && <Button size="sm" variant="outline" onClick={props.onClearFilters}>Clear filters</Button>}
+          <p>{t(nothing)}</p>
+          {props.onClearFilters && <Button size="sm" variant="outline" onClick={props.onClearFilters}>{t("Clear filters")}</Button>}
         </div>
       )}
       <BoardColumnStrip lanes={lanes} targets={drag ? props.lanes : lanes} scroller={scroller} dropOn={dropOn} />
       <p className="tasks-board-drop-hint" role="status" data-drop={move ? (move.refusal ? "refused" : "ready") : undefined}>
-        {move && (move.refusal ?? `Move to ${move.target?.name}`)}
+        {move && (move.refusal ?? (move.target && t("Move to {column}", { column: boardName(move.target.name) })))}
       </p>
       {heldCard && createPortal(
         <div ref={held} className="tasks-board-held" data-compact={view.compact || undefined} style={{ width: drag.width }} {...{ inert: "" }}>

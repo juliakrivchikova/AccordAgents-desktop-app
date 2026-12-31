@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AwsDiskChangeResult, AwsDiskChosenWork, AwsDiskCleanCategory, AwsDiskLockReason, AwsDiskReport, AwsDiskWorkReason } from "../../../shared/types";
 import { cleanError } from "./aws-shared";
 import { useMachineFiles } from "./machine-files-api";
+import { t, type AppText } from "../../lib/i18n";
 
 /** Below this, the disk section says so in red: updates and agents fail
  *  under about 2 GB, and a busy day of logs fills a gigabyte or two. */
@@ -19,7 +20,7 @@ export function formatBytes(bytes: number): string {
 export const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
 
 /** Why the machine kept a file, in the words the file browser uses. */
-export const LOCK_TEXT: Record<AwsDiskLockReason, string | undefined> = {
+export const LOCK_TEXT: Record<AwsDiskLockReason, AppText | undefined> = {
   "system": undefined,
   "sign-ins": "holds the agents' sign-ins",
   "agent-tools": "in use by the agents",
@@ -37,7 +38,7 @@ export const LOCK_TEXT: Record<AwsDiskLockReason, string | undefined> = {
 };
 
 /** The work a folder holds that goes with it, as its mark says it. */
-export const WORK_TEXT: Record<AwsDiskWorkReason, string> = {
+export const WORK_TEXT: Record<AwsDiskWorkReason, AppText> = {
   "worktree": "member's worktree",
   "changes": "uncommitted changes",
   "unpushed": "unpushed commits"
@@ -49,13 +50,13 @@ export function keptText(failed: AwsDiskChangeResult["failed"]): string | undefi
   const parts: string[] = [];
   const locked = failed.flatMap((failure) => failure.reason === "error" ? [] : [failure.reason]);
   if (locked.length) {
-    const reasons = [...new Set(locked.map((reason) => LOCK_TEXT[reason] ?? "protected"))];
-    parts.push(`${plural(locked.length, "item")} stayed: ${reasons.join("; ")}.`);
+    const reasons = [...new Set(locked.map((reason) => t(LOCK_TEXT[reason] ?? "protected")))].join("; ");
+    parts.push(t(locked.length === 1 ? "{count} item stayed: {reasons}." : "{count} items stayed: {reasons}.", { count: locked.length, reasons }));
   }
   const errors = failed.filter((failure) => failure.reason === "error");
   if (errors.length) {
-    const messages = [...new Set(errors.map((failure) => failure.message ?? "could not be removed"))];
-    parts.push(`${plural(errors.length, "item")} could not be removed: ${messages.join("; ")}.`);
+    const messages = [...new Set(errors.map((failure) => failure.message ?? t("could not be removed")))].join("; ");
+    parts.push(t(errors.length === 1 ? "{count} item could not be removed: {messages}." : "{count} items could not be removed: {messages}.", { count: errors.length, messages }));
   }
   return parts.join(" ");
 }

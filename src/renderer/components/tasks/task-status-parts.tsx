@@ -1,4 +1,9 @@
+import { tc, type AppText } from "@/renderer/lib/i18n";
 import type { TaskStatusView } from "../../../shared/taskView";
+
+/** The app's words about a task's state, for taskView.ts, which puts them
+ *  beside the User's (a column she named) and the agent's (its step). */
+export const sayTask = (text: AppText): string => tc("task", text);
 
 /** Side-panel task detail without middle-dot separators (keeping board/mobile `taskView.ts` intact). */
 export function sidePanelTaskDetail(detail: string): string {

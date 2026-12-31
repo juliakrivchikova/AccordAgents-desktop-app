@@ -10,6 +10,7 @@ import { IconButton } from "../primitives";
 import { CONTEXT_MENU_PARTS, DROPDOWN_MENU_PARTS, type MenuParts } from "../files/file-open-menu";
 import { ProjectMenuItems } from "../project-files/project-menus";
 import { ROW } from "./sidebar-row-classes";
+import { t } from "../../lib/i18n";
 
 export type SidebarProjectAction =
   | { kind: "panel" }
@@ -75,7 +76,7 @@ export const SidebarProjectRow = (props: {
       {withMenu && (
         <DropdownMenu open={dropdownOpen} onOpenChange={(open) => { setDropdownOpen(open); checkFolder(open); }}>
           <DropdownMenuTrigger asChild>
-            <IconButton size="xs" icon={DotsThreeIcon} label={`${props.label} folder`} data-testid="project-menu" className={HOVER_ONLY} />
+            <IconButton size="xs" icon={DotsThreeIcon} label={t("{name} folder", { name: props.label })} data-testid="project-menu" className={HOVER_ONLY} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">{items(DROPDOWN_MENU_PARTS)}</DropdownMenuContent>
         </DropdownMenu>
@@ -83,7 +84,7 @@ export const SidebarProjectRow = (props: {
       <IconButton
         size="xs"
         icon={PlusIcon}
-        label={`New chat in ${props.label}`}
+        label={t("New chat in {name}", { name: props.label })}
         onClick={props.onNewChat}
         disabled={props.busy}
         data-testid="project-new-session"

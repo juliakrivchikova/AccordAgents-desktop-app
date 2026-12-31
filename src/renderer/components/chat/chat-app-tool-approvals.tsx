@@ -8,6 +8,7 @@ import type {
   ChatRoleConfig
 } from "../../../shared/types";
 import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { ChatAppToolApprovalCard } from "./chat-app-tool-approval-card";
 
 export function ChatAppToolApprovalList(props: {
@@ -22,8 +23,9 @@ export function ChatAppToolApprovalList(props: {
   footerAction?: ReactNode;
   onRespond: RespondToChatAppToolApproval;
 }): JSX.Element {
+  useLocale();
   return (
-    <div className="chat-app-tool-approval-list" aria-label="Pending app tool approvals">
+    <div className="chat-app-tool-approval-list" aria-label={t("Pending app tool approvals")}>
       {props.approvals.map((approval) => (
         <ChatAppToolApprovalCard
           approval={approval}

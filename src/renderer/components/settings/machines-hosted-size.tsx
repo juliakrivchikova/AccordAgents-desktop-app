@@ -1,3 +1,4 @@
+import { t, tc, useLocale } from "@/renderer/lib/i18n";
 import type { HostedSizeLimits } from "../../../shared/types";
 import { AppSelect, FormRow } from "../primitives";
 
@@ -31,6 +32,7 @@ export function sizeChoice(limits: HostedSizeLimits): HostedSize {
 
 /** Memory, processors and disk side by side (A3, A7). */
 export function HostedSizeFields(props: { limits: HostedSizeLimits; size: HostedSize; current?: HostedSize; onChange: (size: HostedSize) => void }): JSX.Element {
+  useLocale();
   const { limits, size } = props;
   const cpus = Array.from({ length: Math.max(0, limits.maxCpus - limits.minCpus + 1) }, (_, index) => limits.minCpus + index);
   const field = (label: string, key: keyof HostedSize, values: number[], unit: (value: number) => string): JSX.Element => (
@@ -42,9 +44,9 @@ export function HostedSizeFields(props: { limits: HostedSizeLimits; size: Hosted
   );
   return (
     <div className="grid grid-cols-3 gap-3">
-      {field("Memory", "memoryGiB", sizeOptions(MEMORY_STEPS, limits.minMemoryGiB, limits.maxMemoryGiB, props.current?.memoryGiB), (value) => `${value} GB`)}
-      {field("Processors", "cpus", cpus, (value) => `${value} core${value === 1 ? "" : "s"}`)}
-      {field("Disk", "diskGiB", sizeOptions(DISK_STEPS, limits.minDiskGiB, limits.maxDiskGiB, props.current?.diskGiB), (value) => `${value} GB`)}
+      {field(tc("machine", "Memory"), "memoryGiB", sizeOptions(MEMORY_STEPS, limits.minMemoryGiB, limits.maxMemoryGiB, props.current?.memoryGiB), (value) => `${value} GB`)}
+      {field(t("Processors"), "cpus", cpus, (value) => value === 1 ? t("1 core") : t("{count} cores", { count: value }))}
+      {field(t("Disk"), "diskGiB", sizeOptions(DISK_STEPS, limits.minDiskGiB, limits.maxDiskGiB, props.current?.diskGiB), (value) => `${value} GB`)}
     </div>
   );
 }

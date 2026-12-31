@@ -2,6 +2,7 @@ import { useCallback, useRef, type CSSProperties, type ReactNode } from "react";
 
 import { Delayed } from "@/components/ui/delayed";
 import { LoadingBar } from "@/components/ui/loading-bar";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { DEFAULT_FONT_SIZE } from "../../../../shared/appearance";
 import { isMacPlatform } from "../../../lib/platform";
 import { useSidePanelMotion } from "../../../lib/use-panel-motion";
@@ -33,6 +34,7 @@ interface BoardStageProps {
  *  resized as the chat's, its width remembered (the User, 2026-12-24). It
  *  holds the width itself, so dragging the edge draws no card again. */
 const BoardStage = ({ scope, panel, children }: BoardStageProps): JSX.Element => {
+  useLocale();
   const main = useRef<HTMLElement>(null);
   const view = useCallback(() => main.current, []);
   const shown = panel !== null;
@@ -42,7 +44,7 @@ const BoardStage = ({ scope, panel, children }: BoardStageProps): JSX.Element =>
     <main ref={main} className={`tasks-board-main${size.isResizing ? " resizing-thread" : ""}`} data-side-panel-motion={sliding.motion}
       style={{ "--tasks-board-drawer-width": `${size.width}px` } as CSSProperties}>
       {children}
-      {shown && <SidePanelResizer onStartResize={size.startResize} controls={{ label: "Resize task panel", resize: size }} />}
+      {shown && <SidePanelResizer onStartResize={size.startResize} controls={{ label: t("Resize task panel"), resize: size }} />}
       {sliding.content}
     </main>
   );
@@ -52,6 +54,7 @@ const BoardStage = ({ scope, panel, children }: BoardStageProps): JSX.Element =>
  *  projects chosen, a task opened beside them, the board's settings and New
  *  task. */
 export const TasksBoardApp = (): JSX.Element => {
+  useLocale();
   const root = useRef<HTMLDivElement>(null);
   const fullScreen = useWindowFullScreen();
   const { view, changeView } = useBoardView();
@@ -72,15 +75,15 @@ export const TasksBoardApp = (): JSX.Element => {
   return (
     <div ref={root} className="app-shell-root tasks-board-root" data-platform={isMacPlatform() && !fullScreen ? "mac" : undefined} data-testid="tasks-board">
       <BoardToolbar board={board} root={root} onCloseTask={escapeTask} view={view} changeView={changeView} />
-      {board.error && <p className="tasks-board-notice" role="alert">{board.error}</p>}
+      {board.error && <p className="tasks-board-notice" role="alert">{tMessage(board.error)}</p>}
       <BoardStage scope={joined ? board.scope : undefined}
         panel={joined && openTaskId ? <BoardPanel taskId={openTaskId} board={board} onClose={closeTask} /> : null}>
-        {(board.loading || board.reading) && <LoadingBar label="Loading tasks" />}
+        {(board.loading || board.reading) && <LoadingBar label={t("Loading tasks")} />}
         {joined ? (
           <BoardColumns lanes={board.lanes} view={view} openTaskId={openTaskId} onOpenTask={board.openTask} onShowMore={board.showMore}
             moveTo={(task, columnId) => boardMove(joined, task, columnId)} onMove={(task, columnId, target) => void board.move(task, columnId, target)}
             reading={board.reading} onClearFilters={board.clearAll} />
-        ) : board.noProjects && <Delayed><p className="tasks-board-empty">No projects yet. Tasks appear here once a chat gives one.</p></Delayed>}
+        ) : board.noProjects && <Delayed><p className="tasks-board-empty">{t("No projects yet. Tasks appear here once a chat gives one.")}</p></Delayed>}
       </BoardStage>
     </div>
   );

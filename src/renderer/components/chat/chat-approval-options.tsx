@@ -2,6 +2,7 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { ArrowDownIcon, ArrowUpIcon, ArrowElbowDownLeftIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ChatAppToolApprovalScope } from "../../../shared/types";
 
 export interface ChatApprovalOption {
@@ -17,6 +18,8 @@ export interface ChatApprovalOption {
 export function ChatApprovalOptions(props: {
   options: ChatApprovalOption[];
   selectedIndex: number;
+  /** The one the card starts with. */
+  defaultIndex: number;
   submitting: boolean;
   appText: (text: string) => string;
   /** Skip or Cancel next to Submit: its label, and what it answers. */
@@ -27,6 +30,7 @@ export function ChatApprovalOptions(props: {
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   onSubmit: () => void;
 }): JSX.Element {
+  useLocale();
   const { options, selectedIndex, appText } = props;
   return (
     <>
@@ -34,7 +38,8 @@ export function ChatApprovalOptions(props: {
         className="chat-approval-options"
         role="listbox"
         tabIndex={0}
-        aria-label="Approval options"
+        aria-label={t("Approval options")}
+        data-in-use={selectedIndex !== props.defaultIndex || undefined}
         onKeyDown={props.onKeyDown}
       >
         {options.map((option, index) => (
@@ -73,7 +78,7 @@ export function ChatApprovalOptions(props: {
           </button>
         )}
         <Button variant="default" size="sm" className="chat-approval-submit" disabled={props.submitting} onClick={props.onSubmit}>
-          <span>Submit</span>
+          <span>{t("Submit")}</span>
           <ArrowElbowDownLeftIcon size={14} aria-hidden />
         </Button>
         {props.footerAction}

@@ -2,6 +2,7 @@ import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { XIcon } from "@phosphor-icons/react";
 
 import { Delayed } from "@/components/ui/delayed";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { DockedAccord } from "../../../shared/accordProgress";
 import type { ArtifactSummary, ChatFileInput, ChatImageInput, ChatSkillMention, Conversation, RepoFileMention } from "../../../shared/types";
 import { IconButton, SidePanelResizer } from "../primitives";
@@ -53,7 +54,7 @@ export function ChatViewRightPanels(props: {
      *  and the members whose Stop is on its way (useWaitingTaskStops). */
     onStopWaitingTask?: (participantId: string) => void;
     stoppingWaits?: ReadonlySet<string>;
-    latestAccord?: DockedAccord;
+    listedAccords: DockedAccord[];
     onOpenAccord: (launchId: string) => void;
     accordNeedsAgent?: boolean;
     renderMemberSettings?: (participantId: string) => ReactNode;
@@ -71,6 +72,7 @@ export function ChatViewRightPanels(props: {
     onCloseSidePanel?: () => void;
   };
 }): JSX.Element {
+  useLocale();
   const { context, thread, sessions } = props;
   return (
     <>
@@ -112,15 +114,15 @@ export function ChatViewRightPanels(props: {
         />
       )}
       {!thread && props.loadingThread && (
-        <section className="chat-thread-panel" aria-label="Thread" data-testid="chat-thread-loading-panel">
+        <section className="chat-thread-panel" aria-label={t("Thread")} data-testid="chat-thread-loading-panel">
           <header className="thread-panel-head chat-thread-head" data-titlebar>
-            <h2>Thread</h2>
+            <h2>{t("Thread")}</h2>
             <div className="thread-panel-actions">
-              <IconButton icon={XIcon} label="Close thread" tooltip="Close" onClick={props.loadingThread.onClose} />
+              <IconButton icon={XIcon} label={t("Close thread")} tooltip={t("Close")} onClick={props.loadingThread.onClose} />
             </div>
           </header>
           <div className="chat-thread-body">
-            <p className="chat-members-empty"><Delayed>Loading thread…</Delayed></p>
+            <p className="chat-members-empty"><Delayed>{t("Loading thread…")}</Delayed></p>
           </div>
         </section>
       )}
@@ -141,7 +143,7 @@ export function ChatViewRightPanels(props: {
           onStopRuns={sessions.onStopRuns}
           onStopWaitingTask={sessions.onStopWaitingTask}
           stoppingWaits={sessions.stoppingWaits}
-          latestAccord={sessions.latestAccord}
+          listedAccords={sessions.listedAccords}
           onOpenAccord={sessions.onOpenAccord}
           accordNeedsAgent={sessions.accordNeedsAgent}
           renderMemberSettings={sessions.renderMemberSettings}

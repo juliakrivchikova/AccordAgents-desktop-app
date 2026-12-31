@@ -25,6 +25,7 @@ const messageOf = (row: Row, asks: boolean): ChatMessage => {
     hiddenFromTimeline: row.hidden,
     terminalReason: row.stopped ? "user-stopped" : undefined,
     turnContinues: row.turnContinues,
+    selfCompaction: row.goesOnCompacted ? { state: "waiting" } : undefined,
     requestAnswer: row.requestAnswer,
     deliveryTargets: row.addressees,
     participantRequest: row.participantRequest && requestOf(row.participantRequest),

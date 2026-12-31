@@ -17,6 +17,8 @@ export function registerBrowserIpc(desktopApp: DesktopApp): void {
   handle("browser:state", (browser, conversationId) => browser.state(readConversationId(conversationId)));
   handle("browser:command", (browser, conversationId, command) => browser.command(readConversationId(conversationId), readBrowserCommand(command)));
   handle("browser:slot", (browser, slot) => browser.setSlot(readSlot(slot)));
+  handle("browser:shows", (browser) => browser.panelsToShow());
+  handle("browser:shown", (browser, conversationId) => browser.panelShown(readConversationId(conversationId)));
   handle("browser:machines", (browser) => browser.machinesWithBrowser());
   handle("browser:on-page", (browser, tabId, ask, paths) => browser.onMachinePage(String(tabId), readMachinePageAsk(ask), readPaths(paths)));
   handle("browser:still", (browser, conversationId) => browser.still(readConversationId(conversationId)));

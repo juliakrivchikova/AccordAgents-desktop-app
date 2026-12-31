@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { MachineSharing, MachineSharingState } from "../../shared/machineSharing";
+import type { AppLanguage } from "../../shared/language";
 import { userDataPath } from "../platform";
 import type { MachineRecord, MachineServerAddress, MachineSettingsSnapshot } from "../../shared/machineLink";
 import type { EnvironmentNameState, EnvironmentSaveResult } from "../../shared/environmentSave";
@@ -157,6 +158,14 @@ export class SettingsService {
 
   setBetaUpdates(enabled: boolean): Promise<AppSettings> {
     return this.modules.appPreferences.setBetaUpdates(enabled);
+  }
+
+  getLanguage(): Promise<AppLanguage> {
+    return this.modules.appPreferences.getLanguage();
+  }
+
+  setLanguage(language: AppLanguage): Promise<AppSettings> {
+    return this.modules.appPreferences.setLanguage(language);
   }
 
   setAgentsAfterRestart(choice: AgentsAfterRestart): Promise<AppSettings> {

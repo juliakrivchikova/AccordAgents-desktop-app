@@ -64,6 +64,7 @@ import type { PluginService } from "../services/plugins";
 import type { DesktopPluginMirror } from "../services/pluginMirror/desktopPluginMirror";
 import type { UserSkillsService } from "../services/userSkills";
 import type { ArtifactToolDispatcher } from "../appToolWiring";
+import type { SecondLaunch } from "../secondLaunch";
 import type { CrashReportingStartResult } from "../services/crashReporting";
 import type { QuitConfirmation, QuitQuestion } from "../terminal/quitConfirmation";
 
@@ -84,7 +85,11 @@ export interface DesktopApp {
   pendingTaskChat?: import("../../shared/tasks").TaskChatTarget;
   quitCleanupStarted: boolean;
   quitCleanupFinished: boolean;
+  /** A quit that closed every window has not ended the app seconds later. */
+  quitStuck: boolean;
   quittingForUpdate: boolean;
+  /** The restart for an update has not ended the app half a minute later. */
+  updateRestartStalled: boolean;
   updateRestartRequested: boolean;
   serverUpdateLoaderOpen: boolean;
   backgroundTray: Tray | undefined;
@@ -203,6 +208,9 @@ export interface DesktopApp {
   quitCancelTimer: NodeJS.Timeout | undefined;
   quitCleanupRun: Promise<void> | undefined;
   mainWindowLetGoByQuit: BrowserWindow | undefined;
+  /** The app was opened again while it quits (macOS): it opens once the quit
+   *  has ended, or shows its window when the quit does not happen. */
+  launchDuringQuit: SecondLaunch | undefined;
   /** When the composer drafts' last write before a close, quit or update
    *  stops being waited for (flushRendererFileEdits). */
   composerDraftsDeadline: number | undefined;

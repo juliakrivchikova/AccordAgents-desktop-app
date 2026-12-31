@@ -2,6 +2,7 @@ import * as React from "react";
 import { PlusIcon, TerminalWindowIcon, XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { usePanelMotion } from "../../lib/use-panel-motion";
 import { IconButton } from "../primitives";
 import { useTerminalPanelResize } from "./terminal-panel-resize";
@@ -20,6 +21,7 @@ const TerminalView = React.lazy(() => import("./terminal-view").then((module) =>
  * project's folder, with a way back when the terminal host stopped.
  */
 export const TerminalPanel = ({ state }: TerminalPanelProps): JSX.Element | null => {
+  useLocale();
   const panelRef = React.useRef<HTMLElement>(null);
   // While dragging, only the panel follows the pointer; the height is saved
   // once, when the drag ends.
@@ -42,7 +44,7 @@ export const TerminalPanel = ({ state }: TerminalPanelProps): JSX.Element | null
       className="terminal-panel"
       data-resizing={resizing ? "true" : undefined}
       data-testid="terminal-panel"
-      aria-label="Terminal"
+      aria-label={t("Terminal")}
       hidden={!state.open && !closing}
       data-motion={motion}
       // Leaving, it takes no keys: what is typed next is not the shell's.
@@ -67,12 +69,12 @@ export const TerminalPanel = ({ state }: TerminalPanelProps): JSX.Element | null
       <div
         className="terminal-panel-resizer"
         role="separator"
-        aria-label="Resize terminal"
+        aria-label={t("Resize terminal")}
         aria-orientation="horizontal"
         onPointerDown={startResize}
       />
       <div className="terminal-panel-header">
-        <div className="terminal-panel-tabs" role="tablist" aria-label="Terminals">
+        <div className="terminal-panel-tabs" role="tablist" aria-label={t("Terminals")}>
           {state.terminals.map((terminal) => {
             const selected = terminal.terminalId === state.activeTerminalId;
             return (
@@ -92,7 +94,7 @@ export const TerminalPanel = ({ state }: TerminalPanelProps): JSX.Element | null
                 <TerminalWindowIcon className="terminal-panel-tab-icon" aria-hidden />
                 <span className="terminal-panel-tab-title">{terminal.title}</span>
                 <IconButton
-                  label="Close terminal"
+                  label={t("Close terminal")}
                   icon={XIcon}
                   size="xs"
                   className="terminal-panel-tab-close"
@@ -106,14 +108,14 @@ export const TerminalPanel = ({ state }: TerminalPanelProps): JSX.Element | null
             );
           })}
           <IconButton
-            label="New terminal"
+            label={t("New terminal")}
             icon={PlusIcon}
             data-testid="terminal-new"
             disabled={state.creating}
             onClick={state.newTerminal}
           />
         </div>
-        <IconButton label="Hide terminal" icon={XIcon} data-testid="terminal-hide" onClick={state.close} />
+        <IconButton label={t("Hide terminal")} icon={XIcon} data-testid="terminal-hide" onClick={state.close} />
       </div>
       <div className="terminal-panel-body">
         <React.Suspense fallback={null}>
@@ -128,9 +130,9 @@ export const TerminalPanel = ({ state }: TerminalPanelProps): JSX.Element | null
         </React.Suspense>
         {active?.lost && (
           <div className="terminal-panel-lost" role="alert" data-testid="terminal-lost">
-            <p className="terminal-panel-lost-title">The terminal stopped unexpectedly</p>
-            <p className="terminal-panel-lost-text">Restart it to continue. Commands that were running in it were stopped.</p>
-            <Button size="sm" onClick={state.restart} disabled={state.restarting}>Restart</Button>
+            <p className="terminal-panel-lost-title">{t("The terminal stopped unexpectedly")}</p>
+            <p className="terminal-panel-lost-text">{t("Restart it to continue. Commands that were running in it were stopped.")}</p>
+            <Button size="sm" onClick={state.restart} disabled={state.restarting}>{t("Restart")}</Button>
           </div>
         )}
       </div>

@@ -29,6 +29,8 @@ class FakeChrome {
   private readonly held: string[] = [];
   /** What has the keyboard is out of sight. */
   unseen = false;
+  /** To an address, in place of its page. */
+  answers?: { isDownload: true };
   readonly pages = new Map<string, string>();
   readonly child: ChildProcess;
   private readonly out = new PassThrough();
@@ -64,10 +66,22 @@ class FakeChrome {
     return targetId;
   }
 
-  goes(targetId: string, url: string): void {
+  /** `type`: what Chrome says of it as it starts. */
+  goes(targetId: string, address: string, type = "differentDocument"): void {
+    this.starts(targetId, address, type);
+    const [url, fragment] = address.split("#") as [string, string?];
     this.pages.set(targetId, url);
-    this.event("Page.frameNavigated", { frame: { id: targetId, url } }, `at-${targetId}`);
+    this.event("Page.frameNavigated", { frame: { id: targetId, url, ...(fragment ? { urlFragment: `#${fragment}` } : {}) } }, `at-${targetId}`);
     this.event("Page.loadEventFired", {}, `at-${targetId}`);
+  }
+
+  starts(targetId: string, url: string, navigationType: string): void {
+    this.event("Page.frameStartedNavigating", { frameId: targetId, url, loaderId: `load-${++this.count}`, navigationType }, `at-${targetId}`);
+  }
+
+  /** The page changes its own address. */
+  rewrites(targetId: string, url: string): void {
+    this.event("Page.navigatedWithinDocument", { frameId: targetId, url }, `at-${targetId}`);
   }
 
   close(targetId: string): void {
@@ -99,7 +113,10 @@ class FakeChrome {
       case "Browser.close": return this.end();
       case "Target.createTarget": result = { targetId: this.open(undefined, params.url) }; break;
       case "Target.closeTarget": this.close(params.targetId); break;
-      case "Page.navigate": this.goes(page!, params.url); break;
+      case "Page.navigate":
+        if (this.answers) result = this.answers;
+        else this.goes(page!, new URL(params.url).href);
+        break;
       case "Page.getFrameTree": result = { frameTree: { frame: { id: page, url: this.pages.get(page!), loaderId: this.pages.get(page!) } } }; break;
       case "Page.getNavigationHistory": result = { currentIndex: 0, entries: [{ id: 1, url: this.pages.get(page!), title: "" }] }; break;
       case "DOM.describeNode": result = { node: { frameId: page } }; break;
@@ -293,6 +310,129 @@ test("sign-ins that are not kept start empty with the program and stay while it 
     await browser.tabs(CHAT)[0]!.send("Page.enable");
   }
   assert.deepEqual(chromes.map(({ start }) => start.profile), ["kept", "fresh", "kept", "temporary"]);
+});
+
+test("a page a member opened while the computer was away is told of as they meet, also by the program started again", async (t) => {
+  const { browser, dataDir, news, open } = await machine(t);
+  await open("a", "https://a.example/");
+  browser.showPanel(CHAT, "a");
+  news.length = 0;
+  const openedAt = (from: MachineBrowser): unknown => {
+    from.greet();
+    const told = news.at(-1)!;
+    return told.type === "chats" && told.chats[0]?.tabs[0]?.openedAt;
+  };
+  const told = openedAt(browser);
+  assert.equal(typeof told, "number");
+  await browser.quit();
+  assert.equal(openedAt(new MachineBrowser({
+    dataDir, projectRoot: async () => dataDir, chatFolder: () => dataDir, supported: () => true, tell: (item) => { news.push(item); return true; },
+    openViewRoom: async () => { throw new Error("nobody looks"); }, log: () => undefined
+  })), told);
+});
+
+test("whose a page is goes by who led the tab to it: a member, or the User", async (t) => {
+  const { browser, chrome, news, open, see, tell, watch } = await machine(t);
+  await open("a", "https://hers.example/");
+  const tab = browser.tabs(CHAT)[0]!;
+  const control = browser.control(tab);
+  const [target] = chrome().pages.keys();
+  const membersPage = (): unknown => {
+    browser.greet();
+    const told = news.at(-1)!;
+    return told.type === "chats" && told.chats[0]!.tabs[0]!.membersPage;
+  };
+  const at = async (url: string, how: () => unknown = () => chrome().goes(target!, url)): Promise<unknown> => {
+    await how();
+    await until(() => tab.pageUrl() === url);
+    return membersPage();
+  };
+  const clicks = (): number => chrome().said.filter(({ params }) => params?.type === "mousePressed").length;
+  const click = async (): Promise<void> => {
+    const before = clicks();
+    await see({ type: "input", input: { type: "mouse", action: "down", x: 1, y: 1, button: 0, buttons: 1, clicks: 1, modifiers: 0 } });
+    await until(() => clicks() > before);
+  };
+  const act = (then: () => unknown): Promise<unknown> => control.acting(async () => { await control.runCode("1"); await then(); }, { refusal: () => undefined, hears: () => true });
+  await until(() => tab.pageUrl());
+  assert.equal(membersPage(), false);
+
+  // What a member did on her page ends with its action: she loads it again, or it goes on by itself.
+  // A look at it leads nowhere.
+  await act(() => undefined);
+  assert.equal(await at("https://hers.example/", () => chrome().goes(target!, "https://hers.example/", "reload")), false);
+  await act(() => undefined);
+  assert.equal(await at("https://hers.example/later"), false);
+  await control.acting(async () => {
+    await control.scroll({ x: 1, y: 1 }, 0, 10);
+    await at("https://hers.example/#read", () => chrome().rewrites(target!, "https://hers.example/#read"));
+  }, { refusal: () => undefined, hears: () => true });
+  assert.equal(membersPage(), false);
+  // Her page stays while a member's address is on its way, and when that has no page to show.
+  browser.showPanel(CHAT, "a");
+  const answer = chrome().hold("file.zip");
+  const opened = tab.open("https://files.example/file.zip");
+  assert.equal(membersPage(), true);
+  await until(() => chrome().holds.size);
+  assert.equal(await at("https://hers.example/inbox", () => chrome().rewrites(target!, "https://hers.example/inbox")), false);
+  chrome().starts(target!, "https://files.example/file.zip", "differentDocument");
+  chrome().answers = { isDownload: true };
+  answer();
+  await opened;
+  chrome().answers = undefined;
+  assert.equal(membersPage(), false);
+
+  // She clicks while a member's page is on its way: it is a member's still, and so is where it goes by itself.
+  await watch("a");
+  const slow = chrome().hold("slow.example");
+  const coming = tab.open("https://slow.example/");
+  await click();
+  assert.equal(await at("https://slow.example/", async () => { slow(); await coming; }), true);
+  assert.equal(await at("https://slow.example/start"), true);
+  assert.equal(await at("https://slow.example/start#top", () => chrome().rewrites(target!, "https://slow.example/start#top")), true);
+  await click();
+  assert.equal(await at("https://slow.example/start", () => chrome().goes(target!, "https://slow.example/start", "reload")), true);
+  await click();
+  assert.equal(await at("https://slow.example/account"), false);
+  assert.equal(await at("https://slow.example/start", () => chrome().goes(target!, "https://slow.example/start", "historyDifferentDocument")), true);
+  assert.equal(await at("https://app.example/", () => tab.open("https://app.example/#/board")), true);
+  assert.equal(await at("https://hers.example/", () => tell({ type: "open", address: "https://hers.example/" })), false);
+  assert.equal(await at("https://app.example/", () => chrome().goes(target!, "https://app.example/#/board", "historyDifferentDocument")), true);
+  // An app that changes its address in place: hers after her click, a member's again after a member's.
+  await click();
+  const app = (part: string, how = "sameDocument") => at(`https://slow.example/${part}`, () => {
+    chrome().starts(target!, `https://slow.example/${part}`, how);
+    chrome().rewrites(target!, `https://slow.example/${part}`);
+  });
+  assert.equal(await app("#hers"), false);
+  await act(() => app("#board"));
+  assert.equal(membersPage(), true);
+  assert.equal(await app("#hers", "historySameDocument"), false);
+  assert.equal(await app("#board", "historySameDocument"), true);
+  assert.equal(await at("https://other.example/", () => tell({ type: "open", address: "https://other.example" })), false);
+  assert.equal(await at("https://slow.example/", () => chrome().goes(target!, "https://slow.example/#board", "historyDifferentDocument")), true);
+
+  // The same address again, of her own.
+  assert.equal(await at("https://slow.example/", () => tell({ type: "open", address: "https://slow.example/" })), false);
+  assert.equal(await at("https://slow.example/account"), false);
+  // She opens another address while a member's action goes on.
+  await act(async () => {
+    await at("https://bank.example/", () => tell({ type: "open", address: "https://bank.example/" }));
+    assert.equal(await at("https://bank.example/account"), false);
+  });
+  // A member's click leads on from there, to a page that is never quite loaded too.
+  chrome().event("Page.frameStartedLoading", { frameId: target }, `at-${target}`);
+  await act(() => at("https://slow.example/help"));
+  assert.equal(membersPage(), true);
+  // A page that does not come is of whoever asked for it.
+  assert.equal(await at("https://hers.example/", () => tell({ type: "open", address: "https://hers.example/" })), false);
+  const never = chrome().hold("dead.example");
+  void tab.open("https://dead.example/").catch(() => undefined);
+  await until(() => chrome().holds.has("dead.example"));
+  chrome().end();
+  await until(() => !tab.started());
+  assert.deepEqual([tab.state().url, membersPage()], ["https://dead.example/", true]);
+  never();
 });
 
 test("a deleted chat's pages close, and its tabs are forgotten", async (t) => {

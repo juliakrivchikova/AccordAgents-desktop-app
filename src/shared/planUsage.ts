@@ -2,6 +2,7 @@ import type {
   ChatProviderKind, PlanUsageGroup, PlanUsageProvider, PlanUsageReadReason, PlanUsageRefreshRequest, PlanUsageSnapshot, PlanUsageTone,
   PlanUsageView, PlanUsageWindow
 } from "./types";
+import { type AppText, appSentence } from "./i18n/appText";
 
 /** The CLIs whose accounts have plan limits, by the name each calls itself. */
 export const PLAN_USAGE_CLI_NAMES: Record<PlanUsageProvider, string> = {
@@ -158,18 +159,10 @@ export function planUsageWindowTitle(window: PlanUsageWindow): string {
 }
 
 /** A window's share: "23%", "23% used" where it stands alone, "Not used yet". */
-export function planUsagePercentText(window: PlanUsageWindow, used = false): string {
-  if (window.resetPending) return window.usedPercent === undefined ? "Awaiting reset confirmation" : `Last ${window.usedPercent}%, awaiting reset confirmation`;
+export function planUsagePercentText(window: PlanUsageWindow, used = false): AppText {
+  if (window.resetPending) return window.usedPercent === undefined ? "Awaiting reset confirmation" : appSentence(`Last ${window.usedPercent}%, awaiting reset confirmation`);
   if (window.usedPercent === undefined) return "Not used yet";
-  return used ? `${window.usedPercent}% used` : `${window.usedPercent}%`;
-}
-
-/** The headline as each CLI words it: Claude Code's ring "Current week (all
- *  models): 87%", Codex's "Weekly limit: 82% used", Antigravity's group
- *  "Gemini Models, weekly: 39% used". */
-export function planUsageHeadlineText(provider: PlanUsageProvider, window: PlanUsageWindow): string {
-  if (!window.resetPending && window.usedPercent === undefined) return `${planUsageWindowTitle(window)}: not used yet`;
-  return `${planUsageWindowTitle(window)}: ${planUsagePercentText(window, provider !== "claude-code")}`;
+  return used ? appSentence(`${window.usedPercent}% used`) : appSentence(`${window.usedPercent}%`);
 }
 
 const TIME = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
@@ -177,25 +170,31 @@ const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short" });
 const DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 
 /** When a window resets, as the CLIs say it: the time today, the weekday
- *  within a week, the date after that ("Resets Sun 6:00 PM"). */
-export function planUsageResetText(resetsAt: string | undefined, now: number = Date.now()): string | undefined {
+ *  within a week, the date after that ("Sun 6:00 PM"). */
+export function planUsageResetTime(resetsAt: string | undefined, now: number = Date.now()): AppText | undefined {
   const at = Date.parse(resetsAt ?? "");
   // Past: it has reset, and nothing is ahead to say.
   if (!Number.isFinite(at) || at <= now) return undefined;
   const when = new Date(at);
-  if (when.toDateString() === new Date(now).toDateString()) return `Resets ${TIME.format(when)}`;
-  if (at - now < 6.5 * 24 * 60 * 60_000) return `Resets ${WEEKDAY.format(when)} ${TIME.format(when)}`;
-  return `Resets ${DATE.format(when)}, ${TIME.format(when)}`;
+  if (when.toDateString() === new Date(now).toDateString()) return appSentence(TIME.format(when));
+  if (at - now < 6.5 * 24 * 60 * 60_000) return appSentence(`${WEEKDAY.format(when)} ${TIME.format(when)}`);
+  return appSentence(`${DATE.format(when)}, ${TIME.format(when)}`);
+}
+
+/** "Resets Sun 6:00 PM". */
+export function planUsageResetText(resetsAt: string | undefined, now?: number): AppText | undefined {
+  const when = planUsageResetTime(resetsAt, now);
+  return when && appSentence(`Resets ${when}`);
 }
 
 /** "just now", "3 min ago", "2 h ago", "4 days ago". */
-export function planUsageAgeText(observedAt: string, now: number = Date.now()): string {
+export function planUsageAgeText(observedAt: string, now: number = Date.now()): AppText {
   const minutes = Math.floor((now - Date.parse(observedAt)) / 60_000);
   if (!Number.isFinite(minutes) || minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 60) return appSentence(`${minutes} min ago`);
   const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours} h ago`;
-  return `${Math.floor(hours / 24)} days ago`;
+  if (hours < 48) return appSentence(`${hours} h ago`);
+  return appSentence(`${Math.floor(hours / 24)} days ago`);
 }
 
 const TONES: readonly PlanUsageTone[] = ["normal", "warning", "reached"];

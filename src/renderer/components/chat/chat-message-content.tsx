@@ -26,6 +26,11 @@ export function ChatMessageContent({ props, d }: {
     continued, sessions, handledMemberIds
   } = d;
   const machineWait = machineWaitOf(message, d);
+  // An imported thread came from this desktop's CLI store. A live reply
+  // may name a file on another machine, even at the same absolute path.
+  const origin = d.participant?.importOrigin;
+  const importedCodexReply = message.role === "participant" && origin?.kind === "codex-cli"
+    && Date.parse(message.createdAt) < Date.parse(origin.importedAt);
   const runningTasks = useMemo(
     () => (props.sessionsWork?.length || repliedRows ? (
       <>
@@ -90,6 +95,7 @@ export function ChatMessageContent({ props, d }: {
                     {!sessions && <ChatReplyCardList events={placedActivityEvents} />}
                     <MarkdownText
                       content={displayContent}
+                      visualizationMessageId={importedCodexReply ? message.id : undefined}
                       recognizedCommand={message.role === "user" ? message.metadata?.nativeCommand?.name : undefined}
                     />
                   </>

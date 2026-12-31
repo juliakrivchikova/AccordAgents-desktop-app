@@ -1,5 +1,6 @@
 import { MagnifyingGlassIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ChatSlashSuggestion } from "./chat-composer-draft-utils";
 import { ChatProviderMark } from "./chat-member-mark";
 import { providerLabel } from "./chat-conversation-data";
@@ -30,6 +31,7 @@ export interface ChatSlashMenuProps {
 
 /** The "/" popup over the composer, grouped by kind, long groups folded. */
 export const ChatSlashMenu = (props: ChatSlashMenuProps) => {
+  useLocale();
   const hasTarget = Boolean(props.target);
   const canInsert = props.menu.nav.length > 0;
   const unavailable = unavailableFor(props.menu.nav[props.activeIndex], hasTarget);
@@ -38,14 +40,14 @@ export const ChatSlashMenu = (props: ChatSlashMenuProps) => {
       {canInsert
         ? (
           <ComposerPopupList
-            label="Commands, prompts, skills and plugins"
+            label={t("Commands, prompts, skills and plugins")}
             activeIndex={props.activeIndex}
             count={props.menu.nav.length}
             onHover={props.onHover}
           >
             {(onHover) => props.menu.rows.map((row) => {
               if (row.type === "header") {
-                return <ComposerPopupGroup key={`group:${row.kind}`} title={SLASH_KIND_TITLES[row.kind]} count={row.count} />;
+                return <ComposerPopupGroup key={`group:${row.kind}`} title={t(SLASH_KIND_TITLES[row.kind])} count={row.count} />;
               }
               const events = { index: row.nav, active: row.nav === props.activeIndex, onActivate: props.onActivate, onHover };
               if (row.type === "item") {
@@ -67,32 +69,36 @@ export const ChatSlashMenu = (props: ChatSlashMenuProps) => {
       <ComposerPopupFooter canInsert={canInsert}>
         {unavailable
           ? <span className="slash-menu-status is-reason"><i aria-hidden="true" /><span>{unavailable.reason}</span></span>
-          : props.target ? <SlashMenuFor target={props.target} /> : !props.searching && CHAT_SLASH_NO_TARGET}
+          : props.target ? <SlashMenuFor target={props.target} /> : !props.searching && t(CHAT_SLASH_NO_TARGET)}
       </ComposerPopupFooter>
     </ComposerPopup>
   );
 };
 
-const SlashMenuFor = (props: { target: ChatSlashTarget }) => (
-  <span className="slash-menu-for">
-    For
-    <b>
-      {props.target.handles.length > 0
-        ? props.target.handles.map((handle) => `@${handle}`).join(", ")
-        : props.target.providerKinds.map(providerLabel).join(", ")}
-    </b>
-    {props.target.providerKinds.map((kind) => <ChatProviderMark key={kind} member={{ kind }} className="is-slash" />)}
-  </span>
-);
+const SlashMenuFor = (props: { target: ChatSlashTarget }) => {
+  useLocale();
+  return (
+    <span className="slash-menu-for">
+      {t("For")}
+      <b>
+        {props.target.handles.length > 0
+          ? props.target.handles.map((handle) => `@${handle}`).join(", ")
+          : props.target.providerKinds.map(providerLabel).join(", ")}
+      </b>
+      {props.target.providerKinds.map((kind) => <ChatProviderMark key={kind} member={{ kind }} className="is-slash" />)}
+    </span>
+  );
+};
 
 const SlashMenuEmpty = (props: { query: string; items: readonly ChatSlashItem[] }) => {
+  useLocale();
   const searched = slashSearchedSummary(props.items);
   return (
     <div className="slash-menu-empty" role="status">
       <MagnifyingGlassIcon size={16} aria-hidden="true" />
       <div>
-        <div>{props.query ? `No matches for “${props.query}”` : "No commands, prompts, skills or plugins here yet"}</div>
-        {props.query && searched && <div className="slash-menu-empty-detail">Searched the names and descriptions of {searched}.</div>}
+        <div>{props.query ? t("No matches for “{query}”", { query: props.query }) : t("No commands, prompts, skills or plugins here yet")}</div>
+        {props.query && searched && <div className="slash-menu-empty-detail">{t("Searched the names and descriptions of {searched}.", { searched })}</div>}
       </div>
     </div>
   );

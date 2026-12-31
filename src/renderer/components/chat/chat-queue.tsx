@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, t
 import { InfoIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { queuedBeforeReply } from "../../../shared/timelineBottom";
 import { splitPickedElements, withPickedElements } from "../../../shared/pickedElements";
 import { userQueueOf, waitingMessagesOfAll } from "../../../shared/waitingMessages";
@@ -82,17 +83,18 @@ export function ChatQueuedActions({ messageId, row, copy, onTakeBack }: {
   copy: ReactNode;
   onTakeBack?: (runId: string) => void;
 }): JSX.Element {
+  useLocale();
   const editor = useContext(ChatQueueEditContext);
   const [removed, setRemoved] = useState(false);
   return (
     <>
       {copy}
       {editor && (
-        <IconButton size="xs" icon={PencilSimpleIcon} label="Edit" tooltip="Edit" disabled={removed || row.runIds.length === 0} data-testid="chat-queued-edit"
+        <IconButton size="xs" icon={PencilSimpleIcon} label={t("Edit")} tooltip={t("Edit")} disabled={removed || row.runIds.length === 0} data-testid="chat-queued-edit"
           onClick={() => void editor.start(messageId)} />
       )}
       {onTakeBack && (
-        <IconButton size="xs" icon={XIcon} label="Remove from queue" tooltip="Remove from queue" disabled={removed || row.runIds.length === 0} data-testid="chat-queued-remove"
+        <IconButton size="xs" icon={XIcon} label={t("Remove from queue")} tooltip={t("Remove from queue")} disabled={removed || row.runIds.length === 0} data-testid="chat-queued-remove"
           onClick={() => {
             setRemoved(true);
             row.runIds.forEach(onTakeBack);
@@ -108,6 +110,7 @@ export function ChatQueueSendAll({ sendAll, onSendNow }: {
   sendAll: NonNullable<ChatQueuedRow["sendAll"]>;
   onSendNow: (runId: string, waitingRunId?: string) => void;
 }): JSX.Element {
+  useLocale();
   // What was pressed: what waits behind another reply later can be sent now again.
   const [pressed, setPressed] = useState<string>();
   const key = sendAll.runs.join();
@@ -117,7 +120,7 @@ export function ChatQueueSendAll({ sendAll, onSendNow }: {
         setPressed(key);
         sendAll.runs.forEach(([runId, waitingRunId]) => onSendNow(runId, waitingRunId));
       }}>
-      {sendAll.count === 1 ? "Send now" : `Send ${sendAll.count} now`}
+      {sendAll.count === 1 ? t("Send now") : t("Send {count} now", { count: sendAll.count })}
     </Button>
   );
 }
@@ -126,6 +129,7 @@ export function ChatQueueSendAll({ sendAll, onSendNow }: {
  *  then ⓘ, Cancel and Save. Enter saves, Esc cancels. Refused, it says why and
  *  keeps her text to copy. */
 export function ChatQueuedMessageEditor({ edit, original }: { edit: QueueEdit; original: string }): JSX.Element {
+  useLocale();
   const editor = useContext(ChatQueueEditContext);
   // The elements she picked stay with the message: its chips are under the edit.
   const { text: words, elements } = splitPickedElements(edit.content || original);
@@ -150,21 +154,21 @@ export function ChatQueuedMessageEditor({ edit, original }: { edit: QueueEdit; o
   };
   return (
     <div className="chat-queued-editor" data-testid="chat-queued-editor" data-phase={edit.phase}>
-      <textarea ref={field} className="chat-queued-editor-text" value={text} readOnly={!open} aria-label="Edit queued message"
+      <textarea ref={field} className="chat-queued-editor-text" value={text} readOnly={!open} aria-label={t("Edit queued message")}
         data-testid="chat-queued-editor-text" onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
       <div className="chat-queued-editor-actions">
         {edit.phase === "refused" ? (
           <>
-            <span className="chat-queued-editor-reason" data-testid="chat-queued-editor-reason">{edit.reason}</span>
-            <Button variant="ghost" size="xs" onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}>{copied ? "Copied" : "Copy"}</Button>
-            <Button variant="ghost" size="xs" data-testid="chat-queued-editor-close" onClick={() => editor?.cancel()}>Close</Button>
+            <span className="chat-queued-editor-reason" data-testid="chat-queued-editor-reason">{edit.reason ? tMessage(edit.reason) : undefined}</span>
+            <Button variant="ghost" size="xs" onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}>{t(copied ? "Copied" : "Copy")}</Button>
+            <Button variant="ghost" size="xs" data-testid="chat-queued-editor-close" onClick={() => editor?.cancel()}>{t("Close")}</Button>
           </>
         ) : (
           <>
-            <IconButton size="xs" icon={InfoIcon} label="About editing a queued message" tooltip={HELD_NOTE} />
-            <Button variant="ghost" size="xs" disabled={edit.phase === "saving"} data-testid="chat-queued-editor-cancel" onClick={() => editor?.cancel()}>Cancel</Button>
+            <IconButton size="xs" icon={InfoIcon} label={t("About editing a queued message")} tooltip={t(HELD_NOTE)} />
+            <Button variant="ghost" size="xs" disabled={edit.phase === "saving"} data-testid="chat-queued-editor-cancel" onClick={() => editor?.cancel()}>{t("Cancel")}</Button>
             <Button size="xs" disabled={!open || !(text.trim() || elements.length)} data-testid="chat-queued-editor-save" onClick={save}>
-              {edit.phase === "saving" ? "Saving…" : "Save"}
+              {t(edit.phase === "saving" ? "Saving…" : "Save")}
             </Button>
           </>
         )}

@@ -1,18 +1,20 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { FolderSimpleIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { AwsInstanceProject, AwsInstanceProjects } from "../../../shared/types";
 import { AwsConfirmDialog, AwsDialog, AwsWaiting } from "./aws-dialog";
 import { Row } from "./aws-row";
 import { cleanError } from "./aws-shared";
-import { formatBytes, keptText, LOCK_TEXT, plural, WORK_TEXT, type AwsDiskControl } from "./use-aws-disk";
+import { formatBytes, keptText, LOCK_TEXT, WORK_TEXT, type AwsDiskControl } from "./use-aws-disk";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
 import { homeRelativePath } from "../../../shared/newChat";
 import { useMachineFiles } from "./machine-files-api";
+import type { MachinePlace } from "./machine-sign-in-dialog";
 
 function workText(copy: AwsInstanceProject): string | undefined {
-  return copy.work?.length ? copy.work.map((kind) => WORK_TEXT[kind]).join(" · ") : undefined;
+  return copy.work?.length ? copy.work.map((kind) => t(WORK_TEXT[kind])).join(" · ") : undefined;
 }
 
 /**
@@ -22,6 +24,7 @@ function workText(copy: AwsInstanceProject): string | undefined {
  * first turn in a project makes.
  */
 export function AwsProjectsSection(props: { running: boolean; locked?: boolean; disk: AwsDiskControl }): JSX.Element {
+  useLocale();
   const api = useMachineFiles();
   const place = api.place;
   const [projects, setProjects] = useState<AwsInstanceProjects>();
@@ -44,42 +47,47 @@ export function AwsProjectsSection(props: { running: boolean; locked?: boolean; 
 
   const copies = projects?.copies ?? [];
   const available = projects?.available ?? [];
+  const totalCount = copies.length + available.length;
   return (
     <section className="gen-section" data-testid="aws-projects">
       <div className="gen-section-head">
-        <h2 className="gen-section-title">Projects on the {place}</h2>
-        {props.running && projects ? <span className="gen-section-meta">{copies.length} of {plural(copies.length + available.length, "project")}</span> : null}
+        <h2 className="gen-section-title">{t("Projects on the {place}", { place: t(place) })}</h2>
+        {props.running && projects ? (
+          <span className="gen-section-meta">
+            {totalCount === 1 ? t("{copied} of 1 project", { copied: copies.length }) : t("{copied} of {total} projects", { copied: copies.length, total: totalCount })}
+          </span>
+        ) : null}
       </div>
       <div className="gen-card">
         {!props.running ? (
-          <Row title="Projects" desc={`Shown while the ${place} runs.`} />
+          <Row title={t("Projects")} desc={t("Shown while the {place} runs.", { place: t(place) })} />
         ) : !projects ? (
-          <Row title="Projects" desc={error ? undefined : <AwsWaiting>Reading the projects on the {place}…</AwsWaiting>} error={error} />
+          <Row title={t("Projects")} desc={error ? undefined : <AwsWaiting>{t("Reading the projects on the {place}…", { place: t(place) })}</AwsWaiting>} error={error ? tMessage(error) : undefined} />
         ) : (
           <>
             {copies.map((copy) => {
-              const lock = copy.lock ? LOCK_TEXT[copy.lock] ?? "protected" : undefined;
+              const lock = copy.lock ? t(LOCK_TEXT[copy.lock] ?? "protected") : undefined;
               const work = workText(copy);
               return (
                 <Fragment key={copy.path}>
                   <Row testId="aws-project" title={`${copy.name} · ${formatBytes(copy.bytes)}`}
                     desc={<>
-                      {copy.localPath ? homeRelativePath(copy.localPath) : "Not linked to a project on this computer"}
-                      {work ? ` · holds members' work: ${work}` : ""}
+                      {copy.localPath ? homeRelativePath(copy.localPath) : t("Not linked to a project on this computer")}
+                      {work ? ` · ${t("holds members' work: {work}", { work })}` : ""}
                       {lock ? ` · ${lock}` : ""}
                     </>}
-                    action={{ label: "Delete…", ariaLabel: `Delete ${copy.name} from the ${place}`, onClick: () => setDeleting(copy),
+                    action={{ label: t("Delete…"), ariaLabel: t("Delete {name} from the {place}", { name: copy.name, place: t(place) }), onClick: () => setDeleting(copy),
                       disabled: Boolean(copy.lock) || props.locked, testId: "aws-project-delete" }} />
                   <div className="gen-card-divider" />
                 </Fragment>
               );
             })}
-            <Row title="Add a project" testId="aws-project-add-row"
-              desc={projects.addUnavailable ?? (available.length
-                ? `Copies a project from this computer to the ${place}, so its members can work in it. The copy is theirs from then on and is never overwritten.`
-                : `Every project on this computer is on the ${place}.`)}
-              error={error}
-              action={{ label: "Add project…", onClick: () => setAdding(true), disabled: Boolean(projects.addUnavailable) || !available.length || props.locked, testId: "aws-project-add" }} />
+            <Row title={t("Add a project")} testId="aws-project-add-row"
+              desc={projects.addUnavailable ? tMessage(projects.addUnavailable) : (available.length
+                ? t("Copies a project from this computer to the {place}, so its members can work in it. The copy is theirs from then on and is never overwritten.", { place: t(place) })
+                : t("Every project on this computer is on the {place}.", { place: t(place) }))}
+              error={error ? tMessage(error) : undefined}
+              action={{ label: t("Add project…"), onClick: () => setAdding(true), disabled: Boolean(projects.addUnavailable) || !available.length || props.locked, testId: "aws-project-add" }} />
           </>
         )}
       </div>
@@ -91,7 +99,8 @@ export function AwsProjectsSection(props: { running: boolean; locked?: boolean; 
   );
 }
 
-function AwsProjectDeleteDialog(props: { copy?: AwsInstanceProject; disk: AwsDiskControl; place: string; onClose: () => void; onDeleted: () => void }): JSX.Element {
+function AwsProjectDeleteDialog(props: { copy?: AwsInstanceProject; disk: AwsDiskControl; place: MachinePlace; onClose: () => void; onDeleted: () => void }): JSX.Element {
+  useLocale();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const copy = props.copy;
@@ -112,19 +121,31 @@ function AwsProjectDeleteDialog(props: { copy?: AwsInstanceProject; disk: AwsDis
       setPending(false);
     }
   };
+  const description = !copy ? ""
+    : work && copy.localPath
+      ? t("Deletes the copy of {name} from the {place} and frees {size}. It holds members' work that is only there ({work}), which is deleted with it. The project on this computer stays, and a chat in it copies it again when it next runs on the {place}.", {
+        name: copy.name, place: t(props.place), size: formatBytes(copy.bytes), work
+      })
+      : work
+        ? t("Deletes the copy of {name} from the {place} and frees {size}. It holds members' work that is only there ({work}), which is deleted with it.", {
+          name: copy.name, place: t(props.place), size: formatBytes(copy.bytes), work
+        })
+        : copy.localPath
+          ? t("Deletes the copy of {name} from the {place} and frees {size}. The project on this computer stays, and a chat in it copies it again when it next runs on the {place}.", {
+            name: copy.name, place: t(props.place), size: formatBytes(copy.bytes)
+          })
+          : t("Deletes the copy of {name} from the {place} and frees {size}.", {
+            name: copy.name, place: t(props.place), size: formatBytes(copy.bytes)
+          });
   return (
     <AwsConfirmDialog
       open={Boolean(copy)}
-      title={copy ? `Delete ${copy.name}?` : "Delete project"}
+      title={copy ? t("Delete {name}?", { name: copy.name }) : t("Delete project")}
       testId="aws-project-delete-dialog"
-      description={copy ? <>
-        Deletes the copy of {copy.name} from the {props.place} and frees {formatBytes(copy.bytes)}.
-        {work ? ` It holds members' work that is only there (${work}), which is deleted with it.` : ""}
-        {copy.localPath ? ` The project on this computer stays, and a chat in it copies it again when it next runs on the ${props.place}.` : ""}
-      </> : ""}
-      confirmLabel="Delete"
+      description={description}
+      confirmLabel={t("Delete")}
       pending={pending}
-      error={error}
+      error={error ? error : undefined}
       onConfirm={() => void confirm()}
       onClose={props.onClose}
     />
@@ -132,6 +153,7 @@ function AwsProjectDeleteDialog(props: { copy?: AwsInstanceProject; disk: AwsDis
 }
 
 function AwsProjectAddDialog(props: { open: boolean; projects?: AwsInstanceProjects; onClose: () => void; onAdded: () => void; onCancelled: () => void }): JSX.Element {
+  useLocale();
   const api = useMachineFiles();
   const place = api.place;
   const available = props.projects?.available ?? [];
@@ -180,21 +202,21 @@ function AwsProjectAddDialog(props: { open: boolean; projects?: AwsInstanceProje
     <AwsDialog
       open={props.open}
       wide
-      title="Add a project"
+      title={t("Add a project")}
       testId="aws-project-add-dialog"
       busy={Boolean(copying)}
       onClose={props.onClose}
-      description={`Projects on this computer that are not on the ${place} yet. The project is copied as it is on this computer now. Members there then work in that copy and hand changes back as pull requests.`}
-      note={copying ? `${copying.message ?? "Starting the copy…"}` : free !== undefined ? `${formatBytes(free)} free on the ${place}` : undefined}
+      description={t("Projects on this computer that are not on the {place} yet. The project is copied as it is on this computer now. Members there then work in that copy and hand changes back as pull requests.", { place: t(place) })}
+      note={copying ? (copying.message ? tMessage(copying.message) : t("Starting the copy…")) : free !== undefined ? t("{size} free on the {place}", { size: formatBytes(free), place: t(place) }) : undefined}
       actions={<>
-        <Button type="button" variant="outline" size="sm" data-testid="aws-project-add-cancel" onClick={cancel}>Cancel</Button>
+        <Button type="button" variant="outline" size="sm" data-testid="aws-project-add-cancel" onClick={cancel}>{t("Cancel")}</Button>
         <Button type="button" size="sm" data-testid="aws-project-add-confirm" disabled={Boolean(copying) || !chosen} onClick={() => void add()}>
           {copying ? <Delayed><Spinner size={14} /></Delayed> : null}
-          {copying ? "Copying…" : label ? `Copy ${label}` : "Copy"}
+          {copying ? t("Copying…") : label ? t("Copy {label}", { label }) : t("Copy")}
         </Button>
       </>}
     >
-      <div className="gen-aws-tree" data-testid="aws-project-add-list" role="radiogroup" aria-label={`Projects not on the ${place}`}>
+      <div className="gen-aws-tree" data-testid="aws-project-add-list" role="radiogroup" aria-label={t("Projects not on the {place}", { place: t(place) })}>
         {available.map((project) => (
           <label key={project.path} className="gen-aws-tree-row is-choice" style={{ paddingLeft: 12 }} data-path={project.path}>
             <span className="gen-aws-tree-check">
@@ -206,7 +228,7 @@ function AwsProjectAddDialog(props: { open: boolean; projects?: AwsInstanceProje
           </label>
         ))}
       </div>
-      {error ? <div className="gen-row-error" role="alert" data-testid="aws-project-add-error">{error}</div> : null}
+      {error ? <div className="gen-row-error" role="alert" data-testid="aws-project-add-error">{tMessage(error)}</div> : null}
     </AwsDialog>
   );
 }

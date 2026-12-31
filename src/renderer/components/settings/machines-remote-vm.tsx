@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { CreateMachineInviteResult, MachineListResult, MachineRecord } from "../../../shared/machineLink";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { useCopyFeedback } from "../primitives";
@@ -33,28 +34,29 @@ export function useRemoteVmLink(): { link: RemoteVmLink | undefined; open: () =>
 /** Remote → Add machine → Remote VM → Get link (mockup B3). The machine made
  *  with it appears in Remote once this computer accepts it. */
 export function RemoteVmLinkDialog(props: { link: RemoteVmLink | undefined; onClose: () => void }): JSX.Element {
+  useLocale();
   const feedback = useCopyFeedback();
   const made = props.link?.state === "made" ? props.link.made : undefined;
   const error = props.link?.state === "failed" ? props.link.error : undefined;
   return (
     <AwsDialog
       open={Boolean(props.link)}
-      title="Server link for a remote VM"
-      description="The link goes to whoever creates the VM. A VM created with it connects to this server and appears here."
+      title={t("Server link for a remote VM")}
+      description={t("The link goes to whoever creates the VM. A VM created with it connects to this server and appears here.")}
       testId="machines-remote-vm-link"
       onClose={props.onClose}
-      actions={<Button type="button" size="sm" data-testid="machines-remote-vm-link-done" onClick={props.onClose}>Done</Button>}
+      actions={<Button type="button" size="sm" data-testid="machines-remote-vm-link-done" onClick={props.onClose}>{t("Done")}</Button>}
     >
       <div className="flex items-center gap-2">
-        <Input readOnly value={made?.link ?? ""} placeholder={error ? "" : "Making the link…"} aria-label="Server link"
+        <Input readOnly value={made?.link ?? ""} placeholder={error ? "" : t("Making the link…")} aria-label={t("Server link")}
           data-testid="machines-remote-vm-link-value" onFocus={(event) => event.currentTarget.select()} />
         <Button type="button" variant="outline" size="sm" disabled={!made} data-testid="machines-remote-vm-link-copy"
           onClick={() => { if (made) void feedback.copy(made.link); }}>
-          {feedback.result === "copied" ? "Copied" : feedback.result === "failed" ? "Copy failed" : "Copy"}
+          {feedback.result === "copied" ? t("Copied") : feedback.result === "failed" ? t("Copy failed") : t("Copy")}
         </Button>
       </div>
-      {error ? <div className="gen-row-error" role="alert">{error}</div>
-        : <div className="text-ui-12 text-ui-text-2">The link works once and expires in 24 hours. It lets only one machine connect to the server.</div>}
+      {error ? <div className="gen-row-error" role="alert">{tMessage(error)}</div>
+        : <div className="text-ui-12 text-ui-text-2">{t("The link works once and expires in 24 hours. It lets only one machine connect to the server.")}</div>}
     </AwsDialog>
   );
 }
@@ -68,9 +70,10 @@ export function remoteVms(list: MachineListResult | undefined): MachineRecord[] 
 /** Where a remote VM stands, in its row and on its page (mockups D5, H3):
  *  a start of it waiting for confirmation is said first. */
 export function RemoteVmState(props: { machine: MachineRecord; connected: boolean; waitingStart?: boolean; place: "row" | "page" }): JSX.Element {
-  if (props.connected) return props.place === "page" ? <>Running</> : <>Connected</>;
-  if (props.waitingStart) return <>Waiting for start confirmation</>;
-  return props.machine.lastSeenAt ? <>Offline</> : <AwsWaiting>Connecting to the server…</AwsWaiting>;
+  useLocale();
+  if (props.connected) return props.place === "page" ? <>{t("Running")}</> : <>{t("Connected")}</>;
+  if (props.waitingStart) return <>{t("Waiting for start confirmation")}</>;
+  return props.machine.lastSeenAt ? <>{t("Offline")}</> : <AwsWaiting>{t("Connecting to the server…")}</AwsWaiting>;
 }
 
 /** How long a move to another server may take before its page says it has
@@ -86,21 +89,28 @@ export function remoteVmMoveUnfinished(machine: MachineRecord, now = Date.now())
 
 export function remoteVmMoveText(machine: MachineRecord): string {
   const reason = machine.lastReport?.serverMoveFailure?.reason.trim().replace(/\.+$/, "");
-  return `Moving to the new server has not finished${reason ? `: ${reason}` : ""}. The VM tries again every 5 minutes and works through the old server meanwhile. `
-    + "The old server is needed until the move finishes: a machine that loses it has to be set up again.";
+  return reason
+    ? t("Moving to the new server has not finished: {reason}. The VM tries again every 5 minutes and works through the old server meanwhile. The old server is needed until the move finishes: a machine that loses it has to be set up again.", { reason })
+    : t("Moving to the new server has not finished. The VM tries again every 5 minutes and works through the old server meanwhile. The old server is needed until the move finishes: a machine that loses it has to be set up again.");
 }
 
 /** The Connection row of its page (D5, D6, D8). */
 export function remoteVmConnectionText(machine: MachineRecord, connected: boolean, startRequestedAt: string | undefined): string {
-  if (connected) return "Connected to the server.";
-  if (startRequestedAt) return `Not connected: waiting for start confirmation (requested at ${machineClock(startRequestedAt)}).`;
-  return machine.lastSeenAt ? `Not connected now. Last connected ${machineWhen(machine.lastSeenAt)}.` : "Not connected to the server yet.";
+  if (connected) return t("Connected to the server.");
+  if (startRequestedAt) return t("Not connected: waiting for start confirmation (requested at {time}).", { time: machineClock(startRequestedAt) });
+  return machine.lastSeenAt ? t("Not connected now. Last connected {when}.", { when: t(machineWhen(machine.lastSeenAt)) }) : t("Not connected to the server yet.");
 }
 
 /** «Ubuntu 24.04 · 6 cores · 32 GB RAM · 200 GB disk · Remote VM», as far as
  *  the VM said it. */
 export function remoteVmSpecs(machine: MachineRecord): string[] {
   const system = machine.lastReport?.system;
-  if (!system) return ["Remote VM"];
-  return [system.os, `${system.cores} cores`, `${gb(system.memoryBytes)} GB RAM`, ...(system.diskBytes ? [`${gb(system.diskBytes)} GB disk`] : []), "Remote VM"];
+  if (!system) return [t("Remote VM")];
+  return [
+    system.os,
+    t("{count} cores", { count: system.cores }),
+    t("{size} GB RAM", { size: gb(system.memoryBytes) }),
+    ...(system.diskBytes ? [t("{size} GB disk", { size: gb(system.diskBytes) })] : []),
+    t("Remote VM")
+  ];
 }

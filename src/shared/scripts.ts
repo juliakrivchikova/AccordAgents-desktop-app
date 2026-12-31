@@ -1,5 +1,6 @@
 import type { ScriptSchedule } from "./scriptSchedule";
 import { APP_SCRIPTS_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts/toolNames";
+import type { AppText } from "./i18n/appText";
 
 export type { ScriptSchedule } from "./scriptSchedule";
 
@@ -117,7 +118,7 @@ export interface ScheduledScriptSummary {
   runtime: ScriptRuntime;
   entry: string;
   schedule: ScriptSchedule;
-  scheduleText: string;
+  scheduleText: AppText;
   timeoutSeconds: number;
   secretNames: string[];
   /** Names of keys that already have a value. Values never leave the host. */
@@ -196,7 +197,7 @@ export interface ChatScriptChangeRequest {
   runtime: ScriptRuntime;
   entry: string;
   schedule: ScriptSchedule;
-  scheduleText: string;
+  scheduleText: AppText;
   timeoutSeconds: number;
   secretNames: string[];
   /** Keys from Settings → Environment: nothing to enter on the card. */
@@ -315,7 +316,7 @@ export interface ScriptApiPostMessageResult {
   heldCount?: number;
 }
 
-export function scriptHealthLabel(health: ScriptHealth): string {
+export function scriptHealthLabel(health: ScriptHealth): AppText {
   switch (health) {
     case "needs-approval": return "Needs approval";
     case "waiting-for-keys": return "Waiting for keys";

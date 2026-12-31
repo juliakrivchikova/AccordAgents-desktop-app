@@ -3,6 +3,7 @@ import { memo } from "react";
 
 import { sessionsRequestTitle } from "../../../shared/mainSessionView";
 import type { ChatMessage, ChatParticipantRequestBatch } from "../../../shared/types";
+import { t, useLocale } from "../../lib/i18n";
 import { ChatNoticeCard, type ChatNoticeWaiting } from "./chat-notice-card";
 import { useSessionsViewNames } from "./chat-sessions-links";
 
@@ -25,7 +26,8 @@ interface ChatMemberRequestCardProps extends ChatNoticeWaiting {
  *  message from another chat is (the User, 2026-12-26): who asks, its words whole, and, until the
  *  member takes it, what can be done with it. */
 export const ChatMemberRequestCard = memo(function ChatMemberRequestCard({ prompt, fromHandle, ...props }: ChatMemberRequestCardProps): JSX.Element {
+  useLocale();
   const names = useSessionsViewNames();
-  const title = sessionsRequestTitle(fromHandle ? { title: names?.titleOf(fromHandle) } : undefined);
+  const title = sessionsRequestTitle(fromHandle ? { title: names?.titleOf(fromHandle) } : undefined, t);
   return <ChatNoticeCard {...props} icon={ChatsCircleIcon} title={title} text={prompt} testId="chat-member-request" />;
 });

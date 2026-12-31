@@ -1,4 +1,5 @@
 import type { CloudCliKind } from "./types";
+import { type AppText, appSentence } from "./i18n/appText";
 
 /**
  * Machine install and upgrade contract (machines transport, work item 2:
@@ -371,10 +372,9 @@ export const MACHINE_POWER_RETRY_MS = 60 * 60_000;
  *  it from ever being idle. The Update button still tries it. */
 export const MACHINE_POWER_MAX_ATTEMPTS = 3;
 
-export interface MachineRuntimeStatus {
-  state: "updating" | "failed" | "pending";
-  text: string;
-}
+/** `text`: the app's own sentence; `message`: what the operation itself said. */
+export type MachineRuntimeStatus = { state: "updating" | "failed" | "pending" } &
+  ({ text: AppText; message?: undefined } | { message: string; text?: undefined });
 
 /**
  * What a machine's runtime is doing relative to this desktop, for its row in
@@ -399,7 +399,7 @@ export function machineRuntimeStatus(input: {
   const behind = Boolean(install?.installedVersion && running && desktopVersion && compareVersions(desktopVersion, running) > 0);
   const waitingNotice = Boolean(live && desktopVersion && live.operationId === machineAutoUpgradeOperationPrefix(desktopVersion));
   if (live && !isMachineInstallTerminalPhase(live.phase) && (!waitingNotice || (connected && behind))) {
-    return { state: "updating", text: live.message };
+    return { state: "updating", message: live.message };
   }
   // A setup that brought a program back stood down because the program
   // came back by itself: nothing failed and nothing of it waits.
@@ -408,26 +408,26 @@ export function machineRuntimeStatus(input: {
   if (last && !isMachineInstallTerminalPhase(last.phase)) {
     // Settings opened while an update was already running: its progress is
     // on the record until the next snapshot arrives.
-    return { state: "updating", text: last.message };
+    return { state: "updating", message: last.message };
   }
   if (live?.phase === "error" && waitingNotice) {
     // The automatic upgrade could not be attempted at all (no payload).
-    return { state: "failed", text: live.error ?? live.message };
+    return { state: "failed", message: live.error ?? live.message };
   }
   if (last && last.recovery?.kind === "machine-busy" && behind && desktopVersion) {
     // Not a failure: the update stepped back for a member's work and waits.
-    return { state: "pending", text: `Runtime update to ${desktopVersion} waits for the machine to be idle; a member started work while the update was being staged.` };
+    return { state: "pending", text: appSentence(`Runtime update to ${desktopVersion} waits for the machine to be idle; a member started work while the update was being staged.`) };
   }
   if (last && last.recovery?.kind === "machine-busy" && !behind) {
     // Not a failure either: a current runtime was left running because it was
     // busy; only its automatic-stop key waits.
-    return { state: "pending", text: last.error ?? last.message };
+    return { state: "pending", message: last.error ?? last.message };
   }
   if (last && (last.phase === "error" || last.phase === "needs-attention")) {
-    return { state: "failed", text: `${last.kind === "upgrade" ? "Runtime update" : "Runtime setup"} failed: ${last.error ?? last.message}` };
+    return { state: "failed", text: appSentence(`${last.kind === "upgrade" ? "Runtime update" : "Runtime setup"} failed: ${last.error ?? last.message}`) };
   }
   if (behind && desktopVersion) {
-    return { state: "pending", text: `Runtime update to ${desktopVersion} pending; it starts when the machine is connected and idle.` };
+    return { state: "pending", text: appSentence(`Runtime update to ${desktopVersion} pending; it starts when the machine is connected and idle.`) };
   }
   return undefined;
 }

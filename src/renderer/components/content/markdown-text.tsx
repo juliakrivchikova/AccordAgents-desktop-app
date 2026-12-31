@@ -1,5 +1,6 @@
 import { memo, useMemo, type ReactNode } from "react";
 import { Markdown, type MarkdownParts, type MarkdownPiece } from "@/components/content/markdown";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { sessionsMentionPieces } from "../../../shared/mainSessionView";
 import { parseInlineCodeFileLinkTarget } from "../../../shared/markdownInline";
 import { FileLink } from "./local-file-link";
@@ -8,19 +9,31 @@ import { CopyButton } from "../primitives";
 import { ArtifactLink, ExternalLink, MessageLink } from "./markdown-links";
 import { ChatLink } from "./markdown-chips";
 import { Mention } from "./markdown-mentions";
+import { InlineVisualization } from "./inline-visualization";
 
 export { MessageLinkContext, useFocusChatMessage, markRenderedMessage, ExternalLink } from "./markdown-links";
 
 /** A message's markdown. `recognizedCommand`: `/goal` is read as the command it starts. */
-export const MarkdownText = memo(({ content, recognizedCommand }: { content: string; recognizedCommand?: "goal" }): JSX.Element => (
-  <Markdown content={content} parts={useMarkdownParts(recognizedCommand)} />
-));
+interface MarkdownTextProps {
+  content: string;
+  recognizedCommand?: "goal";
+  visualizationMessageId?: string;
+}
+
+export const MarkdownText = memo(({ content, recognizedCommand, visualizationMessageId }: MarkdownTextProps): JSX.Element => {
+  useLocale();
+  return <Markdown content={content} parts={useMarkdownParts(recognizedCommand, visualizationMessageId)} />;
+});
 MarkdownText.displayName = "MarkdownText";
 
 /** How the desktop draws a message's code, links and members; in the sessions view members' handles go by the shared rule. */
-export const useMarkdownParts = (recognizedCommand?: "goal"): MarkdownParts => {
+export const useMarkdownParts = (recognizedCommand?: "goal", messageId?: string): MarkdownParts => {
+  const locale = useLocale();
   const links = useChatSessionsLinks();
-  return useMemo(() => ({ code: drawCode, piece: drawPiece, inline: { recognizedCommand }, mentions: links && mentionsOf(links) }), [links, recognizedCommand]);
+  return useMemo(() => ({
+    code: drawCode, piece: drawPiece, inline: { recognizedCommand }, mentions: links && mentionsOf(links),
+    visualization: messageId ? (path: string) => <InlineVisualization key={messageId + path} messageId={messageId} path={path} /> : undefined
+  }), [links, locale, recognizedCommand, messageId]);
 };
 
 const mentionsOf = ({ byHandle, mainHandle }: ChatSessionsLinks): MarkdownParts["mentions"] =>
@@ -33,7 +46,7 @@ const drawCode = (content: string): ReactNode => (
     <pre className="markdown-code">
       <code>{content}</code>
     </pre>
-    <CopyButton text={content} label="Copy code" size="xs" floating className="markdown-code-copy" data-testid="markdown-code-copy" />
+    <CopyButton text={content} label={t("Copy code")} size="xs" floating className="markdown-code-copy" data-testid="markdown-code-copy" />
   </div>
 );
 
@@ -48,7 +61,7 @@ const drawPiece = (piece: MarkdownPiece): ReactNode => {
     case "mention":
       return <Mention handle={piece.handle} />;
     case "messageLink":
-      return <MessageLink messageId={piece.messageId} label={piece.label ?? "↳ message"} />;
+      return <MessageLink messageId={piece.messageId} label={piece.label ?? t("↳ message")} />;
     case "artifactLink":
       return <ArtifactLink artifactId={piece.artifactId} label={piece.label} />;
     case "chatLink":

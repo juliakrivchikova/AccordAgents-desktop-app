@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isCliTerminalPlatform } from "../../shared/cliReadiness";
 import { BrowserWindow, dialog, screen, shell, type WebContents } from "electron";
+import { t } from "../../shared/i18n";
 import { createQuitQuestion, quitConfirmationDetail } from "../terminal/quitConfirmation";
 import { normalizeExternalUrlForOpen } from "../../shared/externalLinks";
 import { CRASH_REPORTS_ACTIVE_ARG, crashReportingActive } from "../services/crashReporting";
@@ -36,6 +37,11 @@ export async function openExternalUrl(url: unknown): Promise<void> {
  */
 function guardFilePreviewNavigation(desktopApp: DesktopApp, contents: WebContents): void {
   contents.on("will-frame-navigate", (event) => {
+    // Inline visualizations never open a browser or navigate to a panel grant.
+    if (event.frame?.url.startsWith("about:srcdoc") || event.initiator?.url.startsWith("about:srcdoc")) {
+      event.preventDefault();
+      return;
+    }
     const decision = filePreviewNavigationDecision({
       url: event.url,
       isMainFrame: event.isMainFrame,
@@ -193,12 +199,12 @@ async function showTerminalQuitQuestion(desktopApp: DesktopApp, commands: Array<
   });
   const answered = dialog.showMessageBox(window, {
     type: "warning",
-    buttons: ["Quit", "Cancel"],
+    buttons: [t("Quit"), t("Cancel")],
     defaultId: 0,
     cancelId: 1,
     noLink: true,
-    message: "Quit AccordAgents?",
-    detail: quitConfirmationDetail(commands)
+    message: t("Quit AccordAgents?"),
+    detail: t(quitConfirmationDetail(commands))
   }).then(({ response }) => response === 0);
   try {
     return await Promise.race([answered, closed]);

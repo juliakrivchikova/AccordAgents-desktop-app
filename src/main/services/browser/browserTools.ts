@@ -18,7 +18,7 @@ import { devServerCommandLine, type DevServerConfig } from "./launchConfig";
 import { MemberAccess, memberKey, turnKey, type MemberAccessDependencies } from "./memberAccess";
 import { LOAD_WAIT_MS, NOT_ANSWERED, type PageControl, type PagePoint } from "./pageControl";
 import type { PageTab } from "./pageTab";
-import { consoleLines, cutText, goneText, lastLines, requestLines, scriptValueText, siteName, tabLine } from "./toolTexts";
+import { consoleLines, cutText, elsewhereText, goneText, lastLines, requestLines, scriptValueText, siteName, tabElsewhere, tabLine } from "./toolTexts";
 
 const DEFAULT_LOG_LINES = 50;
 const FOUND_ELEMENTS_MAX = 20;
@@ -184,7 +184,7 @@ export class BrowserTools implements AppBrowserTools {
         const front = browser.activeTab(conversationId);
         const states = browser.tabs(conversationId).map((tab) => ({ ...tab.state(), front: tab === front, opener: this.openerOf(call, tab) }));
         const lines = states.map((state) => tabLine({ ...state, known: this.access.mayUse(call.actor, state.url, call.root) }));
-        return say(lines.join("\n") || "The browser has no tabs. Open a page with app_browser_navigate.");
+        return say(lines.length ? [lines.join("\n"), this.elsewhere(call)].filter(Boolean).join("\n\n") : this.nothingHere(call, "The browser has no tabs", "Open a page with app_browser_navigate."));
       }
       case "new": {
         const address = optional(input.url, "url", readAddress);
@@ -196,7 +196,6 @@ export class BrowserTools implements AppBrowserTools {
         const tab = this.tabById(call, string(input.tabId, "tabId"));
         browser.selectTab(conversationId, tab.id);
         this.lastTabs.set(memberKey(call.actor), tab.id);
-        browser.showPanel(conversationId);
         return say(`Tab ${tab.id} is in front.`);
       }
       case "close": {
@@ -208,10 +207,25 @@ export class BrowserTools implements AppBrowserTools {
     }
   }
 
+  /** The pages members opened on other devices, in words; empty without any. */
+  private elsewhere({ actor, root }: Call): string {
+    const pages = this.deps.browser.elsewhere(actor.conversationId).map((page) => ({ ...page, known: this.access.mayUse(actor, page.url, root) }));
+    return pages.length ? elsewhereText(pages) : "";
+  }
+
+  /** Nothing is open here: `advice` what to do, unless User has pages of other devices before her. */
+  private nothingHere(call: Call, nothing: string, advice: string): string {
+    const elsewhere = this.elsewhere(call);
+    return elsewhere ? `${nothing} on the device you run on.\n\n${elsewhere}` : `${nothing}. ${advice}`;
+  }
+
   private tabById(call: Call, tabId: string): PageTab {
-    const tab = this.deps.browser.tabs(call.actor.conversationId).find((item) => item.id === tabId);
-    if (!tab) throw new Error(`There is no tab ${tabId}. List them with app_browser_tabs.`);
-    return tab;
+    const { browser } = this.deps;
+    const { conversationId } = call.actor;
+    const tab = browser.tabs(conversationId).find((item) => item.id === tabId);
+    if (tab) return tab;
+    const there = browser.elsewhere(conversationId).find(({ id }) => id === tabId);
+    throw new Error(there ? tabElsewhere(there) : `There is no tab ${tabId}. List them with app_browser_tabs.`);
   }
 
   /** The tab a call names, else the member's last one, else the one in front. */
@@ -286,7 +300,7 @@ export class BrowserTools implements AppBrowserTools {
     // The tab may have been closed while User answered.
     const tab = reused && browser.tabs(actor.conversationId).includes(reused) ? reused : this.newTab(call, "");
     this.lastTabs.set(memberKey(actor), tab.id);
-    browser.showPanel(actor.conversationId);
+    browser.showPanel(actor.conversationId, tab.id);
     const before = tab.pageNumber();
     // Whose page was there before does not matter: nothing of it is read.
     const { value: outcome, notes } = await browser.control(tab).acting(
@@ -364,8 +378,10 @@ export class BrowserTools implements AppBrowserTools {
 
   private openTab(call: Call): PageTab {
     const tab = this.targetTab(call);
-    if (!tab?.state().url) throw new Error("No page is open. Open one with app_browser_navigate.");
-    return tab;
+    if (tab?.state().url) return tab;
+    const others = this.deps.browser.tabs(call.actor.conversationId).some((item) => item.state().url);
+    throw new Error(others ? "Say which tab: app_browser_tabs lists them, name one by its tabId. Or open a page with app_browser_navigate."
+      : this.nothingHere(call, "No page is open", "Open one with app_browser_navigate."));
   }
 
   /** The page of the call's tab, once the member may use it: whose page it is
@@ -400,6 +416,7 @@ export class BrowserTools implements AppBrowserTools {
         opened: (item) => {
           tabs.push(item);
           this.deps.browser.setOpener(item.id, memberKey(actor));
+          this.deps.browser.showPanel(actor.conversationId, item.id);
         }
       });
       return [...value, ...notes.flatMap(say), ...tabs.flatMap(({ id }) => say(`It opened a new tab, tabId ${id}.`))];

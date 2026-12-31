@@ -4,6 +4,7 @@ import { ChatCircleDotsIcon, GearSixIcon, MagnifyingGlassIcon, PlusIcon, XIcon }
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { TaskBoard, TaskRecord } from "../../../../shared/tasks";
 import { AppMultiSelect, IconButton } from "../../primitives";
 import { ActiveBoardFilters, BoardFilterMenu, boardFilters } from "./board-filters";
@@ -33,6 +34,7 @@ interface OpenDialog {
  *  shown (projects, Filter, View), then Search, what waits for the User, the
  *  board's settings and New task; the filters in force under it. */
 export const BoardToolbar = ({ board, root, onCloseTask, view, changeView }: BoardToolbarProps): JSX.Element => {
+  useLocale();
   const { joined, lanes, words, setWords, openTaskId } = board;
   const [dialog, setDialog] = useState<OpenDialog>();
   const [filtering, setFiltering] = useState(false);
@@ -107,10 +109,10 @@ export const BoardToolbar = ({ board, root, onCloseTask, view, changeView }: Boa
   return (
     <>
       <header className="tasks-board-head" data-titlebar data-board-steps>
-        <h1 className="tasks-board-title">Tasks</h1>
+        <h1 className="tasks-board-title">{t("Tasks")}</h1>
         {board.projectOptions.length > 0 && (
           <span className="tasks-board-project">
-            <AppMultiSelect values={board.chosen} options={board.projectOptions} allLabel="All projects" ariaLabel="Project" clearLabel="Show all projects"
+            <AppMultiSelect values={board.chosen} options={board.projectOptions} allLabel={t("All projects")} ariaLabel={t("Project")} clearLabel={t("Show all projects")}
               testId="tasks-board-project" mayOpen={board.mayLeaveTask} onValuesChange={board.chooseProjects} />
           </span>
         )}
@@ -119,7 +121,7 @@ export const BoardToolbar = ({ board, root, onCloseTask, view, changeView }: Boa
         <span className="grow" />
         {searching || words ? (
           <span className="tasks-board-search">
-            <Input autoFocus ref={search} className="h-7 pr-7" aria-label="Search tasks" placeholder="Search tasks" value={words}
+            <Input autoFocus ref={search} className="h-7 pr-7" aria-label={t("Search tasks")} placeholder={t("Search tasks")} value={words}
               onChange={(event) => setWords(event.target.value)} onBlur={() => setSearching(false)}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing) return;
@@ -132,19 +134,19 @@ export const BoardToolbar = ({ board, root, onCloseTask, view, changeView }: Boa
                 else entered.current = words;
               }} />
             {/* Pressed without taking the focus first: the empty field would close under it. */}
-            <IconButton icon={XIcon} size="xs" label="Clear search" tooltip="Clear search" onPointerDown={(event) => event.preventDefault()} onClick={clearSearch} />
+            <IconButton icon={XIcon} size="xs" label={t("Clear search")} tooltip={t("Clear search")} onPointerDown={(event) => event.preventDefault()} onClick={clearSearch} />
           </span>
-        ) : <IconButton icon={MagnifyingGlassIcon} label="Search" tooltip="Search (/)" onClick={() => setSearching(true)} />}
+        ) : <IconButton icon={MagnifyingGlassIcon} label={t("Search")} tooltip={t("Search (/)")} onClick={() => setSearching(true)} />}
         {nextWaiting && (
-          <Button size="sm" variant="ghost" className="text-ui-warning" aria-label={`${waiting.length} waiting for you: open the next one`}
+          <Button size="sm" variant="ghost" className="text-ui-warning" aria-label={t("{count} waiting for you: open the next one", { count: waiting.length })}
             onClick={() => board.openTask(nextWaiting.task.id)} data-testid="tasks-board-waiting">
-            <ChatCircleDotsIcon weight="fill" className="text-ui-warning-dot" aria-hidden="true" />{waiting.length} waiting for you
+            <ChatCircleDotsIcon weight="fill" className="text-ui-warning-dot" aria-hidden="true" />{t("{count} waiting for you", { count: waiting.length })}
           </Button>
         )}
-        <IconButton icon={GearSixIcon} label="Board settings" tooltip="Board settings" disabled={!joined} onClick={() => openDialog("settings")}
+        <IconButton icon={GearSixIcon} label={t("Board settings")} tooltip={t("Board settings")} disabled={!joined} onClick={() => openDialog("settings")}
           data-testid="tasks-board-settings-open" />
         <Button size="sm" className="ml-1" aria-keyshortcuts="N" disabled={!joined} onClick={() => openDialog("new")} data-testid="tasks-board-new">
-          <PlusIcon aria-hidden="true" />New task
+          <PlusIcon aria-hidden="true" />{t("New task")}
         </Button>
       </header>
       <ActiveBoardFilters key={board.scope} filters={filters} onReset={board.resetFilters} />

@@ -2,14 +2,15 @@ import { useState } from "react";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { ProgressRing } from "@/components/ui/progress-ring";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { formatContextUsageLabel } from "../../../../shared/agentContext";
 import { savedModelId } from "../../../../shared/geminiModels";
 import type { MachineListResult } from "../../../../shared/machineLink";
-import { isPlanUsageProvider, memberPlanUsage, planUsageHeadlineText } from "../../../../shared/planUsage";
+import { isPlanUsageProvider, memberPlanUsage } from "../../../../shared/planUsage";
 import type { AgentContextUsage, ChatParticipant } from "../../../../shared/types";
 import { ComposerMenu } from "../composer-menu";
 import { cliStartDefaultsOf, machineIdOf, machineOf } from "../use-cli-start-defaults";
-import { PlanUsageCard } from "./plan-usage-card";
+import { PlanUsageCard, planUsageShown } from "./plan-usage-card";
 import { PLAN_USAGE_KIT_TONE, PlanUsageDetail } from "./plan-usage-detail";
 import { planUsageSnapshotsOf, usePlanUsageCheck, usePlanUsageView } from "./use-plan-usage";
 
@@ -32,6 +33,7 @@ interface MemberPlanUsageRingProps {
  * an API key).
  */
 export const MemberPlanUsageRing = ({ participant, machines, defaultModel, contextUsage, sessionId, hoverSide = "top" }: MemberPlanUsageRingProps): JSX.Element | null => {
+  useLocale();
   const view = usePlanUsageView();
   const [hoverOpen, setHoverOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -50,12 +52,13 @@ export const MemberPlanUsageRing = ({ participant, machines, defaultModel, conte
   if (usage.state === "none") return null;
 
   const machineName = machineOf(machines, machineId)?.name;
-  const place = !onMachine ? "This computer" : `${machineName ?? "Its machine"}${participant.cloudRun ? " (cloud)" : ""}`;
+  const baseMachine = machineName ?? t("Its machine");
+  const place = !onMachine ? t("This computer") : (participant.cloudRun ? t("{machine} (cloud)", { machine: baseMachine }) : baseMachine);
   const headline = usage.state === "read" ? usage.headline : undefined;
-  const title = usage.state === "unread" ? "Plan usage not read yet"
-    : usage.accountBlocked ? "Account limit reached" : headline ? `Plan usage: ${planUsageHeadlineText(usage.provider, headline)}` : "Plan usage";
-  const contextLabel = contextUsage ? formatContextUsageLabel(contextUsage) : undefined;
-  const contextLeft = contextUsage ? `${Math.max(0, Math.min(100, 100 - contextUsage.percentage))}% left` : undefined;
+  const title = usage.state === "unread" ? t("Plan usage not read yet")
+    : usage.accountBlocked ? t("Account limit reached") : headline ? t("Plan usage: {headline}", { headline: planUsageShown(usage.provider, headline) }) : t("Plan usage");
+  const contextLabel = contextUsage ? t(formatContextUsageLabel(contextUsage)) : undefined;
+  const contextLeft = contextUsage ? t("{percent}% left", { percent: Math.max(0, Math.min(100, 100 - contextUsage.percentage)) }) : undefined;
 
   return (
     <HoverCard

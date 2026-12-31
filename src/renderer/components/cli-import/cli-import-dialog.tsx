@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { LoadingBar } from "@/components/ui/loading-bar";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { t, useLocale, tMessage, tOwn } from "@/renderer/lib/i18n";
 import type { CliImportThread } from "../../../shared/types";
 import { cliProviderMetadata } from "../../../shared/cliReadiness";
 import { normalizeProjectPath } from "../../../shared/newChat";
@@ -29,8 +30,6 @@ const KIND_TABS: Array<{ value: CliImportKindFilter; label: string }> = [
   { value: "gemini-cli", label: "Antigravity" }
 ];
 
-const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
-
 /**
  * Import threads (docs/design/cli-import/plan.md, variant A): the projects
  * the User's CLIs ran in on the left, a project's threads on the right; a
@@ -38,6 +37,7 @@ const plural = (count: number, word: string): string => `${count} ${word}${count
  * the threads each vendor's app shows (the User, 2026-11-26).
  */
 export const CliImportDialog = ({ onOpenConversation }: CliImportDialogProps): JSX.Element => {
+  useLocale();
   const request = useCliImportDialog();
   const list = useCliImportList();
   const [loading, setLoading] = useState(false);
@@ -148,15 +148,15 @@ export const CliImportDialog = ({ onOpenConversation }: CliImportDialogProps): J
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); }}>
       <DialogContent className="flex h-[600px] max-h-[calc(100vh-4rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[900px]" data-testid="cli-import-dialog">
         <div className="relative flex h-[46px] shrink-0 items-center px-4">
-          <DialogTitle className="text-ui-14 font-semibold">Import threads</DialogTitle>
-          {loading && <LoadingBar className="absolute inset-x-0 bottom-0" label="Reading your CLI threads" />}
+          <DialogTitle className="text-ui-14 font-semibold">{t("Import threads")}</DialogTitle>
+          {loading && <LoadingBar className="absolute inset-x-0 bottom-0" label={t("Reading your CLI threads")} />}
         </div>
         <div className="flex shrink-0 items-center gap-2 border-b border-ui-border-subtle px-4 pb-3">
           <Tabs value={kind} onValueChange={(value) => setKind(value as CliImportKindFilter)}>
-            <TabsList aria-label="CLI">
+            <TabsList aria-label={t("CLI")}>
               {KIND_TABS.map((tab) => (
                 <TabsTrigger key={tab.value} value={tab.value} className="px-2.5">
-                  {tab.label}
+                  {tOwn(tab.label, "All")}
                   <span className="text-ui-12 tabular-nums text-ui-text-3">{counts.get(tab.value) ?? 0}</span>
                 </TabsTrigger>
               ))}
@@ -164,23 +164,23 @@ export const CliImportDialog = ({ onOpenConversation }: CliImportDialogProps): J
           </Tabs>
           <div className="relative ml-auto w-56">
             <MagnifyingGlassIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ui-text-3" aria-hidden />
-            <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search threads" className="h-8 pl-8" aria-label="Search threads" />
+            <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Search threads")} className="h-8 pl-8" aria-label={t("Search threads")} />
           </div>
         </div>
         <div className="flex min-h-0 flex-1">
           <div className="flex w-[260px] shrink-0 flex-col overflow-x-hidden overflow-y-auto border-r border-ui-border-subtle p-1.5" data-testid="cli-import-folders">
-            {section("Projects", sections.projects)}
-            {section("Folder is gone", sections.gone)}
+            {section(t("Projects"), sections.projects)}
+            {section(t("Folder is gone"), sections.gone)}
           </div>
           <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto p-1.5" data-testid="cli-import-threads">
             {(list?.unavailable ?? []).map((item) => (
-              <p key={item.kind} className="px-2 py-1 text-ui-12 text-ui-text-3">{cliProviderMetadata(item.kind).label}: {item.reason}</p>
+              <p key={item.kind} className="px-2 py-1 text-ui-12 text-ui-text-3">{cliProviderMetadata(item.kind).label}: {tMessage(item.reason)}</p>
             ))}
-            {error && <p className="px-2 py-1 text-ui-12 text-ui-danger">{error}</p>}
+            {error && <p className="px-2 py-1 text-ui-12 text-ui-danger">{tMessage(error)}</p>}
             {project && (
               <div className="flex min-h-11 shrink-0 items-center gap-3 px-2 pb-1.5" data-testid="cli-import-project-head">
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-ui-14 font-semibold">{project.label}</span>
+                  <span className="truncate text-ui-14 font-semibold">{tOwn(project.label, "No folder")}</span>
                   {project.path && <span className="truncate text-ui-12 text-ui-text-3">{project.path}</span>}
                 </div>
                 {goneHere > 0 && (
@@ -188,16 +188,20 @@ export const CliImportDialog = ({ onOpenConversation }: CliImportDialogProps): J
                     <span className="flex min-w-0 shrink items-center gap-1.5 text-ui-12 text-ui-warning">
                       <span className="size-1.5 shrink-0 rounded-full bg-ui-warning-dot" aria-hidden />
                       <span className="truncate">
-                        {chosenFolder ? `Goes on in ${chosenFolder}` : project.exists ? `Folder is gone for ${plural(goneHere, "thread")}` : "Folder is gone"}
+                        {chosenFolder
+                          ? t("Goes on in {folder}", { folder: chosenFolder })
+                          : project.exists
+                            ? t(goneHere === 1 ? "Folder is gone for {count} thread" : "Folder is gone for {count} threads", { count: goneHere })
+                            : t("Folder is gone")}
                       </span>
                     </span>
-                    <Button variant="secondary" size="xs" onClick={() => void chooseFolder(project)}>Choose folder</Button>
+                    <Button variant="secondary" size="xs" onClick={() => void chooseFolder(project)}>{t("Choose folder")}</Button>
                   </>
                 )}
               </div>
             )}
             {goneHere > 0 && project?.threads.some((thread) => thread.kind === "gemini-cli" && !thread.folderExists) && (
-              <p className="px-2 pb-1 text-ui-12 text-ui-text-3">Antigravity keeps a thread in its old folder: its commands will fail there.</p>
+              <p className="px-2 pb-1 text-ui-12 text-ui-text-3">{t("Antigravity keeps a thread in its old folder: its commands will fail there.")}</p>
             )}
             {rows.map(({ thread, nested }) => (
               <CliImportThreadRow
@@ -213,19 +217,19 @@ export const CliImportDialog = ({ onOpenConversation }: CliImportDialogProps): J
           </div>
         </div>
         <div className="flex min-h-14 shrink-0 items-center gap-3 border-t border-ui-border-subtle px-4 py-2">
-          <span className="shrink-0 text-ui-12 tabular-nums text-ui-text-3">{picked.length} selected</span>
+          <span className="shrink-0 text-ui-12 tabular-nums text-ui-text-3">{t("{count} selected", { count: picked.length })}</span>
           {recent > 0 && (
             <span className="flex min-w-0 items-center gap-1.5 text-ui-12 text-ui-warning">
               <span className="size-1.5 shrink-0 rounded-full bg-ui-warning-dot" aria-hidden />
-              <span className="truncate">{recent} updated in its CLI minutes ago: going on in both places mixes their turns</span>
+              <span className="truncate">{t("{count} updated in its CLI minutes ago: going on in both places mixes their turns", { count: recent })}</span>
             </span>
           )}
-          {failures.length > 0 && <span className="min-w-0 truncate text-ui-12 text-ui-danger" title={failures.join("\n")}>{failures[0]}</span>}
+          {failures.length > 0 && <span className="min-w-0 truncate text-ui-12 text-ui-danger" title={failures.map((item) => tMessage(item)).join("\n")}>{tMessage(failures[0]!)}</span>}
           <div className="ml-auto flex shrink-0 gap-2">
-            <Button variant="ghost" onClick={close}>Cancel</Button>
+            <Button variant="ghost" onClick={close}>{t("Cancel")}</Button>
             <Button disabled={picked.length === 0 || needsFolder > 0 || importing} onClick={() => void runImport()} data-testid="cli-import-submit">
               {importing && <Delayed><Spinner size={14} /></Delayed>}
-              {needsFolder > 0 ? "Choose a folder first" : "Import"}
+              {t(needsFolder > 0 ? "Choose a folder first" : "Import")}
             </Button>
           </div>
         </div>

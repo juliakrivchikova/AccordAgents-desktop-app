@@ -14,6 +14,10 @@ export {
   CODEX_UNKNOWN_MODEL_TOOL_RESULT_MEMORY_LIMIT_BYTES
 } from "./codexTruncation";
 
+/** The pictures Codex 0.177.4 keeps byte for byte when they are injected. It
+ *  writes a GIF as a PNG of its own: the session read back would not match. */
+export const CODEX_PICTURE_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/webp"];
+
 const CODEX_EXECUTABLE = "codex";
 const IMPORT_TIMEOUT_MS = 120_000;
 const DISCARD_TIMEOUT_MS = 60_000;

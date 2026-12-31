@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { MachineCopyRoom } from "../../shared/machineSharing";
 import { formatBytes } from "../components/settings/use-aws-disk";
+import { type AppText, appSentence } from "../lib/i18n";
 
 /** What the chosen projects need on the machine and what it has free,
  *  measured again whenever the choice changes (the User, 2026-12-20); the
@@ -20,11 +21,11 @@ export function useCopyRoom(machineId: string | undefined, projects: readonly st
 }
 
 /** Whether the chosen projects fit, in words, and whether they do. */
-export function roomLine(room: MachineCopyRoom): { text: string; fits: boolean } {
+export function roomLine(room: MachineCopyRoom): { text: AppText; fits: boolean } {
   const needed = `about ${formatBytes(room.neededBytes)}`;
-  if (room.availableBytes === undefined) return { text: `Needs ${needed} free on the machine while copying.`, fits: true };
+  if (room.availableBytes === undefined) return { text: appSentence(`Needs ${needed} free on the machine while copying.`), fits: true };
   const free = formatBytes(room.availableBytes);
   return room.neededBytes > room.availableBytes
-    ? { text: `Not enough room on the machine: these need ${needed} while copying and it has ${free} free. Remove a project to go on.`, fits: false }
-    : { text: `Needs ${needed} free on the machine while copying · ${free} free there.`, fits: true };
+    ? { text: appSentence(`Not enough room on the machine: these need ${needed} while copying and it has ${free} free. Remove a project to go on.`), fits: false }
+    : { text: appSentence(`Needs ${needed} free on the machine while copying · ${free} free there.`), fits: true };
 }

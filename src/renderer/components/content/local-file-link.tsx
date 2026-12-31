@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle
 } from "@/components/ui/dialog";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { FILE_EDITOR_LABELS } from "../../../shared/fileEditors";
 import type { RepoFileOpenAction } from "../../../shared/types";
 import {
@@ -60,6 +61,7 @@ export function FileLink({
   column,
   variant
 }: FileLinkRef & { label: string; variant?: "inline-code" }): JSX.Element {
+  useLocale();
   const { requestOpenFile } = useContext(LocalFileLinkContext);
   const { cloud } = useContext(FileLinkAuthorContext);
   const { threadRootId } = useContext(FilePanelOriginContext);
@@ -73,7 +75,7 @@ export function FileLink({
     return (
       <span
         className={variant === "inline-code" ? "file-link file-link-static file-link-inline-code" : "file-link file-link-static"}
-        title={cloud ? `${fileLinkTitle(ref)}\n${CLOUD_FILE_LINK_TITLE}` : fileLinkTitle(ref)}
+        title={cloud ? `${fileLinkTitle(ref)}\n${t(CLOUD_FILE_LINK_TITLE)}` : fileLinkTitle(ref)}
         data-cloud-file-link={cloud ? "true" : undefined}
       >
         {label}
@@ -109,6 +111,7 @@ export const LocalFileOpenChooser = memo(function LocalFileOpenChooser(props: {
   onChoose: (action: RepoFileOpenAction) => void;
   onOpenChange: (open: boolean) => void;
 }): JSX.Element {
+  useLocale();
   const targets = useFileOpenTargets(props.open);
   const isAttachment = Boolean(props.fileRef?.attachment);
   const isOutsideWorkspace = !isAttachment && props.fileRef?.insideWorkspace === false;
@@ -116,23 +119,24 @@ export const LocalFileOpenChooser = memo(function LocalFileOpenChooser(props: {
     ?? (isOutsideWorkspace
       ? props.fileRef?.absolutePath ?? props.fileRef?.path ?? ""
       : props.fileRef?.path ?? "");
+  const [howBefore, howAfter = ""] = t("How should AccordAgents open {file}?").split("{file}");
 
   const openButton = (
     <Button variant="outline" onClick={() => props.onChoose("open")}>
       <ArrowSquareOutIcon size={16} />
-      Open with default app
+      {t("Open with default app")}
     </Button>
   );
   const revealButton = (
     <Button variant="outline" onClick={() => props.onChoose("reveal")}>
       <FolderOpenIcon size={16} />
-      {targets.revealLabel}
+      {t(targets.revealLabel)}
     </Button>
   );
   const panelButton = (
     <Button variant="outline" onClick={() => props.onChoose("panel")}>
       <SidePanelIcon size={16} />
-      Open in side panel
+      {t("Open in side panel")}
     </Button>
   );
 
@@ -143,14 +147,14 @@ export const LocalFileOpenChooser = memo(function LocalFileOpenChooser(props: {
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Open file</DialogTitle>
+          <DialogTitle>{t("Open file")}</DialogTitle>
           <DialogDescription>
-            How should AccordAgents open <code>{displayPath}</code>?
+            {howBefore}<code>{displayPath}</code>{howAfter}{" "}
             {isOutsideWorkspace
-              ? " This file is outside the selected workspace."
+              ? t("This file is outside the selected workspace.")
               : props.fileRef?.panelCannotShow
-                ? " The side panel does not show this kind of file."
-                : " You can change the default in Settings."}
+                ? t("The side panel does not show this kind of file.")
+                : t("You can change the default in Settings.")}
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap gap-2">
@@ -160,12 +164,12 @@ export const LocalFileOpenChooser = memo(function LocalFileOpenChooser(props: {
           {targets.editors.map((editorId) => (
             <Button key={editorId} variant="outline" onClick={() => props.onChoose(editorId)}>
               <CodeIcon size={16} />
-              Open in {FILE_EDITOR_LABELS[editorId]}
+              {t("Open in {editor}", { editor: FILE_EDITOR_LABELS[editorId] })}
             </Button>
           ))}
         </div>
         <p className="text-ui-12 text-ui-text-3">
-          To change the default app for this file type, reveal it in your file manager and update the system Open with setting.
+          {t("To change the default app for this file type, reveal it in your file manager and update the system Open with setting.")}
         </p>
       </DialogContent>
     </Dialog>

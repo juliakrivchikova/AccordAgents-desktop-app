@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { compareSnapshots, snapshotForTarget } from "../../../../shared/sessionSnapshot";
 import { SESSION_SNAPSHOT_FORMAT, type SessionExportResult, type SessionSnapshot, type SessionSnapshotItem, type SessionSnapshotPart } from "../../../../shared/types";
-import { fixtureItems, fixturePart } from "./fixture.test-helpers";
+import { fixtureItems, fixturePart, movePictures, PICTURES_BETWEEN_TEXTS } from "./fixture.test-helpers";
 import { GROK_MAX_REQUEST_BYTES, grokCwdFolder, grokDropsPictures, grokTranscriptAdapter } from "./grok";
 
 interface Place {
@@ -228,6 +228,34 @@ test("a session Grok does not keep for the member's folder blocks as missing", a
   });
 });
 
+test("pictures between texts move whole: in the user's message where they stood, in a tool's result after its text with words where each was", async () => {
+  await inTempGrokHome(async (place) => {
+    const items = await movePictures("grok-cli", place);
+    assert.deepEqual(items[0], PICTURES_BETWEEN_TEXTS[0]);
+    assert.deepEqual(items[4], PICTURES_BETWEEN_TEXTS[4], "a result that is only a picture");
+  });
+});
+
+test("a picture a tool gave Grok's model is read with its result; one kept elsewhere is named, and counted", async () => {
+  await inTempGrokHome(async (place) => {
+    const url = "data:image/png;base64,iVBORw0KGgo=";
+    await writeSession(place, "3c4d5e6f-0000-4000-8000-000000000001", [
+      { type: "assistant", content: "", tool_calls: [{ id: "c", name: "read_file", arguments: "{}" }] },
+      { type: "tool_result", tool_call_id: "c", content: "Read image file: a.png", images: [{ type: "image", url }, { type: "image", url: "file:///tmp/b.png" }] },
+      { type: "assistant", content: "", tool_calls: [{ id: "d", name: "run", arguments: "{}" }] },
+      { type: "tool_result", tool_call_id: "d", content: "" }
+    ]);
+    const result = await grokTranscriptAdapter.exportSession({ sessionId: "3c4d5e6f-0000-4000-8000-000000000001", cwd: place.cwd, env: place.env, inserts: "text" });
+    const [, item, , empty] = exported(result).items;
+    assert.deepEqual(empty, { type: "tool_result", callId: "d", content: [{ type: "text", text: "" }] }, "as moves made before pictures did read it: their way back compares it");
+    assert.deepEqual(item.type === "tool_result" && item.content, [
+      { type: "text", text: "Read image file: a.png" }, { type: "image", mimeType: "image/png", dataBase64: "iVBORw0KGgo=" },
+      { type: "text", text: "[Moved from Grok, not word for word] An attachment (image) was here; it could not move:\n{\"url\":\"file:///tmp/b.png\"}" }
+    ]);
+    assert.deepEqual(result.ok && result.inserts?.counts, { attachment: 1 });
+  });
+});
+
 test("discarding an import removes only its folder and can be repeated", async () => {
   await inTempGrokHome(async (place) => {
     const neighbour = await writeSession(place, "1a2b3c4d-0000-4000-8000-000000000001", [{ type: "user", content: [{ type: "text", text: "keep me" }], prompt_index: 0 }]);
@@ -258,20 +286,23 @@ test("what Grok cannot hold whole is refused before anything is written", async 
     const picture: SessionSnapshotPart = { type: "image", mimeType: "image/png", dataBase64: "iVBORw0KGgo=" };
     const refused = [
       snapshot([{ type: "reasoning", provider: "claude-code", native: { thinking: "x" } }]),
-      snapshot([{ type: "tool_call", id: "c", name: "Read", arguments: "{}" }, { type: "tool_result", callId: "c", content: [picture] }]),
       snapshot([{ type: "message", role: "assistant", parts: [picture] }]),
-      snapshot([{ type: "message", role: "user", parts: [picture, { type: "text", text: "x".repeat(GROK_MAX_REQUEST_BYTES) }] }])
+      snapshot([{ type: "message", role: "user", parts: [picture, { type: "text", text: "x".repeat(GROK_MAX_REQUEST_BYTES) }] }]),
+      snapshot([{ type: "message", role: "user", parts: [{ ...picture, mimeType: "image/gif" }] }])
     ];
     for (const given of refused) await assert.rejects(grokTranscriptAdapter.importSession({ snapshot: given, cwd: place.cwd, env: place.env }));
     const group = path.join(place.home, "sessions", grokCwdFolder(place.cwd));
     assert.deepEqual(existsSync(group) ? await readdir(group) : [], []);
-    assert.equal(grokDropsPictures(refused[3]), true);
+    assert.deepEqual(refused.slice(2).map(grokDropsPictures), [true, true]);
     assert.equal(grokDropsPictures(snapshot([{ type: "message", role: "user", parts: [{ type: "text", text: "x".repeat(GROK_MAX_REQUEST_BYTES) }] }])), false, "Grok drops only pictures");
 
-    const big = `data:image/png;base64,${"A".repeat(GROK_MAX_REQUEST_BYTES)}`;
-    await writeSession(place, "2b3c4d5e-0000-4000-8000-000000000001", [{ type: "user", content: [{ type: "image", url: big }], prompt_index: 0 }]);
-    const result = await grokTranscriptAdapter.exportSession({ sessionId: "2b3c4d5e-0000-4000-8000-000000000001", cwd: place.cwd, env: place.env });
-    assert.equal(result.ok ? "exported" : result.block.code, "truncated-result", "Grok's model no longer holds every picture its record keeps");
+    const big = { type: "image", url: `data:image/png;base64,${"A".repeat(GROK_MAX_REQUEST_BYTES)}` };
+    const call = { type: "assistant", content: "", tool_calls: [{ id: "c", name: "Read", arguments: "{}" }] };
+    for (const entries of [[{ type: "user", content: [big], prompt_index: 0 }], [call, { type: "tool_result", tool_call_id: "c", content: "", images: [big] }]]) {
+      await writeSession(place, "2b3c4d5e-0000-4000-8000-000000000001", entries);
+      const result = await grokTranscriptAdapter.exportSession({ sessionId: "2b3c4d5e-0000-4000-8000-000000000001", cwd: place.cwd, env: place.env });
+      assert.equal(result.ok ? "exported" : result.block.code, "truncated-result", "Grok's model no longer holds every picture its record keeps");
+    }
   });
 });
 

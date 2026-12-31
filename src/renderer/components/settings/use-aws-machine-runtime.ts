@@ -8,6 +8,10 @@ import {
   type MachineInstallSnapshot,
   type MachineRuntimeStatus
 } from "../../../shared/machineInstall";
+import { tMessage, t } from "../../lib/i18n";
+
+/** What a machine's runtime is doing, in words. */
+export const machineRuntimeText = (status: MachineRuntimeStatus): string => status.text === undefined ? tMessage(status.message) : t(status.text);
 
 export interface AwsMachineRuntime {
   /** The program on this instance that this desktop installed, once known. */

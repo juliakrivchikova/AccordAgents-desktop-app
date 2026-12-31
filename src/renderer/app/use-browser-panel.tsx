@@ -4,7 +4,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { isLocalHost, type BrowserLinkTarget } from "../../shared/browser";
+import { isLocalHost, isShowOpen, type BrowserLinkTarget, type BrowserShow } from "../../shared/browser";
 import type { Conversation } from "../../shared/types";
 import type { ArtifactsState } from "../components/artifacts/use-artifacts";
 import { browserCommand, updateBrowserPreferences } from "../components/browser/browser-commands";
@@ -14,6 +14,8 @@ import { addPickedElementToChat } from "../components/browser/picked-element-dra
 import { getChatSlotPanel, setChatSlotPanel } from "../components/chat/chat-right-panel-store";
 import { IconButton } from "../components/primitives";
 import { isMacPlatform } from "../lib/platform";
+import { sidePanelInUse } from "../lib/unsaved-text";
+import { t } from "../lib/i18n";
 
 /** The machine whose browser has the link of a member there: its local
  *  address is that machine's own, and a page opened there is there still.
@@ -27,20 +29,75 @@ const LinkQuestion = ({ url, onAnswer, onClose }: { url: string; onAnswer: (targ
   <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
     <DialogContent className="sm:max-w-md" data-testid="browser-link-question">
       <DialogHeader>
-        <DialogTitle>Where should links open?</DialogTitle>
+        <DialogTitle>{t("Where should links open?")}</DialogTitle>
         <DialogDescription>
           {url}
           <br />
-          Your answer is kept for every link in a chat. {isMacPlatform() ? "⌘" : "Ctrl"}-click always opens the default browser.
+          {t("Your answer is kept for every link in a chat. {key}-click always opens the default browser.", { key: isMacPlatform() ? "⌘" : "Ctrl" })}
         </DialogDescription>
       </DialogHeader>
       <DialogFooter>
-        <Button variant="outline" onClick={() => onAnswer("browser")}>Default browser</Button>
-        <Button onClick={() => onAnswer("pane")}>Built-in browser</Button>
+        <Button variant="outline" onClick={() => onAnswer("browser")}>{t("Default browser")}</Button>
+        <Button onClick={() => onAnswer("pane")}>{t("Built-in browser")}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>
 );
+
+const NONE: ReadonlyMap<string, BrowserShow> = new Map();
+
+const toFront = ({ conversationId, tabId }: BrowserShow): void => {
+  if (tabId) void browserCommand(conversationId, { type: "select-tab", tabId });
+};
+
+/** Puts the browser in the chat's side panel with the page a member opened;
+ *  Back returns the panel it takes the place of. False when the User is in the
+ *  middle of something in that panel: it stays (the User, 2026-12-30). */
+const showMembersPage = (page: BrowserShow, onScreen: boolean): boolean => {
+  const shown = getChatSlotPanel(page.conversationId);
+  // Up already, it keeps the page the User reads in front.
+  if (shown?.kind === "browser") return true;
+  if (onScreen && shown && sidePanelInUse()) return false;
+  setChatSlotPanel(page.conversationId, { kind: "browser" });
+  toFront(page);
+  return true;
+};
+
+/** Brings the browser up in the chats members open pages in, also those of the
+ *  time the app had no window or their machine was out of reach. Returns the
+ *  page of the chat on screen the User was not shown, while there is one. */
+const useMembersPages = (activeId: string | undefined, open: boolean): BrowserShow | undefined => {
+  const [waiting, setWaiting] = useState(NONE);
+  const now = useRef({ activeId, waiting });
+  now.current = { activeId, waiting };
+
+  const settle = useCallback((conversationId: string): void => {
+    void window.consensus.browserShown(conversationId);
+    setWaiting((pages) => pages.has(conversationId) ? new Map([...pages].filter(([id]) => id !== conversationId)) : pages);
+  }, []);
+
+  useEffect(() => {
+    const show = (page: BrowserShow): void => {
+      if (showMembersPage(page, page.conversationId === now.current.activeId)) settle(page.conversationId);
+      else setWaiting((pages) => new Map([...pages, [page.conversationId, page]]));
+    };
+    const stop = window.consensus.onBrowserEvent((event) => {
+      if (event.type === "show") show(event);
+      if (event.type !== "tabs") return;
+      const page = now.current.waiting.get(event.state.conversationId);
+      // Closed before the User saw it.
+      if (page && !isShowOpen(page, event.state.tabs)) settle(page.conversationId);
+    });
+    void window.consensus.browserShows().then((pages) => pages.forEach(show));
+    return stop;
+  }, [settle]);
+
+  const page = activeId ? waiting.get(activeId) : undefined;
+  useEffect(() => {
+    if (open && page) settle(page.conversationId);
+  }, [open, page, settle]);
+  return open ? undefined : page;
+};
 
 /**
  * The built-in browser in the app: the top bar's button and its shortcut,
@@ -55,12 +112,17 @@ export function useBrowserPanel(args: {
 }): { toggle: JSX.Element | null; openLink: OpenExternalLink; linkQuestion: JSX.Element | null } {
   const { activeChat, artifacts, enabled } = args;
   const open = artifacts.fileTarget?.kind === "browser";
+  const unseen = useMembersPages(activeChat?.id, open);
   const [asked, setAsked] = useState<{ conversationId: string; url: string }>();
 
   const toggle = (): void => {
     if (!activeChat) return;
-    if (open) artifacts.closePanel();
-    else artifacts.openBrowser();
+    if (open) {
+      artifacts.closePanel();
+      return;
+    }
+    artifacts.openBrowser();
+    if (unseen) toFront(unseen);
   };
   /** In the tab that has the page, else in a new one. */
   const openInPanel = (conversationId: string, url: string, machineId?: string): void => {
@@ -87,15 +149,10 @@ export function useBrowserPanel(args: {
   useEffect(() => window.consensus.onBrowserEvent((event) => {
     if (event.type === "picked") addPickedElementToChat(event.element);
     if (event.type === "saved") {
-      if (event.failed) toast.error(`${event.name} was not saved on ${event.machine}: the download failed`);
-      else toast(`${event.name} was saved in Downloads on ${event.machine}`);
+      if (event.failed) toast.error(t("{file} was not saved on {machine}: the download failed", { file: event.name, machine: event.machine }));
+      else toast(t("{file} was saved in Downloads on {machine}", { file: event.name, machine: event.machine }));
     }
     if (event.type === "shortcut" && event.shortcut === "toggle-panel" && event.conversationId === latest.current.conversationId) latest.current.toggle();
-    if (event.type === "show") {
-      // Never over something the User has open: a document, a file, a thread.
-      const shown = getChatSlotPanel(event.conversationId);
-      if (!shown || shown.kind === "members") setChatSlotPanel(event.conversationId, { kind: "browser" });
-    }
   }), []);
 
   const openLink = useCallback<OpenExternalLink>(async (url, where, author) => {
@@ -123,14 +180,17 @@ export function useBrowserPanel(args: {
 
   return {
     toggle: activeChat ? (
-      <IconButton
-        label="Browser"
-        icon={GlobeSimpleIcon}
-        data-testid="browser-toggle"
-        pressed={open}
-        onClick={toggle}
-        tooltip={`Browser (${isMacPlatform() ? "⇧⌘B" : "Ctrl+Shift+B"})`}
-      />
+      <span className="chat-side-panel-toggle">
+        <IconButton
+          label={t("Browser")}
+          icon={GlobeSimpleIcon}
+          data-testid="browser-toggle"
+          pressed={open}
+          onClick={toggle}
+          tooltip={`${t("Browser")} (${isMacPlatform() ? "⇧⌘B" : "Ctrl+Shift+B"})`}
+        />
+        {unseen && <span className="chat-side-panel-dot" data-testid="browser-dot" aria-hidden />}
+      </span>
     ) : null,
     openLink,
     linkQuestion: asked ? (

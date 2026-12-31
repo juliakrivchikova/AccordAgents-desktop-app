@@ -1,7 +1,8 @@
 import type { WindowAppearanceSync } from "../appearance";
+import type { AppLanguage } from "../language";
 import type { AgentsAfterRestart, CutMember } from "../cutMembers";
 import type { CreateTerminalRequest, TerminalHostStateEvent, TerminalListResult, TerminalSummary } from "../terminal";
-import type { BrowserChatState, BrowserCommand, BrowserDevServers, BrowserEvent, BrowserPreferences, BrowserPreferencesUpdate, BrowserServerCommand, BrowserSlot, BrowserStill } from "../browser";
+import type { BrowserChatState, BrowserCommand, BrowserDevServers, BrowserEvent, BrowserPreferences, BrowserPreferencesUpdate, BrowserServerCommand, BrowserShow, BrowserSlot, BrowserStill } from "../browser";
 import type { MachinePageAsk, MachinePageEvent } from "../pageView";
 import type {
   CreateMachineRequest, CreateMachineResult, MachineEnrollmentRequest, MachineListResult, MachineTrustedDevicesResult,
@@ -73,7 +74,7 @@ import type {
   UserSkillListResult, UserSkillSearchRequest, UserSkillSearchResult
 } from "./skills";
 import type { AppUpdateState } from "./appUpdate";
-import type { DisableSpeechToTextRequest, SpeechToTextState, TranscribeSpeechRequest, TranscribeSpeechResult } from "./speechToText";
+import type { DisableSpeechToTextRequest, SetSpeechModelRequest, SpeechToTextState, TranscribeSpeechRequest, TranscribeSpeechResult } from "./speechToText";
 
 export interface CancelReviewOptions {
   /** True when stopping the member (composer Stop, member panel Stop, Stop all)
@@ -113,6 +114,7 @@ export interface AppBridge {
   onProjectTreeChanged(callback: (event: ProjectTreeEvent) => void): () => void;
   setRepoFileOpenPreference(action: RepoFileOpenAction | null): Promise<AppSettings>;
   readFilePreview(request: ReadFilePreviewRequest): Promise<FilePreview>;
+  readVisualization(file: string): Promise<string | null>;
   writeFilePreview(request: WriteFilePreviewRequest): Promise<WriteFilePreviewResult>;
   watchFilePreview(request: ReadFilePreviewRequest): Promise<void>;
   unwatchFilePreview(realPath: string): Promise<void>;
@@ -135,6 +137,8 @@ export interface AppBridge {
   /** The close, quit or update the window saved for (onFlushFileEdits) did not happen. */
   onFileEditsFlushCancelled(callback: (requestId: string) => void): () => void;
   setBetaUpdates(enabled: boolean): Promise<AppSettings>;
+  setLanguage(language: AppLanguage): Promise<AppSettings>;
+  onLanguageChanged(callback: (language: AppLanguage) => void): () => void;
   setAgentsAfterRestart(choice: AgentsAfterRestart): Promise<AppSettings>;
   /** The members whose work the app's last end cut and the User has not
    *  decided on: once the app runs (CutMembers). */
@@ -269,6 +273,10 @@ export interface AppBridge {
   updateBrowserPreferences(update: BrowserPreferencesUpdate): Promise<BrowserPreferences>;
   /** `machineId`: of the browser there. */
   clearBrowserData(machineId?: string): Promise<void>;
+  /** The chats members opened pages in whose panel did not come up yet. */
+  browserShows(): Promise<BrowserShow[]>;
+  /** The chat's panel came up, or has nothing left to show. */
+  browserShown(conversationId: string): Promise<void>;
   /** The machines that have a browser of their own. */
   browserMachines(): Promise<string[]>;
   /** What the User does on the page of a machine's tab, and its live picture (shared/pageView.ts). */
@@ -368,13 +376,16 @@ export interface AppBridge {
   installHub(request: import("../hubSetup").HubInstallRequest): Promise<import("../hubSetup").HubSetupState>;
   onHubSetupProgress(callback: (state: import("../hubSetup").HubSetupState) => void): () => void;
   /** Speech to text: dictation recognized on this computer by a downloaded
-   *  Whisper model. Off until the User turns it on in General settings. */
+   *  speech model. Off until the User turns it on in General settings. */
   getSpeechToTextState(): Promise<SpeechToTextState>;
   /** Turns it on and downloads the model, or resumes an interrupted download. */
   enableSpeechToText(): Promise<SpeechToTextState>;
-  /** Stops a download in progress, removes what was downloaded, turns it off. */
+  /** Stops a download in progress and removes what was downloaded; turns it
+   *  off unless another model was working meanwhile. */
   cancelSpeechToTextDownload(): Promise<SpeechToTextState>;
   disableSpeechToText(request: DisableSpeechToTextRequest): Promise<SpeechToTextState>;
+  /** Changes the speech model; the one in use works until the other is here. */
+  setSpeechToTextModel(request: SetSpeechModelRequest): Promise<SpeechToTextState>;
   /** The key held to dictate while the app is in front. */
   setSpeechToTextHoldKey(holdKey: import("../speechToText").SpeechHoldKey): Promise<SpeechToTextState>;
   /** Starts loading the speech model as she begins to dictate; returns at once. */

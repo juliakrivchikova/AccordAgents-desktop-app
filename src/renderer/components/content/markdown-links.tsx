@@ -1,9 +1,11 @@
-import { Fragment, createContext, useContext } from "react";
+import { Fragment, createContext, useContext, type ReactNode } from "react";
 import { FilesIcon } from "@phosphor-icons/react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
 import { ExternalLinkContext } from "../browser/external-link-context";
 import { FileLinkAuthorContext } from "../files/file-panel-context";
-import { artifactSummaryStatusLabel, artifactTextPieces } from "../../../shared/artifacts";
+import { artifactSummaryStatusLabel } from "../../../shared/artifacts";
+import { linkedTextPieces, type LinkedTextPiece } from "../../../shared/markdownInline";
 
 // A clickable reference to another chat message. Authors write `[label](#msg:<id>)` (or a bare
 // `#msg:<id>`); we render a link that scrolls the referenced message into view and flashes it.
@@ -81,9 +83,10 @@ export function MessageLink({ messageId, label }: { messageId: string; label: st
 // label if the artifact is unknown), while approval stays in the hover text. It
 // never embeds the artifact body. Activating it opens the artifact in the panel.
 export function ArtifactLink({ artifactId, label, inert }: { artifactId: string; label?: string; inert?: boolean }): JSX.Element {
+  useLocale();
   const artifacts = useContext(ArtifactsContext);
   const summary = artifacts?.byId.get(artifactId);
-  const name = summary?.name ?? label ?? "artifact";
+  const name = summary?.name ?? label ?? t("artifact");
   // Opening another document would drop an edit in progress: the name only.
   if (inert) {
     return (
@@ -93,8 +96,8 @@ export function ArtifactLink({ artifactId, label, inert }: { artifactId: string;
     );
   }
   const title = summary
-    ? `Open artifact "${summary.name}" · ${artifactSummaryStatusLabel(summary)}`
-    : "Artifact reference";
+    ? t('Open artifact "{name}" · {status}', { name: summary.name, status: t(artifactSummaryStatusLabel(summary)) })
+    : t("Artifact reference");
   const activate = (): void => {
     artifacts?.openArtifact(artifactId);
   };
@@ -112,19 +115,23 @@ export function ArtifactLink({ artifactId, label, inert }: { artifactId: string;
   );
 }
 
-/** Plain text (a subject) as written, but for its document references,
- *  which show as their links (inert: their names, not opening anything). */
-export function ArtifactLinkedText({ text, inert }: { text: string; inert?: boolean }): JSX.Element {
-  return (
-    <>
-      {artifactTextPieces(text).map((piece, index) => (
-        "artifactId" in piece
-          ? <ArtifactLink key={index} artifactId={piece.artifactId} label={piece.label} inert={inert} />
-          : <Fragment key={index}>{piece.text}</Fragment>
-      ))}
-    </>
-  );
+/** Plain text (a subject) as written, but for the documents and the web
+ *  addresses in it, which are links as in a message (inert: their words,
+ *  not opening anything). */
+export function LinkedText({ text, inert }: { text: string; inert?: boolean }): JSX.Element {
+  return <>{linkedTextPieces(text).map((piece, index) => <Fragment key={index}>{drawLinkedPiece(piece, inert)}</Fragment>)}</>;
 }
+
+const drawLinkedPiece = (piece: LinkedTextPiece, inert?: boolean): ReactNode => {
+  switch (piece.type) {
+    case "text":
+      return piece.text;
+    case "artifactLink":
+      return <ArtifactLink artifactId={piece.artifactId} label={piece.label} inert={inert} />;
+    case "externalLink":
+      return inert ? piece.label : <ExternalLink url={piece.url} label={piece.label} />;
+  }
+};
 
 export function ExternalLink({ url, label }: { url: string; label: string }): JSX.Element {
   const openLink = useContext(ExternalLinkContext);

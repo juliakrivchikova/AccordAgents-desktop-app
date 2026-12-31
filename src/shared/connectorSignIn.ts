@@ -1,4 +1,5 @@
-import type { ChatConnectorSignInRequest } from "./types";
+import type { ChatAppToolApproval, ChatConnectorSignInRequest } from "./types";
+import { type AppText, appSentence } from "./i18n/appText";
 
 /**
  * A member asking the User to sign in to an MCP server (a claude.ai connector
@@ -17,6 +18,13 @@ import type { ChatConnectorSignInRequest } from "./types";
  * CLIs get the tool: Grok's live session does not see a sign-in made by
  * `grok mcp login`, and Antigravity signs in only in its own terminal
  * (memberToolCapabilities, `connectors.sign-in`).
+ *
+ * The same request with a `url` connects a server the CLI does not have yet
+ * (the User, 2026-12-30): its card shows the name and the whole address
+ * first, and only her Connect adds it, by the CLI's own means
+ * (chat/approvals/newMcpServers.ts); a server that then wants a sign-in gets
+ * the sign-in card above. Only a server reached by address: a command would
+ * run anything on her computer, and an API key is not to pass through a model.
  */
 
 /** A server as the CLI's `mcp_status` lists it. */
@@ -24,10 +32,16 @@ export interface McpServerStatus {
   name: string;
   /** connected | failed | needs-auth | pending | disabled */
   status: string;
+  /** Its address, for a server reached by one. */
+  url?: string;
+  /** Why it is not connected, in the CLI's words. */
+  error?: string;
 }
 
-/** How long the member's call waits for the User, as a permission card does. */
+/** How long the member's call waits for the User on one card, as a permission card does. */
 export const CONNECTOR_SIGN_IN_WAIT_MS = 30 * 60_000;
+/** The longest one call takes: a new server's card, then its sign-in's. */
+export const CONNECTOR_CALL_WAIT_MS = 2 * CONNECTOR_SIGN_IN_WAIT_MS;
 /** One control request to the member's CLI. */
 export const CONNECTOR_CONTROL_TIMEOUT_MS = 30_000;
 /** A server the CLI is still connecting is given this long before it counts as failed. */
@@ -36,21 +50,80 @@ export const CONNECTOR_PENDING_WAIT_MS = 15_000;
 const MAX_CONNECTOR_LENGTH = 200;
 const MAX_REASON_LENGTH = 300;
 const MAX_SUGGESTIONS = 8;
+const MAX_SERVER_ADDRESS_LENGTH = 1000;
+/** A parameter of an address that carries a key by its name (`api_key`,
+ *  `accessToken`, `auth`). One in the path has no name to know it by: the
+ *  tool's description asks for no such address. */
+const KEY_PARAMETER = /[?&]((?:[^=&]*[_-])?(?:api|access|auth|client|bearer)?(?:key|token|secret|password|passwd|auth|authorization|credentials?|pat|sig|signature))(?=[=&]|$)/i;
+/** What both CLIs take as a name (`claude mcp add`, `codex mcp add`), never read as an option. */
+const NEW_SERVER_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
-export function parseConnectorSignInInput(raw: unknown): { connector: string; reason?: string } {
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, "");
+  return host === "localhost" || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);
+}
+
+/** The address of a server to add, as its card shows it and the CLI gets it,
+ *  character for character. It comes from a model, so from any text the model
+ *  read: https only (http on the member's own computer), no key in it, and no
+ *  `${NAME}`, which Claude Code fills in from the environment and would send
+ *  to that address. */
+export function newMcpServerAddress(raw: string): string {
+  let address: URL;
+  try {
+    address = new URL(raw.trim());
+  } catch {
+    throw new Error("url must be the server's whole address, e.g. \"https://mcp.example.com/mcp\".");
+  }
+  if (address.protocol !== "https:" && !(address.protocol === "http:" && isLoopbackHost(address.hostname))) {
+    throw new Error("url must start with https:// (http:// only for a server on this computer, at localhost).");
+  }
+  if (address.username || address.password) {
+    throw new Error("url must not hold a user name or a password: a server that needs a key cannot be added from the chat.");
+  }
+  const key = KEY_PARAMETER.exec(address.search)?.[1];
+  if (key) throw new Error(`url must not hold a key (${key}): a server that needs one cannot be added from the chat; the User adds it in the CLI itself.`);
+  address.hash = "";
+  if (raw.includes("${") || address.href.includes("${")) throw new Error("url must be a plain address, without ${…}.");
+  if (address.href.length > MAX_SERVER_ADDRESS_LENGTH) throw new Error("url is too long.");
+  return address.href;
+}
+
+/** Whether two addresses are the same server's. */
+export function sameMcpServerAddress(left: string | undefined, right: string): boolean {
+  if (!left) return false;
+  try {
+    return new URL(left).href === new URL(right).href;
+  } catch {
+    return false;
+  }
+}
+
+export function parseConnectorSignInInput(raw: unknown): { connector: string; url?: string; reason?: string } {
   const record = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
   const connector = typeof record.connector === "string" ? record.connector.trim() : "";
   if (!connector) throw new Error("connector is required: the MCP server's name as your CLI lists it, e.g. \"claude.ai Sentry\" in Claude Code.");
   if (connector.length > MAX_CONNECTOR_LENGTH) throw new Error("connector is too long.");
   const reason = typeof record.reason === "string" ? record.reason.trim().slice(0, MAX_REASON_LENGTH) : "";
-  return { connector, ...(reason ? { reason } : {}) };
+  const asked = typeof record.url === "string" ? record.url.trim() : "";
+  if (asked && !NEW_SERVER_NAME.test(connector)) {
+    throw new Error("connector must name the new server with letters, digits, - and _ only (at most 64).");
+  }
+  return { connector, ...(asked ? { url: newMcpServerAddress(asked) } : {}), ...(reason ? { reason } : {}) };
 }
 
 export function parseMcpServerStatuses(response: Record<string, unknown> | undefined): McpServerStatus[] {
   const servers = Array.isArray(response?.mcpServers) ? response!.mcpServers as unknown[] : [];
   return servers.flatMap((server) => {
     const record = server && typeof server === "object" ? server as Record<string, unknown> : {};
-    return typeof record.name === "string" && typeof record.status === "string" ? [{ name: record.name, status: record.status }] : [];
+    if (typeof record.name !== "string" || typeof record.status !== "string") return [];
+    const url = (record.config as { url?: unknown } | undefined)?.url;
+    return [{
+      name: record.name,
+      status: record.status,
+      ...(typeof url === "string" ? { url } : {}),
+      ...(typeof record.error === "string" ? { error: record.error } : {})
+    }];
   });
 }
 
@@ -97,8 +170,7 @@ export function signInReturnsToMemberComputer(url: string | undefined): boolean 
   try {
     const redirect = new URL(url).searchParams.get("redirect_uri");
     if (!redirect) return false;
-    const host = new URL(redirect).hostname.replace(/^\[|\]$/g, "");
-    return host === "localhost" || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);
+    return isLoopbackHost(new URL(redirect).hostname);
   } catch {
     return false;
   }
@@ -157,14 +229,49 @@ export function connectorSignInHost(url: string | undefined): string | undefined
   }
 }
 
-export function connectorSignInSummary(handle: string, request: Pick<ChatConnectorSignInRequest, "connector" | "action">): string {
-  return request.action === "sign-in"
-    ? `@${handle} needs you to sign in to ${request.connector}`
-    : `@${handle} can't reach ${request.connector}`;
+/** What the card says is asked, by whom (`who`: how its place names the member). */
+export function connectorCardTitle(who: string, request: Pick<ChatConnectorSignInRequest, "connector" | "action">): AppText {
+  switch (request.action) {
+    case "add": return appSentence(`${who} wants to connect ${request.connector}`);
+    case "sign-in": return appSentence(`${who} needs you to sign in to ${request.connector}`);
+    case "reconnect": return appSentence(`${who} can't reach ${request.connector}`);
+  }
+}
+
+/** What Connect does, on a new server's card. */
+export function newServerCardHint(who: string, request: Pick<ChatConnectorSignInRequest, "cli">, onMachine: boolean): AppText {
+  return appSentence(`Connect adds this server to ${request.cli ?? "the CLI"}${onMachine ? ` on ${who}'s machine` : ""} for all projects. ` +
+    "If it needs a sign-in, that comes next. Connect only a server you trust.");
+}
+
+/** What came of an answered card: a word or two for its line, and the whole
+ *  of it for its tooltip (or the error itself, as it came). */
+export function connectorSignInEnding(approval: Pick<ChatAppToolApproval, "status" | "consumedAt" | "error">, request: ChatConnectorSignInRequest):
+  { ended: AppText; detail: AppText } | { ended: AppText; error: string } {
+  const adding = request.action === "add";
+  if (approval.status === "approved") {
+    if (!approval.consumedAt) {
+      return adding
+        ? { ended: "Connecting", detail: appSentence(`Connecting ${request.connector}…`) }
+        : { ended: "Reconnecting", detail: appSentence(`Reconnecting ${request.connector}…`) };
+    }
+    if (approval.error) return { ended: "Not connected", error: approval.error };
+    return adding
+      ? { ended: "Added", detail: appSentence(`Added ${request.connector} (${request.serverUrl}).`) }
+      : { ended: "Connected", detail: appSentence(`Connected to ${request.connector}.`) };
+  }
+  if (approval.status === "denied") {
+    return { ended: "Not now", detail: appSentence(adding ? `Not now. ${request.connector} was not added.` : `Not now. ${request.connector} stays as it was.`) };
+  }
+  return { ended: "Closed", detail: approval.error ? appSentence(`Closed: ${approval.error}`) : "Closed without an answer." };
+}
+
+export function connectorSignInSummary(handle: string, request: Pick<ChatConnectorSignInRequest, "connector" | "action" | "serverUrl">): string {
+  return `${connectorCardTitle(`@${handle}`, request)}${request.action === "add" ? ` (${request.serverUrl})` : ""}`;
 }
 
 export function isConnectorSignInRequest(value: unknown): value is ChatConnectorSignInRequest {
   const record = value && typeof value === "object" ? value as Record<string, unknown> : undefined;
   return record?.kind === "connectorSignIn" && typeof record.connector === "string" &&
-    (record.action === "sign-in" || record.action === "reconnect");
+    (record.action === "sign-in" || record.action === "reconnect" || (record.action === "add" && typeof record.serverUrl === "string"));
 }

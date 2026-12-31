@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import type { ChatProviderKind, CliProviderHost, ProviderModelCatalog } from "../../../shared/types";
 import { cliProviderHostModelCatalog } from "../../../shared/cliProviderHosts";
+import { type AppText, appSentence } from "../../lib/i18n";
 
 /** The added provider a model list is for; `id` lets the CLI's list be read
  *  with that provider's key. */
@@ -15,17 +16,17 @@ export interface ProviderModelCatalogState {
 
 /** Why no model could be listed, in the CLI's own words, when detection failed
  *  and nothing was offered instead. */
-export function modelDetectionFailureText(catalog: ProviderModelCatalog | undefined): string | undefined {
+export function modelDetectionFailureText(catalog: ProviderModelCatalog | undefined): AppText | undefined {
   if (!catalog?.error || catalog.models.length > 0) {
     return undefined;
   }
   const reason = catalog.error.replace(/\s+/g, " ").trim().replace(/([^.!?])$/, "$1.");
-  return reason ? `Model detection unavailable: ${reason} Use manual override.` : "Model detection unavailable; use manual override.";
+  return reason ? appSentence(`Model detection unavailable: ${reason} Use manual override.`) : "Model detection unavailable; use manual override.";
 }
 
 /** What a model picker says under its list: detecting, failed, or offering
  *  fallback models instead of the CLI's own. */
-export function modelCatalogStatus(catalog: ProviderModelCatalog | undefined, loading: boolean, error: string | undefined): string | undefined {
+export function modelCatalogStatus(catalog: ProviderModelCatalog | undefined, loading: boolean, error: string | undefined): AppText | undefined {
   if (loading) {
     return "Detecting available models...";
   }

@@ -1,5 +1,6 @@
 import { memo, useMemo, type ComponentProps } from "react";
 
+import { useLocale } from "@/renderer/lib/i18n";
 import type {
   AgentContextUsage,
   AgentRunProgress,
@@ -80,6 +81,7 @@ export const ChatConversationTimeline = memo(function ChatConversationTimeline(p
   threadSummaries: ThreadSummaryMap;
   viewport: ChatTimelineViewport;
 }): JSX.Element {
+  useLocale();
   const virtualItems = useChatTimelineItems(props.viewport);
   const { virtualizer } = props.viewport;
   const shared = useMemo<ChatRowShared>(() => ({
@@ -208,6 +210,7 @@ interface ChatMessageRowProps {
 
 // Drawn again only when its own message or what it shows of the chat changes.
 const ChatTimelineMessageRow = memo(function ChatTimelineMessageRow({ shared, sessions, thread, ...row }: ChatMessageRowProps): JSX.Element {
+  useLocale();
   const itemProps: ChatMessageItemProps = {
     ...shared,
     ...row,

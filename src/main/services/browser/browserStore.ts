@@ -10,6 +10,10 @@ export interface StoredTab {
   id: string;
   url: string;
   title: string;
+  /** Of a machine's tab, on both sides: MachineBrowserTab.openedAt. */
+  openedAt?: number;
+  /** The same: MachineBrowserTab.membersPage. */
+  membersPage?: boolean;
 }
 
 /** One of a machine's Chrome. */
@@ -51,19 +55,22 @@ function storedPreferences(value: unknown): BrowserPreferences {
   };
 }
 
-function storedTabs(value: unknown): StoredTab[] {
-  return (Array.isArray(value) ? value : []).flatMap((tab): StoredTab[] =>
-    isRecord(tab) && typeof tab.id === "string" && typeof tab.url === "string" && (tab.url === "" || isBrowserPageUrl(tab.url))
-      ? [{ ...tab, id: tab.id, url: tab.url, title: typeof tab.title === "string" ? tab.title : "" }] : []);
+function storedTab(value: unknown): StoredTab | undefined {
+  if (!isRecord(value) || typeof value.id !== "string" || typeof value.url !== "string" || value.url !== "" && !isBrowserPageUrl(value.url)) return undefined;
+  const { id, url, title, openedAt, membersPage } = value;
+  return { id, url, title: typeof title === "string" ? title : "", ...(typeof openedAt === "number" ? { openedAt } : {}), ...(membersPage === true ? { membersPage } : {}) };
 }
 
 function storedChat(value: unknown): StoredChatTabs | undefined {
   if (!isRecord(value)) return undefined;
-  const tabs = storedTabs(value.tabs).map(({ id, url, title }) => ({ id, url, title }));
-  const machineTabs = storedTabs(value.machineTabs).flatMap((tab): NonNullable<StoredChatTabs["machineTabs"]> => {
-    const { machineId, at, untold } = tab as unknown as Record<string, unknown>;
+  const items = (list: unknown): unknown[] => Array.isArray(list) ? list : [];
+  const tabs = items(value.tabs).flatMap((item) => storedTab(item) ?? []);
+  const machineTabs = items(value.machineTabs).flatMap((item): NonNullable<StoredChatTabs["machineTabs"]> => {
+    const tab = storedTab(item);
+    if (!tab) return [];
+    const { machineId, at, untold } = item as Record<string, unknown>;
     return typeof machineId === "string" && typeof at === "number"
-      ? [{ id: tab.id, url: tab.url, title: tab.title, machineId, at, ...(untold === "tab" || untold === "address" ? { untold } : {}) }] : [];
+      ? [{ ...tab, machineId, at, ...(untold === "tab" || untold === "address" ? { untold } : {}) }] : [];
   });
   if (tabs.length === 0 && machineTabs.length === 0) return undefined;
   return { tabs, ...(machineTabs.length ? { machineTabs } : {}), ...(typeof value.activeTabId === "string" ? { activeTabId: value.activeTabId } : {}) };
@@ -79,6 +86,8 @@ function storedClosings(value: unknown): Map<string, Set<string>> {
 export class BrowserStore implements MachineTabStore {
   preferences: BrowserPreferences;
   readonly chats: Map<string, StoredChatTabs>;
+  /** Chats whose panel is to come up, until the window took them, each with the tab it is for. */
+  readonly shows: Map<string, string | undefined>;
   private readonly closings: Map<string, Set<string>>;
   private saving?: NodeJS.Timeout;
 
@@ -89,6 +98,8 @@ export class BrowserStore implements MachineTabStore {
       const chat = storedChat(value);
       return chat ? [[id, chat] as const] : [];
     }));
+    this.shows = new Map((Array.isArray(saved.shows) ? saved.shows : []).flatMap((show) =>
+      isRecord(show) && typeof show.conversationId === "string" ? [[show.conversationId, typeof show.tabId === "string" ? show.tabId : undefined] as const] : []));
     this.closings = storedClosings(saved.closings);
   }
 
@@ -127,7 +138,7 @@ export class BrowserStore implements MachineTabStore {
       mkdirSync(this.dir, { recursive: true });
       const temporary = `${this.file}.tmp`;
       writeFileSync(temporary, JSON.stringify({
-        preferences: this.preferences, chats: Object.fromEntries(this.chats),
+        preferences: this.preferences, chats: Object.fromEntries(this.chats), ...(this.shows.size ? { shows: [...this.shows].map(([conversationId, tabId]) => ({ conversationId, tabId })) } : {}),
         ...(this.closings.size ? { closings: Object.fromEntries([...this.closings].map(([machineId, ids]) => [machineId, [...ids]])) } : {})
       }));
       renameSync(temporary, this.file);
@@ -149,6 +160,7 @@ export class BrowserStore implements MachineTabStore {
   }
 
   async forgetChat(conversationId: string): Promise<void> {
+    this.shows.delete(conversationId);
     if (this.chats.delete(conversationId)) this.save();
     await rm(this.picturesOf(conversationId), { recursive: true, force: true });
   }

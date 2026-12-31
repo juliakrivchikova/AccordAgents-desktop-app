@@ -8,6 +8,7 @@ import {
   TargetIcon
 } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ChatProviderKind } from "../../../shared/types";
 import type { ChatSlashSuggestion } from "./chat-composer-draft-utils";
 import { ChatProviderMark, ChatProviderMarkSlot } from "./chat-member-mark";
@@ -23,6 +24,7 @@ export const SlashItemRow = (props: ComposerPopupRowEvents & {
   match: SlashMatch;
   unavailable?: ChatSlashUnavailable;
 }) => {
+  useLocale();
   const { item, match, unavailable, ...events } = props;
   return (
     <ComposerPopupItem
@@ -47,12 +49,13 @@ export const SlashItemRow = (props: ComposerPopupRowEvents & {
 };
 
 export const SlashFoldRow = (props: ComposerPopupRowEvents & { kind: SlashKind; count?: number }) => {
+  useLocale();
   const { kind, count, ...events } = props;
   return (
     <ComposerPopupRow {...events} tone="fold">
       <span className="slash-menu-icon">{count === undefined ? <CaretUpIcon size={14} /> : <CaretDownIcon size={14} />}</span>
       <span className="slash-menu-name">
-        {count === undefined ? "Show fewer" : `Show all ${slashKindCount(kind, count)}`}
+        {count === undefined ? t("Show fewer") : t("Show all {items}", { items: slashKindCount(kind, count) })}
       </span>
     </ComposerPopupRow>
   );

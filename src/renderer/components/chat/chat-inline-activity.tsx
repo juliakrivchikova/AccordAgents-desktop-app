@@ -3,6 +3,7 @@ import { PulseIcon, NotePencilIcon, GlobeIcon, ShieldCheckIcon, TerminalIcon, Wa
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { Fold, FoldCaret } from "@/components/ui/fold";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ChatAgentActivityEvent, ChatAgentActivityKind } from "../../../shared/types";
 import { chatActivityGroupSummary } from "../../../shared/processingTranscript";
 import { isReplyCardEvent } from "../../../shared/replyCards";
@@ -19,6 +20,7 @@ export function ChatInlineActivityGroup(props: {
   events: ChatAgentActivityEvent[];
   live: boolean;
 }): JSX.Element {
+  useLocale();
   const { activityDisclosure, events, live } = props;
   const listId = useId();
   // The group is open while any of its events carries the open mark. Opening marks the newest
@@ -35,7 +37,7 @@ export function ChatInlineActivityGroup(props: {
   };
   const current = events[events.length - 1];
   const showCurrent = live && !expanded && Boolean(current);
-  const label = showCurrent ? current.label : chatActivityGroupSummary(events.length);
+  const label = showCurrent ? current.label : t(chatActivityGroupSummary(events.length));
   return (
     <div className={`chat-inline-activity-group${live ? " is-live" : ""}`}>
       <button
@@ -86,6 +88,7 @@ function ChatInlineActivityStep(props: {
   event: ChatAgentActivityEvent;
   live?: boolean;
 }): JSX.Element {
+  useLocale();
   const { activityDisclosure, event } = props;
   const Icon = iconForActivityKind(event.kind);
   const detailId = useId();
@@ -129,7 +132,7 @@ function ChatInlineActivityStep(props: {
                   className="chat-inline-activity-action"
                   onClick={() => activityDisclosure.toggleDetailReveal(event.id)}
                 >
-                  <span>{detailRevealed ? "Hide" : "Reveal"}</span>
+                  <span>{t(detailRevealed ? "Hide" : "Reveal")}</span>
                 </button>
               )}
               {detailIsLong && (
@@ -138,7 +141,7 @@ function ChatInlineActivityStep(props: {
                   className="chat-inline-activity-action is-detail-length-toggle"
                   onClick={() => activityDisclosure.toggleDetailLength(event.id)}
                 >
-                  <span>{detailExpanded ? "Show less" : "Show more"}</span>
+                  <span>{t(detailExpanded ? "Show less" : "Show more")}</span>
                 </button>
               )}
             </div>

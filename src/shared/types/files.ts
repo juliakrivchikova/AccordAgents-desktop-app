@@ -1,4 +1,5 @@
 import type { FileEditorId } from "../fileEditors";
+import type { AppText } from "../i18n/appText";
 
 export type { FileEditorId };
 
@@ -12,7 +13,7 @@ export type RepoFileOpenAction = LocalFileOpenAction | "panel";
 /** Editors installed on this computer and the OS label for its file manager. */
 export interface FileOpenTargets {
   editors: FileEditorId[];
-  revealLabel: string;
+  revealLabel: AppText;
 }
 
 export type FilePreviewKind = "text" | "markdown" | "csv" | "image" | "pdf" | "html" | "unsupported";

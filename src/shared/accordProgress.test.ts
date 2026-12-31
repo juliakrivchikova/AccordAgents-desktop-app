@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { accordLaunchGoesOn } from "./accordLaunchGoesOn";
 import {
-  ACCORD_CLOSED_SOURCE, accordClosedLaunchId, accordClosedLines, accordFoldedMessageIds, accordFoldedNoteKeys, accordLineOutcome, accordOfLaunch,
-  accordOfMessages, accordProgressFromNotes, accordProgressNoteHead, accordProgressStages, accordProgressStatus, dockedAccordFrom,
+  ACCORD_CLOSED_SOURCE, accordClosedLaunchId, accordClosedLines, accordFoldedMessageIds, accordFoldedNoteKeys, accordLineOutcome, accordOfLaunch, accordsFrom,
+  accordOfMessages, accordProgressFromNotes, accordProgressNoteHead, accordProgressStages, accordProgressStatus, dockedAccordOf, listedAccordsOf,
   isRepeatedAccordClosedLine, recordClosedAccords
 } from "./accordProgress";
 import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
 import { parseArtifactNoteCard } from "./artifactNoteCard";
+import type { ChatMessage } from "./types";
 
 const LAUNCH = "launch-1";
 const card = { facilitator: "fable", members: ["argon"], subject: "Sell now or hold?" };
@@ -154,13 +156,79 @@ test("the pinned Accord is the chat's newest, also when only its notes are loade
     { ...fableDraft, createdAt: at(2), accordLaunch: launchCard }
   ];
   // A long chat: the launch is not among the loaded messages; its notes say who is in it.
-  const docked = dockedAccordFrom([], notes)!;
+  const docked = dockedAccordOf(accordsFrom([], notes))!;
   assert.equal(docked.launchId, LAUNCH);
   assert.deepEqual(docked.progress.drafts.authors, ["fable", "argon"]);
   // A newer Accord has started and has no document yet: the older one is not pinned in its place.
-  assert.equal(dockedAccordFrom([{ id: "launch-new", card, createdAt: at(5) }], notes), undefined);
+  assert.equal(dockedAccordOf(accordsFrom([{ id: "launch-new", card, createdAt: at(5) }], notes)), undefined);
   // Notes from before the link name no launch: nothing is pinned.
-  assert.equal(dockedAccordFrom([], [{ content: created.content, createdAt: at(1) }]), undefined);
+  assert.equal(dockedAccordOf(accordsFrom([], [{ content: created.content, createdAt: at(1) }])), undefined);
+});
+
+test("every Accord that is not over is listed, the newest first, and the newest also once it is (the User, 2026-12-30)", () => {
+  const at = (minute: number) => `2026-12-30T10:${String(minute).padStart(2, "0")}:00Z`;
+  const launches = [1, 2, 3].map((minute) => ({ id: `launch-${minute}`, card, createdAt: at(minute) }));
+  const of = (launch: number, text: string) => ({ ...filed(`@fable ${text.replace("REF", `[Doc ${launch}](#artifact:doc-${launch})`)}`, `launch-${launch}`), createdAt: at(10 + launch), accordLaunch: { facilitator: "fable", members: ["argon"] } });
+  const listed = (notes: ReturnType<typeof of>[], goingOn: string[] = [], known = launches) => listedAccordsOf(accordsFrom(known, notes), (id) => goingOn.includes(id)).map(({ launchId }) => launchId);
+  const started = (launch: number) => of(launch, "created draft collection REF · Drafts 0/2");
+  const signed = (launch: number) => [started(launch), of(launch, "published REF · v1"), of(launch, "signed REF v1 (fully approved)")];
+  assert.deepEqual(listed([], ["launch-3", "launch-2"]), ["launch-3", "launch-2"], "before any document, while their turns go on");
+  assert.deepEqual(listed([started(1), started(2)]), ["launch-2", "launch-1"], "the newest ended without a document");
+  assert.deepEqual(listed([...signed(1), started(2), started(3)]), ["launch-3", "launch-2"], "an older finished one leaves the list");
+  assert.deepEqual(listed([started(2), ...signed(3)]), ["launch-3", "launch-2"], "the newest stays when finished");
+  assert.deepEqual(listed([...signed(1), of(1, "revised REF · v2 — again"), started(3)]), ["launch-3", "launch-1"], "a new version waits for its signatures");
+  assert.deepEqual(listed([started(1), of(1, "archived artifact REF"), started(3)]), ["launch-3"], "its document archived, nobody goes on with it");
+  // A long chat: neither the launch nor the version is among the loaded messages.
+  assert.deepEqual(listed([of(1, "signed REF v3 (1/2 signed)"), started(3)], [], [launches[2]!]), ["launch-3", "launch-1"]);
+  assert.deepEqual(listed([started(3), of(1, "signed REF v3 (fully approved)")], [], [launches[2]!]), ["launch-3", "launch-1"], "finished, and pinned as the newest by its notes: listed as well");
+  assert.deepEqual(listed([of(1, "signed REF v3 (fully approved)"), started(2)], [], []), ["launch-2"]);
+});
+
+test("a launch without a document goes on while its facilitator works on it or is to be called on it again", () => {
+  type Reply = { status?: string; metadata?: Record<string, unknown> };
+  const message = (index: number, { status = "done", metadata = {} }: Reply) =>
+    ({ id: `m${index}`, role: "participant", participantId: "lead", content: "", createdAt: `2026-12-30T10:0${index}:00Z`, status, metadata: { sourceMessageId: "launch", threadId: "launch", ...metadata } }) as unknown as ChatMessage;
+  const goesOn = (replies: Reply[], { members = ["lead"], waits = [] as string[], since = "2026-12-30T10:00:30Z" } = {}) =>
+    accordLaunchGoesOn("launch", replies.map((reply, index) => message(index, reply)), members.map((id) => ({ id })), new Map(waits.map((id) => [id, since])));
+  const elsewhere = { sourceMessageId: "other", threadId: "other" };
+  const later = { sourceMessageId: "later", threadId: "later" };
+  const asked = (status: string, more = {}, threadId = "launch") => ({ metadata: { sourceMessageId: "x", threadId, participantRequest: { resumeRequester: true, items: [{ status }], ...more } } });
+  const running = { status: "pending" };
+  const joined = { metadata: { turnContinues: true } };
+  const joinedElsewhere = { metadata: { ...elsewhere, turnContinues: true } };
+  const post = { metadata: { sourceMessageId: undefined } };
+  assert.deepEqual([
+    goesOn([running]), goesOn([{ status: "pending", metadata: { queuedBehind: "m9" } }]),
+    goesOn([{}, asked("running")]), goesOn([{}, asked("pending_approval")]), goesOn([{}], { waits: ["lead"] }),
+    goesOn([{ metadata: { selfCompaction: { state: "waiting" } } }]), goesOn([joined, { status: "pending", metadata: elsewhere }]),
+    goesOn([joined, joinedElsewhere, { status: "pending", metadata: elsewhere }]),
+    // The answers are in, the turn they start is not in the chat yet.
+    goesOn([{}, asked("answered")]),
+    // Send now, over a message that waits in the queue, and past a post of its own.
+    goesOn([joined, { status: "pending", metadata: { ...later, turnQueued: true } }, { status: "pending", metadata: elsewhere }]),
+    goesOn([joined, post, { status: "pending", metadata: elsewhere }]),
+    // Two joined at once: the turn is in the second, and the first is not marked so yet.
+    goesOn([joined, { status: "pending", metadata: { ...elsewhere, runId: "run-1" } }, { status: "pending", metadata: { ...later, runId: "run-2", continuesRunIds: ["run-1"] } }]),
+    // What it asked, or asks her, after another message joined the turn.
+    goesOn([joined, { metadata: elsewhere }], { waits: ["lead"] }), goesOn([joined, { metadata: elsewhere }, asked("running", {}, "other")])
+  ], Array(14).fill(true));
+  assert.deepEqual([
+    goesOn([]), goesOn([{}]), goesOn([{ status: "error", metadata: { terminalReason: "user-stopped" } }]), goesOn([running], { members: ["argon"] }),
+    goesOn([{}, asked("answered", { autoResumeMessageId: "r" })]), goesOn([{}, asked("running", { requesterResumeEnded: { reason: "stopped" } })]),
+    goesOn([{ metadata: { selfCompaction: { state: "ended" } } }]), goesOn([{}, { status: "pending", metadata: elsewhere }]), goesOn([{}, { metadata: elsewhere }], { waits: ["lead"] }),
+    goesOn([{ status: "error", metadata: { terminalReason: "user-stopped" } }], { waits: ["lead"] }),
+    // The turn that went on in other work ended: a later turn is not the launch's.
+    goesOn([joined, { metadata: elsewhere }, { status: "pending", metadata: later }]),
+    goesOn([joined, { status: "pending", metadata: { ...later, takenAt: "2026-12-30T10:09:00Z" } }, { metadata: elsewhere }]),
+    goesOn([{}, asked("denied")]), goesOn([{}, asked("answered"), { metadata: elsewhere }]),
+    // It went on after its compaction and ended: the phone can hold the mark for longer.
+    goesOn([{ metadata: { selfCompaction: { state: "waiting" } } }, {}]),
+    goesOn([{ status: "error", metadata: { terminalReason: "user-stopped" } }, post], { waits: ["lead"] }),
+    goesOn([joined, { status: "error", metadata: { ...elsewhere, terminalReason: "user-stopped" } }], { waits: ["lead"] }),
+    // Her card from before the launch, and a turn that ended before the message sent into it was taken.
+    goesOn([{}], { waits: ["lead"], since: "2026-12-30T09:00:00Z" }),
+    goesOn([{ metadata: { runId: "run-1" } }, { status: "pending", metadata: { ...elsewhere, runId: "run-2", continuesRunIds: ["run-1"] } }])
+  ], Array(19).fill(false));
 });
 
 test("an Accord's notes stay out of the chat, also without its launch loaded", () => {
@@ -221,7 +289,10 @@ test("a closed Accord's card is worked out for its own launch, also an older one
   const withPeople = notes.map((note) => ({ ...note, accordLaunch: { facilitator: "fable", members: ["argon"] } }));
   assert.deepEqual(accordOfLaunch([], withPeople, LAUNCH)?.card, { facilitator: "fable", members: ["argon"], subject: "" });
   assert.equal(accordOfLaunch([], notes, LAUNCH), undefined, "nothing says who is in it");
-  assert.equal(accordOfLaunch(launches, [], LAUNCH), undefined, "no document yet");
+  const early = accordOfLaunch(launches, [], LAUNCH)!.progress;
+  assert.deepEqual([early.artifactId, early.title, accordProgressStatus(early)], [undefined, card.subject, "Drafts 0/2"], "no document yet: what its launch says");
+  const pointing = { ...card, subject: "Approve [Plan](#artifact:art-7) as it is\nBy Friday" };
+  assert.equal(accordOfLaunch([{ ...launches[0]!, card: pointing }], [], LAUNCH)?.progress.title, "Approve Plan as it is", "in words, no markup");
   const reached = accordOfLaunch(launches, [...notes, v2, fableSignsV2, argonSignsV2], LAUNCH)!;
   assert.equal(accordLineOutcome(reached.progress), "Accord reached · v2");
   // The same over a chat's messages.

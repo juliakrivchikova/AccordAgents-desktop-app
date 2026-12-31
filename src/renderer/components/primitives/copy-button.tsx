@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CheckIcon, CopyIcon } from "@phosphor-icons/react";
 
 import { writeClipboardText, type ClipboardWriteResult } from "../../../shared/clipboard";
+import { t, useLocale } from "../../lib/i18n";
 import { IconButton, type IconButtonSize } from "./icon-button";
 
 const FEEDBACK_MS = 1500;
@@ -37,6 +38,7 @@ export function CopyButton(props: {
   onCopied?: (result: ClipboardWriteResult) => void;
   "data-testid"?: string;
 }): JSX.Element {
+  useLocale();
   const feedback = useCopyFeedback();
   const result = feedback.result;
   const copy = async (): Promise<void> => {
@@ -46,12 +48,13 @@ export function CopyButton(props: {
     const next = await feedback.copy(props.text);
     props.onCopied?.(next);
   };
-  const tooltip = result === "copied" ? "Copied" : result === "failed" ? "Copy failed" : "Copy";
+  const tooltip = t(result === "copied" ? "Copied" : result === "failed" ? "Copy failed" : "Copy");
+
   return (
     <>
       <IconButton
         icon={result === "copied" ? CheckIcon : CopyIcon}
-        label={result === "failed" ? `${props.label}: copy failed` : props.label}
+        label={result === "failed" ? t("{label}: copy failed", { label: props.label }) : props.label}
         tooltip={tooltip}
         size={props.size}
         className={props.className}
@@ -61,7 +64,7 @@ export function CopyButton(props: {
         data-testid={props["data-testid"]}
         onClick={() => void copy()}
       />
-      <span className="sr-only" aria-live="polite">{result === "copied" ? "Copied" : ""}</span>
+      <span className="sr-only" aria-live="polite">{result === "copied" ? t("Copied") : ""}</span>
     </>
   );
 }

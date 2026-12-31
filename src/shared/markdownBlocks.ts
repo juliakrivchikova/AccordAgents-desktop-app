@@ -2,6 +2,7 @@ export type MarkdownBlock =
   | { type: "paragraph"; lines: string[] }
   | { type: "heading"; level: MarkdownHeadingLevel; text: string }
   | { type: "code"; content: string; language?: string }
+  | { type: "visualization"; path: string }
   | { type: "ul"; items: string[]; indent: number }
   | { type: "ol"; items: string[]; start?: number; indent: number }
   | { type: "table"; headers: string[]; rows: string[][] }
@@ -21,7 +22,20 @@ const QUOTE_LINE_RE = /^ {0,3}> ?(.*)$/s;
 // a line of thousands of ">" would run out of stack and blank the window.
 const MAX_QUOTE_DEPTH = 16;
 
-export function markdownBlocks(content: string, depth = 0): MarkdownBlock[] {
+/** Codex puts a JSON reference on a line of its own. Incomplete streamed
+ *  references and examples in quotes or code stay ordinary Markdown. */
+function visualizationPath(line: string): string | undefined {
+  const match = /^\ue200visualize\ue202(\{.*\})\ue201$/.exec(line.trim());
+  if (!match) return undefined;
+  try {
+    const { path } = JSON.parse(match[1]) as { path?: unknown };
+    return typeof path === "string" && /^(?:\/|[a-z]:[\\/]).+\.html$/i.test(path) ? path : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function markdownBlocks(content: string, depth = 0, visualizations = false): MarkdownBlock[] {
   const quotes = depth < MAX_QUOTE_DEPTH;
   // A lone carriage return ends a line too, as in CommonMark.
   const lines = content.replace(/\r\n?/g, "\n").split("\n");
@@ -112,7 +126,19 @@ export function markdownBlocks(content: string, depth = 0): MarkdownBlock[] {
       paragraphLines.push(lines[index]);
       index += 1;
     }
-    blocks.push({ type: "paragraph", lines: paragraphLines });
+    if (!visualizations) {
+      blocks.push({ type: "paragraph", lines: paragraphLines });
+      continue;
+    }
+    let start = 0;
+    paragraphLines.forEach((text, at) => {
+      const path = visualizationPath(text);
+      if (!path) return;
+      if (at > start) blocks.push({ type: "paragraph", lines: paragraphLines.slice(start, at) });
+      blocks.push({ type: "visualization", path });
+      start = at + 1;
+    });
+    if (start < paragraphLines.length) blocks.push({ type: "paragraph", lines: paragraphLines.slice(start) });
   }
 
   return normalizeOrderedListStarts(blocks);
@@ -231,6 +257,8 @@ export function sameMarkdownBlock(before: MarkdownBlock, after: MarkdownBlock): 
       return after.type === "heading" && before.level === after.level && before.text === after.text;
     case "code":
       return after.type === "code" && before.content === after.content && before.language === after.language;
+    case "visualization":
+      return after.type === "visualization" && before.path === after.path;
     case "ul":
       return after.type === "ul" && before.indent === after.indent && sameStrings(before.items, after.items);
     case "ol":

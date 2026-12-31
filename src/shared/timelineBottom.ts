@@ -79,7 +79,7 @@ export function overRunningReplies(messages: readonly Pick<ChatMessage, "id" | "
 const turnStartOf = ({ metadata, createdAt }: OrderMessage): string => metadata?.turnBeganAt || metadata?.turnStartedAt || createdAt;
 
 /** A member's reply to a message (not a request it made in that turn). */
-function isReplyTo(message: OrderMessage): message is OrderMessage & { participantId: string } {
+export function isReplyTo(message: OrderMessage): message is OrderMessage & { participantId: string } {
   return message.role === "participant" && Boolean(message.participantId) && typeof message.metadata?.sourceMessageId === "string" && !message.metadata?.participantRequest;
 }
 

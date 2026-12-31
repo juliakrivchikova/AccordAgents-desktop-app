@@ -1,6 +1,7 @@
 import { ArrowClockwiseIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ui/progress-bar";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { CopyButton } from "../../primitives";
 import {
   PLAN_USAGE_CLI_NAMES, planUsageAgeText, planUsagePercentText, planUsageResetText, type MemberPlanUsage
@@ -41,6 +42,7 @@ interface PlanUsageDetailProps {
  * and where and when the figures were read, with Refresh.
  */
 export const PlanUsageDetail = (props: PlanUsageDetailProps): JSX.Element => {
+  useLocale();
   const { usage } = props;
   const cli = PLAN_USAGE_CLI_NAMES[usage.provider];
   const snapshot = usage.state === "read" ? usage.snapshot : undefined;
@@ -50,10 +52,10 @@ export const PlanUsageDetail = (props: PlanUsageDetailProps): JSX.Element => {
     <div className="plan-usage-detail" data-testid="chat-plan-usage-detail">
       <div className="plan-usage-detail-head">
         <ChatProviderMark member={props.member} className="is-mini" />
-        <span className="plan-usage-detail-title">{`${cli} usage`}</span>
+        <span className="plan-usage-detail-title">{t("{cli} usage", { cli })}</span>
         {snapshot?.plan && <span className="plan-usage-detail-plan">{snapshot.plan}</span>}
       </div>
-      {usage.state === "unread" && <p className="plan-usage-detail-note">{props.readFailed ? failureText(props.readFailed) : props.reading ? "Checking plan usage…" : "Usage not read yet."}</p>}
+      {usage.state === "unread" && <p className="plan-usage-detail-note">{props.readFailed ? failureText(props.readFailed) : t(props.reading ? "Checking plan usage…" : "Usage not read yet.")}</p>}
       {snapshot?.windows.filter((window) => !window.group).map((window) => <PlanUsageWindowRow key={window.id} window={window} now={props.now} />)}
       {snapshot?.groups?.map((group) => {
         const windows = snapshot.windows.filter((window) => window.group === group.name);
@@ -61,14 +63,14 @@ export const PlanUsageDetail = (props: PlanUsageDetailProps): JSX.Element => {
         return (
           <div key={group.name} className="plan-usage-detail-group">
             <div className="plan-usage-detail-group-label">
-              {group.name}{group.name === memberGroup && <span className="plan-usage-detail-mine"> (this member's model)</span>}
+              {group.name}{group.name === memberGroup && <span className="plan-usage-detail-mine"> {t("(this member's model)")}</span>}
             </div>
             {used
               ? windows.map((window) => <PlanUsageWindowRow key={window.id} window={window} now={props.now} />)
               : windows.map((window) => (
                 <div key={window.id} className="plan-usage-detail-fact is-idle">
-                  <span className="plan-usage-detail-fact-name">{window.label}</span>
-                  <span className="plan-usage-detail-fact-value">Not used yet</span>
+                  <span className="plan-usage-detail-fact-name">{tMessage(window.label)}</span>
+                  <span className="plan-usage-detail-fact-value">{t("Not used yet")}</span>
                 </div>
               ))}
           </div>
@@ -78,24 +80,24 @@ export const PlanUsageDetail = (props: PlanUsageDetailProps): JSX.Element => {
         <div className="plan-usage-detail-facts">
           {facts.map((fact) => (
             <div key={fact.label} className="plan-usage-detail-fact">
-              <span className="plan-usage-detail-fact-name">{fact.label}</span>
-              <span className="plan-usage-detail-fact-value">{fact.value}</span>
+              <span className="plan-usage-detail-fact-name">{tMessage(fact.label)}</span>
+              <span className="plan-usage-detail-fact-value">{tMessage(fact.value)}</span>
             </div>
           ))}
           {props.sessionId && (
             <div className="plan-usage-detail-fact is-session">
-              <span className="plan-usage-detail-fact-name">Session ID</span>
+              <span className="plan-usage-detail-fact-name">{t("Session ID")}</span>
               <span className="plan-usage-detail-fact-value">{shortSessionId(props.sessionId)}</span>
-              <CopyButton text={props.sessionId} label="Copy session ID" size="xs" data-testid="chat-copy-session-id" />
+              <CopyButton text={props.sessionId} label={t("Copy session ID")} size="xs" data-testid="chat-copy-session-id" />
             </div>
           )}
         </div>
       )}
       <div className="plan-usage-detail-foot">
-        <span className="plan-usage-detail-where">{placeText(props.place, props.readFailed, snapshot && planUsageAgeText(snapshot.observedAt, props.now))}</span>
+        <span className="plan-usage-detail-where">{placeText(props.place, props.readFailed, snapshot && t(planUsageAgeText(snapshot.observedAt, props.now)))}</span>
         <Button variant="ghost" size="xs" disabled={props.refreshDisabled} onClick={props.onRefresh} data-testid="chat-plan-usage-refresh">
           <ArrowClockwiseIcon aria-hidden />
-          Refresh
+          {t("Refresh")}
         </Button>
       </div>
     </div>
@@ -110,21 +112,22 @@ function shortSessionId(id: string): string {
 /** "This computer, 1 min ago"; "build-box (cloud) is offline, read 2 h ago";
  *  "Your server is not reachable, read 2 h ago". */
 function placeText(place: string, failed: PlanUsageRefreshResult["failed"], age: string | undefined): string {
-  const why = failed === "machine-offline" ? `${place} is offline` : failed ? failureText(failed) : undefined;
-  if (why) return age ? `${why}, read ${age}` : why;
-  return age ? `${place}, ${age}` : place;
+  const why = failed === "machine-offline" ? t("{place} is offline", { place }) : failed ? failureText(failed) : undefined;
+  if (why) return age ? t("{why}, read {age}", { why, age }) : why;
+  return age ? t("{place}, {age}", { place, age }) : place;
 }
 
 const PlanUsageWindowRow = ({ window, now }: { window: PlanUsageWindow; now: number }): JSX.Element => {
+  useLocale();
   const reset = planUsageResetText(window.resetsAt, now);
   return (
     <div className="plan-usage-detail-window">
       <div className="plan-usage-detail-window-top">
-        <span className="plan-usage-detail-window-name">{window.label}</span>
-        <span className="plan-usage-detail-window-value"><PlanUsageStatus tone={window.tone}>{planUsagePercentText(window, true)}</PlanUsageStatus></span>
+        <span className="plan-usage-detail-window-name">{tMessage(window.label)}</span>
+        <span className="plan-usage-detail-window-value"><PlanUsageStatus tone={window.tone}>{t(planUsagePercentText(window, true))}</PlanUsageStatus></span>
       </div>
       <ProgressBar value={window.usedPercent ?? 0} tone={PLAN_USAGE_KIT_TONE[window.tone]} />
-      {reset && <div className="plan-usage-detail-reset">{reset}</div>}
+      {reset && <div className="plan-usage-detail-reset">{t(reset)}</div>}
     </div>
   );
 };

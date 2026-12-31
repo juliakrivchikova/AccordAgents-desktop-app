@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { XIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type {
   AgentContextUsage,
   AgentRunProgress,
@@ -84,11 +85,12 @@ export function ChatThreadPanel(props: {
   submittingApprovalIds: ReadonlySet<string>;
   onRespondToAppToolApproval: RespondToChatAppToolApproval;
 }): JSX.Element {
+  useLocale();
   const mentionDirectory = useMemo(
     () => chatMentionDirectory(props.participants, props.settings.chatRoleConfigs, props.sessionsByParticipant, props.contextUsageByParticipant),
     [props.participants, props.settings.chatRoleConfigs, props.sessionsByParticipant, props.contextUsageByParticipant]
   );
-  const replyLabel = `${props.replyCount} ${props.replyCount === 1 ? "reply" : "replies"}`;
+  const replyLabel = props.replyCount === 1 ? t("1 reply") : t("{count} replies", { count: props.replyCount });
   // Stable, so file links and images in the thread do not re-render on every chat update.
   const origin = useMemo(() => ({ threadRootId: props.rootMessage.id }), [props.rootMessage.id]);
   const participantRoleLabel = useCallback(
@@ -149,13 +151,13 @@ export function ChatThreadPanel(props: {
   return (
     <MentionDirectoryContext.Provider value={mentionDirectory}>
     <FilePanelOriginContext.Provider value={origin}>
-    <section className="chat-thread-panel" aria-label="Chat thread" data-testid="chat-thread-panel">
+    <section className="chat-thread-panel" aria-label={t("Chat thread")} data-testid="chat-thread-panel">
       <header className="thread-panel-head chat-thread-head" data-titlebar>
         <div>
-          <h2>Thread</h2>
+          <h2>{t("Thread")}</h2>
         </div>
         <div className="thread-panel-actions">
-          <IconButton icon={XIcon} label="Close thread" tooltip="Close thread" onClick={props.onClose} />
+          <IconButton icon={XIcon} label={t("Close thread")} tooltip={t("Close thread")} onClick={props.onClose} />
         </div>
       </header>
       <ChatVirtualPanelList
@@ -180,7 +182,7 @@ export function ChatThreadPanel(props: {
         onDraftChange={props.onDraftChange}
         onSend={props.onSend}
         isRunning={props.busy}
-        placeholder="Reply @name, /name, or #path..."
+        placeholder={t("Reply @name, /name, or #path...")}
         testId="chat-thread-composer"
         renderParticipantAvatar={renderThreadParticipantAvatar}
         participantRoleLabel={participantRoleLabel}

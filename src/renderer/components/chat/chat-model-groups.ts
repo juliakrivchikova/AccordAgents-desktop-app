@@ -1,3 +1,4 @@
+import { t } from "@/renderer/lib/i18n";
 import { CHAT_REASONING_EFFORT_ORDER, chatReasoningEffortLabel, normalizeChatReasoningEffort } from "../../../shared/reasoningEffort";
 import type { ChatProviderKind, ChatReasoningEffort, ProviderModel, ProviderModelCatalog, ProviderReasoningEffortOption } from "../../../shared/types";
 import { chipModelLabel } from "./chat-member-model-name";
@@ -69,7 +70,7 @@ export function splitModelVariantLabel(label: string): ParsedModelVariant | unde
   const rawVariant = match?.[2]?.trim();
   if (!base || !rawVariant) return undefined;
   const effort = normalizeChatReasoningEffort(rawVariant);
-  return { base, effort, variantLabel: effort ? chatReasoningEffortLabel(effort) : rawVariant };
+  return { base, effort, variantLabel: effort ? t(chatReasoningEffortLabel(effort)) : rawVariant };
 }
 
 function splitByFamily<T>(items: readonly T[], keyOf: (item: T) => string): { latest: T[]; older: T[] } {
@@ -102,13 +103,13 @@ function separateEffortOptions(
   const defaultEffortHint = defaultEffortId ? labelOf(efforts, defaultEffortId) : undefined;
   const options: ModelVariantOption[] = [
     {
-      key: `${catalogModelId}:default`, catalogModelId, label: "Default", hint: defaultEffortHint,
+      key: `${catalogModelId}:default`, catalogModelId, label: t("Default"), hint: defaultEffortHint,
       selected: isSelectedModel && !activeEffort, value: "",
       selection: { modelId: targetModelId, effortId: undefined, effortExplicit: true }
     },
     ...efforts.map((option) => ({
-      key: `${catalogModelId}:${option.id}`, catalogModelId, label: option.label, description: option.description,
-      hint: !defaultEffortHint && option.recommended ? "Default" : undefined,
+      key: `${catalogModelId}:${option.id}`, catalogModelId, label: option.label, description: option.description ? option.description : undefined,
+      hint: !defaultEffortHint && option.recommended ? t("Default") : undefined,
       selected: isSelectedModel && activeEffort === option.id, value: option.id,
       selection: { modelId: targetModelId, effortId: option.id, effortExplicit: true }
     }))
@@ -129,10 +130,10 @@ function buildFoldedEntry(candidates: readonly FoldedCandidate[], activeModel: s
     label: first.parsed.base,
     effortHint: (activeCandidate ?? defaultCandidate).parsed.variantLabel,
     selected: Boolean(activeCandidate),
-    submenuLabel: allEfforts ? "Thinking effort" : "Variant",
+    submenuLabel: allEfforts ? t("Thinking effort") : t("Variant"),
     options: sorted.map((c) => ({
-      key: c.model.id, catalogModelId: c.model.id, label: c.parsed.variantLabel, description: c.model.description,
-      hint: c.isDefault ? "Default" : undefined, selected: c === activeCandidate, value: c.isDefault ? "" : c.model.id,
+      key: c.model.id, catalogModelId: c.model.id, label: c.parsed.variantLabel, description: c.model.description ? c.model.description : undefined,
+      hint: c.isDefault ? t("Default") : undefined, selected: c === activeCandidate, value: c.isDefault ? "" : c.model.id,
       selection: { modelId: resolvedTargetModelId(c.isDefault, c.model.id, activeModel), effortId: undefined, effortExplicit: false }
     })),
     rowSelection: { modelId: resolvedTargetModelId(clickCandidate.isDefault, clickCandidate.model.id, activeModel), effortId: undefined, effortExplicit: false },
@@ -150,8 +151,8 @@ function buildSingleModelEntry(input: BuildModelMenuInput, model: ProviderModel 
     const showSplit = parsed?.effort !== undefined;
     return {
       key: catalogModelId || "__default__", value: isDefaultCatalogModel ? "" : catalogModelId,
-      label: showSplit ? parsed.base : label, description: model?.description,
-      effortHint: showSplit ? parsed.variantLabel : isDefaultCatalogModel ? "Default" : undefined,
+      label: showSplit ? parsed.base : label, description: model?.description ? model.description : undefined,
+      effortHint: showSplit ? parsed.variantLabel : isDefaultCatalogModel ? t("Default") : undefined,
       selected: isSelected, options: [],
       rowSelection: { modelId: targetModelId, effortId: undefined, effortExplicit: false },
       familyKey: familyKeyOf(showSplit ? parsed.base : label)
@@ -159,11 +160,11 @@ function buildSingleModelEntry(input: BuildModelMenuInput, model: ProviderModel 
   }
   const { options, defaultEffortHint, activeEffort } = separateEffortOptions(input, model, catalogModelId, isDefaultCatalogModel, isSelected, efforts);
   const effortHint = isSelected
-    ? (activeEffort ? labelOf(efforts, activeEffort) : defaultEffortHint ?? (isDefaultCatalogModel ? "Default" : undefined))
-    : (compatibleEffort ? labelOf(efforts, compatibleEffort) : isDefaultCatalogModel ? "Default" : defaultEffortHint);
+    ? (activeEffort ? labelOf(efforts, activeEffort) : defaultEffortHint ?? (isDefaultCatalogModel ? t("Default") : undefined))
+    : (compatibleEffort ? labelOf(efforts, compatibleEffort) : isDefaultCatalogModel ? t("Default") : defaultEffortHint);
   return {
-    key: catalogModelId || "__default__", value: isDefaultCatalogModel ? "" : catalogModelId, label, description: model?.description,
-    effortHint, selected: isSelected, submenuLabel: input.kind === "codex-cli" ? "Reasoning effort" : "Thinking effort", options,
+    key: catalogModelId || "__default__", value: isDefaultCatalogModel ? "" : catalogModelId, label, description: model?.description ? model.description : undefined,
+    effortHint, selected: isSelected, submenuLabel: input.kind === "codex-cli" ? t("Reasoning effort") : t("Thinking effort"), options,
     rowSelection: { modelId: targetModelId, effortId: compatibleEffort, effortExplicit: !isSelected && Boolean(input.savedEffort && !compatibleEffort) },
     familyKey: familyKeyOf(label)
   };
@@ -224,7 +225,8 @@ export function modelChipParts(input: {
   return siblings.length >= 2 ? { name: parsed.base, effort: parsed.variantLabel } : { name: input.modelName };
 }
 
-export const modelChipTitle = (chip: ModelChipParts): string => chip.effort ? `Model: ${chip.name} (${chip.effort})` : `Model: ${chip.name}`;
+export const modelChipTitle = (chip: ModelChipParts): string =>
+  chip.effort ? t("Model: {name} ({effort})", { name: chip.name, effort: chip.effort }) : t("Model: {name}", { name: chip.name });
 
 /** Converts a menu selection into the minimal runtime patch ("" explicitly resets a model or effort to the CLI's own). */
 export function modelSelectionPatch(

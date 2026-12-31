@@ -1,6 +1,7 @@
 import type { ChatProviderKind, ChatReasoningEffort, ProviderReasoningEffortOption } from "./types";
+import type { AppText } from "./i18n/appText";
 
-const REASONING_EFFORT_LABELS: Record<ChatReasoningEffort, string> = {
+const REASONING_EFFORT_LABELS: Record<ChatReasoningEffort, AppText> = {
   none: "None",
   minimal: "Minimal",
   low: "Low",
@@ -10,6 +11,9 @@ const REASONING_EFFORT_LABELS: Record<ChatReasoningEffort, string> = {
   max: "Max",
   ultra: "Ultra"
 };
+
+/** The app's names of the efforts; a CLI's catalog may name its own. */
+export const REASONING_EFFORT_NAMES: readonly AppText[] = Object.values(REASONING_EFFORT_LABELS);
 
 export const CHAT_REASONING_EFFORT_ORDER: readonly ChatReasoningEffort[] = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 const CODEX_REASONING_EFFORTS: ChatReasoningEffort[] = [...CHAT_REASONING_EFFORT_ORDER];
@@ -62,7 +66,7 @@ function reasoningEffortsForProvider(kind: ChatProviderKind): ChatReasoningEffor
   return CODEX_REASONING_EFFORTS;
 }
 
-export function reasoningEffortOptionsForProvider(kind: ChatProviderKind): ProviderReasoningEffortOption[] {
+export function reasoningEffortOptionsForProvider(kind: ChatProviderKind): Array<ProviderReasoningEffortOption & { label: AppText }> {
   return reasoningEffortsForProvider(kind).map((id) => ({
     id,
     label: chatReasoningEffortLabel(id)
@@ -73,6 +77,6 @@ export function isReasoningEffortForProvider(effort: ChatReasoningEffort, kind: 
   return reasoningEffortsForProvider(kind).includes(effort);
 }
 
-export function chatReasoningEffortLabel(effort: ChatReasoningEffort): string {
+export function chatReasoningEffortLabel(effort: ChatReasoningEffort): AppText {
   return REASONING_EFFORT_LABELS[effort];
 }

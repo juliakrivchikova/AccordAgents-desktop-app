@@ -4,7 +4,7 @@ import type { BrowserStill } from "../../../shared/browser";
 
 /** Layers of the app drawn inside its root; the rest (menus, dialogs,
  *  tooltips) are the body's other children. */
-const ROOT_LAYERS = ".app-notice-stack > *, .composer-menu, .dictation-hold-layer, [data-sonner-toast]";
+const ROOT_LAYERS = ".app-notice-stack > *, .composer-menu, .dictation-hold-layer, .chat-visualization:popover-open, [data-sonner-toast]";
 /** How long after a change the page's place is followed frame by frame (a panel sliding in). */
 const FOLLOW_MS = 500;
 /** The page is back on screen by then, over the still that stood in for it. */

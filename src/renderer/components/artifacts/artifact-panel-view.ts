@@ -1,10 +1,11 @@
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
-import { artifactMemberLabel, artifactSummaryStatusLabel } from "../../../shared/artifacts";
+import { artifactSummaryStatusLabel } from "../../../shared/artifacts";
 import type { ArtifactDraftView, ArtifactReadResult, ArtifactSummary } from "../../../shared/types";
-import { formatArtifactRelativeTimestamp } from "./artifact-detail";
+import { artifactMemberText, formatArtifactRelativeTimestamp } from "./artifact-detail";
 import { artifactSubtitleParts } from "./artifact-version-selector";
 import type { ArtifactListStatus } from "./artifact-list-tabs";
 import type { PanelMode } from "./use-artifact-mutations";
+import { appSentence, t } from "../../lib/i18n";
 
 /** What the panel shows, worked out from what it holds: permissions, the list, the draft and the title. */
 export function deriveArtifactPanelView(props: {
@@ -48,7 +49,7 @@ export function deriveArtifactPanelView(props: {
     draft: selectedDraft,
     submittedDraftCount: detail.summary.submittedDraftCount,
     requiredDraftCount: detail.summary.requiredDraftCount,
-    updatedLabel: `Updated ${formatArtifactRelativeTimestamp(detail.summary.updatedAt)}`
+    updatedLabel: appSentence(`Updated ${formatArtifactRelativeTimestamp(detail.summary.updatedAt)}`)
   }) : undefined;
   // Shown after the title only when the screen is not simply the current
   // version. A draft keeps its state ("Withdrawn") and draft collection its
@@ -58,12 +59,12 @@ export function deriveArtifactPanelView(props: {
   const olderVersionOnScreen = Boolean(publishedDetail && publishedDetail.version.version !== publishedDetail.summary.headVersion);
   const titleTag = !subtitle ? undefined
     : draftOnScreen ? `${subtitle.prefix}${subtitle.strong}${subtitle.suffix}`
-    : olderVersionOnScreen ? `${isArchived ? "Archived · " : ""}${subtitle.strong}`
-    : isArchived ? "Archived" : undefined;
+    : olderVersionOnScreen ? `${isArchived ? `${t("Archived")} · ` : ""}${subtitle.strong}`
+    : isArchived ? t("Archived") : undefined;
   const menuMeta = detail ? [
     detail.summary.name,
-    `Owned by ${artifactMemberLabel(detail.summary.owner)}`,
-    `${artifactSummaryStatusLabel(detail.summary)} · Updated ${formatArtifactRelativeTimestamp(detail.summary.updatedAt)}`
+    t("Owned by {owner}", { owner: artifactMemberText(detail.summary.owner) }),
+    `${t(artifactSummaryStatusLabel(detail.summary))} · ${t("Updated {when}", { when: formatArtifactRelativeTimestamp(detail.summary.updatedAt) })}`
   ] : [];
   return {
     me, isArchived, canManageArtifact, canEdit, detailTitle, activeArtifacts, archivedArtifacts, visibleArtifacts,

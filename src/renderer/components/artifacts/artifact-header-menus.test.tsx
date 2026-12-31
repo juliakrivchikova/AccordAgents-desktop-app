@@ -6,6 +6,7 @@ import type { ArtifactDraftView, PublishedArtifactReadResult } from "../../../sh
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ArtifactActionsMenu, artifactMenuActions } from "./artifact-actions-menu";
 import { ArtifactDetailView } from "./artifact-detail";
+import { appSentence } from "../../lib/i18n";
 import { artifactPickerEntries, artifactSubtitleParts } from "./artifact-version-selector";
 
 const NOW = "2026-09-20T12:00:00.000Z";
@@ -81,7 +82,7 @@ test("picker rows show who signed each version and the version note", () => {
 test("the header line names the version, or the draft being read", () => {
   const draft: ArtifactDraftView = { id: "d", artifactId: "a", author: "taylor", state: "submitted", editRevision: 1, createdAt: NOW, updatedAt: NOW, hasContent: false };
   const join = (parts: ReturnType<typeof artifactSubtitleParts>): string => `${parts.prefix}${parts.strong}${parts.suffix}`;
-  const base = { lifecycle: "published" as const, submittedDraftCount: 0, requiredDraftCount: 0, updatedLabel: "Updated 5d ago" };
+  const base = { lifecycle: "published" as const, submittedDraftCount: 0, requiredDraftCount: 0, updatedLabel: appSentence("Updated 5d ago") };
   assert.equal(join(artifactSubtitleParts({ ...base, archived: false, version: { version: 2, author: "drew" } })), "v2 by @drew · Updated 5d ago");
   assert.equal(join(artifactSubtitleParts({ ...base, archived: true, version: { version: 2, author: "drew" } })), "Archived · v2 by @drew · Updated 5d ago");
   assert.equal(join(artifactSubtitleParts({ ...base, archived: false, version: { version: 2, author: "drew" }, draft })), "Draft by @taylor · Submitted");

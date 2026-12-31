@@ -16,7 +16,7 @@ import zlib
 work, fixture, grok, mock_port, proxy_port = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5])
 runs = os.path.join(work, "runs")
 home = os.path.join(work, "home")
-for folder in (runs, home, *(os.path.join(work, name) for name in ("native", "imported", "newonly", "evict", "realimport"))):
+for folder in (runs, home, *(os.path.join(work, name) for name in ("native", "imported", "newonly", "evict", "picture", "realimport"))):
     os.makedirs(folder, exist_ok=True)
 
 MOCK_URL = f"http://127.0.0.1:{mock_port}/v1"
@@ -139,6 +139,18 @@ write("evict-1.json", scenario("evict", [{"op": "new", "meta": ALWAYS_APPROVE},
                                          {"op": "prompt", "blocks": [image(noise_png(128)), text("Probe marker E-USER-1-I1M1. What is this? Answer briefly.")]}]))
 write("evict-2.json", scenario("evict", [{"op": "resume", "meta": ALWAYS_APPROVE},
                                          {"op": "prompt", "blocks": [text("Probe marker E-USER-2-I2M2. Reply with just OK.")]}]))
+
+# A picture a tool returns: Grok's own read_file on a picture, then a turn that sends the history again.
+with open(os.path.join(work, "picture", "picture.png"), "wb") as handle:
+    handle.write(probe_image)
+write("replies-picture.json", [
+    {"match": "P-USER-1-J4K5", "items": [{"type": "function_call", "call_id": "call_p_read", "name": "read_file", "arguments": {"target_file": "picture.png"}}]},
+    {"match": "call_p_read", "items": [{"type": "message", "text": "Seen. Marker P-ASSIST-1"}]},
+    {"match": "P-USER-2-L6M7", "items": [{"type": "message", "text": "OK. Marker P-ASSIST-2"}]},
+])
+write("picture.json", scenario("picture", [{"op": "new", "meta": ALWAYS_APPROVE},
+                                           {"op": "prompt", "blocks": [text("Probe marker P-USER-1-J4K5. Read ./picture.png.")]},
+                                           {"op": "prompt", "blocks": [text("Probe marker P-USER-2-L6M7. Reply with just OK.")]}]))
 
 real_id = str(uuid.uuid4())
 with open(os.path.join(runs, "real-session-id.txt"), "w") as handle:

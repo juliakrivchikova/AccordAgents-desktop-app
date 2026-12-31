@@ -112,6 +112,17 @@ export interface BrowserSlot {
   covered: boolean;
 }
 
+/** Whether the page a panel was to come up for is there still. */
+export const isShowOpen = ({ tabId }: BrowserShow, tabs: ReadonlyArray<{ id: string }>): boolean =>
+  tabId ? tabs.some(({ id }) => id === tabId) : tabs.length > 0;
+
+/** A chat whose panel comes up for the page a member opened, in this tab when
+ *  that is known (a machine's program from before `openedAt` does not say). */
+export interface BrowserShow {
+  conversationId: string;
+  tabId?: string;
+}
+
 export type BrowserEvent =
   | { type: "tabs"; state: BrowserChatState }
   /** `machineId`: of the project's copy on a machine. */
@@ -119,8 +130,8 @@ export type BrowserEvent =
   | { type: "preferences"; preferences: BrowserPreferences }
   /** The picture of a page a card shows is there now, or a newer one. */
   | { type: "picture"; conversationId: string; url: string }
-  /** A member opened a page in this chat: its panel comes up when nothing else is open there. */
-  | { type: "show"; conversationId: string }
+  /** A member opened a page: the chat's panel comes up. Kept until the window says it did (browserShown). */
+  | { type: "show" } & BrowserShow
   /** A shortcut pressed while the page has the keyboard. */
   | { type: "shortcut"; conversationId: string; shortcut: BrowserShortcut }
   /** A page on a machine saved a download there, or could not. */

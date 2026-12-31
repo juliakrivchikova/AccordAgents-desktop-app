@@ -12,6 +12,7 @@ import { useMachineList } from "../components/chat/use-cli-start-defaults";
 import type { MainSessionActions } from "../components/chat/chat-view-switch";
 import type { useAppViewModel } from "./use-app-view-model";
 import type { ChatActions } from "./use-chat-actions";
+import type { AppText } from "../lib/i18n";
 
 /**
  * The sessions view's settings of one member (the User, 2026-11-21): its
@@ -31,7 +32,7 @@ export interface SessionsMemberSettingsInput {
   /** The providers a member's session can move to (docs/design/provider-switch). */
   providerOptions: readonly MainSessionProviderOption[];
   forkToNewChat: (participantId: string) => unknown;
-  forkToNewChatReason: (participant: ChatParticipant) => string | undefined;
+  forkToNewChatReason: (participant: ChatParticipant) => AppText | undefined;
 }
 
 /** The session id is in the plan usage card of the member's ring; its …
@@ -52,7 +53,7 @@ export function sessionsMemberSettings(input: SessionsMemberSettingsInput & Sess
     onRestart: (participantId: string, stopBackgroundTasks: boolean) => chatActions.restartChatParticipant(participantId, stopBackgroundTasks),
     onStopRestart: (runId: string) => void window.consensus.cancelReview(runId),
     onRemove: mainId === memberId ? undefined : () => void chatActions.removeChatParticipant(memberId),
-    removeDisabledReason: view.busyParticipantIds.has(memberId) ? "busy" : undefined,
+    removeDisabledReason: view.busyParticipantIds.has(memberId) ? "busy" as const : undefined,
     onForkToNewChat: () => void input.forkToNewChat(memberId),
     forkToNewChatDisabledReason: input.forkToNewChatReason(participant),
     sessionId: input.withoutRing.has(memberId) ? input.sessionIds.get(memberId) : undefined

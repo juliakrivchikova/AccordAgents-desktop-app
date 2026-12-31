@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 
+import { t } from "@/renderer/lib/i18n";
 import type {
   ArtifactSummary,
   ChatSavedPromptConfig,
@@ -81,7 +82,7 @@ export function compactCommandOption(target: UserSkillTargetSummary | undefined)
   return {
     id: "compact",
     label: "/compact",
-    description: COMPACT_COMMAND_DESCRIPTION
+    description: t(COMPACT_COMMAND_DESCRIPTION)
   };
 }
 
@@ -92,7 +93,7 @@ export function goalCommandOption(target: UserSkillTargetSummary | undefined): S
   return {
     id: "goal",
     label: "/goal",
-    description: GOAL_COMMAND_DESCRIPTION
+    description: t(GOAL_COMMAND_DESCRIPTION)
   };
 }
 

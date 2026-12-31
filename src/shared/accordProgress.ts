@@ -1,6 +1,8 @@
-import { accordLaunchCardForMessage, type AccordLaunchCard } from "./accordLaunchCard";
+import { accordLaunchCardForMessage, accordLaunchTitleAndBody, type AccordLaunchCard } from "./accordLaunchCard";
 import { parseArtifactNoteCard, type ArtifactNoteCard } from "./artifactNoteCard";
 import { ARTIFACT_NOTE_MESSAGE_SOURCE } from "./artifacts";
+import { type AppText, appSentence } from "./i18n/appText";
+import { linkedTextWords } from "./markdownInline";
 
 // One card per Accord (the User, 2026-11-08): the launch card shows where the
 // Accord stands, worked out from the artifact notes of its document, and
@@ -16,8 +18,10 @@ import { ARTIFACT_NOTE_MESSAGE_SOURCE } from "./artifacts";
 export type AccordStepState = "done" | "active" | "todo";
 
 export interface AccordProgress {
-  artifactId: string;
-  /** The document's name as the newest note gives it. */
+  /** None before the Accord has a document: only its launch is known. */
+  artifactId?: string;
+  /** The document's name as the newest note gives it; before it, the first
+   *  line of the subject. */
   title: string;
   /** Who writes a draft (the facilitator and every member, as the Accord
    *  skill sets it up) and who has submitted one. */
@@ -29,6 +33,10 @@ export interface AccordProgress {
    *  the count the notes give (it can name signers the card does not). */
   signatures: { signers: string[]; signed: string[]; given: number; total: number; state: AccordStepState };
   reached: boolean;
+  /** Nothing is left to wait for: every signature is in, also when the
+   *  version they are on is above the loaded notes, or its document is
+   *  archived. */
+  over: boolean;
 }
 
 export interface AccordNoteInput {
@@ -59,11 +67,14 @@ function launchFromNote(value: unknown): AccordLaunchCard | undefined {
     : undefined;
 }
 
-/** The Accord pinned above the composer: the chat's newest one, whether its
- *  launch is among the loaded messages or only its notes are (a long chat).
- *  Undefined while the newest Accord has no document yet: a finished older
- *  one does not stand in for it. */
-export function dockedAccordFrom(launches: AccordLaunchInput[], notes: AccordNoteInput[]): DockedAccord | undefined {
+function accordOf(launchId: string, card: AccordLaunchCard, notes: AccordNoteInput[]): DockedAccord {
+  return { launchId, card, progress: accordProgressFromNotes(launchId, card, notes) ?? progressOf(card, undefined, []) };
+}
+
+/** The chat's Accords, the newest first, whether their launch is among the
+ *  loaded messages or only their notes are (a long chat). One without a
+ *  document yet is what its launch says. */
+export function accordsFrom(launches: AccordLaunchInput[], notes: AccordNoteInput[]): DockedAccord[] {
   const candidates = new Map<string, { card: AccordLaunchCard; at: string }>();
   for (const launch of launches) candidates.set(launch.id, { card: launch.card, at: launch.createdAt });
   for (const note of notes) {
@@ -71,13 +82,28 @@ export function dockedAccordFrom(launches: AccordLaunchInput[], notes: AccordNot
     const card = id && !candidates.has(id) ? launchFromNote(note.accordLaunch) : undefined;
     if (card) candidates.set(id, { card, at: note.createdAt ?? "" });
   }
-  let newest: { id: string; card: AccordLaunchCard; at: string } | undefined;
-  for (const [id, candidate] of candidates) {
-    if (!newest || candidate.at >= newest.at) newest = { id, ...candidate };
-  }
-  if (!newest) return undefined;
-  const progress = accordProgressFromNotes(newest.id, newest.card, notes);
-  return progress ? { launchId: newest.id, card: newest.card, progress } : undefined;
+  // Of two of one moment the later in the list is the newer: the sort keeps their order.
+  return [...candidates].reverse().sort(([, left], [, right]) => (left.at === right.at ? 0 : left.at < right.at ? 1 : -1))
+    .map(([launchId, { card }]) => accordOf(launchId, card, notes));
+}
+
+/** The Accord pinned above the composer: the newest (of accordsFrom).
+ *  Undefined while it has no document yet: a finished older one does not
+ *  stand in for it. */
+export function dockedAccordOf(accords: readonly DockedAccord[]): DockedAccord | undefined {
+  return accords[0]?.progress.artifactId ? accords[0] : undefined;
+}
+
+/** The Accords listed with the chat's sessions, of accordsFrom (the User,
+ *  2026-12-30): every one that is not over, from its launch on, and the one
+ *  that stands above the composer (dockedAccordOf) also once it is. `goesOn`: whether a launch without a
+ *  document still goes on (accordLaunchGoesOn). */
+export function listedAccordsOf(accords: readonly DockedAccord[], goesOn: (launchId: string) => boolean): DockedAccord[] {
+  // Of a launch above the loaded messages only the notes are known, which can
+  // be later than a newer launch: it is older than every loaded one, whose
+  // card has its subject.
+  const [loaded, above] = [accords.filter(({ card }) => card.subject), accords.filter(({ card }) => !card.subject)];
+  return [...loaded, ...above].filter((accord) => (accord.progress.artifactId ? !accord.progress.over || accord === accords[0] : goesOn(accord.launchId)));
 }
 
 const VERSION = /^v(\d+)$/;
@@ -123,16 +149,21 @@ export function accordProgressFromNotes(
 ): AccordProgress | undefined {
   const parsed = parsedNotes(notes);
   const artifactId = documentsByLaunch(parsed).get(launchMessageId);
-  if (!artifactId) return undefined;
+  return artifactId ? progressOf(card, artifactId, parsed.flatMap(({ note }) => (note.artifactId === artifactId ? note : []))) : undefined;
+}
+
+/** `notes`: those of its document alone. Without one it is as its launch leaves it: nobody's draft is in. */
+function progressOf(card: AccordLaunchCard, artifactId: string | undefined, notes: readonly ArtifactNoteCard[]): AccordProgress {
   const people = uniqueHandles([card.facilitator, ...card.members]);
-  let title = "";
+  let title = linkedTextWords(accordLaunchTitleAndBody(card.subject).title);
   const submitted: string[] = [];
   let version: AccordProgress["version"];
   let signed: string[] = [];
   let signedCount: { done: number; total: number } | undefined;
   let fullyApproved = false;
-  for (const { note } of parsed) {
-    if (note.artifactId !== artifactId) continue;
+  let approvedAbove = false;
+  let archived = false;
+  for (const note of notes) {
     title = note.label;
     const number = Number(VERSION.exec(note.details.find((detail) => VERSION.test(detail)) ?? "")?.[1] ?? NaN);
     switch (note.action) {
@@ -155,13 +186,19 @@ export function accordProgressFromNotes(
           fullyApproved = false;
         }
         break;
+      case "archived":
+      case "restored":
+        archived = note.action === "archived";
+        break;
       case "signed": {
+        const count = note.details.map((detail) => SIGNED_COUNT.exec(detail)).find(Boolean);
+        const isLast = note.details.includes("fully approved");
+        if (!version) approvedAbove = isLast || Boolean(count && Number(count[1]) >= Number(count[2]));
         // A signature counts only on the version waiting for it.
         if (!version || number !== version.number) break;
         if (!signed.includes(note.actor)) signed.push(note.actor);
-        const count = note.details.map((detail) => SIGNED_COUNT.exec(detail)).find(Boolean);
         if (count) signedCount = { done: Number(count[1]), total: Number(count[2]) };
-        if (note.details.includes("fully approved")) fullyApproved = true;
+        if (isLast) fullyApproved = true;
         break;
       }
       default:
@@ -176,7 +213,7 @@ export function accordProgressFromNotes(
   const signers = uniqueHandles([...people, ...signed]);
   const total = Math.max(signedCount?.total ?? 0, signers.length);
   return {
-    artifactId,
+    ...(artifactId ? { artifactId } : {}),
     title,
     drafts: {
       authors: people,
@@ -192,16 +229,17 @@ export function accordProgressFromNotes(
       total,
       state: reached ? "done" : version ? "active" : "todo"
     },
-    reached
+    reached,
+    over: reached || (!version && approvedAbove) || archived
   };
 }
 
 /** The short state the card shows by its title: "Drafts 1/2", "v2 · 1/2 signed", "Signed 2/2". */
-export function accordProgressStatus(progress: AccordProgress): string {
+export function accordProgressStatus(progress: AccordProgress): AppText {
   const { total } = progress.signatures;
-  if (progress.reached) return `Signed ${total}/${total}`;
-  if (progress.version) return `v${progress.version.number} · ${progress.signatures.given}/${total} signed`;
-  return `Drafts ${progress.drafts.submitted.length}/${progress.drafts.authors.length}`;
+  if (progress.reached) return appSentence(`Signed ${total}/${total}`);
+  if (progress.version) return appSentence(`v${progress.version.number} · ${progress.signatures.given}/${total} signed`);
+  return appSentence(`Drafts ${progress.drafts.submitted.length}/${progress.drafts.authors.length}`);
 }
 
 export interface AccordStageMember {
@@ -213,8 +251,8 @@ export interface AccordStageMember {
 export interface AccordStage {
   key: "drafts" | "publish" | "signatures" | "reached";
   state: AccordStepState;
-  label: string;
-  detail?: string;
+  label: AppText;
+  detail?: AppText;
   members: AccordStageMember[];
 }
 
@@ -233,8 +271,8 @@ export function accordProgressStages(progress: AccordProgress): AccordStage[] {
     {
       key: "publish",
       state: progress.publishState,
-      label: version ? `v${version.number} published` : "Publish",
-      ...(version ? { detail: `by @${version.author}` } : {}),
+      label: version ? appSentence(`v${version.number} published`) : "Publish",
+      ...(version ? { detail: appSentence(`by @${version.author}`) } : {}),
       members: []
     },
     {
@@ -251,8 +289,8 @@ export function accordProgressStages(progress: AccordProgress): AccordStage[] {
 
 /** The line over the version's note: "v2 · note by @fable"; a version
  *  published without a note just names itself ("v2 by @fable"). */
-export function accordProgressNoteHead(version: NonNullable<AccordProgress["version"]>): string {
-  return version.note ? `v${version.number} · note by @${version.author}` : `v${version.number} by @${version.author}`;
+export function accordProgressNoteHead(version: NonNullable<AccordProgress["version"]>): AppText {
+  return appSentence(version.note ? `v${version.number} · note by @${version.author}` : `v${version.number} by @${version.author}`);
 }
 
 export interface AccordFoldInput extends AccordNoteInput {
@@ -306,23 +344,15 @@ export function accordInputsOfMessages(messages: readonly FoldMessage[]): { laun
   return { launches, notes };
 }
 
-/** The pinned Accord of a chat's loaded messages. */
-export function dockedAccordOfMessages(messages: readonly FoldMessage[]): DockedAccord | undefined {
-  const { launches, notes } = accordInputsOfMessages(messages);
-  return notes.some((note) => note.accordLaunchMessageId) ? dockedAccordFrom(launches, notes) : undefined;
-}
-
 /** The Accord one launch started, as its card shows it: also an older one
- *  the pinned card no longer shows. Undefined while it has no document. */
+ *  the pinned card no longer shows, and one that has no document yet. */
 export function accordOfLaunch(launches: AccordLaunchInput[], notes: AccordNoteInput[], launchId: string): DockedAccord | undefined {
   let card = launches.find((launch) => launch.id === launchId)?.card;
   for (const note of notes) {
     if (card) break;
     if (note.accordLaunchMessageId === launchId) card = launchFromNote(note.accordLaunch);
   }
-  if (!card) return undefined;
-  const progress = accordProgressFromNotes(launchId, card, notes);
-  return progress ? { launchId, card, progress } : undefined;
+  return card && accordOf(launchId, card, notes);
 }
 
 /** accordOfLaunch over a chat's loaded messages. */
@@ -428,8 +458,8 @@ export function isRepeatedAccordClosedLine(messages: readonly FoldMessage[], mes
 
 /** What the line of a closed Accord says after its title: "Accord reached ·
  *  v3" once reached, otherwise where it stands, as the card's head says it. */
-export function accordLineOutcome(progress: AccordProgress): string {
-  return progress.reached && progress.version ? `Accord reached · v${progress.version.number}` : accordProgressStatus(progress);
+export function accordLineOutcome(progress: AccordProgress): AppText {
+  return progress.reached && progress.version ? appSentence(`Accord reached · v${progress.version.number}`) : accordProgressStatus(progress);
 }
 
 // Worked out once per message list, not once per message asked about.

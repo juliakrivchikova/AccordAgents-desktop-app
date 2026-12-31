@@ -227,10 +227,19 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   marker works on every provider: the app takes the words out of the reply,
   while it streams too, and marks the reply `nothingNew`. A turn that answers
   the User's own words (a running one that such a wake-up joins included) or a
-  member's request owes an answer (`owesAnswer`, `turns/nothingNewTurns.ts`):
-  ended with the marker alone, it is shown as failed. The turn that goes on
+  member's request is not told the marker (`answerOwedTo`,
+  `turns/nothingNewTurns.ts`). Ended with the marker alone, a member's request
+  fails and comes back to the requester unanswered. The turn that goes on
   after the main session's own compaction and a reply its CLI starts itself are
   not told the marker, but may end with it.
+- **A turn on the User's own message that ends without a word is no failure**
+  (the User, 2026-12-29), whichever member she wrote to: with the marker alone
+  or an empty answer, its reply is marked `nothingNew` and shows only "Worked
+  for …", with no text, warning or push, as Claude Code's terminal shows only
+  the turn's time. A turn whose CLI failed is still a failure, and one that
+  posted something while it ran keeps its posts as news. A chat without a main
+  session keeps its unread rule (below). Replies saved before this keep the
+  failure text they were saved with.
 - **What is news** (`isReplyNews`): in a chat with a main session a member's
   request to another and the answer to it are none, since the requester reports
   them, and neither is a reply marked `nothingNew`. What is no news sends no push and turns no
@@ -1435,7 +1444,7 @@ once, in the main session's text, which every CLI's main session gets.
     2026-11-22 and Accord v2 `docs/design/side-panel-v2/`;
     `chat-members-panel.tsx`, `chat-agent-row.tsx`, `side-panel/`): 28px
     headers and single-line rows divided by subtle hairlines, with no middle-dot
-    separators; the chat's latest Accord as a row; then Tasks (when present);
+    separators; the chat's Accords, a row each; then Tasks (when present);
     then collapsible Agents (open by default without tasks, folded by default
     with tasks, remembering explicit per-chat choices) with quiet running and
     waiting counters in the header, listing the sessions the main session
@@ -1530,7 +1539,19 @@ once, in the main session's text, which every CLI's main session gets.
     `isMainTimelineMessage` and shows neither the row nor the card;
   - the Accord: above the composer one quiet line (Accord · its name ·
     where it stands) that opens the whole card in the side panel; the
-    classic view keeps the pinned card;
+    classic view keeps the pinned card. That line is the newest Accord's,
+    once it has a document. The side panel, and the phone's Sessions sheet,
+    list every Accord that is not over, the newest first, from its launch
+    on (the User, 2026-12-30: two ran and neither was there;
+    `listedAccordsOf`), her cross above the composer or not, and the chat's
+    newest one also when it is finished (on the phone until she closes it).
+    Before its document a row is its subject's first line and "Drafts 0/2".
+    Such an Accord is listed only while it goes on (`accordLaunchGoesOn`):
+    its facilitator's reply in the launch's thread (or in that of a message
+    that joined the turn) runs or waits in the queue, or the facilitator is
+    to be called on it again (answers to its request, a card for the User,
+    its own compaction). With a document it is over once every signature is
+    in or the document is archived;
   - pages: the main timeline stops loading older pages by itself after two
     pages that added nothing to it ("Load older messages" goes on); "Load
     older" in a member's session goes on until a message of that member

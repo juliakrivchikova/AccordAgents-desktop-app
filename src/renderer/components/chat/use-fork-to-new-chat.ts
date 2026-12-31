@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { t, type AppText } from "@/renderer/lib/i18n";
 import {
   forkFromMessageMember, forkFromMessagePoint, forkFromMessageRefusal, forkToNewChatReasonInChat, forkToNewChatSupportFromHello
 } from "../../../shared/forkToNewChat";
@@ -45,7 +46,7 @@ export function forkToNewChatReasonFor(
   settings: Pick<AppSettings, "providers" | "cliProviderHosts">,
   machineSupport: ReadonlyMap<string, MachineForkHello>,
   clean = false
-): string | undefined {
+): AppText | undefined {
   return forkToNewChatReasonInChat({
     participant,
     conversation,
@@ -82,8 +83,9 @@ export function messageForkCheck(
   const point = forkFromMessagePoint(conversation.messages, message.id);
   const member = point ? chatParticipants(conversation).find((participant) => participant.id === point.participantId) : undefined;
   if (!point || !member) return undefined;
-  const reason = forkToNewChatReasonFor(member, conversation, agents, settings, machineSupport, !point.seen) ??
+  const rawReason = forkToNewChatReasonFor(member, conversation, agents, settings, machineSupport, !point.seen) ??
     forkFromMessageRefusal(point, member, (machineId) => forkToNewChatSupportFromHello(machineSupport.get(machineId), member.kind, "exactCut"));
+  const reason = rawReason ? t(rawReason) : undefined;
   return { participantId: member.id, kind: point.kind, ...(reason ? { reason } : {}) };
 }
 
@@ -91,6 +93,7 @@ export function messageForkCheck(
  *  copied into a new chat now (undefined when it can). */
 export interface ChatForkCheck {
   participantId?: string;
+  /** In the User's language already, as MessageForkCheck's. */
   reason?: string;
 }
 
@@ -104,9 +107,10 @@ export function chatForkCheck(
   settings: Pick<AppSettings, "providers" | "cliProviderHosts">,
   machineSupport: ReadonlyMap<string, MachineForkHello>
 ): ChatForkCheck {
-  if (!conversation || conversation.kind !== "chat") return { reason: "Chat conversation was not found." };
+  if (!conversation || conversation.kind !== "chat") return { reason: t("Chat conversation was not found.") };
   const mainId = mainSessionParticipantId(conversation.metadata);
   const main = chatParticipants(conversation).find((participant) => participant.id === mainId);
-  if (!main) return { reason: CHAT_FORK_NO_MAIN_SESSION };
-  return { participantId: main.id, reason: forkToNewChatReasonFor(main, conversation, agents, settings, machineSupport) };
+  if (!main) return { reason: t(CHAT_FORK_NO_MAIN_SESSION) };
+  const reason = forkToNewChatReasonFor(main, conversation, agents, settings, machineSupport);
+  return { participantId: main.id, ...(reason ? { reason: t(reason) } : {}) };
 }

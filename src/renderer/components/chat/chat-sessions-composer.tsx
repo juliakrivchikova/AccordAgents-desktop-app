@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { t } from "@/renderer/lib/i18n";
 import type { CancelReviewOptions, ChatParticipant } from "../../../shared/types";
 import type { ChatComposerProps } from "./chat-composer";
 
@@ -42,12 +43,12 @@ export function sessionsComposerProps(
   const onStopRun = main?.onStopRun;
   return {
     participants: NO_MENTIONS,
-    placeholder: SESSIONS_COMPOSER_PLACEHOLDER,
+    placeholder: t(SESSIONS_COMPOSER_PLACEHOLDER),
     footerChip: renderMemberChip?.(mainSessionId),
     activeRunCount: 0,
     onStopAllRuns: undefined,
     stop: runIds.length > 0 && onStopRun
-      ? { label: "Stop", onStop: () => runIds.forEach((runId) => onStopRun(runId, { memberStop: true })) }
+      ? { label: t("Stop"), onStop: () => runIds.forEach((runId) => onStopRun(runId, { memberStop: true })) }
       : undefined
   };
 }

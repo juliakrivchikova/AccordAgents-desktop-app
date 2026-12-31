@@ -1,4 +1,4 @@
-import { accordFoldedNoteKeys, accordOfLaunch, dockedAccordFrom, type DockedAccord } from "../../shared/accordProgress";
+import { accordFoldedNoteKeys, accordsFrom, dockedAccordOf, type DockedAccord } from "../../shared/accordProgress";
 import { accordLaunchCardForMessage, type AccordLaunchCard } from "../../shared/accordLaunchCard";
 import { parseArtifactNoteCard, type ArtifactNoteCard } from "../../shared/artifactNoteCard";
 import { artifactNoteProgressById, type ArtifactNoteProgress } from "../../shared/artifactNoteProgress";
@@ -13,11 +13,11 @@ export interface ChatDocuments {
   names: Readonly<Record<string, string>>;
   /** By note: whose draft or signature its document waited for, and who had given it when the note was written. */
   marks: Readonly<Record<string, ArtifactNoteProgress>>;
-  /** By the message that started it, every Accord that has a document. */
+  /** By the message that started it, every Accord, the newest first. */
   accords: Readonly<Record<string, Accord>>;
-  /** The newest one, unless it was closed into the chat: it stands above the composer. */
+  /** The newest one, once it has a document and unless it was closed into the chat: it stands above the composer. */
   pinned?: Accord;
-  /** The newest one, closed or not. */
+  /** The newest one, once it has a document, closed or not. */
   newest?: Accord;
   /**
    * Rows that do not stand in the chat, by id: the notes of every Accord's
@@ -49,10 +49,9 @@ export const documentsOf = (rows: readonly Row[], closedOnServer: readonly strin
   const closings = rows.flatMap((row) => row.accordClosed ? [{ id: row.id, launchId: row.accordClosed.launchMessageId }] : []);
   const closed = new Set([...closedOnServer, ...closings.map(({ launchId }) => launchId)]);
   const repeated = closings.filter(({ launchId }, index) => closings.findIndex((line) => line.launchId === launchId) !== index);
-  const started = new Set([...launches.map(({ id }) => id), ...notes.flatMap(({ accordLaunchMessageId }) => accordLaunchMessageId ?? [])]);
-  const accords = [...started].flatMap((launchId) => accordOfLaunch(launches, notes, launchId) ?? []);
+  const accords = accordsFrom(launches, notes);
   // An Accord from before its notes named it keeps them in the chat, and nothing stands for it.
-  const newest = notes.some(({ accordLaunchMessageId }) => accordLaunchMessageId) ? dockedAccordFrom(launches, notes) : undefined;
+  const newest = dockedAccordOf(accords);
   const apart = [...accordFoldedNoteKeys(notes), ...repeated.map(({ id }) => id), ...waitingAlerts(rows).map(({ id }) => id)];
   return {
     names: Object.fromEntries(rows.flatMap((row) => {

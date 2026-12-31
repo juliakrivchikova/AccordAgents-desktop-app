@@ -139,6 +139,14 @@ In `src/main/services`, most of them a facade and a folder of parts:
   changing a provider. See "Known unapproved divergences (defects)" in
   `docs/parity-requirements.md` for the limits on Antigravity approval prompts
   with a Gemini API key and on Grok shell deny rules.
+- `speechToText.ts` and `speechToText/`: dictation on this Mac (Apple silicon
+  only), with one of two models the User picks in Settings → General: Whisper
+  (`whisperServer.ts`, a warm server) or TinyASR (`tinyAsrEngine.ts`, one run of
+  `native/tinyasr-engine` per recording). `models.ts` says what each model
+  needs; TinyASR gets only the recognizers for the Mac's own languages
+  (`tinyAsrPacks.ts`, pinned revision and checksums) and takes speech for one of
+  them. `modelStore.ts` downloads and checks the files. A newly picked model is
+  downloaded while the current one keeps working.
 - `settings.ts`: JSON settings under Electron `userData`. Saved CLI provider
   keys use the OS secret store when available and local base64 obfuscation
   otherwise; public settings expose only `hasApiKey` for the key. It owns
@@ -158,6 +166,13 @@ In `src/main/services`, most of them a facade and a folder of parts:
   `WebContentsView` drawn over the slot the panel reports
   (`src/renderer/components/browser/use-page-slot.ts`). It lies above all HTML,
   so while a menu or a dialog covers it the panel shows a still of the page.
+  A chat whose member opened a page is kept (`shows`) until the window brought
+  the browser up there: there may be no window at that moment. The browser takes
+  the place of whatever the side panel shows, with that page in front, and Back
+  returns what was there; one that is up already keeps its page. This holds except
+  while the User types there or something in it is not saved or sent
+  (`src/renderer/lib/unsaved-text.ts`): the panel stays, and the Browser button
+  has a dot.
   `devServers.ts` runs what the project's `.claude/launch.json` lists
   (`launchConfig.ts`) and stops it when the app quits. `browserTools.ts` is the
   same browser for members (`app_browser_*`), `memberAccess.ts` which pages they

@@ -4,6 +4,7 @@ import { create } from "react-test-renderer";
 
 import type { ArtifactDraftView, CollectingArtifactReadResult } from "../../../shared/types";
 import { ArtifactDraftInbox } from "./draft-inbox";
+import { appSentence } from "../../lib/i18n";
 import { artifactSubtitleParts } from "./artifact-version-selector";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
@@ -64,7 +65,7 @@ test("collecting artifact header shows draft progress instead of a version", () 
     draft: detail.drafts[0],
     submittedDraftCount: 2,
     requiredDraftCount: 2,
-    updatedLabel: "Updated 3d ago"
+    updatedLabel: appSentence("Updated 3d ago")
   });
   // The state matters: a withdrawn or superseded draft must not read as the live one.
   assert.equal(`${parts.prefix}${parts.strong}${parts.suffix}`, "Collecting drafts 2/2 · Draft by @drew · Submitted");

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { HostedMachinesView, HostedSizeLimits, HostedVm } from "../../../shared/types";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { useAsyncAction } from "../../lib/use-async-action";
@@ -14,6 +15,7 @@ import { HostedSizeFields, type HostedSize } from "./machines-hosted-size";
  * AccordAgents does not show them here. No person is named (2026-12-20).
  */
 export function HostedVmPage(props: { view: HostedMachinesView | undefined; vmId: string; onDeleted: () => void }): JSX.Element | null {
+  useLocale();
   const [sizing, setSizing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const removal = useAsyncAction();
@@ -22,39 +24,51 @@ export function HostedVmPage(props: { view: HostedMachinesView | undefined; vmId
   // Removed on its server (mockup v16 E4): its disk can never open again, so
   // only Delete is left.
   const removed = vm.state === "removed";
-  const used = vm.diskUsedBytes !== undefined ? ` · ${gb(vm.diskUsedBytes)} GB of the disk used` : "";
+  const memory = gb(vm.memoryBytes);
+  const disk = gb(vm.diskBytes);
+  const used = vm.diskUsedBytes !== undefined ? gb(vm.diskUsedBytes) : undefined;
+  const sizeDesc = used !== undefined
+    ? (removed
+      ? t("{memory} GB · {cpus} cores · {disk} GB · {used} GB of the disk used.", { memory, cpus: vm.cpus, disk, used })
+      : t("{memory} GB · {cpus} cores · {disk} GB · {used} GB of the disk used. Memory can be made smaller, but not below what the machine uses; the disk only grows.", { memory, cpus: vm.cpus, disk, used }))
+    : (removed
+      ? t("{memory} GB · {cpus} cores · {disk} GB.", { memory, cpus: vm.cpus, disk })
+      : t("{memory} GB · {cpus} cores · {disk} GB. Memory can be made smaller, but not below what the machine uses; the disk only grows.", { memory, cpus: vm.cpus, disk }));
   return (
     <div className="gen-aws-page" data-testid="hosted-vm-page">
       <Card>
-        <Summary stateTestId="hosted-vm-state" state={vm.state === "running" ? "Running" : removed ? "Removed on the server" : <HostedVmState vm={vm} />}
-          specs={<><span>{vm.system}</span><span>{vm.cpus} cores</span><span>{gb(vm.memoryBytes)} GB RAM</span><span>{gb(vm.diskBytes)} GB disk</span></>} />
-        {vm.detail && vm.state !== "running" ? <><div className="gen-card-divider" /><Row title="What it says" desc={vm.detail} testId="hosted-vm-detail" /></> : null}
+        <Summary stateTestId="hosted-vm-state" state={vm.state === "running" ? t("Running") : removed ? t("Removed on the server") : <HostedVmState vm={vm} />}
+          specs={<><span>{vm.system}</span><span>{t("{count} cores", { count: vm.cpus })}</span><span>{t("{size} GB RAM", { size: memory })}</span><span>{t("{size} GB disk", { size: disk })}</span></>} />
+        {vm.detail && vm.state !== "running" ? <><div className="gen-card-divider" /><Row title={t("What it says")} desc={tMessage(vm.detail)} testId="hosted-vm-detail" /></> : null}
       </Card>
-      <Card title="Server">
-        <Row testId="hosted-vm-owner" title={removed ? "Removed on the server" : "The server from its link"}
+      <Card title={t("Server")}>
+        <Row testId="hosted-vm-owner" title={removed ? t("Removed on the server") : t("The server from its link")}
           desc={removed
-            ? "The server no longer releases its disk key, so the machine cannot start again."
-            : `${vm.state === "running" ? "Connected · the" : "The"} machine runs that server’s agents. Their chats are on that server; AccordAgents does not show them here.`} />
+            ? t("The server no longer releases its disk key, so the machine cannot start again.")
+            : vm.state === "running"
+              ? t("Connected · the machine runs that server’s agents. Their chats are on that server; AccordAgents does not show them here.")
+              : t("The machine runs that server’s agents. Their chats are on that server; AccordAgents does not show them here.")} />
       </Card>
-      <Card title="Size">
-        <Row title="Memory, processors, disk"
-          desc={`${gb(vm.memoryBytes)} GB · ${vm.cpus} cores · ${gb(vm.diskBytes)} GB${used}.${removed ? "" : " Memory can be made smaller, but not below what the machine uses; the disk only grows."}`}
-          action={removed ? undefined : { label: "Change size…", onClick: () => setSizing(true), testId: "hosted-vm-size", disabled: vm.state === "creating" }} />
+      <Card title={t("Size")}>
+        <Row title={t("Memory, processors, disk")}
+          desc={sizeDesc}
+          action={removed ? undefined : { label: t("Change size…"), onClick: () => setSizing(true), testId: "hosted-vm-size", disabled: vm.state === "creating" }} />
       </Card>
       <Card>
-        <Row title="Delete machine" desc={removed ? `Deletes the machine and frees its ${gb(vm.diskBytes)} GB on this Mac.` : "Deletes the machine and everything on its disk. The server and its chats stay."}
-          action={{ label: "Delete…", onClick: () => { removal.setError(undefined); setDeleting(true); }, testId: "hosted-vm-delete" }} />
+        <Row title={t("Delete machine")} desc={removed ? t("Deletes the machine and frees its {disk} GB on this Mac.", { disk }) : t("Deletes the machine and everything on its disk. The server and its chats stay.")}
+          action={{ label: t("Delete…"), onClick: () => { removal.setError(undefined); setDeleting(true); }, testId: "hosted-vm-delete" }} />
       </Card>
       <HostedResizeDialog vm={vm} open={sizing} onClose={() => setSizing(false)} onChanged={() => setSizing(false)} />
-      <AwsConfirmDialog open={deleting} title={`Delete “${vm.name}”?`} danger pending={removal.pending} error={removal.error}
-        description="Everything on its disk is deleted. The server and its chats stay."
-        confirmLabel="Delete" testId="hosted-vm-delete-dialog" onConfirm={() => void removal.run(async () => { await window.consensus.deleteHostedMachine(vm.id); setDeleting(false); props.onDeleted(); })} onClose={() => setDeleting(false)} />
+      <AwsConfirmDialog open={deleting} title={t("Delete “{name}”?", { name: vm.name })} danger pending={removal.pending} error={removal.error}
+        description={t("Everything on its disk is deleted. The server and its chats stay.")}
+        confirmLabel={t("Delete")} testId="hosted-vm-delete-dialog" onConfirm={() => void removal.run(async () => { await window.consensus.deleteHostedMachine(vm.id); setDeleting(false); props.onDeleted(); })} onClose={() => setDeleting(false)} />
     </div>
   );
 }
 
 /** Change size (mockup A7): the machine restarts to take it. */
 function HostedResizeDialog(props: { vm: HostedVm; open: boolean; onClose: () => void; onChanged: () => void }): JSX.Element {
+  useLocale();
   const { vm } = props;
   const current: HostedSize = { memoryGiB: gb(vm.memoryBytes), cpus: vm.cpus, diskGiB: Math.ceil(vm.diskBytes / 1024 ** 3) };
   const [limits, setLimits] = useState<HostedSizeLimits>();
@@ -67,24 +81,27 @@ function HostedResizeDialog(props: { vm: HostedVm; open: boolean; onClose: () =>
   }, [props.open]);
   const changed = size.memoryGiB !== current.memoryGiB || size.cpus !== current.cpus || size.diskGiB !== current.diskGiB;
   return (
-    <AwsDialog open={props.open} title="Change size" testId="hosted-resize" busy={saving.pending} onClose={props.onClose}
-      description={`“${vm.name}” restarts to take the new size and starts again once its start is confirmed.`}
+    <AwsDialog open={props.open} title={t("Change size")} testId="hosted-resize" busy={saving.pending} onClose={props.onClose}
+      description={t("“{name}” restarts to take the new size and starts again once its start is confirmed.", { name: vm.name })}
       actions={<>
-        <Button type="button" variant="outline" size="sm" disabled={saving.pending} onClick={props.onClose}>Cancel</Button>
+        <Button type="button" variant="outline" size="sm" disabled={saving.pending} onClick={props.onClose}>{t("Cancel")}</Button>
         <Button type="button" size="sm" data-testid="hosted-resize-submit" disabled={!limits || !changed || saving.pending}
-          onClick={() => void saving.run(async () => { await window.consensus.resizeHostedMachine({ vmId: vm.id, ...size }); props.onChanged(); })}>Change size</Button>
+          onClick={() => void saving.run(async () => { await window.consensus.resizeHostedMachine({ vmId: vm.id, ...size }); props.onChanged(); })}>{t("Change size")}</Button>
       </>}
     >
       {limits ? <div className="flex flex-col gap-4">
         <HostedSizeFields limits={limits} size={size} current={current} onChange={setSize} />
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Disk only grows: at least {limits.minDiskGiB} GB. Memory: at least {limits.minMemoryGiB} GB.
+          {t("Disk only grows: at least {disk} GB. Memory: at least {memory} GB.", { disk: limits.minDiskGiB, memory: limits.minMemoryGiB })}
         </p>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Free on this Mac: {Math.max(0, limits.maxMemoryGiB - current.memoryGiB)} GB memory · {Math.max(0, limits.maxDiskGiB - current.diskGiB)} GB disk.
+          {t("Free on this Mac: {memory} GB memory · {disk} GB disk.", {
+            memory: Math.max(0, limits.maxMemoryGiB - current.memoryGiB),
+            disk: Math.max(0, limits.maxDiskGiB - current.diskGiB)
+          })}
         </p>
       </div> : null}
-      {saving.error ? <div className="gen-row-error" role="alert" data-testid="hosted-resize-error">{saving.error}</div> : null}
+      {saving.error ? <div className="gen-row-error" role="alert" data-testid="hosted-resize-error">{tMessage(saving.error)}</div> : null}
     </AwsDialog>
   );
 }

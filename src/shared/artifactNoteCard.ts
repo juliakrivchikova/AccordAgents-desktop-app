@@ -1,4 +1,5 @@
 import { ARTIFACT_USER_MEMBER } from "./types";
+import { type AppText, appSentence } from "./i18n/appText";
 
 // The card the timeline shows for an artifact note. The note itself stays the
 // one sentence ArtifactService writes ("@taylor revised [Plan](#artifact:id) ·
@@ -54,7 +55,7 @@ const NOTE_PATTERN = new RegExp(
   "s"
 );
 
-const VERB_BY_ACTION: Record<ArtifactNoteAction, string> = {
+const VERB_BY_ACTION: Record<ArtifactNoteAction, AppText> = {
   created: "created",
   "created-collection": "created a draft collection",
   revised: "revised",
@@ -130,8 +131,14 @@ export function parseArtifactNoteCard(content: unknown): ArtifactNoteCard | unde
 }
 
 /** The verb the card shows after who did it: "revised", "submitted a draft". */
-export function artifactNoteVerb(action: ArtifactNoteAction): string {
+export function artifactNoteVerb(action: ArtifactNoteAction): AppText {
   return VERB_BY_ACTION[action];
+}
+
+/** The same where nobody is named: "Revised", "Submitted a draft". */
+export function artifactNoteVerbAlone(action: ArtifactNoteAction): AppText {
+  const verb = VERB_BY_ACTION[action];
+  return appSentence(`${verb.charAt(0).toUpperCase()}${verb.slice(1)}`);
 }
 
 /** Who did it, as the card names them: "You" for the User, the Chat Assistant

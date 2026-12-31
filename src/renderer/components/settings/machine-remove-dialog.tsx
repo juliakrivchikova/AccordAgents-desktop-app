@@ -1,3 +1,4 @@
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { machineRemoveDescription, machineRemoveTitle } from "../../../shared/machineStartTexts";
 import { useAsyncAction } from "../../lib/use-async-action";
 import { AwsConfirmDialog } from "./aws-dialog";
@@ -17,14 +18,15 @@ export const MachineRemoveDialog = (props: {
   onRemoved?: () => void;
   onClose: () => void;
 }): JSX.Element => {
+  useLocale();
   const removal = useAsyncAction();
   const close = (): void => {
     removal.setError(undefined);
     props.onClose();
   };
   return (
-    <AwsConfirmDialog open={props.open} title={machineRemoveTitle(props.name)} danger pending={removal.pending} error={removal.error}
-      description={machineRemoveDescription(props.encrypted, props.online)}
-      confirmLabel="Remove" testId={props.testId} onConfirm={() => void removal.run(async () => { await props.remove(); close(); props.onRemoved?.(); })} onClose={close} />
+    <AwsConfirmDialog open={props.open} title={t(machineRemoveTitle(props.name))} danger pending={removal.pending} error={removal.error ? removal.error : undefined}
+      description={t(machineRemoveDescription(props.encrypted, props.online))}
+      confirmLabel={t("Remove")} testId={props.testId} onConfirm={() => void removal.run(async () => { await props.remove(); close(); props.onRemoved?.(); })} onClose={close} />
   );
 };

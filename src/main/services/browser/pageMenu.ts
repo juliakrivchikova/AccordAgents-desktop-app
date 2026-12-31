@@ -1,5 +1,6 @@
 import { clipboard, Menu, type BrowserWindow, type MenuItemConstructorOptions } from "electron";
 import { browserSite, isBrowserPageUrl, isLocalHost } from "../../../shared/browser";
+import { t, type AppText } from "../../../shared/i18n";
 
 type EditItem = "cut" | "copy" | "paste" | "selectAll";
 
@@ -29,7 +30,7 @@ export interface PageMenuActions {
   inspect?(): void;
 }
 
-const EDIT_ITEMS: Record<EditItem, { label: string; accelerator: string }> = {
+const EDIT_ITEMS: Record<EditItem, { label: AppText; accelerator: string }> = {
   cut: { label: "Cut", accelerator: "CommandOrControl+X" }, copy: { label: "Copy", accelerator: "CommandOrControl+C" },
   paste: { label: "Paste", accelerator: "CommandOrControl+V" }, selectAll: { label: "Select All", accelerator: "CommandOrControl+A" }
 };
@@ -45,27 +46,29 @@ export function showPageMenu(window: BrowserWindow | undefined, place: PageMenuP
   const separator: MenuItemConstructorOptions = { type: "separator" };
   const editItem = (item: EditItem): MenuItemConstructorOptions => {
     const { edit } = actions;
-    return edit ? { ...EDIT_ITEMS[item], registerAccelerator: false, click: () => edit(item) } : { role: item };
+    return edit
+      ? { label: t(EDIT_ITEMS[item].label), accelerator: EDIT_ITEMS[item].accelerator, registerAccelerator: false, click: () => edit(item) }
+      : { role: item, label: t(EDIT_ITEMS[item].label) };
   };
   const link: MenuItemConstructorOptions[] = isBrowserPageUrl(url) ? [
-    { label: "Open Link in New Tab", click: () => actions.openLink(url) },
-    { label: "Open Link in Default Browser", enabled: opensOutside(url, machine), click: () => actions.openOutside(url) },
-    { label: "Copy Link", click: () => clipboard.writeText(url) },
+    { label: t("Open Link in New Tab"), click: () => actions.openLink(url) },
+    { label: t("Open Link in Default Browser"), enabled: opensOutside(url, machine), click: () => actions.openOutside(url) },
+    { label: t("Copy Link"), click: () => clipboard.writeText(url) },
     separator
   ] : [];
   const edit = editable ? [...(["cut", "copy", "paste", "selectAll"] as const).map(editItem), separator] : selection ? [editItem("copy"), separator] : [];
   const { inspect } = actions;
   const items: MenuItemConstructorOptions[] = [
     ...link,
-    ...(image ? [{ label: "Copy Image", click: () => actions.copyImage() }, separator] : []),
+    ...(image ? [{ label: t("Copy Image"), click: () => actions.copyImage() }, separator] : []),
     ...edit,
     ...(link.length || edit.length ? [] : [
-      { label: "Back", enabled: canGoBack, click: () => actions.goBack() },
-      { label: "Forward", enabled: canGoForward, click: () => actions.goForward() },
-      { label: "Reload", click: () => actions.reload() },
+      { label: t("Back"), enabled: canGoBack, click: () => actions.goBack() },
+      { label: t("Forward"), enabled: canGoForward, click: () => actions.goForward() },
+      { label: t("Reload"), click: () => actions.reload() },
       separator
     ]),
-    ...(inspect ? [{ label: "Inspect Element", click: () => inspect() }] : [])
+    ...(inspect ? [{ label: t("Inspect Element"), click: () => inspect() }] : [])
   ];
   // Electron leaves out a separator at either end.
   Menu.buildFromTemplate(items).popup(window ? { window } : {});

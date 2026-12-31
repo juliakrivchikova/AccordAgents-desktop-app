@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { SealCheckIcon, EyeIcon, FileTextIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 
-import { artifactMemberLabel, normalizeArtifactMember } from "../../../shared/artifacts";
+import { t, useLocale } from "@/renderer/lib/i18n";
+import { normalizeArtifactMember } from "../../../shared/artifacts";
+import { artifactMemberText } from "./artifact-detail";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import type { ArtifactDraftView, ArtifactSummary } from "../../../shared/types";
 import { MarkdownText } from "../content/markdown-text";
@@ -35,24 +37,25 @@ function ArtifactMarkdownEditor(props: {
   placeholder?: string;
   onChange: (value: string) => void;
 }): JSX.Element {
+  useLocale();
   const [preview, setPreview] = useState(false);
   const trimmedValue = props.value.trim();
   return (
     <div className="artifact-content-editor">
       <div className="artifact-content-editor-head">
         <label className="artifact-content-editor-label" htmlFor={props.id}>{props.label}</label>
-        <span className="artifact-content-preview-toggle" aria-label="Artifact content editor mode">
+        <span className="artifact-content-preview-toggle" aria-label={t("Artifact content editor mode")}>
           <button type="button" className={preview ? "is-selected" : ""} onClick={() => setPreview(true)}>
-            <EyeIcon size={14} aria-hidden /> Preview
+            <EyeIcon size={14} aria-hidden /> {t("Preview")}
           </button>
           <button type="button" className={!preview ? "is-selected" : ""} onClick={() => setPreview(false)}>
-            <PencilSimpleIcon size={14} aria-hidden /> Edit
+            <PencilSimpleIcon size={14} aria-hidden /> {t("Edit")}
           </button>
         </span>
       </div>
       {preview && (
         <div className="artifact-content-preview markdown-preview">
-          {trimmedValue ? <MarkdownText content={trimmedValue} /> : <span>Nothing to preview yet.</span>}
+          {trimmedValue ? <MarkdownText content={trimmedValue} /> : <span>{t("Nothing to preview yet.")}</span>}
         </div>
       )}
       <ResizableTextarea
@@ -62,7 +65,7 @@ function ArtifactMarkdownEditor(props: {
         value={props.value}
         rows={props.rows}
         maxHeight={420}
-        placeholder={props.placeholder}
+        placeholder={props.placeholder ? props.placeholder : undefined}
         onChange={(event) => props.onChange(event.target.value)}
       />
     </div>
@@ -74,6 +77,7 @@ export function CreateArtifactForm(props: {
   onCancel: () => void;
   onSubmit: (values: ArtifactCreateValues) => void;
 }): JSX.Element {
+  useLocale();
   const [name, setName] = useState("");
   const [content, setContent] = useState("");
   const [contributors, setContributors] = useState("");
@@ -81,26 +85,26 @@ export function CreateArtifactForm(props: {
   const [labels, setLabels] = useState("");
   return (
     <div className="artifacts-panel-body artifact-form">
-      <label>Name<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Release plan, QA cases, Todo list — any name" /></label>
+      <label>{t("Name")}<input value={name} onChange={(event) => setName(event.target.value)} placeholder={t("Release plan, QA cases, Todo list — any name")} /></label>
       <ArtifactMarkdownEditor
         id="artifact-create-content"
-        label="Content"
+        label={t("Content")}
         value={content}
         rows={12}
-        placeholder="Free-form Markdown"
+        placeholder={t("Free-form Markdown")}
         onChange={setContent}
       />
-      <label>Contributors <span className="artifact-hint">comma-separated members; you own it either way</span>
+      <label>{t("Contributors")} <span className="artifact-hint">{t("comma-separated members; you own it either way")}</span>
         <input value={contributors} onChange={(event) => setContributors(event.target.value)} placeholder="gera, codex" />
       </label>
-      <label>Required signers <span className="artifact-hint">only they can sign; all must sign the current version for full approval</span>
+      <label>{t("Required signers")} <span className="artifact-hint">{t("only they can sign; all must sign the current version for full approval")}</span>
         <input value={signers} onChange={(event) => setSigners(event.target.value)} placeholder="user, gera" />
       </label>
-      <label>Labels <span className="artifact-hint">optional, free-form</span>
+      <label>{t("Labels")} <span className="artifact-hint">{t("optional, free-form")}</span>
         <input value={labels} onChange={(event) => setLabels(event.target.value)} placeholder="plan, v1" />
       </label>
       <div className="artifact-form-actions">
-        <button type="button" className="artifact-secondary-action" onClick={props.onCancel}>Cancel</button>
+        <button type="button" className="artifact-secondary-action" onClick={props.onCancel}>{t("Cancel")}</button>
         <button
           type="button"
           className="artifact-primary-action"
@@ -113,7 +117,7 @@ export function CreateArtifactForm(props: {
             labels: splitMemberList(labels)
           })}
         >
-          Create
+          {t("Create")}
         </button>
       </div>
     </div>
@@ -135,19 +139,19 @@ export function artifactMemberStatuses(
   const statuses: ArtifactMemberStatus[] = [];
   const own = drafts.filter((draft) => normalizeArtifactMember(draft.author) === member);
   if (own.some((draft) => draft.state === "submitted")) {
-    statuses.push({ text: "Draft submitted", done: true });
+    statuses.push({ text: t("Draft submitted"), done: true });
   } else if (own.some((draft) => draft.state === "editing")) {
-    statuses.push({ text: "Draft in progress", done: false });
+    statuses.push({ text: t("Draft in progress"), done: false });
   } else if (own.some((draft) => draft.state === "withdrawn")) {
-    statuses.push({ text: "Draft withdrawn", done: false });
+    statuses.push({ text: t("Draft withdrawn"), done: false });
   } else if (requiredDraftAuthors.map(normalizeArtifactMember).includes(member)) {
-    statuses.push({ text: "No draft yet", done: false });
+    statuses.push({ text: t("No draft yet"), done: false });
   }
   if (summary.lifecycle === "published") {
     if (summary.approval.signedCurrent.map(normalizeArtifactMember).includes(member)) {
-      statuses.push({ text: `Signed v${summary.headVersion}`, done: true });
+      statuses.push({ text: t("Signed v{version}", { version: summary.headVersion }), done: true });
     } else if (summary.approval.requiredSigners.map(normalizeArtifactMember).includes(member)) {
-      statuses.push({ text: `Not signed v${summary.headVersion}`, done: false });
+      statuses.push({ text: t("Not signed v{version}", { version: summary.headVersion }), done: false });
     }
   }
   return statuses;
@@ -162,6 +166,7 @@ export function AccessArtifactForm(props: {
   busy: boolean;
   onSubmit: (values: ArtifactAccessValues) => Promise<boolean>;
 }): JSX.Element {
+  useLocale();
   const drafts = props.drafts ?? [];
   const requiredDraftAuthors = props.requiredDraftAuthors ?? [];
   const locked = props.busy || Boolean(props.readOnly);
@@ -245,10 +250,10 @@ export function AccessArtifactForm(props: {
   }
 
   return (
-    <div className="artifact-access-popover" role="dialog" aria-label="Manage artifact access">
+    <div className="artifact-access-popover" role="dialog" aria-label={t("Manage artifact access")}>
       <div className="aap-head">
-        <strong>Manage access</strong>
-        <span>{props.readOnly ? "Archived — restore it to change access" : "Who can read or edit this artifact"}</span>
+        <strong>{t("Manage access")}</strong>
+        <span>{t(props.readOnly ? "Archived — restore it to change access" : "Who can read or edit this artifact")}</span>
       </div>
       <div className="aap-list">
         {memberRows.map((member) => {
@@ -257,17 +262,17 @@ export function AccessArtifactForm(props: {
           const isUser = member === ARTIFACT_USER_MEMBER;
           const canWrite = isUser || isOwner || contributors.includes(member);
           const tags = [
-            isUser ? "User" : undefined,
-            isOwner ? "Owner" : undefined,
-            contributors.includes(member) && !isOwner ? "Editor" : undefined,
-            signerMembers.includes(member) ? "Signer" : undefined
+            isUser ? t("User") : undefined,
+            isOwner ? t("Owner") : undefined,
+            contributors.includes(member) && !isOwner ? t("Editor") : undefined,
+            signerMembers.includes(member) ? t("Signer") : undefined
           ].filter(Boolean);
           const statuses = artifactMemberStatuses(member, props.summary, drafts, requiredDraftAuthors);
           return (
             <div className="aap-row" key={member}>
               <span className="aap-name">
-                {artifactMemberLabel(member)}
-                <span className="aap-tag">{isFormer ? "Not in this chat" : tags.join(" · ") || "Viewer"}</span>
+                {artifactMemberText(member)}
+                <span className="aap-tag">{isFormer ? t("Not in this chat") : tags.join(" · ") || t("Viewer")}</span>
                 {statuses.length > 0 && (
                   <span className="aap-status" data-testid={`artifact-access-status-${member}`}>
                     {statuses.map((status, index) => (
@@ -280,8 +285,8 @@ export function AccessArtifactForm(props: {
                 )}
               </span>
               <div className="aap-perms">
-                <button type="button" className="aap-perm on" aria-pressed="true" title="All chat members can read artifacts">
-                  <FileTextIcon size={13} aria-hidden /> Read
+                <button type="button" className="aap-perm on" aria-pressed="true" title={t("All chat members can read artifacts")}>
+                  <FileTextIcon size={13} aria-hidden /> {t("Read")}
                 </button>
                 <button
                   type="button"
@@ -289,10 +294,10 @@ export function AccessArtifactForm(props: {
                   aria-pressed={canWrite}
                   disabled={locked || isUser || isOwner || isFormer}
                   data-testid={`artifact-access-write-${member}`}
-                  title={isUser ? "User always keeps write permission" : isOwner ? "Owner can always write" : undefined}
+                  title={isUser ? t("User always keeps write permission") : isOwner ? t("Owner can always write") : undefined}
                   onClick={() => void toggleContributor(member)}
                 >
-                  <PencilSimpleIcon size={13} aria-hidden /> Write
+                  <PencilSimpleIcon size={13} aria-hidden /> {t("Write")}
                 </button>
                 {canEditSigners && !isFormer && (
                   <button
@@ -303,7 +308,7 @@ export function AccessArtifactForm(props: {
                     data-testid={`artifact-access-sign-${member}`}
                     onClick={() => void toggleSigner(member)}
                   >
-                    <SealCheckIcon size={13} aria-hidden /> Sign
+                    <SealCheckIcon size={13} aria-hidden /> {t("Sign")}
                   </button>
                 )}
               </div>
@@ -313,20 +318,20 @@ export function AccessArtifactForm(props: {
       </div>
       <div className="aap-fields">
         <label>
-          <span>Owner</span>
+          <span>{t("Owner")}</span>
           <AppSelect
             className="w-full"
             value={selectedOwnerMember}
             disabled={locked}
             testId="artifact-access-owner"
-            placeholder="Owner"
-            ariaLabel="Owner"
-            options={accessRows.map((member) => ({ value: member, label: artifactMemberLabel(member) }))}
+            placeholder={t("Owner")}
+            ariaLabel={t("Owner")}
+            options={accessRows.map((member) => ({ value: member, label: artifactMemberText(member) }))}
             onValueChange={setOwner}
           />
         </label>
         <label>
-          <span>Labels</span>
+          <span>{t("Labels")}</span>
           <input
             value={labels}
             disabled={locked}
@@ -343,7 +348,7 @@ export function AccessArtifactForm(props: {
             data-testid="artifact-access-save-details"
             onClick={() => void saveDetails()}
           >
-            Save details
+            {t("Save details")}
           </button>
         )}
       </div>

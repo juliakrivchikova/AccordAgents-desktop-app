@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo } from "react";
 
+import { t } from "@/renderer/lib/i18n";
 import { compactsByHerAnswer } from "../../../shared/forkToNewChat";
 import { compactWithoutAskingOn } from "../../../shared/newChatDefaults";
 import type { ChatParticipant, ChatParticipantRequestPermission } from "../../../shared/types";
@@ -53,16 +54,16 @@ export function compactionRightOption(stored: ChatParticipantRequestPermission):
 /** The row's value: what the member does now, and why, so the right it runs
  *  with is never hidden. */
 export function compactionRightLabel(stored: ChatParticipantRequestPermission, participantId: string | undefined, right: ChatCompactionRight | undefined): string {
-  if (stored === "deny") return "Deny";
-  if (!right) return "As in Settings";
-  if (right.switchOn) return "As in Settings: compacts without asking";
-  if (participantId && right.herCardAllows.has(participantId)) return "Compacts without asking: your answer on its card";
-  return "As in Settings: asks you on a card";
+  if (stored === "deny") return t("Deny");
+  if (!right) return t("As in Settings");
+  if (right.switchOn) return t("As in Settings: compacts without asking");
+  if (participantId && right.herCardAllows.has(participantId)) return t("Compacts without asking: your answer on its card");
+  return t("As in Settings: asks you on a card");
 }
 
 /** A member's summary says only what stands over the switch. */
 export function compactionRightSummary(stored: ChatParticipantRequestPermission, participantId: string | undefined, right: ChatCompactionRight | undefined): string {
-  if (stored === "deny") return "compaction denied";
-  if (right && !right.switchOn && participantId && right.herCardAllows.has(participantId)) return "compacts without asking (your answer on its card)";
+  if (stored === "deny") return t("compaction denied");
+  if (right && !right.switchOn && participantId && right.herCardAllows.has(participantId)) return t("compacts without asking (your answer on its card)");
   return "";
 }

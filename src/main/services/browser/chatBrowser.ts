@@ -6,6 +6,17 @@ import type { PageTab } from "./pageTab";
 /** A card's picture of a page: twice as wide as the card. */
 export const CARD_PICTURE = { width: 720, quality: 70 } as const;
 
+/** A page a member opened in the chat's browser on another device. */
+export interface PageElsewhere {
+  id: string;
+  url: string;
+  title: string;
+  device: string;
+  /** Whether the device is there now. */
+  connected: boolean;
+  front: boolean;
+}
+
 /** The browser of a chat as its members' tools use it: this computer's, or
  *  the machine's a member works on. */
 export interface ChatBrowser {
@@ -16,6 +27,8 @@ export interface ChatBrowser {
   /** The chat's own folder, which goes with it. */
   chatFolder(conversationId: string): string;
   tabs(conversationId: string): readonly PageTab[];
+  /** What User sees in the chat's browser beside `tabs`, and a member here cannot use. Never a page she opened herself. */
+  elsewhere(conversationId: string): readonly PageElsewhere[];
   /** The one in front, or was last. */
   activeTab(conversationId: string): PageTab | undefined;
   /** Whether a page the User opened is in front of her now. */
@@ -27,8 +40,8 @@ export interface ChatBrowser {
   openerOf(tabId: string): string | undefined;
   setOpener(tabId: string, member: string): void;
   control(tab: PageTab): PageControl;
-  /** A member opened a page here: the User may see it. */
-  showPanel(conversationId: string): void;
+  /** A member opened a page in this tab: the chat's panel comes up with it. */
+  showPanel(conversationId: string, tabId: string): void;
   /** The page as its card in the chat shows it. `shown`: the address the card
    *  names and which of the tab's pages that was. */
   keepPicture(conversationId: string, tab: PageTab, shown: { url: string; page: number }): Promise<void>;

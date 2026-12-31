@@ -9,7 +9,7 @@ import test from "node:test";
 import { compareSnapshots, snapshotForTarget } from "../../../../shared/sessionSnapshot";
 import { SESSION_SNAPSHOT_FORMAT, type SessionExportResult, type SessionSnapshot, type SessionSnapshotItem, type SessionSnapshotPart } from "../../../../shared/types";
 import { agyTranscriptAdapter } from "./agy";
-import { fixtureItems, fixturePart } from "./fixture.test-helpers";
+import { fixtureItems, fixturePart, movePictures } from "./fixture.test-helpers";
 import {
   CHAT_MODEL, ERROR_DETAILS, GENERATOR, GENERIC, GENERIC_RESULT, MEDIA, MEDIA_METADATA, PLANNER, PROMPT, PROMPT_SOURCE, STEP, STEP_METADATA, STEP_STATUS,
   STEP_TYPE, SYSTEM_MESSAGE, TEXT_OR_SCOPE, TOOL_CALL, USER_INPUT, WireMessage, WireWriter
@@ -160,6 +160,19 @@ test("agy: the step-0 fixture moves in and reads back the same, its parallel res
     assert.equal(back.source.kind, "gemini-cli");
     assert.equal(compareSnapshots(snapshot, back, { parallelResultOrder: true }), undefined);
     assert.notEqual(compareSnapshots(snapshot, back), undefined, "agy keeps the results in the order of their calls");
+  });
+});
+
+test("agy: pictures between texts move whole, after the text of their message or result, with words where each was", async () => {
+  await inTempAgyHome(async (place) => {
+    await writeAgyConversation(place, [userStep("an older conversation of agy's own")]);
+    const [message, , , steps, only] = await movePictures("gemini-cli", place);
+    const was = (number: number) => `\n[picture ${number} of 2 was here; the pictures follow this text in order]\n`;
+    assert.deepEqual([message, steps].map((item) => (item.type === "message" ? item.parts : item.type === "tool_result" ? item.content : [])[0]), [
+      { type: "text", text: `${was(1)}Compare it with${was(2)}please.` },
+      { type: "text", text: `Step 1${was(1)}Step 2: no pictureStep 3${was(2)}` }
+    ]);
+    assert.equal(only.type === "tool_result" && only.content.length, 1, "a result that is only a picture");
   });
 });
 

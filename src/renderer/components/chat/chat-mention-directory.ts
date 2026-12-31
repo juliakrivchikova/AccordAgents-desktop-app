@@ -1,4 +1,5 @@
 import { formatContextUsageLabel } from "../../../shared/agentContext";
+import { t } from "@/renderer/lib/i18n";
 import { chatReasoningEffortLabel } from "../../../shared/reasoningEffort";
 import type {
   AgentContextUsage,
@@ -35,16 +36,16 @@ export function chatMentionDirectory(
     const providerValue = [
       participantProviderLabel(participant.kind, participant.hostLabel),
       participant.model,
-      participant.reasoningEffort ? `reasoning ${chatReasoningEffortLabel(participant.reasoningEffort)}` : ""
+      participant.reasoningEffort ? t("reasoning {effort}", { effort: t(chatReasoningEffortLabel(participant.reasoningEffort)) }) : ""
     ].filter(Boolean).join(" · ");
     const rows: ParticipantProfile["rows"] = [
-      { label: "Role", value: chatRoleLabel(roles, participant) },
-      { label: "Provider", value: providerValue },
-      { label: "Mode", value: chatParticipantPermissionSummary(participant, compaction) }
+      { label: t("Role"), value: chatRoleLabel(roles, participant) },
+      { label: t("Provider"), value: providerValue },
+      { label: t("Mode"), value: chatParticipantPermissionSummary(participant, compaction) }
     ];
     const usage = contextUsage.get(participant.id);
     if (usage) {
-      rows.push({ label: "Context", value: formatContextUsageLabel(usage) });
+      rows.push({ label: t("Context"), value: t(formatContextUsageLabel(usage)) });
     }
     directory.set(participant.handle.toLowerCase(), {
       participantId: participant.id,

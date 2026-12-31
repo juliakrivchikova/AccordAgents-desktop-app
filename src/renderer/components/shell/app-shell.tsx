@@ -8,6 +8,7 @@ import {
   maxAppSidebarWidthForContainer,
   normalizeAppSidebarWidth
 } from "../../lib/sidebar-sizing";
+import { t } from "../../lib/i18n";
 import { isMacPlatform } from "../../lib/platform";
 import { useWindowFullScreen } from "./use-window-full-screen";
 
@@ -125,7 +126,7 @@ export const AppShell = ({
         <div
           className="app-shell-sidebar-resizer"
           role="separator"
-          aria-label="Resize sidebar"
+          aria-label={t("Resize sidebar")}
           aria-orientation="vertical"
           aria-valuemin={MIN_APP_SIDEBAR_WIDTH}
           aria-valuemax={effectiveSidebarMax}

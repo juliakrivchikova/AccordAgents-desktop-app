@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArrowSquareOutIcon, ArrowsClockwiseIcon, GithubLogoIcon, GitPullRequestIcon, WarningCircleIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { t, tc, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import type { ChatPullRequestItem, ListChatPullRequestsResult, PullRequestReviewState, PullRequestSource } from "../../../shared/types";
 import { formatArtifactRelativeTimestamp } from "../artifacts/artifact-detail";
 import { IconButton } from "../primitives";
@@ -17,7 +18,7 @@ export interface SidePullRequestsSectionProps {
   fold: SidePanelFoldState;
 }
 
-const PR_STATUS: Record<ChatPullRequestItem["state"], SideStatus> = {
+const PR_STATUS: Record<ChatPullRequestItem["state"], { label: AppText; tone: SideStatus["tone"] }> = {
   open: { label: "Open", tone: "success" },
   draft: { label: "Draft", tone: "muted" },
   merged: { label: "Merged", tone: "link" },
@@ -25,13 +26,13 @@ const PR_STATUS: Record<ChatPullRequestItem["state"], SideStatus> = {
   unavailable: { label: "Unavailable", tone: "muted" }
 };
 
-const REVIEW_LABEL: Record<Exclude<PullRequestReviewState, "none">, string> = {
+const REVIEW_LABEL: Record<Exclude<PullRequestReviewState, "none">, AppText> = {
   approved: "Approved",
   changes_requested: "Changes requested",
   review_required: "Required"
 };
 
-const SOURCE_LABEL: Record<PullRequestSource, string> = {
+const SOURCE_LABEL: Record<PullRequestSource, AppText> = {
   branch: "Current branch",
   chat: "Linked in this chat",
   task: "Linked on a task"
@@ -47,14 +48,18 @@ interface PullRequestRowProps {
 }
 
 export function pullRequestSideStatus(item: Pick<ChatPullRequestItem, "state" | "checks">): SideStatus {
-  return item.state === "open" && item.checks === "pending"
-    ? { label: "In progress", tone: "info" }
-    : PR_STATUS[item.state];
+  if (item.state === "open" && item.checks === "pending") {
+    return { label: t("In progress"), tone: "info" };
+  }
+  const raw = PR_STATUS[item.state];
+  return { label: item.state === "open" ? tc("pr", "Open") : t(raw.label), tone: raw.tone };
 }
 
 const PullRequestRow = ({ item, multiRepo }: PullRequestRowProps): JSX.Element => {
+  useLocale();
   const status = pullRequestSideStatus(item);
   const checks = item.checksSummary ?? (item.checks !== "none" ? item.checks : undefined);
+  const localizedChecks = checks ? tMessage(checks) : undefined;
   const failed = item.checks === "failing";
 
   return (
@@ -69,10 +74,10 @@ const PullRequestRow = ({ item, multiRepo }: PullRequestRowProps): JSX.Element =
         fields={{
           Branch: item.headBranch && item.baseBranch ? `${item.headBranch} → ${item.baseBranch}` : undefined,
           Author: item.author && `@${item.author}`,
-          Checks: failed ? <span className="chat-side-status is-danger">{checks}</span> : checks,
-          Review: item.review && item.review !== "none" ? REVIEW_LABEL[item.review] : undefined,
+          Checks: failed ? <span className="chat-side-status is-danger">{localizedChecks}</span> : localizedChecks,
+          Review: item.review && item.review !== "none" ? t(REVIEW_LABEL[item.review]) : undefined,
           Updated: item.updatedAt && formatArtifactRelativeTimestamp(item.updatedAt),
-          Source: item.sources.map((source) => SOURCE_LABEL[source]).join(", ")
+          Source: item.sources.map((source) => t(SOURCE_LABEL[source])).join(", ")
         }}
         summary={item.bodyPreview}
       >
@@ -83,7 +88,7 @@ const PullRequestRow = ({ item, multiRepo }: PullRequestRowProps): JSX.Element =
           data-testid="chat-side-pr-row"
           data-pr-key={item.key}
           data-pr-state={item.state}
-          aria-description={checks ? `Checks: ${checks}` : undefined}
+          aria-description={localizedChecks ? t("Checks: {checks}", { checks: localizedChecks }) : undefined}
         >
           <span className={failed && item.state === "open" ? "chat-side-row-icon chat-side-status is-danger" : "chat-side-row-icon"} aria-hidden>
             {failed && item.state === "open" ? <WarningCircleIcon size={14} /> : <GitPullRequestIcon size={14} />}
@@ -104,6 +109,7 @@ export const SidePullRequestsSection = ({
   onRefresh,
   fold
 }: SidePullRequestsSectionProps): JSX.Element | null => {
+  useLocale();
   const [showAll, setShowAll] = useState(false);
   const actions = useSubagentProvidersActions();
   if (!result) {
@@ -119,7 +125,7 @@ export const SidePullRequestsSection = ({
 
   return (
     <SidePanelSection
-      title="Pull requests"
+      title={t("Pull requests")}
       count={items.length}
       fold={fold}
       loading={refreshing}
@@ -129,8 +135,8 @@ export const SidePullRequestsSection = ({
         <IconButton
           size="xs"
           icon={ArrowsClockwiseIcon}
-          label="Refresh pull requests"
-          tooltip="Refresh pull requests"
+          label={t("Refresh pull requests")}
+          tooltip={t("Refresh pull requests")}
           data-testid="chat-side-prs-refresh"
           onClick={onRefresh}
         />
@@ -140,20 +146,20 @@ export const SidePullRequestsSection = ({
         {needsSetup && (
           <div className="chat-side-setup-row" data-testid="chat-side-prs-setup">
             <span className="chat-side-setup-text">
-              {authState === "gh_missing" ? "Install GitHub CLI (gh) to load pull requests" : "Connect GitHub to load pull requests"}
+              {t(authState === "gh_missing" ? "Install GitHub CLI (gh) to load pull requests" : "Connect GitHub to load pull requests")}
             </span>
             {authState === "auth_required" && actions?.openEnvironment && (
               <Button size="xs" variant="ghost" onClick={actions.openEnvironment} data-testid="chat-side-prs-setup-btn">
-                Set up
+                {t("Set up")}
               </Button>
             )}
           </div>
         )}
         {hasError && (
           <div className="chat-side-setup-row" data-testid="chat-side-prs-error">
-            <span className="chat-side-setup-text">{error || "Could not load pull requests"}</span>
+            <span className="chat-side-setup-text">{error ? tMessage(error) : t("Could not load pull requests")}</span>
             <Button size="xs" variant="ghost" onClick={onRefresh} data-testid="chat-side-prs-retry">
-              Retry
+              {t("Retry")}
             </Button>
           </div>
         )}
@@ -179,7 +185,7 @@ export const SidePullRequestsSection = ({
                 onClick={() => openUrl(repoUrl)}
                 data-testid="chat-side-prs-open-github"
               >
-                <span>Open on GitHub</span>
+                <span>{t("Open on GitHub")}</span>
                 <ArrowSquareOutIcon size={12} aria-hidden />
               </button>
             )}

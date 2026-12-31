@@ -7,6 +7,7 @@ import {
 import { addableSubagentProviders } from "../../../shared/subagentProviders";
 import type { ArtifactSummary, ChatMessage, ChatParticipant, ChatSubagentProviders, Conversation, SubagentProviderEntry } from "../../../shared/types";
 import { IconButton, PanelBackButton } from "../primitives";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { SideBackgroundTasksSection } from "../side-panel/side-background-tasks-section";
 import { SideChangesSection } from "../side-panel/side-changes-section";
 import { SideMcpSection } from "../side-panel/side-mcp-section";
@@ -37,8 +38,8 @@ export interface ChatMembersPanelProps {
   mainSessionId?: string;
   /** The chat's tasks, on top; its Agents fold under them. */
   tasks?: ChatTasksSectionProps;
-  /** The chat's latest Accord, listed first: a row that opens it. */
-  accord?: DockedAccord;
+  /** The chat's Accords listed with its members (listedAccordsOf), first: a row each, which opens it. */
+  accords?: readonly DockedAccord[];
   onOpenAccord?: (launchId: string) => void;
   rows: { current: readonly SessionsMemberRow[]; previous: readonly SessionsMemberRow[] };
   /** The CLIs the main session gives tasks to: every one ready here on Settings'
@@ -95,6 +96,7 @@ export interface ChatMembersPanelProps {
  *  the main session itself, Stop on hover, History folded inside), Changes,
  *  Pull requests, Background tasks, Artifacts, Attachments, and MCP servers. */
 export function ChatMembersPanel(props: ChatMembersPanelProps): JSX.Element {
+  useLocale();
   const machines = useMachineList();
   const former = props.formerRows ?? [];
   const participants = props.participants ?? [];
@@ -165,19 +167,19 @@ export function ChatMembersPanel(props: ChatMembersPanelProps): JSX.Element {
     <>
       {props.rows.previous.length > 0 && (
         <div data-testid="chat-members-previous">
-          <div className="chat-subagents-glabel">Earlier</div>
+          <div className="chat-subagents-glabel">{t("Earlier")}</div>
           <ul className="chat-agent-list">{props.rows.previous.map(renderRow)}</ul>
         </div>
       )}
       {former.length > 0 && (
         <div data-testid="chat-members-removed">
-          <div className="chat-subagents-glabel">Removed from this thread</div>
+          <div className="chat-subagents-glabel">{t("Removed from this thread")}</div>
           <ul className="chat-agent-list">
             {former.map((row) => (
               <ChatAgentRow
                 key={row.member.id}
                 machines={machines}
-                fixedDetail={SESSIONS_REMOVED_MEMBER_DETAIL}
+                fixedDetail={t(SESSIONS_REMOVED_MEMBER_DETAIL)}
                 row={{
                   id: row.member.id,
                   status: row.status,
@@ -195,17 +197,19 @@ export function ChatMembersPanel(props: ChatMembersPanelProps): JSX.Element {
   ) : null;
 
   return (
-    <section className="chat-thread-panel chat-members-panel" aria-label="Side panel" data-testid="chat-members-panel">
+    <section className="chat-thread-panel chat-members-panel" aria-label={t("Side panel")} data-testid="chat-members-panel">
       <header className="thread-panel-head chat-thread-head chat-members-head" data-titlebar>
         <div><PanelBackButton onBack={props.onBack} /></div>
         <div className="thread-panel-actions">
-          <IconButton icon={XIcon} label="Close" tooltip="Close" onClick={props.onClose} />
+          <IconButton icon={XIcon} label={t("Close")} tooltip={t("Close")} onClick={props.onClose} />
         </div>
       </header>
       <div className="chat-thread-body chat-members-body" data-testid="chat-members-body">
-        {props.accord && props.onOpenAccord && (
+        {props.accords && props.accords.length > 0 && (
           <div className="chat-side-section">
-            <ChatAccordRow launch={props.accord} plain testId="chat-members-accord" onOpen={() => props.onOpenAccord?.(props.accord!.launchId)} />
+            {props.accords.map((accord) => (
+              <ChatAccordRow key={accord.launchId} launch={accord} plain testId="chat-members-accord" onOpen={() => props.onOpenAccord?.(accord.launchId)} />
+            ))}
           </div>
         )}
         {props.tasks && <ChatTasksSection {...props.tasks} fold={tasksFold} />}
