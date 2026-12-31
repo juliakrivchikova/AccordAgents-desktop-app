@@ -17,6 +17,7 @@ import { releaseOf, type QueueEdit } from "../view/queue-edit";
 import { rowsOf, type Row } from "../view/rows";
 import { sessionsOf, type Sessions } from "../view/sessions";
 import { createAccount, type Account } from "./account";
+import { createPresence, type Presence } from "./presence";
 import { createAlerts, type Alerts } from "./alerts";
 import { createAvatars, type Avatars } from "./avatars";
 import { createCatalog, type Catalog } from "./catalog";
@@ -72,6 +73,8 @@ export interface Phone {
   messageAlerts: MessageAlerts;
   /** What Settings shows of her server: her machines, the number of her alert calls. */
   account: Account;
+  /** Makes sure that it is she who holds the phone. */
+  presence: Presence;
   /** The chat that is open now, or none, and which of its screens. In front of her it is read; behind Settings only kept as she left it. */
   openChat(conversationId: string | undefined, isInFront?: boolean, screen?: string): void;
   stop(): void;
@@ -83,7 +86,8 @@ export const openPhone = async ({ database, local }: { database: Database; local
   if (!pairing) return undefined;
   const openedAt = new Date().toISOString();
   let isOver = false;
-  const server = createServer({ hubUrl: pairing.hubUrl, identity: signingIdentity(database), onLost, isOver: () => isOver });
+  const identity = signingIdentity(database);
+  const server = createServer({ hubUrl: pairing.hubUrl, identity, onLost, isOver: () => isOver });
   const isVisible = (): boolean => document.visibilityState !== "hidden";
   const entries = () => queue.state.get().entries;
   const chatOf = (conversationId: string): Chat | undefined => openChatOf(conversationId, chats.get(), data.opened.get()[conversationId]?.page, entries());
@@ -140,7 +144,7 @@ export const openPhone = async ({ database, local }: { database: Database; local
     const id = data.openId.get() ?? "";
     return withClosedAlerts(rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries(), openedAt), alerts.closed.get());
   });
-  const documents = derive([rows, chat], () => documentsOf(rows.get(), chat.get()?.accordClosed));
+  const documents = derive([rows, chat, data.opened], () => documentsOf(rows.get(), chat.get()?.accordClosed, data.opened.get()[data.openId.get() ?? ""]?.page?.openDecisions));
   const heardCards = (chatId: string): HeardCards | undefined => cardsOf(chatId, data.list.get(), data.opened.get()[chatId]?.page);
   const cards = derive([data.openId, data.opened, data.list], () => heardCards(data.openId.get() ?? "")?.cards ?? []);
   const records = derive([cards], () => recordsOf(cards.get()));
@@ -200,6 +204,7 @@ export const openPhone = async ({ database, local }: { database: Database; local
     sendLog,
     messageAlerts,
     account,
+    presence: createPresence({ local, identity }),
     openChat: (conversationId, isInFront = true, screen = conversationId) => {
       isOpenInFront = isInFront;
       if (conversationId !== data.openId.get()) data.open(conversationId);

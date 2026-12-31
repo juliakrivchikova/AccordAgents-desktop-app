@@ -1,5 +1,5 @@
 import type {
-  MobileInterimPost, MobileTaskBatch, MobileTaskItem, MobileTimelineAttachment, MobileTimelineEvent, MobileTimelineTurn
+  MobileComment, MobileInterimPost, MobileTaskBatch, MobileTaskItem, MobileTimelineAttachment, MobileTimelineEvent, MobileTimelineTurn
 } from "../../main/services/mobileTimeline";
 import type { PhoneLiveOrder, PhoneLivePiece, PhoneWorkedPiece } from "../../shared/liveReplyOrder";
 import { runningReplyText } from "../../shared/runningReply";
@@ -133,6 +133,7 @@ const readEventFields = shape<TimelineEvent>({
   takenBack: shape<NonNullable<TimelineEvent["takenBack"]>>({ participantId: name, messageId: name }, {}),
   addressees: list(name),
   queueEdit: (value) => isRecord(value) && name(value.editId) && isRecord(value.states) ? asSent<NonNullable<TimelineEvent["queueEdit"]>>()(value) : undefined,
+  comments: list(shape<MobileComment>({ id: name, place: name, text: name }, {})),
   participantRequest: shape<MobileTaskBatch>({
     id: name,
     requesterParticipantId: name,

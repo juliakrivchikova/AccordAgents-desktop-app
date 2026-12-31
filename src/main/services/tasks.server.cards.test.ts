@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { HubTasks } from "../../hub/hubTasks";
-import { openTaskCards, taskBlockOf, type TaskCardNotice } from "../../shared/taskCards";
+import { openTaskCards, type TaskCardNotice } from "../../shared/taskCards";
 import type { TaskRecord } from "../../shared/tasks";
-import type { ChatAppToolApproval, ChatParticipant, Conversation } from "../../shared/types";
+import type { ChatParticipant, Conversation } from "../../shared/types";
 import { APP_TASKS_BLOCK_TOOL, APP_TASKS_CREATE_TOOL, APP_TASKS_READ_TOOL, APP_TASKS_UPDATE_TOOL } from "./appMcp";
-import { chatParts } from "./chat/test/chatParts";
 import { mainActor } from "./chat/test/mainSessionFixtures";
-import { CHAT_A, PROJECT, cardNotices, chat, drew, main, ok, refused, save, setup, taylor, until, type MemberRun } from "./test/tasksServer";
+import { CHAT_A, CHAT_E, cardNotices, drew, led, main, ok, refused, setup, taylor, until } from "./test/tasksServer";
 
 /**
  * Cards that block a task (the User, 2026-12-26): a member blocks its task
@@ -17,44 +16,10 @@ import { CHAT_A, PROJECT, cardNotices, chat, drew, main, ok, refused, save, setu
  * members' turns run by the test.
  */
 
-const CHAT_E = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const question = (text: string) => ({ kind: "question", text });
 const PROPOSAL = { kind: "proposal", text: "Rename the column now?", options: [{ label: "Rename" }, { label: "Not now", declines: true }] };
 
 type Context = Awaited<ReturnType<typeof setup>>;
-
-/** A chat led by a main session; each member's turn is `turns[handle]`. */
-async function led(t: test.TestContext, turns: Record<string, (prompt: string, signal?: AbortSignal) => Promise<string>> = {}) {
-  const prompts: Array<{ who: string; prompt: string }> = [];
-  const run: MemberRun = async (participant, prompt, signal) => {
-    const who = [main, taylor, drew].find((member) => member.id === participant.id)?.handle ?? "";
-    prompts.push({ who, prompt });
-    return turns[who]?.(prompt, signal) ?? "Noted.";
-  };
-  const context = await setup(t, run);
-  const conversation = chat(CHAT_E, PROJECT, [{ ...main, roleConfigId: "main-session", permissions: { ...main.permissions!, requestParticipants: "allow" } }, taylor, drew], "Led chat");
-  conversation.metadata.mainSessionParticipantId = main.id;
-  await save(context.desktopChat, conversation);
-  await until(async () => (await context.page(CHAT_E)).conversation?.metadata?.mainSessionParticipantId, (id) => id === main.id);
-  const read = async (taskId: string): Promise<TaskRecord> => ok<TaskRecord>(await context.desktopLink.tasks({ action: "read", taskId }));
-  const local = async (device: "desktop" | "machine" = "desktop"): Promise<Conversation> => chatParts(device === "desktop" ? context.desktopChat : context.machineChat).store.requireChat(CHAT_E);
-  const cards = async (device: "desktop" | "machine" = "desktop"): Promise<ChatAppToolApproval[]> =>
-    ((await local(device)).metadata.pendingAppToolApprovals as ChatAppToolApproval[] | undefined ?? []).filter((approval) => taskBlockOf(approval));
-  const pending = async () => (await cards()).filter((approval) => approval.status === "pending");
-  const answer = async (approval: ChatAppToolApproval, words: string, by?: { participantId: string; handle: string }) => {
-    const set = (approval.request as { userQuestion: { questions: Array<{ id: string; options: Array<{ label: string }> }> } }).userQuestion;
-    const picked = set.questions[0]!.options.some((option) => option.label === words);
-    return chatParts(context.desktopChat).approvalDecisions.answerAppToolApprovalCard({ conversationId: CHAT_E, approvalId: approval.id, approve: true,
-      questionAnswers: { [set.questions[0]!.id]: { selected: picked ? [words] : [], ...(picked ? {} : { other: words }) } }, ...(by ? { answeredBy: by } : {}) } as never);
-  };
-  const asked = async (text: string): Promise<ChatAppToolApproval> =>
-    (await until(cards, (all) => all.some((approval) => approval.status === "pending" && approval.summary.includes(text)))).find((approval) => approval.summary.includes(text))!;
-  const block = (member: ChatParticipant, taskId: string, args: Record<string, unknown>) =>
-    context.tool(member === drew ? "machine" : "desktop", CHAT_E, member, APP_TASKS_BLOCK_TOOL, { taskId, ...args });
-  const told = (who: string, count: number) => until(async () => prompts.filter((entry) => entry.who === who).map((entry) => entry.prompt), (all) => all.length === count);
-  const inColumn = (taskId: string, kind: string) => until(() => read(taskId), (task) => task.labels.columnKind === kind);
-  return { ...context, prompts, read, local, cards, pending, answer, asked, block, told, inColumn, of: (who: string) => prompts.filter((entry) => entry.who === who).map((entry) => entry.prompt) };
-}
 
 const started = async (context: Context, title = "Fix the stop path") => ok<{ id: string }>(await context.tool("desktop", CHAT_E, taylor, APP_TASKS_CREATE_TOOL,
   { title, type: "Bug", column: "In progress", assignee: "self" })).id;

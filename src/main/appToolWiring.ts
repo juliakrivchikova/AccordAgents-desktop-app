@@ -8,18 +8,29 @@
 
 import { UrgentAlertOutbox, type UrgentAlertCardHost, type UrgentAlertOutboxStore, type UrgentAlertServerAccess } from "./services/urgentAlertTools";
 import type { UrgentAlertView } from "../shared/urgentAlerts";
+import { decisionCards, looseOptionsProblem } from "../shared/decisionCards";
+import { documentWords } from "../shared/documentWords";
+import { askedLockOf, lockedChangeAnswer } from "../shared/lockedChange";
+import { lockedTextOf } from "../shared/lockedText";
+import { missingPictures } from "../shared/paperFiles";
+import { PAPER_NEXT_STEP } from "../shared/taskPapers";
 import type {
   ArtifactDraftAudiencePolicyByAuthor,
-  PublishArtifactSourceRequest
+  ArtifactResult,
+  PublishArtifactSourceRequest,
+  DecisionAnswer,
+  PublishedArtifactReadResult
 } from "../shared/types";
 import type { ArtifactOperations } from "./services/artifactClient";
 import { validateArtifactCreateToolRequest } from "./services/artifactToolRequest";
 import type { ChatService } from "./services/chat";
+import { paperFileForTool } from "./services/chat/attachments/paperFiles";
 import { callMemoryTool, memoryAccessNow, OtherChatReadError, readOtherChatArtifactsViaServer, type MemoryServerAccess, type OwnCliMemoryPlaces } from "./services/memoryTools";
 import type { ChatArtifactsRequest } from "../shared/memory";
 import { callTaskTool, isTaskChangeTool, taskAccessNow, type TaskServerAccess } from "./services/taskTools";
 import { APP_MEMORY_WRITE_TOOL } from "../shared/appMcpToolContracts";
 import {
+  APP_ARTIFACT_ADD_FILE_TOOL,
   APP_ARTIFACT_CREATE_TOOL,
   APP_ARTIFACT_DRAFT_LIST_TOOL,
   APP_ARTIFACT_DRAFT_READ_TOOL,
@@ -31,8 +42,10 @@ import {
   APP_ARTIFACT_DIFF_TOOL,
   APP_ARTIFACT_LIST_TOOL,
   APP_ARTIFACT_PUBLISH_TOOL,
+  APP_ARTIFACT_READ_FILE_TOOL,
   APP_ARTIFACT_READ_TOOL,
   APP_ARTIFACT_RENAME_TOOL,
+  APP_ARTIFACT_REQUEST_CHANGE_TOOL,
   APP_ARTIFACT_REVISE_TOOL,
   APP_ARTIFACT_SET_ARCHIVED_TOOL,
   APP_ARTIFACT_SET_RATIONALE_TOOL,
@@ -89,6 +102,7 @@ export function wireChatAppToolHandlers(appMcpService: AppMcpService, chatServic
   appMcpService.setChatAnswerApprovalHandler((actor, request) => chatService.memberControlFromTool("answer", actor, request));
   appMcpService.setChatAskUserHandler((actor, request) => chatService.memberControlFromTool("ask", actor, request));
   appMcpService.setChatStopParticipantHandler((actor, request) => chatService.memberControlFromTool("stop", actor, request));
+  appMcpService.setCommentToolHandler((actor, toolName, request) => chatService.comments.toolFromApp(actor, toolName, request));
   appMcpService.setCrossChatToolHandler((actor, toolName, request) => chatService.crossChat.toolFromApp(actor, toolName, request));
   appMcpService.setScriptToolHandler((actor, toolName, request) => chatService.scriptToolFromApp(actor, toolName, request));
   appMcpService.setEnvironmentToolHandler((actor, request) => chatService.environmentSaves.environmentToolFromApp(actor, request));
@@ -199,13 +213,16 @@ export function wireArtifactToolHandler(
         error: { code: "access_denied", message: error instanceof Error ? error.message : String(error) }
       };
     }
+    const args = request && typeof request === "object" && !Array.isArray(request) ? request as Record<string, unknown> : {};
+    if (toolName === APP_ARTIFACT_ADD_FILE_TOOL) return chatService.paperFiles.addForTool(actor, member, args);
+    if (toolName === APP_ARTIFACT_READ_FILE_TOOL) return chatService.paperFiles.readForTool(actor, member, args);
     // Another chat of this chat's project: its documents are read from the
     // User's server, which holds them all (the User, 2026-12-13); every other
     // action stays with the member's own chat.
     const other = otherChatArtifactRead(toolName, request, actor.conversationId);
     if (other) {
       try {
-        return { ok: true, value: await readOtherChatArtifactsViaServer(memoryAccessNow(access), actor, other) };
+        return asMemberReads({ ok: true, value: await readOtherChatArtifactsViaServer(memoryAccessNow(access), actor, other) });
       } catch (error) {
         const code = error instanceof OtherChatReadError ? error.code : "server_unavailable";
         return { ok: false, error: { code: code === "not_found" || code === "access_denied" || code === "invalid_request" ? code : "server_unavailable", message: error instanceof Error ? error.message : String(error) } };
@@ -253,7 +270,50 @@ function isCollectingCreate(request: unknown): boolean {
   return Boolean(request) && typeof request === "object" && (request as Record<string, unknown>).initialState === "collecting_drafts";
 }
 
+/** What a member gets of a paper besides its text: the locked text itself with
+ *  what it asked to change in it, each question with what the User answered,
+ *  and its files by their names, with the pictures the text names and has not. */
+function asMemberReads(answer: unknown): unknown {
+  const read = answer as ArtifactResult<Partial<PublishedArtifactReadResult> & { result?: unknown } | undefined>;
+  if (!read.ok || !read.value) return answer;
+  // A paper of another chat stands inside the answer about that chat.
+  if (read.value.result) return { ...read, value: { ...read.value, result: (asMemberReads({ ok: true, value: read.value.result }) as { value: unknown }).value } };
+  if (!read.value.version) return answer;
+  const { locks, decisions, files, ...value } = read.value;
+  const { content } = read.value.version;
+  const document = locks && documentWords(content);
+  const stateOf = (made: DecisionAnswer | undefined) => ({
+    state: made ? "decided" : "open", ...(made ? { answer: made.option ?? made.words, inHerOwnWords: made.option === undefined, decidedAt: made.at } : {})
+  });
+  const inText = decisions?.filter(({ id }) => !askedLockOf(locks, { decisionId: id }));
+  const missing = missingPictures(content, files);
+  return { ok: true, value: {
+    ...value,
+    ...(document ? { lockedText: locks!.map((lock) => ({
+      id: lock.id, text: lockedTextOf(document, lock.passage),
+      ...(lock.asked ? { changeAsked: { newText: lock.asked.to, askedBy: lock.asked.by, ...stateOf(lockedChangeAnswer(lock, decisions)) } } : {})
+    })) } : {}),
+    ...(inText?.length ? { decisions: inText.map(({ id, question, answer }) => ({ id, question, ...stateOf(answer) })) } : {}),
+    ...(files ? { files: files.map(paperFileForTool) } : {}),
+    ...(missing.length ? { missingPictures: { names: missing, note: `The text names these pictures and the paper does not have them, so the User sees an empty place: add each with ${APP_ARTIFACT_ADD_FILE_TOOL} under this name.` } } : {})
+  } };
+}
+
 export function createArtifactToolDispatcher(artifactService: ArtifactOperations): ArtifactToolDispatcher {
+  const dispatch = artifactToolCalls(artifactService);
+  return async (...call) => {
+    const [, , toolName, request] = call;
+    const written = toolName === APP_ARTIFACT_CREATE_TOOL || toolName === APP_ARTIFACT_REVISE_TOOL ? artifactToolString((request as { content?: unknown } | null)?.content) ?? "" : "";
+    const loose = looseOptionsProblem(written);
+    if (loose) return { ok: false, error: { code: "invalid_request", message: loose } };
+    const answer = asMemberReads(await dispatch(...call));
+    // Said when the paper is there, before its text: read long before, it was forgotten.
+    const asks = toolName === APP_ARTIFACT_CREATE_TOOL && (answer as { ok?: boolean }).ok === true && decisionCards(written).length > 0;
+    return asks ? { next: PAPER_NEXT_STEP, ...answer as object } : answer;
+  };
+}
+
+function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDispatcher {
   return async (member, conversationId, toolName, rawRequest, context) => {
     const args = rawRequest && typeof rawRequest === "object" && !Array.isArray(rawRequest)
       ? rawRequest as Record<string, unknown>
@@ -379,6 +439,15 @@ export function createArtifactToolDispatcher(artifactService: ArtifactOperations
           baseContentHash: artifactToolString(args.baseContentHash),
           content: typeof args.content === "string" ? args.content : "",
           note: artifactToolString(args.note)
+        });
+      case APP_ARTIFACT_REQUEST_CHANGE_TOOL:
+        return artifactService.askLockedChange(member, {
+          conversationId,
+          ...ref,
+          lockId: artifactToolString(args.lockedTextId) ?? "",
+          to: artifactToolString(args.newText),
+          why: artifactToolString(args.reason),
+          withdraw: args.withdraw === true
         });
       case APP_ARTIFACT_RENAME_TOOL:
         return artifactService.rename(member, {

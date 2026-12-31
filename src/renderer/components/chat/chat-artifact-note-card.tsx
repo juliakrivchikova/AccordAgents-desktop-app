@@ -1,8 +1,8 @@
 import { createContext, useContext } from "react";
 import { SealCheckIcon, FilesIcon, FileTextIcon } from "@phosphor-icons/react";
 import { ARTIFACT_USER_MEMBER, type ChatMessage } from "../../../shared/types";
-import { ARTIFACT_NOTE_MESSAGE_SOURCE, artifactSummaryStatusLabel } from "../../../shared/artifacts";
-import { artifactNoteActorLabel, artifactNoteVerb, artifactNoteVerbAlone, parseArtifactNoteCard, type ArtifactNoteCard } from "../../../shared/artifactNoteCard";
+import { ARTIFACT_NOTE_MESSAGE_SOURCE, artifactSummaryStatusLabel, decisionsNeeded } from "../../../shared/artifacts";
+import { artifactNoteActorLabel, artifactNoteVerb, artifactNoteVerbAlone, artifactNoteVersion, parseArtifactNoteCard, type ArtifactNoteCard } from "../../../shared/artifactNoteCard";
 import type { ArtifactNoteProgress } from "../../../shared/artifactNoteProgress";
 import { CHAT_REACTION_EMOJIS } from "../../../shared/chatReactions";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
@@ -24,10 +24,9 @@ export function artifactNoteCardForMessage(message: Pick<ChatMessage, "role" | "
 /** The marks each artifact note shows, by message id, for the chat on screen. */
 export const ArtifactNoteProgressContext = createContext<ReadonlyMap<string, ArtifactNoteProgress> | undefined>(undefined);
 
-/** The version a note announces, shown as a tag: "published v1", "revised v2". */
-function versionTagOf(card: ArtifactNoteCard): string | undefined {
-  return card.action === "published" || card.action === "revised" ? card.details.find((detail) => /^v\d+$/.test(detail)) : undefined;
-}
+/** Shown as a tag: "published v1", "revised v2". */
+const versionTagOf = (version: number | undefined, { action }: ArtifactNoteCard): string | undefined =>
+  version === undefined || action === "created" ? undefined : `v${version}`;
 
 /** What the card's delayed tooltip says: the artifact as it is now, and who
  *  has given a draft or a signature so far. */
@@ -89,7 +88,8 @@ export function ChatArtifactNoteCard(props: {
   const summary = artifacts?.byId.get(card.artifactId);
   const name = summary?.name ?? card.label;
   const actorClass = card.actor === ARTIFACT_USER_MEMBER ? "chat-artifact-note-actor" : "chat-artifact-note-actor chat-mention";
-  const versionTag = versionTagOf(card);
+  const version = artifactNoteVersion(card);
+  const versionTag = versionTagOf(version, card);
   // The sessions view names a member by its task and the main session by
   // nothing: "Revised v3" then.
   const nameOf = useSessionsViewLabel();
@@ -127,6 +127,8 @@ export function ChatArtifactNoteCard(props: {
               </span>
               {card.note && <span className="chat-artifact-note-body">{card.note}</span>}
             </span>
+            {summary?.restored && version === summary.restored.version && <span className="chat-artifact-note-badge is-danger">{t(summary.restored.unverified ? "Check the locked text" : "Locked text restored")}</span>}
+            {summary?.openDecisions !== undefined && version === summary.headVersion && <span className="chat-artifact-note-badge is-waiting">{t(decisionsNeeded(summary.openDecisions))}</span>}
             {progress && <ArtifactNoteMarks progress={progress} />}
           </button>
         </TooltipTrigger>

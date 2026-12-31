@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { FILE_PREVIEW_PROTOCOL } from "../../shared/filePreview";
 import type { ChatService } from "./chat";
+import { isPicture } from "../../shared/paperFiles";
 import type { ReadChatAttachmentRequest } from "../../shared/types";
 
 /** A URL is a grant for this image only. Every fetch checks current membership,
@@ -28,7 +29,7 @@ export class ChatImagePreviews {
       const [conversationId, attachmentId] = parts.map(decodeURIComponent);
       const request = { conversationId, attachmentId };
       const attachment = await chat.storedAttachment(request);
-      if (!("width" in attachment)) return new Response(null, { status: 404 });
+      if (!("width" in attachment) && !isPicture(attachment)) return new Response(null, { status: 404 });
       const key = JSON.stringify([conversationId, attachment]);
       let bytes = this.bytes.get(key);
       if (bytes) {

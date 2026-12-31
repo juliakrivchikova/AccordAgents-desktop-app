@@ -1,11 +1,14 @@
 import { useRef, useState } from "react";
+import { lockedChangeLine } from "../../shared/confirmedChange";
+import { sha256Hex } from "../../shared/hubDeviceClient";
 import { usePhone } from "../app/nav";
 import { askingStarts, type MachineStart } from "../data/machine-starts";
 import { useStore } from "../data/store";
 import { useNow } from "../kit/now";
 import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
-import { answerOf, type CardAnswer } from "../queue/card-answer";
+import { AnswerError } from "../protocol/failures";
+import { allowedBy, answerOf, type CardAnswer } from "../queue/card-answer";
 import { answerCard } from "../queue/operations";
 import { cardNamed, openCards, standingAs, waitingElsewhere, type Standing } from "../view/cards";
 
@@ -53,9 +56,13 @@ export const useRequests = (chat: Chat | undefined): Requests => {
     if (locked.current.has(id) || standingAs(id, phone.cards.get(), phone.queue.state.get().entries, Date.now()).kind !== "open") return;
     locked.current.add(id);
     const stand = (standing: Standing | undefined): void => setGiven((all) => ({ ...all, [id]: standing }));
-    stand({ kind: "sent", answer: answerOf(card, answer).label });
-    phone.queue.add(answerCard(card, answer))
-      .then(() => stand(undefined), () => stand({ kind: "open", failure: NOT_SAVED }))
+    const send = async (): Promise<void> => {
+      const change = allowedBy(card, answer);
+      const confirmation = change && await phone.presence.confirm([lockedChangeLine(change.artifactId, change, await sha256Hex(change.to))]);
+      stand({ kind: "sent", answer: answerOf(card, answer).label });
+      await phone.queue.add(answerCard(card, answer, confirmation));
+    };
+    send().then(() => stand(undefined), (error: unknown) => stand({ kind: "open", failure: error instanceof AnswerError ? error.message : NOT_SAVED }))
       .finally(() => locked.current.delete(id));
   };
   const card = (id: string): Card | undefined => cardNamed(cards, id);

@@ -5,7 +5,7 @@ import { artifactPickerEntries, selectArtifactPickerEntry } from "./artifact-ver
 import { ArtifactDetailView } from "./artifact-detail";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { deriveArtifactPanelView } from "./artifact-panel-view";
-import { NOW, publishedDetail, publishedDraft } from "./artifact-drafts.test-helpers";
+import { NO_PAPER_FILES, NOW, publishedDetail, publishedDraft } from "./artifact-drafts.test-helpers";
 
 if (typeof window === "undefined") {
   Object.assign(globalThis, { window: globalThis });
@@ -50,7 +50,8 @@ test("retrying a stale revision preserves the edit and note when its base identi
   const props: Parameters<typeof ArtifactDetailView>[0] = {
     detail, drafts: [], mode: "revise", busy: false, canEdit: true, canSign: false, alreadySigned: false,
     reviseBase: 1, showDiff: false, onStartRevise: noop,
-    onSubmitRevise: (content, note) => { saved.push([content, note]); }, onCancelForm: noop, onSign: noop,
+    files: NO_PAPER_FILES,
+    onSubmitRevise: async (content, note) => { saved.push([content, note]); return true; }, onCancelForm: noop, onSign: noop,
     onShowVersion: noop, onShowDiffChange: noop, onRetryDrafts: noop
   };
   const render = (next: typeof props): JSX.Element => <TooltipProvider><ArtifactDetailView {...next} /></TooltipProvider>;
@@ -74,7 +75,7 @@ function detailProps(overrides: Partial<Parameters<typeof ArtifactDetailView>[0]
   return {
     detail: publishedDetail("artifact-a", "Artifact A", "VERSION BODY", true), drafts: [publishedDraft()], mode: "view", busy: false,
     canEdit: true, canSign: false, alreadySigned: false, reviseBase: 1, showDiff: false, onStartRevise: noop,
-    onSubmitRevise: noop, onCancelForm: noop, onSign: noop, onShowVersion: noop, onShowDiffChange: noop, onRetryDrafts: noop,
+    files: NO_PAPER_FILES, onSubmitRevise: async () => true, onCancelForm: noop, onSign: noop, onShowVersion: noop, onShowDiffChange: noop, onRetryDrafts: noop,
     ...overrides
   };
 }

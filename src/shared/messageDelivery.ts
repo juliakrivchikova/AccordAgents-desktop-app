@@ -13,7 +13,7 @@ export type MessageDelivery =
   | { state: "refused"; text: string };
 
 /** Undefined for a message the server took, and for any other message. */
-export function messageDelivery(message: ChatMessage): MessageDelivery | undefined {
+export function messageDelivery(message: Pick<ChatMessage, "role" | "metadata">): MessageDelivery | undefined {
   if (message.role !== "user") return undefined;
   // On the server (a later move to another server took it, say): shown as
   // any message, whatever was refused before.

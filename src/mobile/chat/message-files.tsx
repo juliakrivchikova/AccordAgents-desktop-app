@@ -21,10 +21,13 @@ interface FilesProps {
   files: readonly Attachment[];
 }
 
+type KeptFile = Pick<Attachment, "id" | "filename" | "mimeType" | "sizeBytes" | "width" | "height">;
+
 interface FileProps {
-  file: Attachment;
+  file: KeptFile;
   chatId: string;
-  messageId: string;
+  /** None: it is a document's. */
+  messageId?: string;
   /** Its content, while the message that carries it is on its way. */
   sent?: PendingFile;
 }
@@ -34,19 +37,20 @@ export const MessageFiles = ({ row, chatId, files }: FilesProps): JSX.Element =>
   const parts = files.map((file): FileProps => {
     return { file, chatId, messageId: row.id, sent: row.sending?.payload.attachments?.[row.attachments?.indexOf(file) ?? 0] };
   });
-  const pictures = parts.filter(({ file }) => file.kind !== "file");
-  const others = parts.filter(({ file }) => file.kind === "file");
-  return (
-    <>
-      {pictures.length > 0 && <div className="flex flex-wrap items-start gap-2">{pictures.map((part) => <MessagePicture key={part.file.id} isAlone={pictures.length === 1} {...part} />)}</div>}
-      {others.map((part) => <FileChip key={part.file.id} {...part} />)}
-    </>
-  );
+  const isFile = ({ file }: FileProps): boolean => (file as Attachment).kind === "file";
+  return <FileParts pictures={parts.filter((part) => !isFile(part))} others={parts.filter(isFile)} />;
 };
 
-/** In steps of the spacing: the height of a picture alone, and of one among others. */
-const HEIGHT = { alone: 60, among: 28 };
-/** What a very long one is cut to; all of it is on the full screen. */
+export const FileParts = ({ pictures, others }: { pictures: readonly FileProps[]; others: readonly FileProps[] }): JSX.Element => (
+  <>
+    {pictures.length > 0 && <div className="flex flex-wrap items-start gap-2">{pictures.map((part) => <FilePicture key={part.file.id} place={pictures.length === 1 ? "alone" : "among"} {...part} />)}</div>}
+    {others.map((part) => <FileChip key={part.file.id} {...part} />)}
+  </>
+);
+
+/** In steps of the spacing: the height of a picture alone, of one among others, and of one in a document's text. */
+const HEIGHT = { alone: 60, among: 28, text: 100 };
+/** What a very long one is cut to; all of it is on the full screen, and in a document's text. */
 const LONGEST = 2.5;
 
 const PROBLEMS = {
@@ -56,7 +60,7 @@ const PROBLEMS = {
 } as const;
 
 /** It keeps its place from the start: nothing below it moves when it comes. A small one is not blown up. */
-const MessagePicture = ({ isAlone, ...part }: FileProps & { isAlone: boolean }): JSX.Element => {
+export const FilePicture = ({ place, ...part }: FileProps & { place: keyof typeof HEIGHT }): JSX.Element => {
   const { file: { filename, width, height }, messageId } = part;
   const nav = useNav();
   const frame = useRef<HTMLButtonElement>(null);
@@ -65,13 +69,13 @@ const MessagePicture = ({ isAlone, ...part }: FileProps & { isAlone: boolean }):
   const url = picture && "url" in picture && picture.url !== broken ? picture.url : undefined;
   const problem = picture && ("problem" in picture ? picture.problem : url ? undefined : "unavailable");
   const own = width && height ? width / height : 4 / 3;
-  const ratio = Math.min(LONGEST, Math.max(1 / LONGEST, own));
-  const id = `${messageId} ${part.file.id}`;
+  const ratio = place === "text" ? own : Math.min(LONGEST, Math.max(1 / LONGEST, own));
+  const id = `${messageId ?? "document"} ${part.file.id}`;
   return (
     <>
       <button ref={frame} type="button" disabled={!url} aria-label={`Open ${filename}`} onClick={() => nav.show({ name: "picture", id })}
-        className="flex min-h-11 min-w-11 max-w-full items-center justify-center overflow-hidden rounded-ui-8 bg-ui-muted text-caption text-ui-text-2"
-        style={{ aspectRatio: ratio, width: `min(var(--spacing) * ${ratio * (isAlone ? HEIGHT.alone : HEIGHT.among)}, ${width ? `${width}px` : "100%"})` }}>
+        className={cn("min-h-11 min-w-11 max-w-full items-center justify-center overflow-hidden rounded-ui-8 text-caption text-ui-text-2", place === "text" ? "inline-flex align-middle" : "flex", !(url && place === "text") && "bg-ui-muted")}
+        style={{ aspectRatio: ratio, width: `min(var(--spacing) * ${ratio * HEIGHT[place]}, ${width ? `${width}px` : "100%"})` }}>
         {url ? <img src={url} alt={filename} onError={() => setBroken(url)} className={cn("size-full", ratio === own ? "object-scale-down" : "object-cover")} />
           : problem ? <span className="p-2">{PROBLEMS[problem]}</span> : <Spinner label="Loading picture" />}
       </button>

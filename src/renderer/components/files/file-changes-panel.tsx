@@ -5,6 +5,7 @@ import { Fold } from "@/components/ui/fold";
 import { fileChangeTotals } from "../../../shared/fileChanges";
 import type { ChatFileChange, ChatFileChanges } from "../../../shared/types";
 import { t, useLocale } from "@/renderer/lib/i18n";
+import type { CommentedChange } from "../comments/use-file-comments";
 import { IconButton, type SharedSidePanelResize } from "../primitives";
 import { FileChangeCounts, FileChangeIcon, FileChangeTag, fileChangeName } from "./file-change-parts";
 import { fileChangesLabel } from "./file-changes-card";
@@ -34,6 +35,7 @@ export function reviewRowLimits(rowCounts: readonly number[], budget: number = R
 
 const ReviewFile = (props: {
   file: ChatFileChange;
+  of: CommentedChange;
   rowLimit: number | null;
   open: boolean;
   onToggle: () => void;
@@ -65,7 +67,7 @@ const ReviewFile = (props: {
         <FileChangeCounts additions={file.additions} deletions={file.deletions} />
         <IconButton size="xs" label={t("Open file")} tooltip={t("Open file")} icon={ArrowSquareOutIcon} onClick={openFile} />
       </div>
-      <Fold open={props.open} motion="fade"><RecordedChange change={file} rowLimit={props.rowLimit ?? REVIEW_ROWS} /></Fold>
+      <Fold open={props.open} motion="fade"><RecordedChange change={file} of={props.of} rowLimit={props.rowLimit ?? REVIEW_ROWS} /></Fold>
     </section>
   );
 };
@@ -74,6 +76,8 @@ const ReviewFile = (props: {
  *  recorded the change; each folds. A file's name opens it at its change. */
 export const FileChangesReviewPanel = (props: {
   changes: ChatFileChanges;
+  /** The reply that made them. */
+  of: CommentedChange;
   /** Who made the change and when: "board · 14:32". */
   byline?: string;
   onOpenFile: (path: string) => void;
@@ -107,6 +111,7 @@ export const FileChangesReviewPanel = (props: {
               <ReviewFile
                 key={file.path}
                 file={file}
+                of={props.of}
                 rowLimit={rowLimit}
                 open={open}
                 onToggle={() => setToggled((current) => new Map(current).set(file.path, !open))}
@@ -145,7 +150,7 @@ export const RecordedFilePanel = (props: {
     >
       <div className="file-panel-content">
         <FilePanelToolbar modes={["changes"]} mode="changes" onMode={() => undefined} change={props.change} />
-        <RecordedChange change={file} note={t(CLOUD_CHANGE_NOTE)} />
+        <RecordedChange change={file} of={props.change.of} note={t(CLOUD_CHANGE_NOTE)} />
       </div>
     </PanelFrame>
   );

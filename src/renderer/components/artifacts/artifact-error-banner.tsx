@@ -1,6 +1,6 @@
 import { t, useLocale, tMessage, type AppText } from "@/renderer/lib/i18n";
 import type { ArtifactError, ArtifactVersionContent } from "../../../shared/types";
-import { MarkdownText } from "../content/markdown-text";
+import { PaperText } from "./decision-card";
 
 export function ArtifactErrorBanner(props: {
   error: ArtifactError;
@@ -11,7 +11,7 @@ export function ArtifactErrorBanner(props: {
   const { error, staleCurrent } = props;
   return (
     <div className="artifact-error" role="alert">
-      <strong>{t(errorTitle(error))}:</strong> {tMessage(error.message)}
+      <strong>{t(errorTitle(error))}:</strong> <span className="whitespace-pre-line">{tMessage(error.message)}</span>
       {error.code === "stale_version" && staleCurrent && (
         <div className="artifact-stale-actions">
           <button
@@ -24,7 +24,7 @@ export function ArtifactErrorBanner(props: {
           <details>
             <summary>{t("Show current v{version}", { version: staleCurrent.version })}</summary>
             <div className="artifact-content-markdown">
-              <MarkdownText content={staleCurrent.content} />
+              <PaperText content={staleCurrent.content} />
             </div>
           </details>
         </div>
@@ -40,6 +40,8 @@ function errorTitle(error: ArtifactError): AppText {
     case "name_taken": return "Name taken";
     case "not_found": return "Not found";
     case "server_unavailable": return "Server not reachable";
+    case "text_locked": return "Locked text";
+    case "not_confirmed": return "Not unlocked";
     default: return "Invalid request";
   }
 }

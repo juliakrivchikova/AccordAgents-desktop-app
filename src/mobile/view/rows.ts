@@ -1,4 +1,5 @@
 import { accordClosedLaunchId, accordClosedLineTitle } from "../../shared/accordProgress";
+import { commentPlaceName } from "../../shared/chatComments";
 import { base64Bytes } from "../../shared/sessionSnapshot";
 import { keepingWords, type LiveAnswers } from "../data/live";
 import { isRunning, type ChatPage } from "../data/page";
@@ -103,7 +104,7 @@ const accordRow = ({ payload: { message } }: OfKind<QueueEntry, "message.system"
 };
 
 const messageRow = (entry: OfKind<QueueEntry, "message.created">): Row => {
-  const { content, threadRootId, attachments } = entry.payload;
+  const { content, threadRootId, attachments, comments } = entry.payload;
   return {
     id: entry.eventId,
     role: "you",
@@ -112,6 +113,7 @@ const messageRow = (entry: OfKind<QueueEntry, "message.created">): Row => {
     createdAt: entry.createdAt,
     mobileEventId: entry.eventId,
     ...(threadRootId ? { threadRootId } : {}),
+    ...(comments?.length ? { comments: comments.map(({ id, place, text }) => ({ id, place: commentPlaceName(place), text })) } : {}),
     ...(entry.hubDelivery ? { addressees: entry.hubDelivery.targets } : {}),
     ...(attachments?.length ? { attachments: attachments.map((file, index) => ({
       id: file.id ?? `${entry.eventId}:${index}`,

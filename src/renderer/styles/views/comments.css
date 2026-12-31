@@ -1,0 +1,297 @@
+/* The User's comments on files, changes and artifacts (src/renderer/components/comments).
+   Approved mockups: docs/design/comments-and-decisions. */
+
+/* The "+" of the row under the pointer, over its number (comment-plus.ts). */
+.comment-plus {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-6);
+  background: var(--ui-primary);
+  color: var(--ui-primary-fg);
+  cursor: pointer;
+}
+
+.comment-plus[hidden] {
+  display: none;
+}
+
+.comment-plus:hover {
+  background: var(--ui-primary-hover);
+}
+
+/* The rows being commented on. */
+.file-patch-line.is-commented,
+.file-patch-line.is-commented > :is(.file-patch-number, .file-patch-sign) {
+  background: var(--ui-select-bg);
+}
+
+.file-patch-line.is-commented {
+  box-shadow: inset 2px 0 0 var(--ui-primary);
+}
+
+/* The place a comment takes under its line, in the file's own text. */
+.comment-slot {
+  box-sizing: border-box;
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: normal;
+}
+
+.file-patch .comment-slot {
+  padding: 6px 12px 8px;
+}
+
+.comment-slot + .comment-slot {
+  padding-top: 0;
+}
+
+.artifact-text li > .comment-slot {
+  margin: 8px 0;
+}
+
+/* Words of an artifact a comment is on. */
+.commented-text {
+  background: color-mix(in srgb, var(--ui-primary) 32%, transparent);
+  color: inherit;
+}
+
+.commented-text[data-first] {
+  border-start-start-radius: 3px;
+  border-end-start-radius: 3px;
+}
+
+.commented-text[data-last] {
+  border-start-end-radius: 3px;
+  border-end-end-radius: 3px;
+}
+
+/* What can be done with the selected text, over it. */
+.artifact-text {
+  position: relative;
+}
+
+.artifact-text .markdown-text ::selection {
+  background: color-mix(in srgb, var(--ui-primary) 55%, transparent);
+}
+
+.text-selection-menu {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  width: max-content;
+  padding: 4px;
+  border-radius: var(--ui-radius-12);
+  background: var(--ui-bg-elevated);
+  box-shadow: var(--ui-shadow-md);
+}
+
+.text-selection-menu svg {
+  color: var(--ui-text-3);
+}
+
+/* Written: its text, who gets it, and what to do with it. */
+.comment-box {
+  display: grid;
+  gap: 10px;
+  padding: 10px 10px 10px 12px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-12);
+  background: var(--ui-bg-elevated);
+}
+
+.comment-box-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.comment-box-error {
+  margin: 0;
+  color: var(--ui-danger);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* Waiting to be sent, or sent and not done yet. */
+.comment-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 6px 8px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg-elevated);
+}
+
+.comment-card > svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--ui-text-3);
+}
+
+.comment-card > p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--ui-text);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.comment-card .aa-icon-button {
+  margin: -2px 0;
+}
+
+.comment-card .aa-icon-button + .aa-icon-button {
+  margin-left: -6px;
+}
+
+.comment-card-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  max-width: 45%;
+  color: var(--ui-text-3);
+  font-size: 12px;
+}
+
+.comment-card[data-sent] .comment-card-state {
+  padding-right: 6px;
+}
+
+:is(.comment-card-state, .comment-batch-member) .chat-provider-icon,
+:is(.comment-card-state, .comment-batch-member) .chat-provider-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* What waits to be sent, above the composer: as wide as the cards there. */
+.comment-batch-dock {
+  padding: 8px 28px 0;
+}
+
+.comment-batch {
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg);
+  box-shadow: var(--ui-shadow-sm);
+  font-size: 13px;
+}
+
+.comment-batch-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 6px 0 12px;
+}
+
+.comment-batch-head > svg {
+  flex: none;
+  color: var(--ui-text-3);
+}
+
+.comment-batch-head > strong {
+  flex: 1;
+  color: var(--ui-text);
+  font-weight: 500;
+}
+
+.comment-batch-problem {
+  margin: 0;
+  padding: 0 12px 8px 36px;
+  color: var(--ui-danger);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.comment-batch-list {
+  display: grid;
+  gap: 2px;
+  max-height: min(40vh, 360px);
+  padding: 4px 6px 8px;
+  border-top: 1px solid var(--ui-border-subtle);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.comment-batch-list > div {
+  display: grid;
+  gap: 2px;
+}
+
+.comment-batch-member {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 6px 4px;
+  color: var(--ui-text-2);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.comment-batch-item {
+  display: grid;
+  grid-template-columns: 16px minmax(0, min(232px, 40%)) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 4px 0 6px;
+  border-radius: var(--ui-radius-8);
+}
+
+.comment-batch-item:is(:hover, :focus-within) {
+  background: var(--ui-row-hover);
+}
+
+.comment-batch-item > svg {
+  color: var(--ui-text-3);
+}
+
+.comment-batch-place,
+.comment-batch-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comment-batch-place {
+  color: var(--ui-text-3);
+  font-size: 12px;
+}
+
+.comment-batch-text {
+  color: var(--ui-text);
+}
+
+.comment-batch-tools {
+  display: flex;
+  opacity: 0;
+}
+
+.comment-batch-item:is(:hover, :focus-within) > .comment-batch-tools {
+  opacity: 1;
+}
+
+/* Her message that carried them. */
+.sent-comments {
+  display: grid;
+  gap: 10px;
+}
+
+.sent-comments small {
+  display: block;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  line-height: 18px;
+}

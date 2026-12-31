@@ -43,6 +43,7 @@ export const zhTWSentences = {
   "The main session asked @{who} to stop; it still runs: {reason}": "主工作階段已要求 @{who} 停止，但它仍在執行：{reason}",
   "The main session stopped @{who}. {reason}": "主工作階段已停止 @{who}。{reason}",
   "The main session stopped @{who}.": "主工作階段已停止 @{who}。",
+  "@{who} stopped: {ownReason}.": "@{who} 已停止：{ownReason}。",
   "Imported from {name} on {when}: {ownCount}, {whenFirst} to {whenLast}. Tool steps and pictures stay in the session and are not shown here. Your next message continues the same session.": "{when}從 {name} 匯入：{ownCount}，{whenFirst}至{whenLast}。工具步驟和圖片保留在原工作階段中，此處不顯示。你的下一則訊息會繼續同一工作階段。",
   "{count} message": "{count} 則訊息",
   "{count} messages": "{count} 則訊息",

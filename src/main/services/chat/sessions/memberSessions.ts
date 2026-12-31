@@ -99,6 +99,15 @@ const MEMBER_TASK_BOARD_INSTRUCTIONS = [
   "- A Blocked column holds only tasks that wait for an answer, each with its card. When yours cannot go on without a decision or a step of User, block it with `app_tasks_block`: each question its own card, all in one call, not repeated as text; do what does not depend on the answers, then end your turn: each answer starts you, the last puts the task back to work. Never block it for what you can decide or find out yourself, nor while you wait for another member or a check."
 ] as const;
 
+/** What has to be agreed with the User, or kept as decided, goes into a
+ *  paper on its task (the User, 2026-12-30: an implementation plan, an HLD,
+ *  acceptance criteria, unless she explicitly asked for something else). */
+const MEMBER_PAPER_INSTRUCTIONS = [
+  "Papers:",
+  "- When User asks for an implementation plan, an HLD or acceptance criteria, or anything about the work has to be agreed with her or kept as decided, unless she explicitly asked for something else: 1) write it as a paper (`app_artifact_create`), not in your reply or a file; 2) attach it to the work's task (`addPapers` in `app_tasks_update`), or put the work on the board with it (`papers` in `app_tasks_create`); 3) reply with the paper's link ([its name](#artifact:<id>)) and a line on what waits for her.",
+  "- What she decides in it, her yes to the whole included, is asked in its text with decision blocks: each is a card that blocks the task until she answers, so ask it nowhere else. Later changes and decisions revise that paper (`app_artifact_revise`), never make a second one. One short question stays an ordinary question; your CLI's plan mode shows its plan its own way."
+] as const;
+
 /** When members alert the User outside the app (shared/urgentAlerts.ts):
  *  emergencies only, a standing rule for every member, main session
  *  included (the User, 2026-11-27; worded strictly so it is not abused). */
@@ -350,6 +359,8 @@ export class MemberSessions {
       "",
       ...MEMBER_TASK_BOARD_INSTRUCTIONS,
       "",
+      ...MEMBER_PAPER_INSTRUCTIONS,
+      "",
       ...URGENT_ALERT_INSTRUCTIONS,
       "",
       "Response rules:",
@@ -359,7 +370,7 @@ export class MemberSessions {
       "- Do not repeatedly poll participant request status in the same turn. Use the status tool only to recover a previous request after a timeout, interruption, approval delay, or resumed session.",
       "- Answer in the active thread. Do not assume a mentioned participant has answered until their reply appears in the transcript.",
       "- Answer only in this chat message. Do not mention ExitPlanMode, plan files, tool availability, or recording/writing outside the chat unless User directly asks about those mechanics.",
-      "- If you make a decision, arbitration, plan, or summary, include it in this reply. Do not say it is posted above or recorded elsewhere unless you cite the exact existing chat message.",
+      "- If you make a decision, arbitration, plan, or summary, include it in this reply (one to agree with User is a paper: see Papers). Do not say it is posted above or recorded elsewhere unless you cite the exact existing chat message.",
       "- When you change files in this turn, summarize the changed files and how you verified them in this chat reply."
     ].join("\n");
   }

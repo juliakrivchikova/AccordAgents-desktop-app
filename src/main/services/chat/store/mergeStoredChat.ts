@@ -5,6 +5,7 @@ import type {
   ChatAgentActivityEvent, ChatMessage, ChatParticipantRequestBatch, ChatParticipantRequestItem, ChatPendingChoice,
   ChatPendingMention, Conversation
 } from "../../../../shared/types";
+import { mergeCommentsDone } from "../../../../shared/chatComments";
 import { withInterimPostsFrom } from "../../../../shared/interimPosts";
 import { furthestSelfCompactionMark } from "../compaction/selfCompactionMarks";
 import { CHAT_CHOICE_REFUSALS_KEPT } from "../constants";
@@ -166,6 +167,7 @@ function mergeStoredChatMessageMetadata(
     !storedMetadata?.processingTranscript &&
     !storedMetadata?.remoteRunStatus &&
     !storedMetadata?.interimPosts?.length &&
+    !storedMetadata?.commentsDone?.length &&
     storedMetadata?.serverSeq === undefined &&
     !storedMetadata?.serverTurns &&
     !storedMetadata?.serverRejected &&
@@ -262,6 +264,8 @@ function mergeStoredChatMessageMetadata(
   if (storedMetadata?.remoteRunStatus && !currentMetadata?.remoteRunStatus) {
     merged.remoteRunStatus = cloneJsonValue(storedMetadata.remoteRunStatus);
   }
+  const commentsDone = mergeCommentsDone(storedMetadata?.commentsDone, currentMetadata?.commentsDone);
+  if (commentsDone) merged.commentsDone = commentsDone;
   // Posts written into a running reply (the post's own save) while a turn
   // held an older copy of it: the turn's copy takes them, never drops them.
   const withPosts = withInterimPostsFrom(merged, storedMetadata) ?? merged;

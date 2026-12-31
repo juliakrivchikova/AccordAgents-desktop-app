@@ -1,9 +1,14 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { CaretRightIcon } from "@phosphor-icons/react";
 
 import { fileChangeHunks } from "../../../shared/fileChanges";
 import { t, useLocale } from "@/renderer/lib/i18n";
+import { attachCommentPlus, PLUS_IN_DIFF } from "../comments/comment-plus";
+import { rowOfComment, type DrawnLine } from "../comments/comment-place";
+import { CommentItem } from "../comments/comment-item";
+import type { FileComment, FileComments } from "../comments/use-file-comments";
 import type { PatchToken } from "./patch-highlight";
+import { cn } from "@/lib/utils";
 
 export interface PatchRow {
   kind: "add" | "del" | "ctx";
@@ -61,38 +66,99 @@ function usePatchColors(filename: string | undefined, hunks: readonly PatchRow[]
   return colors?.hunks === hunks ? colors.tokens : undefined;
 }
 
+const NUMBERED = { add: "added", del: "removed", ctx: undefined } as const;
+
+function drawnLine({ kind, oldNumber, newNumber, text }: PatchRow): DrawnLine {
+  return { ...(NUMBERED[kind] ? { kind: NUMBERED[kind] } : {}), ...(oldNumber === undefined ? {} : { old: oldNumber }), ...(newNumber === undefined ? {} : { new: newNumber }), text };
+}
+
+/** The comments of a recorded change: under which row each stands, the rows
+ *  being commented on, and the "+" of the row under the pointer. Rows count
+ *  through all the hunks; a comment's lines are of one hunk. */
+function usePatchComments(all: readonly PatchRow[][], changeOf: string | undefined, comments: FileComments | undefined) {
+  const rows = useMemo(() => all.flat().map(drawnLine), [all]);
+  const hunkOf = useMemo(() => all.flatMap((hunk, index) => hunk.map(() => index)), [all]);
+  const [drag, setDrag] = useState<{ from: number; to: number }>();
+  const under = useMemo(() => {
+    const placed = new Map<number, FileComment[]>();
+    for (const item of comments?.items ?? []) {
+      const row = rowOfComment(rows, item.place, item.place.changeOf === changeOf);
+      if (row !== undefined) placed.set(row, [...placed.get(row) ?? [], item]);
+    }
+    return placed;
+  }, [comments?.items, rows, changeOf]);
+  const picked = useMemo(() => {
+    const marked = new Set<number>();
+    const mark = (from: number, to: number): void => { for (let row = Math.min(from, to); row <= Math.max(from, to); row += 1) marked.add(row); };
+    if (drag) mark(drag.from, drag.to);
+    for (const [row, items] of under) for (const { draft, place } of items) if (draft) mark(row - place.lines.length - (place.linesLeftOut ?? 0) + 1, row);
+    return marked;
+  }, [drag, under]);
+
+  const area = useRef<HTMLDivElement>(null);
+  const start = comments?.start;
+  useEffect(() => {
+    const host = area.current;
+    if (!host || !start) return undefined;
+    return attachCommentPlus<number>(host, {
+      rowAt: ({ y }, from) => {
+        const lines = [...host.querySelectorAll<HTMLElement>(".file-patch-line")]
+          .filter((line) => from === undefined || hunkOf[Number(line.dataset.row)] === hunkOf[from]);
+        const line = lines.find((candidate) => y < candidate.getBoundingClientRect().bottom) ?? (from === undefined ? undefined : lines[lines.length - 1]);
+        const box = line?.getBoundingClientRect();
+        if (!line || !box || (from === undefined && y < box.top)) return undefined;
+        return { row: Number(line.dataset.row), top: box.top, left: line.firstElementChild!.getBoundingClientRect().right - PLUS_IN_DIFF };
+      },
+      onDrag: setDrag,
+      onPick: ({ from, to }) => start(rows.slice(Math.min(from, to), Math.max(from, to) + 1))
+    });
+  }, [start, rows, hunkOf]);
+  return { area, under, picked };
+}
+
 /**
  * A change as the reply recorded it, read-only: its hunks with both line
  * numbers, colored by the file's language. Shown where the file itself
  * cannot be (it is on a member's cloud machine, deleted, or changed since
  * in the places the change touched), and for every file in Review, where a
- * long change shows its first `rowLimit` rows until "N more lines" is clicked.
+ * long change shows its first `rowLimit` rows until "N more lines" is clicked
+ * (one with a comment past them shows whole).
  */
-export const RecordedPatchView = (props: { patch?: string; filename?: string; rowLimit?: number }): JSX.Element => {
+export const RecordedPatchView = (props: { patch?: string; filename?: string; rowLimit?: number; changeOf?: string; comments?: FileComments }): JSX.Element => {
   useLocale();
   const all = useMemo(() => patchRows(props.patch), [props.patch]);
   const colors = usePatchColors(props.filename, all);
   const [showAll, setShowAll] = useState(false);
-  const shown = useMemo(() => limitPatchRows(all, showAll ? undefined : props.rowLimit), [all, showAll, props.rowLimit]);
+  const { comments } = props;
+  const { area, under, picked } = usePatchComments(all, props.changeOf, comments);
+  const whole = showAll || [...under.keys()].some((row) => row >= (props.rowLimit ?? Infinity));
+  const shown = useMemo(() => limitPatchRows(all, whole ? undefined : props.rowLimit), [all, whole, props.rowLimit]);
+  const firstRows = useMemo(() => all.map((_, index) => all.slice(0, index).reduce((sum, hunk) => sum + hunk.length, 0)), [all]);
   // The number columns fit the longest number of the whole change, so they keep their width when the rest opens.
   const digits = useMemo(() => String(Math.max(0, ...all.flat().map((row) => Math.max(row.oldNumber ?? 0, row.newNumber ?? 0)))).length, [all]);
   return (
     <>
-    <div className="file-patch" data-testid="file-patch" style={{ "--patch-digits": digits } as CSSProperties}>
+    <div ref={area} className="file-patch" data-testid="file-patch" style={{ "--patch-digits": digits } as CSSProperties}>
       {shown.hunks.map((rows, index) => (
         <div key={index} className="file-patch-hunk">
-          {rows.map((row, rowIndex) => (
-            <div key={rowIndex} className="file-patch-line" data-kind={row.kind}>
-              <span className="file-patch-number">{row.oldNumber ?? ""}</span>
-              <span className="file-patch-number">{row.newNumber ?? ""}</span>
-              <span className="file-patch-sign" aria-hidden>{SIGN[row.kind]}</span>
-              <span className="file-patch-text">
-                {colors?.[index]?.[rowIndex]?.map((token, tokenIndex) => (
-                  token.className ? <span key={tokenIndex} className={token.className}>{token.text}</span> : token.text
-                )) ?? row.text}
-              </span>
-            </div>
-          ))}
+          {rows.map((row, rowIndex) => {
+            const at = firstRows[index]! + rowIndex;
+            return (
+              <Fragment key={rowIndex}>
+                <div className={cn("file-patch-line", picked.has(at) && "is-commented")} data-kind={row.kind} data-row={at}>
+                  <span className="file-patch-number">{row.oldNumber ?? ""}</span>
+                  <span className="file-patch-number">{row.newNumber ?? ""}</span>
+                  <span className="file-patch-sign" aria-hidden>{SIGN[row.kind]}</span>
+                  <span className="file-patch-text">
+                    {colors?.[index]?.[rowIndex]?.map((token, tokenIndex) => (
+                      token.className ? <span key={tokenIndex} className={token.className}>{token.text}</span> : token.text
+                    )) ?? row.text}
+                  </span>
+                </div>
+                {comments && under.get(at)?.map((item) => <div key={item.id} className="comment-slot"><CommentItem item={item} comments={comments} /></div>)}
+              </Fragment>
+            );
+          })}
         </div>
       ))}
     </div>

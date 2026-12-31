@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatSavedPromptConfig, Conversation, ConversationOpenResult, ConversationSummary } from "../shared/types";
+import type { ArtifactFile, ChatAppToolApproval, ChatAttachment, ChatMessage, ChatParticipant, ChatSavedPromptConfig, Conversation, ConversationOpenResult, ConversationSummary, OpenDecisions } from "../shared/types";
 import { CHAT_DELIVERY_POLICY_OPTIONS, resolveChatDeliveryTargets } from "../shared/chatDeliveryPolicy";
 import { matchingChatSavedPrompts } from "../shared/chatSavedPrompts";
 import { compactsByHerAnswer } from "../shared/forkToNewChat";
@@ -129,6 +129,10 @@ export interface HubPhoneOptions {
   feed: HubChangeFeed;
   /** Cloud machines' names by the desktop's id for them (from the roster). */
   machineNames: () => Promise<Map<string, string>>;
+  /** A chat's documents with questions that wait for the User. */
+  openDecisions: (conversationId: string) => Promise<OpenDecisions[]>;
+  /** The files of its papers. */
+  paperFiles: (conversationId: string) => Promise<ArtifactFile[]>;
   progress: HubProgress;
   waker?: HubWaker;
   log?: (event: string, payload: Record<string, unknown>) => void;
@@ -442,6 +446,9 @@ export class HubPhoneApi {
         // the copy the phone keeps of them goes too.
         ...(before ? {} : { removedNoteIds: await this.options.store.hubOps().recentRemovedIds(
           conversationId, TURN_FINISHED_NOTE_ID_PREFIX, TURN_FINISHED_NOTE_REMOVALS_PER_PAGE) }),
+        // How many questions of the chat's documents wait for the User: a
+        // document's note says so.
+        ...(before ? {} : { openDecisions: await this.options.openDecisions(conversationId) }),
         page: {
           hasMoreBefore: page.hasMoreBefore,
           ...(page.beforeMessageId ? { beforeMessageId: page.beforeMessageId } : {}),
@@ -700,23 +707,17 @@ export class HubPhoneApi {
     return Buffer.concat(parts).toString("base64");
   }
 
-  /** A picture of a message, from the body the device that posted it put on
-   *  the server. */
+  /** A file of a message, or without `messageId` of a paper of the chat, from
+   *  the body the device that added it put on the server. */
   private async attachment(scope: HubPhoneScope, query: URLSearchParams): Promise<Answer> {
     const conversationId = this.conversationParam(scope, query);
     if (typeof conversationId !== "string") return conversationId;
     const attachmentId = query.get("attachmentId") ?? "";
     const messageId = query.get("messageId") ?? "";
     const base = { ok: true, type: "mobile.attachment", conversationId, attachmentId };
-    if (!attachmentId || attachmentId.length > 200 || !messageId || messageId.length > 256) return { status: 400, body: { ok: false, error: "attachmentId and messageId required" } };
-    const page = await this.options.store.listConversationMessages({ conversationId, aroundMessageId: messageId, limit: 1 }).catch(() => undefined);
-    const message = page?.messages.find((item) => item.id === messageId);
-    const images = Array.isArray(message?.metadata?.imageAttachments) ? message.metadata.imageAttachments : [];
-    const files = Array.isArray(message?.metadata?.fileAttachments) ? message.metadata.fileAttachments : [];
-    const record = (
-      images.find((item) => item && typeof item === "object" && item.id === attachmentId) ??
-      files.find((item) => item && typeof item === "object" && item.id === attachmentId)
-    ) as { filename?: string; mimeType?: string; sizeBytes?: number; hubBlob?: unknown } | undefined;
+    if (!attachmentId || attachmentId.length > 200 || messageId.length > 256) return { status: 400, body: { ok: false, error: "attachmentId required" } };
+    const files = messageId ? await this.messageFiles(conversationId, messageId) : await this.options.paperFiles(conversationId);
+    const record: Partial<ChatAttachment> | null | undefined = files.find((item) => item?.id === attachmentId);
     if (!record) return { status: 200, body: { ...base, reason: "unavailable" } };
     if (typeof record.sizeBytes === "number" && record.sizeBytes > PHONE_ATTACHMENT_MAX_BYTES) return { status: 200, body: { ...base, reason: "too-large" } };
     if (!isDeviceEventBlobReference(record.hubBlob)) {
@@ -727,6 +728,12 @@ export class HubPhoneApi {
     }
     const dataBase64 = await this.blobBase64(record.hubBlob);
     return { status: 200, body: dataBase64 !== undefined ? { ...base, filename: record.filename, mimeType: record.mimeType, dataBase64 } : { ...base, reason: "unavailable" } };
+  }
+
+  private async messageFiles(conversationId: string, messageId: string): Promise<Array<ChatAttachment | null>> {
+    const page = await this.options.store.listConversationMessages({ conversationId, aroundMessageId: messageId, limit: 1 }).catch(() => undefined);
+    const { imageAttachments, fileAttachments } = page?.messages.find((item) => item.id === messageId)?.metadata ?? {};
+    return [imageAttachments, fileAttachments].flatMap((list) => (Array.isArray(list) ? list : []));
   }
 
   private async avatar(scope: HubPhoneScope, query: URLSearchParams): Promise<Answer> {

@@ -1,11 +1,13 @@
 import { ClockCounterClockwiseIcon, FileDashedIcon, FileXIcon } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { decisionsNeeded } from "../../shared/artifacts";
 import { linkedTextWords } from "../../shared/markdownInline";
 import { useNav, usePhone } from "../app/nav";
 import { ReadState } from "../app/read-state";
-import { Body, Header } from "../app/screen";
+import { Body, Foot, Header } from "../app/screen";
 import { useNames } from "../app/use-names";
-import { failureIn } from "../data/load";
+import { MessageText } from "../chat/message-text";
+import { failureIn, type Load } from "../data/load";
 import { useStore } from "../data/store";
 import { useRead } from "../data/use-read";
 import { Button, IconButton } from "../kit/button";
@@ -15,16 +17,18 @@ import type { Chat } from "../protocol/chats";
 import { isUnreached } from "../protocol/failures";
 import { wordsIn } from "../view/names";
 import { Contributors } from "./contributors";
+import { DocumentFiles, DocumentFilesContext } from "./document-files";
 import { DocumentText } from "./document-text";
 import { DocumentVersions, versionsOf } from "./document-versions";
 import { LinkedText } from "./linked-text";
 import { readDocument, type FoundDocument } from "./read-document";
+import { DecidingContext, useDeciding } from "./use-deciding";
+import { useStillText } from "./use-still-text";
 
-/** One document to read: its current version, which it follows, and the earlier ones. It is written and signed on the computer. */
+/** One document: its current version, which it follows, and the earlier ones. She answers its questions here; it is written and signed on the computer. */
 export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documentId: string }): JSX.Element => {
   const nav = useNav();
   const phone = usePhone();
-  const names = useNames();
   const chat = useStore(phone.chat);
   const known = useStore(phone.documents, ({ names }) => names[documentId]);
   // A new rationale leaves no note, but it changes the chat on the server as a noted change does.
@@ -41,30 +45,59 @@ export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documen
       </>
     );
   }
-  const { reading, content, state } = found;
+  return <ReadDocument document={found} chat={chat} load={load} read={read} isRefreshing={isRefreshing} />;
+};
+
+interface ReadDocumentProps {
+  document: FoundDocument;
+  chat: Chat;
+  load: Load;
+  read: () => Promise<void>;
+  isRefreshing: boolean;
+}
+
+const ReadDocument = ({ document, chat, load, read, isRefreshing }: ReadDocumentProps): JSX.Element => {
+  const nav = useNav();
+  const names = useNames();
+  const { reading, content, state } = document;
+  const { deciding, open, unsent, problem, send } = useDeciding(document, chat);
+  const body = useRef<HTMLDivElement>(null);
+  const text = useRef<HTMLDivElement>(null);
+  useStillText(body, text);
   const versions = versionsOf(state, names);
+  const { files } = state.record;
+  const held = useMemo(() => ({ chatId: chat.id, files: files ?? [] }), [chat.id, files]);
   const failed = failureIn(load);
   const failure = failed && !isUnreached(failed) ? { text: "Could not refresh", onRetry: read } : undefined;
   return (
-    <>
+    <DocumentFilesContext.Provider value={held}>
       <Header title={reading.name} detail={wordsIn(names, reading.status)} failure={failure} refreshing={isRefreshing}
         tools={versions.length > 1 && <IconButton icon={ClockCounterClockwiseIcon} label="Versions" onClick={() => nav.show({ name: "document-versions" })} />} />
-      <Body onRefresh={read} refreshing={isRefreshing}>
+      {open > 0 && <p className="shrink-0 border-b border-ui-border px-4 py-2.5 text-note text-ui-warning">{decisionsNeeded(open)}</p>}
+      <Body ref={body} onRefresh={read} refreshing={isRefreshing}>
         <div className="flex flex-col gap-4 px-4 py-3">
-          <About document={found} chat={chat} />
+          <About document={document} chat={chat} />
           {content === undefined
             ? <Empty icon={FileDashedIcon} title="Drafts are being collected" note="The paper appears once it is published." />
-            : <DocumentText text={content} chatId={chatId} />}
+            : <><div ref={text}><DecidingContext.Provider value={deciding}><DocumentText text={content} chatId={chat.id} locks={state.record.locks} /></DecidingContext.Provider></div><DocumentFiles text={content} /></>}
           {reading.rationale && (
             <section className="border-t border-ui-border pt-3">
               <h2 className="pb-1 text-heading">Details{reading.asksSignatures && <span className="font-normal text-ui-text-2"> (not signed)</span>}</h2>
-              <DocumentText text={reading.rationale} chatId={chatId} />
+              <div className="text-reading"><MessageText asWritten text={reading.rationale} chatId={chat.id} /></div>
             </section>
           )}
         </div>
       </Body>
-      <DocumentVersions documentId={documentId} chatId={chatId} versions={versions} />
-    </>
+      {unsent !== undefined && (
+        <Foot className="border-t border-ui-border">
+          {problem && <div className="pb-2"><StatusLine tone="danger">{problem}</StatusLine></div>}
+          <Button variant="primary" className="w-full text-answer" disabled={unsent === 0} onClick={() => void send()}>
+            {unsent === 0 ? "Send" : unsent === 1 ? "Send 1 answer" : `Send ${unsent} answers`}
+          </Button>
+        </Foot>
+      )}
+      <DocumentVersions documentId={state.record.id} chatId={chat.id} versions={versions} />
+    </DocumentFilesContext.Provider>
   );
 };
 

@@ -72,6 +72,16 @@ async function admitEnrolledPhones(desktopApp: DesktopApp, roster: HubRosterResp
   return admittedCount;
 }
 
+/** The key of a phone of the User's; one paired a moment ago is read from the server first. */
+export async function pairedPhoneKey(desktopApp: DesktopApp, deviceId: string): Promise<string | undefined> {
+  const known = async (): Promise<string | undefined> =>
+    (await desktopApp.settingsService.listTrustedDevices()).find((device) => device.role === "phone" && device.deviceId === deviceId)?.publicKeyDerBase64;
+  const key = await known();
+  if (key || !desktopApp.hubClient) return key;
+  await admitEnrolledPhones(desktopApp, await desktopApp.hubClient.roster());
+  return known();
+}
+
 export function scheduleEnrolledPhones(desktopApp: DesktopApp, delayMs: number): void {
   if (desktopApp.hubPhoneRosterTimer) clearTimeout(desktopApp.hubPhoneRosterTimer);
   desktopApp.hubPhoneRosterTimer = setTimeout(() => {

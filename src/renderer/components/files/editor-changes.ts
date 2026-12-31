@@ -161,6 +161,7 @@ export function editorChanges(original: string | undefined, mode: EditorChangesM
       deletedChunkMaxLines: DELETED_LINES_SHOWN,
       collapseUnchanged: { margin: 3, minSize: 4 }
     }),
+    EditorView.editorAttributes.of({ class: "cm-changes" }),
     diffGutter(),
     diffGutterTheme,
     EditorView.lineWrapping,

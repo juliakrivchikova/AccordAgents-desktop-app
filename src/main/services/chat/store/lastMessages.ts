@@ -1,5 +1,6 @@
 import type { ChatLastMessageByParticipant, ChatMessage, Conversation } from "../../../../shared/types";
 import { isChatMessageHiddenFromTimeline } from "../../../../shared/chatTimelineVisibility";
+import { mergeCommentsDone } from "../../../../shared/chatComments";
 import { withInterimPostsFrom } from "../../../../shared/interimPosts";
 import { hasStaleRunRecoveryMarker, mergeChatMessageReactions } from "./messages";
 
@@ -29,6 +30,8 @@ export function upsertCompletedMessage(conversation: Conversation, message: Chat
   const reactions = mergeChatMessageReactions(existing.metadata?.reactions, message.metadata?.reactions);
   // The posts the turn made into the reply it replaces stay in it.
   const metadata: ChatMessage["metadata"] = { ...withInterimPostsFrom(message.metadata, existing.metadata) };
+  const commentsDone = mergeCommentsDone(existing.metadata?.commentsDone, metadata.commentsDone);
+  if (commentsDone) metadata.commentsDone = commentsDone;
   delete metadata.staleRunRecovery;
   if (reactions) {
     metadata.reactions = reactions;

@@ -1,4 +1,5 @@
 import { spacedDictation } from "../../../shared/speechToText";
+import { insertInto, typeText } from "../../lib/insert-text";
 
 /** What a message field belongs to (a chat, a thread, New chat): text spoken
  *  for one never lands in another that reuses the same field. */
@@ -58,19 +59,7 @@ export function insertDictation(target: DictationTarget, text: string): boolean 
     const start = keepsCaret ? field.selectionStart ?? target.start : Math.min(target.start, field.value.length);
     const end = keepsCaret ? field.selectionEnd ?? target.end : Math.min(target.end, field.value.length);
     const insert = spacedDictation(field.value.slice(0, start), field.value.slice(end), text);
-    if (!insert) return true;
-    if (hasFocus) {
-      field.setSelectionRange(start, end);
-      if (typeText(insert)) return true;
-    }
-    // Without the focus (a dialog or another field has it), the text goes in
-    // directly, through the same input handling.
-    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set;
-    if (!setter) return false;
-    setter.call(field, `${field.value.slice(0, start)}${insert}${field.value.slice(end)}`);
-    if (hasFocus) field.setSelectionRange(start + insert.length, start + insert.length);
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-    return true;
+    return !insert || insertInto(field, start, end, insert);
   }
   if (!hasFocus) return false;
   if (active !== element && target.range) {
@@ -83,9 +72,4 @@ export function insertDictation(target: DictationTarget, text: string): boolean 
 
 function isEditable(element: HTMLElement): boolean {
   return element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement || element.isContentEditable;
-}
-
-/** Typing through the browser keeps Undo and the field's own handling. */
-function typeText(text: string): boolean {
-  return typeof document.execCommand === "function" && document.execCommand("insertText", false, text);
 }

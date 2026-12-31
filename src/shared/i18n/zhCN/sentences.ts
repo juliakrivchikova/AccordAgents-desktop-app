@@ -43,6 +43,7 @@ export const zhCNSentences = {
   "The main session asked @{who} to stop; it still runs: {reason}": "主会话已要求 @{who} 停止，但它仍在运行：{reason}",
   "The main session stopped @{who}. {reason}": "主会话已停止 @{who}。{reason}",
   "The main session stopped @{who}.": "主会话已停止 @{who}。",
+  "@{who} stopped: {ownReason}.": "@{who} 已停止：{ownReason}。",
   "Imported from {name} on {when}: {ownCount}, {whenFirst} to {whenLast}. Tool steps and pictures stay in the session and are not shown here. Your next message continues the same session.": "{when}从 {name} 导入：{ownCount}，{whenFirst}至{whenLast}。工具步骤和图片保留在原会话中，此处不显示。你的下一条消息会继续同一会话。",
   "{count} message": "{count} 条消息",
   "{count} messages": "{count} 条消息",

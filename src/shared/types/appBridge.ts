@@ -1,3 +1,4 @@
+import type { ChatCommentsRequest, ChatCommentsResult } from "./chatComments";
 import type { WindowAppearanceSync } from "../appearance";
 import type { AppLanguage } from "../language";
 import type { AgentsAfterRestart, CutMember } from "../cutMembers";
@@ -17,9 +18,10 @@ import type { AgentDetectionRequest, AgentHealth, CliSignInKind, CliSignInState 
 import type {
   ArtifactDiffResult, ArtifactDraftContent, ArtifactDraftSummary, ArtifactDraftView, ArtifactReadResult, ArtifactResult,
   ArtifactSummary, ArtifactsUpdatedEvent, CollectingArtifactReadResult, CreateArtifactRequest, DiffArtifactRequest,
-  ListArtifactDraftsRequest, ListArtifactsRequest, PublishArtifactRequest, PublishedArtifactReadResult, ReadArtifactDraftRequest,
+  AddArtifactFileInput, AddedArtifactFile, RemoveArtifactFileRequest,
+  ListArtifactDraftsRequest, ListArtifactsRequest, LockArtifactTextRequest, PublishArtifactRequest, PublishedArtifactReadResult, ReadArtifactDraftRequest,
   ReadArtifactRequest, RenameArtifactRequest, ReplaceArtifactDraftRequest, ReviseArtifactRequest, SaveArtifactDraftRequest,
-  SetArtifactArchivedRequest, SignArtifactRequest, SubmitArtifactDraftRequest, UpdateArtifactAccessRequest,
+  SetArtifactArchivedRequest, SignArtifactRequest, SubmitArtifactDraftRequest, UnlockArtifactTextRequest, UpdateArtifactAccessRequest,
   UpdateArtifactDraftRosterRequest, WithdrawArtifactDraftRequest
 } from "./artifacts";
 import type {
@@ -353,6 +355,8 @@ export interface AppBridge {
   toggleChatReaction(request: ToggleChatReactionRequest): Promise<Conversation | undefined>;
   dismissTurnFinishedNote(request: DismissTurnFinishedNoteRequest): Promise<void>;
   editQueuedMessage(request: EditQueuedMessageRequest): Promise<EditQueuedMessageResult>;
+  /** The User's comments on files and changes: the batch, and sending. */
+  chatComments(request: ChatCommentsRequest): Promise<ChatCommentsResult>;
   closeAccordCard(request: CloseAccordCardRequest): Promise<void>;
   respondToChatMentions(request: RespondToChatMentionsRequest): Promise<StartReviewResult>;
   respondToChatChoice(request: RespondToChatChoiceRequest): Promise<StartReviewResult>;
@@ -409,6 +413,16 @@ export interface AppBridge {
   signArtifact(request: SignArtifactRequest): Promise<ArtifactResult<ArtifactSummary>>;
   updateArtifactAccess(request: UpdateArtifactAccessRequest): Promise<ArtifactResult<ArtifactSummary>>;
   setArtifactArchived(request: SetArtifactArchivedRequest): Promise<ArtifactResult<ArtifactSummary>>;
+  lockArtifactText(request: LockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>>;
+  /** After the User's finger or password; error "not_confirmed" without it. */
+  unlockArtifactText(request: UnlockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>>;
+  /** Error "server_unavailable": not confirmed, it may still arrive. */
+  addArtifactFile(request: AddArtifactFileInput): Promise<ArtifactResult<AddedArtifactFile>>;
+  removeArtifactFile(request: RemoveArtifactFileRequest): Promise<ArtifactResult<ArtifactReadResult>>;
+  /** Saves a paper's file where the User says in the system's window. */
+  saveArtifactFile(request: ReadChatAttachmentRequest): Promise<void>;
+  /** The User read what was undone in her locked text (ArtifactSummary.restored). */
+  artifactRestoredSeen(request: { conversationId: string; artifactId: string }): Promise<void>;
   listArtifactDrafts(request: ListArtifactDraftsRequest): Promise<ArtifactResult<ArtifactDraftView[]>>;
   readArtifactDraft(request: ReadArtifactDraftRequest): Promise<ArtifactResult<ArtifactDraftContent>>;
   saveArtifactDraft(request: SaveArtifactDraftRequest): Promise<ArtifactResult<ArtifactDraftContent>>;

@@ -5,6 +5,7 @@ import type {
   ChatMessage, ChatMessageMetadata, ChatParticipant, ChatParticipantInput, ChatProviderKind, ChatSkillMention, Conversation,
   RepoFileMention, SendChatMessageRequest, StartReviewResult
 } from "../../../../shared/types";
+import { commentsText, waitingCommentsOf, withoutSentComments } from "../../../../shared/chatComments";
 import { nativeGoalOf } from "../../../../shared/nativeGoalCommand";
 import type { UserSkillRunContext } from "../../userSkills";
 import { advanceAutoWatchCursorForDirectTargets, resetAutoWatchDepthForUserMessage } from "../autoWatch/watchers";
@@ -14,6 +15,7 @@ import {
 } from "../choices/mentions";
 import { CHAT_ATTACHMENTS_MAX_TOTAL_BYTES, CHAT_FILE_MAX_ATTACHMENTS } from "../constants";
 import { formatBytes } from "../attachments/imageRecords";
+import { setWaitingComments } from "../comments/chatComments";
 import { bareCompactCommand, parseCompactCommand } from "../compaction/compactionText";
 import { assertParticipantProvidersEnabled, chatParticipants, splitMainSessionInput } from "../members/identity";
 import { clearedChatRunMetadata } from "../runs/runOwnerRecords";
@@ -90,6 +92,7 @@ export class MessageSending {
 
   async sendMessage(request: SendChatMessageRequest, signal?: AbortSignal, progress?: ProgressCallback): Promise<StartReviewResult> {
     const runId = request.runId ?? randomUUID();
+    const comments = request.comments?.length ? request.comments : undefined;
     // `/compact` with no handle: her text reaches the CLI as typed, and the
     // CLI would compact by itself with nothing in the chat to show it, so the
     // app compacts each member the message goes to, as `@handle /compact`
@@ -157,7 +160,7 @@ export class MessageSending {
           autoTitleTargetRunIds: undefined
         };
       }
-      let content = request.content.trim();
+      let content = comments ? commentsText(comments) : request.content.trim();
       const requestedSkillMentions = chatSkillMentionsFromRaw(request.skillMentions);
       const totalAttachmentInputs = (request.imageAttachments?.length ?? 0) + (request.fileAttachments?.length ?? 0);
       if (totalAttachmentInputs > CHAT_FILE_MAX_ATTACHMENTS) {
@@ -186,6 +189,8 @@ export class MessageSending {
       if (!content && requestedSkillMentions.length > 0) {
         content = "Use the selected skill(s).";
       }
+      // What she typed: no command, skill or file is read from lines she commented on.
+      const typed = comments ? "" : content;
       let repoFileMentions: RepoFileMention[];
       let dispatch: { targets: ChatParticipant[]; unknownHandles: string[] };
       let skillValidation: { skillMentions: ChatSkillMention[]; targets: ChatParticipant[]; blocks: string[] };
@@ -208,7 +213,7 @@ export class MessageSending {
         chatThreadRootId
       };
       try {
-        repoFileMentions = await validateRepoFileMentions(conversation, request.repoFileMentions, warnings, content);
+        repoFileMentions = await validateRepoFileMentions(conversation, request.repoFileMentions, warnings, typed);
         // Written to chosen members (a member's session panel): exactly
         // those, whatever @handles the text has, and nobody else.
         dispatch = request.targetParticipantIds !== undefined && request.targetParticipantIds.length > 0
@@ -216,13 +221,13 @@ export class MessageSending {
           : resolveDispatchTargetsForContent(conversation, content, replyContext);
         skillValidation = await this.validateChatSkillMentionsForTargets(
           conversation,
-          content,
+          typed,
           requestedSkillMentions,
           dispatch.targets,
           replyContext
         );
         dispatch = { ...dispatch, targets: skillValidation.targets };
-        nativeGoal = nativeGoalOf(content, dispatch.targets.map((target) => target.handle));
+        nativeGoal = nativeGoalOf(typed, dispatch.targets.map((target) => target.handle));
         if (nativeGoal.refusal) {
           throw new Error(nativeGoal.refusal);
         }
@@ -256,6 +261,7 @@ export class MessageSending {
         chatThreadRootId,
         ...(isMobileOriginRun(runId) ? { appMessageSource: "mobile-relay" } : {}),
         ...(mobileEventId ? { mobileEventId } : {}),
+        ...(comments ? { comments } : {}),
         ...(skillValidation.skillMentions.length > 0 ? { skillMentions: skillValidation.skillMentions } : {}),
         ...(repoFileMentions.length > 0 ? { repoFileMentions } : {}),
         ...(preparedImages.attachments.length > 0 ? { imageAttachments: preparedImages.attachments } : {}),
@@ -361,6 +367,7 @@ export class MessageSending {
             // in another app instance, keep their run state.
             conversation.metadata = this.chat.activeRuns.metadataWithLiveRunState(conversation.id, conversation.metadata);
           }
+          if (comments) setWaitingComments(conversation, withoutSentComments(waitingCommentsOf(conversation.metadata), comments));
           conversation.updatedAt = new Date().toISOString();
           await this.chat.store.saveConversation(conversation);
         });

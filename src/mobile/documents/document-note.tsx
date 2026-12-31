@@ -1,5 +1,6 @@
 import { CheckCircleIcon, CircleDashedIcon, FileTextIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
+import { decisionsNeeded } from "../../shared/artifacts";
 import { artifactNoteActorLabel, artifactNoteVerb } from "../../shared/artifactNoteCard";
 import type { ArtifactNoteProgress } from "../../shared/artifactNoteProgress";
 import { sessionsMentionText } from "../../shared/sessionsViewText";
@@ -17,7 +18,7 @@ import { clockOf } from "../view/time";
 export const DocumentNote = ({ row, chat }: { row: Row; chat: Chat }): JSX.Element => {
   const nav = useNav();
   const names = useNames();
-  const marks = useStore(usePhone().documents, (documents) => documents.marks[row.id]);
+  const { marks, open } = useStore(usePhone().documents, (documents) => ({ marks: documents.marks[row.id], open: documents.open[row.id] }));
   const { actor, action, artifactId, label, details, note } = noteOf(row)!;
   const who = actorIn(names, artifactNoteActorLabel(actor));
   // "signed v2, 1/2 signed", but "renamed, was ...".
@@ -29,8 +30,9 @@ export const DocumentNote = ({ row, chat }: { row: Row; chat: Chat }): JSX.Eleme
         caption={<span className="wrap-anywhere">{who ? `${who} ${did}` : did.charAt(0).toUpperCase() + did.slice(1)}</span>}
         title={<span dir="auto" className="wrap-anywhere">{label}</span>}
         value={<span className="text-caption text-quiet">{clockOf(row.createdAt)}</span>}
-        note={(marks || note) && (
+        note={(marks || note || open) && (
           <>
+            {open && <span className="block text-ui-warning">{decisionsNeeded(open)}</span>}
             {marks && <Marks progress={marks} />}
             {note && <span dir="auto" className="block whitespace-pre-wrap wrap-anywhere">{sessionsMentionText(note, names)}</span>}
           </>

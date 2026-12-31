@@ -1,0 +1,64 @@
+# Comments, locked text and decisions: mockups
+
+Mockups for [issue #49](https://github.com/juliakrivchikova/AccordAgents-desktop-app/issues/49) and for artifacts attached to tasks, which the User asked for in the chat (2026-12-30): «к таске должно быть можно приаттачить артефакт, тогда десиженс из артефакта отображаются в задаче». Approved by the User on 2026-12-30.
+
+No separate notes; an earlier text of the issue had them: «думаю не нужны никакие отдельные заметки» (the User, 2026-12-30).
+
+## Screens
+
+| Picture | Shows |
+| --- | --- |
+| `01-file-comment` | A comment on lines 23-26 of an open file: who gets it, Send now or Add comment |
+| `02-diff-comments` | A comment under a removed line, "+" on the hovered line, the batch above the composer |
+| `03-artifact-decisions` | Decision cards under their text, a picture in the text, the mark on the timeline entry |
+| `04-batch` | A comment on a phrase, picked answers, the open batch grouped by who gets what |
+| `05-after-sending` | Her message, the new version, made decisions as lines in the artifact |
+| `06-locks` | The menu of selected text; a locked phrase, a locked section, a sent comment |
+| `07-unlock-finger` | Removing a lock: macOS asks for Touch ID |
+| `08-what-changed` | The next version with its changes marked in the text; locked text is as it was |
+| `09-lock-ask` | The agent asks to change locked text |
+| `10-lock-restored` | Locked text changed around the app: put back, with the undone change shown |
+| `11-attachments` | A picture in the text and the artifact's files, read and edited |
+| `12-task-attach` | Attaching an artifact, beside the task's own "Add link" |
+| `13-task-board` | A task with an artifact attached, exactly as a waiting task looks today: the artifact's open decisions are its cards |
+| `14-phone` | Decisions on the phone |
+| `15-tooltips` | What Comment and Lock do, on hover |
+| `16-first-hint` | The hint in the first artifact the User opens, shown once |
+
+## Positions the mockups take (not in the issue)
+
+- The batch stands above the composer. Picking an option puts the answer into the batch at once (the User, 2026-12-30); Send now sends that one alone. The button is always on the card and off until something is picked, as on the chat's question cards, so the card never grows. The count of open decisions falls when answers are sent, not when they are picked.
+- The comment box names the member who gets the comment, chosen by the issue's suggested rule, and lets the User change it.
+- A sent comment stays on its text as "Sent to ..." until the agent has done it, then goes away.
+- A comment is a card with its phrase highlighted. Locked text has a grey background and a lock; pressing the lock removes it. A lock is on text only: a decision card never stands inside it (the User found that unclear, 2026-12-30), and a made decision is changed by the User alone.
+- Comment and Lock say in a tooltip what they do (the User, 2026-12-30: «здесь должны быть тултипы с пояснениями и еще нужна один раз подсказка»). The hint comes once per installation, in the first artifact opened, and goes with Got it or with the first selected text. It lies over the bottom of the panel, so the text does not move. Both approved by the User on 2026-12-30.
+- A new version opens with its changes marked in the text until the User hides them. Next goes through changes and open decisions, top to bottom.
+- To change locked text the agent asks with a decision card that holds the new wording. Allowing it lets this one change through, and the lock stays.
+- Setting a lock takes one press, no finger (the User, 2026-12-30: «убери палец при установке замка»). Removing one and allowing a change are confirmed with Touch ID, or with the computer's password where there is none. From the phone a change is allowed with Face ID (the User, 2026-12-30): the same card, then the window of iOS. An answer that allows a change asks for the finger when it is sent. An agent with a terminal can still write to the database around the app. The app cannot prevent that, with or without a server of the User's own; it notices, puts the agreed text back and says so in the artifact and on its timeline entry. It cannot tell which program did it. When its own record of the agreed text was removed or replaced too, it takes the server's text for the agreed one and asks the User to check it; a program that wipes that record together with every trace of the lock is not noticed.
+- Nothing new in a waiting task (the User, 2026-12-30: «карточки из артефакта просто попадают в задачу в существующий дизайн»): the open decisions of an attached artifact are the task's ordinary cards, and it stands in Blocked with "Waits for answer". The artifact itself is a row in the task's Links.
+
+## What agents can do
+
+Agents have tools for all of it (the User, 2026-12-30: «на все это агенты должны иметь инструменты»), the same for every CLI and on cloud machines. New names are proposals.
+
+| For | Tool |
+| --- | --- |
+| Comments on files, diffs and artifacts | They come in the User's message, each with its place and quoted text. New `app_comment_list`: the ones still open for this member, also after a restart or a compaction. New `app_comment_done`: takes one off its text |
+| Decision cards | `app_artifact_create` and `app_artifact_revise` place cards in the text, `app_artifact_read` returns each with its state and answer. A card no longer needed goes with a new version |
+| Locked text | `app_artifact_read` marks it, `app_artifact_revise` refuses a version that touches it and names the text. New `app_artifact_request_change`: asks the User, with the new wording and the reason; asking again replaces the wording, `withdraw` takes back a request without an answer. Allowed, exactly that wording goes through once. There is no tool that sets or removes a lock |
+| Pictures and files | New `app_artifact_add_file` from a path, as `app_chat_send_message` takes them, and `app_artifact_read_file` |
+| Artifact on a task | `app_tasks_create`, `app_tasks_update` and `app_chat_delegate_task` attach one, `app_tasks_update` takes it off, `app_tasks_read` lists it. Its open cards then block the task by themselves, without `app_tasks_block` |
+| What changed | `app_artifact_diff`, as today |
+
+The app's own instructions, which every user's agents get, say when to use one (the User, 2026-12-30: «если надо что-то согласовать с пользователем, зафиксировать решения, например план реализации задачи, hld, AC, то использовать papers, если пользователь явно не попросил иное, и подвязывать под задачу»): whatever has to be agreed with the User or kept as a decision, such as an implementation plan, an HLD or acceptance criteria, goes into a paper unless the User explicitly asked for something else, and the paper is attached to the task it belongs to. One short question stays an ordinary card in the chat.
+
+## How they are drawn
+
+`screens.cjs` drives a running isolated copy of the desktop app (see `docs/inspecting-the-desktop-app.md`) and adds only what is new, styled by `mock.css`; `phone.mjs` does the same over the built phone app (`node scripts/build-phone.mjs`). The copy needs a chat «Экспорт чата в файл» whose artifact holds `artifact.md`, and for `13` its task blocked with the two open questions (`HubTasks`, action `block`).
+
+```
+CDP=9471 OUT=<folder> ICON=<the app's icon.png> node docs/design/comments-and-decisions/screens.cjs [01 02 ...]
+OUT=<folder> MENU=<folder>/menu.png node docs/design/comments-and-decisions/phone.mjs
+```
+
+The pictures themselves are not kept in the repository.

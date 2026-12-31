@@ -1,4 +1,5 @@
 import { compactionAnswerForChat } from "../../shared/compactionCard";
+import type { MobileLockedChange } from "../../shared/mobileControlCards";
 import { CHAT_CUSTOM_CHOICE_OPTION_ID, type ChatUserQuestionAnswers } from "../../shared/types";
 import { userQuestionAnswerLine } from "../../shared/userQuestions";
 import type { Card } from "../protocol/cards";
@@ -25,6 +26,12 @@ type OptionAnswer = Extract<CardAnswer, { option: string }>;
 /** Her answer as the server takes it, and how it reads on the folded card and in the send log. */
 export const answerOf = (card: Card, given: CardAnswer): Required<Pick<Payloads["card.answer"], "answer" | "label">> =>
   ({ answer: card.kind === "choice" ? choiceAnswer(given) : permissionAnswer(card, given), label: labelOf(card, given) });
+
+/** The change of locked text this answer lets through: the phone first makes sure that it is she. */
+export const allowedBy = ({ blocksTask }: Card, given: CardAnswer): MobileLockedChange | undefined => {
+  const change = blocksTask?.lockedChange;
+  return change && "questionAnswers" in given && Object.values(given.questionAnswers).some(({ selected }) => selected.includes(change.option)) ? change : undefined;
+};
 
 const choiceAnswer = (given: CardAnswer): Record<string, unknown> => {
   if ("cancel" in given) return { cancel: true };

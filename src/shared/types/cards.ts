@@ -1,6 +1,7 @@
 import type { ChatScriptChangeRequest } from "../scripts";
 import type { ChatEnvironmentSaveRequest } from "../environmentSave";
 import type { ChatToolPermissionScope } from "../toolPermissionScope";
+import type { DecisionPlace } from "./chatComments";
 import type { ChatCodexApprovalRequest } from "./codexApprovals";
 import type { ChatParticipantRequestApprovalRequest } from "./memberRequests";
 import type { ChatAgentMode, ChatAppToolCapability, ChatShellPermissionRule } from "./members";
@@ -304,6 +305,8 @@ export interface ChatTaskBlock {
   afterMessageId?: string;
   /** The app's own card, after that member's turn failed: why, and Continue. */
   failure?: true;
+  /** It asks a question of a paper attached to the task (src/shared/taskPapers.ts): only the User answers it. */
+  paper?: DecisionPlace;
 }
 
 export interface ChatSelfCompactionRequest {

@@ -10,6 +10,7 @@
 import type { TaskChecklistChange, TaskChecklistItem, TaskChecklistProgress } from "./taskChecklist";
 import type { TaskCopyRow } from "./serverMove";
 import type { TaskCard } from "./taskCards";
+import type { TaskPaper } from "./taskPapers";
 import { URGENT_ALERT_SERVER_WRITER } from "./urgentAlerts";
 import { type AppText, appSentence } from "./i18n/appText";
 
@@ -370,6 +371,8 @@ export interface TaskRecord extends TaskSummary {
   notes: string;
   /** Its checklist (taskChecklist); a server from before checklists gives none. */
   checklist?: TaskChecklistItem[];
+  /** The papers attached to it (taskPapers); a server from before them gives none. */
+  papers?: TaskPaper[];
   /** Its assignee's plan: its CLI's own list, or the one it wrote (planBy). */
   plan?: TaskPlanStep[];
   history: TaskHistoryEntry[];
@@ -579,6 +582,9 @@ export interface TaskFieldsChange {
   addMember?: TaskAssignee;
   /** Its checklist's items added, reworded, ticked or removed (taskChecklist). */
   checklist?: TaskChecklistChange;
+  /** Papers attached to it and taken off it, by artifactId (taskPapers). */
+  addPapers?: string[];
+  removePapers?: string[];
 }
 
 export interface TaskCreateRequest extends TaskFieldsChange {
@@ -686,6 +692,8 @@ export interface TaskChatTarget {
   /** A member of the chat: its session opens (a member of a split task), on
    *  its `approvalId` card when one is named. */
   participantId?: string;
+  /** A paper of the chat: it opens beside it. */
+  artifactId?: string;
 }
 
 /** What the windows are told when tasks may have changed (tasks:updated). */

@@ -148,6 +148,7 @@ export function useTaskRecord(taskId: string | undefined): TaskRecordState {
     if (!taskId) return t("No task is open.");
     const result = await send(taskId, change);
     if (!result.ok) return result.error.message;
+    if (change.addPapers?.length && !result.value.papers) return t("Your server is older than papers on tasks; it keeps them once it updates.");
     // A server from before places for items took the change and left them out.
     return checklistOrderNotKept(change.checklist, result.value.checklist)
       ? t("Your server is older than moving checklist items; it keeps them once it updates.")

@@ -1,6 +1,7 @@
 import { ArrowUpRightIcon, ChatCircleIcon, FileTextIcon, type Icon } from "@phosphor-icons/react";
 import { memo, useMemo, type ReactNode } from "react";
-import { Markdown, type MarkdownParts, type MarkdownPiece } from "@/components/content/markdown";
+import { Markdown, NotedMarkdown, type MarkdownParts, type MarkdownPiece } from "@/components/content/markdown";
+import type { MarkdownNotes } from "@/components/content/markdown-notes";
 import { sessionsMentionPieces } from "../../shared/mainSessionView";
 import { useNav, usePhone } from "../app/nav";
 import type { Place } from "../app/places";
@@ -16,16 +17,25 @@ interface MessageTextProps {
   text: string;
   /** A document's: a handle in it stays a handle. */
   asWritten?: boolean;
+  /** How a document's questions are drawn. Keep it the same function between renders. */
+  card?: MarkdownParts["card"];
+  /** How a document's pictures are drawn; without it they are words. The same function between renders too. */
+  picture?: (name: string, label: string) => ReactNode;
+  /** What stands under a document's words. */
+  notes?: MarkdownNotes;
 }
 
 /** Words with their Markdown, as members write them, in the size of the text around them. While another message is written these are not drawn again. */
-export const MessageText = memo(({ chatId, text, asWritten = false }: MessageTextProps): JSX.Element => <Markdown content={text} parts={useParts(chatId, text.includes("@"), asWritten)} />);
+export const MessageText = memo(({ chatId, text, asWritten = false, card, picture, notes }: MessageTextProps): JSX.Element => {
+  const parts = useParts(chatId, text.includes("@"), asWritten, card, picture);
+  return notes ? <NotedMarkdown content={text} parts={parts} notes={notes} /> : <Markdown content={text} parts={parts} />;
+});
 MessageText.displayName = "MessageText";
 
 /** No words are a member: each stays as it was written. */
 const AS_WRITTEN = (text: string): Array<{ text: string }> => [{ text }];
 
-const useParts = (chatId: string, hasHandles: boolean, asWritten: boolean): MarkdownParts => {
+const useParts = (chatId: string, hasHandles: boolean, asWritten: boolean, card: MarkdownParts["card"], picture: MessageTextProps["picture"]): MarkdownParts => {
   const { sessions } = usePhone();
   const names = useStore(sessions, (state) => hasHandles && !asWritten && state
     ? { main: state.main.handle.toLowerCase(), members: [...state.members.values()].map(({ handle }) => handle.toLowerCase()) }
@@ -33,14 +43,16 @@ const useParts = (chatId: string, hasHandles: boolean, asWritten: boolean): Mark
   return useMemo(() => ({
     code: (content, language) => <CodeBlock text={content} language={language} />,
     table: (table) => <TableFrame>{table}</TableFrame>,
-    piece: (piece) => asWritten && piece.type === "mention" ? <>@{piece.handle}</> : <Piece piece={piece} chatId={chatId} />,
+    piece: (piece) => piece.type === "picture" ? picture?.(piece.name, piece.label)
+      : asWritten && piece.type === "mention" ? <>@{piece.handle}</> : <Piece piece={piece} chatId={chatId} />,
     mentions: asWritten ? AS_WRITTEN : names && ((words) => sessionsMentionPieces(words, (handle) => names.members.includes(handle), (handle) => handle === names.main)),
-    inline: INLINE,
+    inline: picture ? { ...INLINE, pictures: true } : INLINE,
+    card,
     dir: "auto"
-  }), [chatId, names, asWritten]);
+  }), [chatId, names, asWritten, card, picture]);
 };
 
-const Piece = ({ piece, chatId }: { piece: MarkdownPiece; chatId: string }): JSX.Element => {
+const Piece = ({ piece, chatId }: { piece: Exclude<MarkdownPiece, { type: "picture" }>; chatId: string }): JSX.Element => {
   switch (piece.type) {
     case "code":
       return <code dir="ltr">{piece.text}</code>;

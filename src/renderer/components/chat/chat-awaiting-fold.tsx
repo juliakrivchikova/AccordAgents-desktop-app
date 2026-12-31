@@ -5,13 +5,14 @@ import type { ChatAwaitingItem } from "../../../shared/awaitingItems";
 import { taskAge } from "../../../shared/taskView";
 import type { ChatParticipant } from "../../../shared/types";
 import { usedApprovalLine } from "../../../shared/usedCardView";
-import { chatUserQuestionSet } from "../../../shared/userQuestions";
+import { chatUserQuestionSet, userQuestionSummary } from "../../../shared/userQuestions";
 import { useMinuteNow } from "../../lib/use-minute-now";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { IconButton } from "../primitives";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { approvalPreviewText } from "./chat-approval-texts";
 import { ChatCardRow } from "./chat-card-row";
+import { shownQuestionSet } from "./question-words";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
 
 type FoldingItem = Exclude<ChatAwaitingItem, { kind: "alert" }>;
@@ -59,9 +60,11 @@ const ChatAwaitingLine = ({ item, participants, onOpen }: { item: FoldingItem; p
   const appText = useSessionsViewText();
   const handle = item.kind === "approval" ? item.approval.requesterHandle : participants.find((member) => member.id === item.message.participantId)?.handle;
   const who = useSessionsViewLabel()(handle ? chatParticipantReference(handle) : "");
-  const asks = item.kind === "choice" ? item.choice.question : usedApprovalLine(item.approval).preview;
+  const set = item.kind === "approval" ? chatUserQuestionSet(item.approval.request) : undefined;
   // A question is a member's own words; the rest are the app's about members.
-  const preview = item.kind === "choice" || chatUserQuestionSet(item.approval.request) ? asks : approvalPreviewText(item.approval, asks, appText);
+  const preview = item.kind === "choice" ? item.choice.question
+    : set ? userQuestionSummary(shownQuestionSet(item.approval, set))
+      : approvalPreviewText(item.approval, usedApprovalLine(item.approval).preview, appText);
   const waits = t("waits {age}", { age: t(taskAge(Math.max(0, now - Date.parse(item.askedAt)))) });
   return <ChatCardRow icon={WaitingIcon as typeof ChatCircleDotsIcon} preview={preview} outcome={who} outcomeEnd={who ? ` · ${waits}` : waits} open={false} onToggle={onOpen} />;
 };

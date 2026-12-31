@@ -47,7 +47,12 @@ const Own = ({ row, chatId }: { row: Row; chatId: string }): JSX.Element => {
   return (
     <article aria-label={row.sending?.status === "queued" ? "You, on its way" : "You"} className={cn("ms-auto flex w-fit max-w-6/7 flex-col gap-2 rounded-ui-12 border px-3 pt-2.5 pb-2 text-reading",
       row.sending?.status === "queued" ? "border-ui-border bg-ui-panel text-ui-text-2" : "border-transparent bg-ui-subtle")}>
-      {text.trim() && <MessageText chatId={chatId} text={text} />}
+      {row.comments ? row.comments.map(({ id, place, text: said }) => (
+        <div key={id}>
+          <p className="text-caption wrap-anywhere text-quiet">{place}</p>
+          <MessageText chatId={chatId} text={said} />
+        </div>
+      )) : text.trim() && <MessageText chatId={chatId} text={text} />}
       {elements.map((element, index) => {
         const { tag, words, page } = pickedElementLabel(element);
         return (

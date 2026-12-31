@@ -4,8 +4,10 @@ import type {
   PublishArtifactRequest, PublishedArtifactReadResult, ReadArtifactDraftRequest, ReadArtifactRequest, RenameArtifactRequest,
   ReplaceArtifactDraftRequest, ReviseArtifactRequest, SaveArtifactDraftRequest, SetArtifactArchivedRequest, SetArtifactRationaleRequest,
   SignArtifactRequest,
-  SubmitArtifactDraftRequest, UpdateArtifactDraftRosterRequest, UpdateArtifactAccessRequest, WithdrawArtifactDraftRequest
+  AddArtifactFileRequest, AddedArtifactFile, AskLockedChangeRequest, LockArtifactTextRequest, RemoveArtifactFileRequest, SubmitArtifactDraftRequest, UnlockArtifactTextRequest, UpdateArtifactDraftRosterRequest, UpdateArtifactAccessRequest,
+  WithdrawArtifactDraftRequest
 } from "../../shared/types";
+import type { HubArtifactRestore } from "../../shared/hubOps";
 import type { ArtifactServiceDeps } from "./artifacts/dependencies";
 import { createArtifactModules, type ArtifactModules } from "./artifacts/modules";
 
@@ -69,6 +71,31 @@ export class ArtifactService {
 
   setRationale(actorRaw: string, request: SetArtifactRationaleRequest): Promise<ArtifactResult<ArtifactReadResult>> {
     return this.modules.artifactChanges.setRationale(actorRaw, request);
+  }
+
+  /** The User locks text of the current version, takes a lock off, or has the text she locked put back. */
+  lock(actorRaw: string, request: LockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.modules.artifactLocks.lock(actorRaw, request);
+  }
+
+  unlock(actorRaw: string, request: UnlockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.modules.artifactLocks.unlock(actorRaw, request);
+  }
+
+  askLockedChange(actorRaw: string, request: AskLockedChangeRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.modules.artifactLocks.ask(actorRaw, request);
+  }
+
+  restore(actorRaw: string, request: HubArtifactRestore): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.modules.artifactLocks.restore(actorRaw, request);
+  }
+
+  addFile(actorRaw: string, request: AddArtifactFileRequest): Promise<ArtifactResult<AddedArtifactFile>> {
+    return this.modules.artifactFiles.add(actorRaw, request);
+  }
+
+  removeFile(actorRaw: string, request: RemoveArtifactFileRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.modules.artifactFiles.remove(actorRaw, request);
   }
 
   listDrafts(

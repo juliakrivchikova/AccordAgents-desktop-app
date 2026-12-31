@@ -1,5 +1,3 @@
-import { constants as fsConstants } from "node:fs";
-import { open, realpath } from "node:fs/promises";
 import path from "node:path";
 import { isSafeChatAttachmentId } from "../../../../shared/chatAttachments";
 import type { ChatAgentPermissions, ChatImageAttachment, ChatImageMimeType, ChatMessage, Conversation } from "../../../../shared/types";
@@ -56,83 +54,6 @@ export function findImageAttachmentRecord(conversation: Conversation, attachment
     }
   }
   return undefined;
-}
-
-export async function chatAttachmentImportRoots(
-  conversation: Conversation,
-  runPermissions: ChatAgentPermissions
-): Promise<Array<{ root: ChatAttachmentImportSourceRoot; rootPath: string; realPath: string }>> {
-  const roots: Array<{ root: ChatAttachmentImportSourceRoot; rootPath: string; realPath: string }> = [];
-  const addRoot = async (root: ChatAttachmentImportSourceRoot, rootPath: string | undefined): Promise<void> => {
-    if (!rootPath) {
-      return;
-    }
-    const normalizedRootPath = path.resolve(rootPath);
-    const realRoot = await realpath(rootPath).catch(() => undefined);
-    if (!realRoot || roots.some((item) => item.realPath === realRoot)) {
-      return;
-    }
-    roots.push({ root, rootPath: normalizedRootPath, realPath: realRoot });
-  };
-
-  if (runPermissions.repoRead && conversation.repoPath) {
-    await addRoot("repo", conversation.repoPath);
-  }
-  return roots;
-}
-
-export async function readFileWithMaxBytes(source: ChatAttachmentImportSource, maxBytes: number): Promise<Buffer> {
-  const noFollow = typeof fsConstants.O_NOFOLLOW === "number" ? fsConstants.O_NOFOLLOW : 0;
-  let file: Awaited<ReturnType<typeof open>>;
-  try {
-    file = await open(source.realPath, fsConstants.O_RDONLY | noFollow);
-  } catch (error) {
-    throw new Error(
-      `AttachmentImportDenied. Problem: sourcePath could not be opened safely. Cause: ${error instanceof Error ? error.message : String(error)}. Fix: pass a stable regular image file inside the selected repository.`
-    );
-  }
-
-  try {
-    const fileInfo = await file.stat();
-    if (!fileInfo.isFile()) {
-      throw new Error(
-        "AttachmentImportDenied. Problem: sourcePath is not a regular file after opening. Cause: app_chat_send_message can import regular image files only. Fix: pass a PNG, JPEG, or WebP file."
-      );
-    }
-    if (fileInfo.dev !== source.dev || fileInfo.ino !== source.ino) {
-      throw new Error(
-        "AttachmentImportDenied. Problem: sourcePath changed during import. Cause: the validated file is not the same file that would be read. Fix: retry with a stable image file inside the selected repository."
-      );
-    }
-    if (fileInfo.size > maxBytes) {
-      throw new Error(`ImageTooLarge. Problem: sourcePath is ${formatBytes(fileInfo.size)}. Cause: v1 accepts images up to ${formatBytes(maxBytes)}. Fix: crop or compress the image and try again.`);
-    }
-
-    const chunks: Buffer[] = [];
-    const buffer = Buffer.allocUnsafe(64 * 1024);
-    let totalBytes = 0;
-    while (true) {
-      const { bytesRead } = await file.read(buffer, 0, buffer.length, null);
-      if (bytesRead === 0) {
-        break;
-      }
-      totalBytes += bytesRead;
-      if (totalBytes > maxBytes) {
-        throw new Error(`ImageTooLarge. Problem: sourcePath grew beyond ${formatBytes(maxBytes)} while reading. Cause: the image file changed during import. Fix: retry with a stable file under the image size limit.`);
-      }
-      chunks.push(Buffer.from(buffer.subarray(0, bytesRead)));
-    }
-
-    const afterInfo = await file.stat();
-    if (afterInfo.dev !== source.dev || afterInfo.ino !== source.ino) {
-      throw new Error(
-        "AttachmentImportDenied. Problem: sourcePath changed during import. Cause: the validated file is not the same file that was read. Fix: retry with a stable image file inside the selected repository."
-      );
-    }
-    return Buffer.concat(chunks, totalBytes);
-  } finally {
-    await file.close().catch(() => undefined);
-  }
 }
 
 export function normalizeChatImageMimeType(value: string): ChatImageMimeType {

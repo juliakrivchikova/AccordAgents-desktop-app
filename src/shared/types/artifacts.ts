@@ -1,3 +1,6 @@
+import type { Passage } from "./chatComments";
+import type { ChatFileAttachment, ChatFileInput } from "./messages";
+
 // --- Artifacts -------------------------------------------------------------
 // Named, versioned, signable work products scoped to one chat. Artifacts live
 // in their own SQLite tables (not in conversation payloads) so they survive
@@ -51,6 +54,106 @@ export interface ArtifactVersionSource {
   exclusionRationale?: string;
 }
 
+/** Text of the current version only the User lets change: every new version
+ *  must keep it as it is (lockedText.ts). The User sets and removes it. */
+export interface ArtifactLock {
+  id: string;
+  setAt: string;
+  /** Where it stands in the current version. */
+  passage: Passage;
+  /** A member asks to change it (lockedChange.ts). */
+  asked?: LockedChangeAsked;
+  /** It reads as it does because the User allowed that from her phone: her computer checks it. */
+  allowed?: LockedChangeAllowed;
+}
+
+/** One change of a locked text that a member asks the User for. What she
+ *  answers is a decision of the paper, as with its other questions. */
+export interface LockedChangeAsked {
+  id: string;
+  /** What the text would become, as markdown. */
+  to: string;
+  why?: string;
+  /** The member, by handle. */
+  by: string;
+  at: string;
+}
+
+export interface LockedChangeAllowed {
+  /** The change it was (LockedChangeAsked.id), and the text it made. */
+  id: string;
+  to: string;
+  confirmation: PhoneConfirmation;
+}
+
+/** The word of a phone of the User's that it was she who allowed a change of
+ *  locked text (Face ID or the phone's passcode; phoneConfirmation.ts). */
+export interface PhoneConfirmation {
+  deviceId: string;
+  /** What she allowed with it, a line for each change (lockedChangeLine). */
+  covers: string[];
+  /** What the system answered, in base64url, as WebAuthn gives it. */
+  authenticatorData: string;
+  clientDataJSON: string;
+  /** The phone's own signature under all of it. */
+  signature: string;
+}
+
+export interface DecisionOption {
+  label: string;
+  /** What choosing it means. */
+  description?: string;
+}
+
+/** A question to the User that stands in a paper's text (decisionCards.ts). */
+export interface DecisionCard {
+  /** Its own among the paper's cards, the same in every version. */
+  id: string;
+  question: string;
+  options: DecisionOption[];
+  /** Which option its author recommends. */
+  recommended?: number;
+  /** It asks to change this locked text (lockedChange.ts): it stands in no paper's text. */
+  lock?: ArtifactLock & { asked: LockedChangeAsked };
+}
+
+/** What the User answered. */
+export interface DecisionAnswer {
+  /** The option's label; none, the words are her own. */
+  option?: string;
+  words?: string;
+  at: string;
+  /** Her message that carried it: taken back with that message. */
+  messageId: string;
+  /** Where it allows a change of locked text and came from her phone. */
+  confirmation?: PhoneConfirmation;
+}
+
+/** A file of a paper: a picture that stands in its text, or one listed under it (paperFiles.ts). */
+export interface ArtifactFile extends ChatFileAttachment {
+  /** Of a picture, when they could be told. */
+  width?: number;
+  height?: number;
+  /** The member, by handle, or the User. */
+  addedBy: string;
+  /** A version's text shows it: it is part of the text, not of the list. */
+  inText?: true;
+}
+
+/** A question of the current version. Without an answer it waits for the User. */
+export interface ArtifactDecision {
+  id: string;
+  question: string;
+  answer?: DecisionAnswer;
+}
+
+/** An artifact of a chat with questions that wait for the User, on its current version. */
+export interface OpenDecisions {
+  artifactId: string;
+  version: number;
+  open: number;
+}
+
 export type ArtifactApprovalState = "none-required" | "unsigned" | "partially-signed" | "approved";
 
 export interface ArtifactApproval {
@@ -58,6 +161,29 @@ export interface ArtifactApproval {
   requiredSigners: string[];
   // Required signers who have signed the CURRENT (head) version.
   signedCurrent: string[];
+}
+
+/** One piece of a changed text: as it was and stays, taken out, or put in. */
+export interface ChangedPiece {
+  kind?: "removed" | "added";
+  text: string;
+}
+
+/** What was done to one locked text around the app; no pieces when only its lock was taken off. */
+export interface UndoneChange {
+  lockId: string;
+  pieces: ChangedPiece[];
+}
+
+/** Something changed the User's locked text around the app, and the app put
+ *  it back. Shown until she says OK. */
+export interface RestoredLockedText {
+  at: string;
+  /** The version that is the current one again. */
+  version: number;
+  changes: UndoneChange[];
+  /** Not undone: the app's own record of the locked text was removed or replaced around it, so only she can tell whether the text is as she locked it. */
+  unverified?: true;
 }
 
 export interface ArtifactSummary {
@@ -79,6 +205,10 @@ export interface ArtifactSummary {
    *  one: that message's card in the chat shows the document's progress. */
   originMessageId?: string;
   approval: ArtifactApproval;
+  /** Questions of the current version that wait for the User. */
+  openDecisions?: number;
+  /** On the User's computer only. */
+  restored?: RestoredLockedText;
 }
 
 export interface PublishedArtifactReadResult {
@@ -93,6 +223,12 @@ export interface PublishedArtifactReadResult {
   rationale?: string;
   history?: ArtifactVersionMeta[];
   sources?: ArtifactVersionSource[];
+  /** The locked text; only with the current version. */
+  locks?: ArtifactLock[];
+  /** Its questions and what the User answered; only with the current version. */
+  decisions?: ArtifactDecision[];
+  /** Its files, the same with every version. */
+  files?: ArtifactFile[];
 }
 
 export interface ArtifactDraftSummary {
@@ -145,6 +281,13 @@ export type ArtifactErrorCode =
   | "stale_version"
   | "name_taken"
   | "invalid_request"
+  // The version changes text the User locked.
+  | "text_locked"
+  // The version, or the request, changes a question the User has answered.
+  | "decision_made"
+  // The system asked for the User's finger or password and did not get it. An
+  // empty message: she said no herself.
+  | "not_confirmed"
   // The User's server, which owns documents, did not confirm the change
   // (unreachable, or no answer in time): nothing is shown as done.
   | "server_unavailable";
@@ -228,6 +371,45 @@ export interface ReviseArtifactRequest {
   baseContentHash?: string;
   content: string;
   note?: string;
+}
+
+/** Locks `from`..`to` of a version's text as it reads. */
+export interface LockArtifactTextRequest extends ArtifactReferenceRequest {
+  versionEventId: string;
+  from: number;
+  to: number;
+}
+
+export interface UnlockArtifactTextRequest extends ArtifactReferenceRequest {
+  lockId: string;
+}
+
+/** Puts a file whose bytes this device holds into a paper. */
+export interface AddArtifactFileRequest extends ArtifactReferenceRequest {
+  file: ChatFileAttachment & Pick<ArtifactFile, "width" | "height">;
+}
+
+/** The same as the User gives it, with its bytes. */
+export interface AddArtifactFileInput extends ArtifactReferenceRequest {
+  file: ChatFileInput;
+}
+
+/** The paper and the file as it is in it: its name may differ from the one asked for. */
+export interface AddedArtifactFile {
+  artifactId: string;
+  file: ArtifactFile;
+}
+
+export interface RemoveArtifactFileRequest extends ArtifactReferenceRequest {
+  fileId: string;
+}
+
+/** Asks the User to let a locked text change, or (`withdraw`) asks no more. */
+export interface AskLockedChangeRequest extends ArtifactReferenceRequest {
+  lockId: string;
+  to?: string;
+  why?: string;
+  withdraw?: boolean;
 }
 
 export interface RenameArtifactRequest {

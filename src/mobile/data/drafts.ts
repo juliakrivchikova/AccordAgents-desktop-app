@@ -5,7 +5,7 @@ import { createWrites } from "../storage/writes";
 import { createStore, type ReadableStore } from "./store";
 
 /** Where something is being typed. */
-export type DraftPlace = "new-chat" | `chat:${string}` | `thread:${string}` | `session:${string}` | `card:${string}`;
+export type DraftPlace = "new-chat" | `chat:${string}` | `thread:${string}` | `session:${string}` | `card:${string}` | `document:${string}`;
 
 /** Her answer to one question of a card, as she makes it up. */
 export interface Pick {
@@ -21,7 +21,7 @@ export interface Pick {
 export interface Draft {
   text?: string;
   skills?: ChatSkillMention[];
-  /** A card's: her answers by question, and what the card offered when she began: with other options she starts over. */
+  /** A card's: her answers by question, and what the card offered when she began: with other options she starts over. A document's: by its questions as they are asked (questionKey). */
   picks?: Readonly<Record<string, Pick>>;
   offered?: string;
   /** The chat of a card: the draft goes once that chat has the card no more. */

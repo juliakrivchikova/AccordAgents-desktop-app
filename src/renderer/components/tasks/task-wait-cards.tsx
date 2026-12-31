@@ -12,6 +12,7 @@ import { ChatAppToolApprovalList } from "../chat/chat-app-tool-approvals";
 import type { ChatChoiceResponse } from "../chat/chat-message-item";
 import { ChatProposalBlock } from "../chat/chat-proposal-block";
 import { ChatQuestionBlock, EMPTY_QUESTION_DRAFT, userQuestionDraftAnswers, type QuestionDraft } from "../chat/chat-user-question-card";
+import { shownQuestionSet } from "../chat/question-words";
 import { useSessionsViewText } from "../chat/chat-sessions-links";
 import { chatMessageCards } from "../chat/chat-server-card";
 import { taskCardKey, type TaskCard } from "./task-cards-data";
@@ -133,6 +134,7 @@ const TaskQuestion = (props: { approval: ChatAppToolApproval; set: ChatUserQuest
   const canSubmit = !props.submitting && Object.keys(answers).length > 0;
   const refusal = approval.cardRefusals?.at(-1);
   const several = set.questions.length > 1;
+  const shown = shownQuestionSet(approval, set);
   const answer = (given: ChatUserQuestionAnswers): void => { void props.onRespond(approval.id, true, undefined, undefined, undefined, undefined, given); };
   const notes = (
     <>
@@ -140,15 +142,16 @@ const TaskQuestion = (props: { approval: ChatAppToolApproval; set: ChatUserQuest
       {refusal && <p className="task-card-note is-refused">{t("Your earlier answer was not applied: {reason}", { reason: appText(tMessage(refusal.reason)) })}</p>}
     </>
   );
-  if (set.proposal) return <>{notes}<ChatProposalBlock set={set} submitting={props.submitting} onAnswer={answer} /></>;
+  if (set.proposal) return <>{notes}<ChatProposalBlock set={set} shown={shown} submitting={props.submitting} onAnswer={answer} /></>;
   return (
     <>
       {notes}
-      {set.questions.map((question) => (
+      {set.questions.map((question, index) => (
         <ChatQuestionBlock
           key={question.id}
           cardId={approval.id}
           question={question}
+          shown={shown.questions[index]}
           {...(several && question.header ? { label: question.header } : {})}
           draft={drafts[question.id] ?? EMPTY_QUESTION_DRAFT}
           submitting={props.submitting}

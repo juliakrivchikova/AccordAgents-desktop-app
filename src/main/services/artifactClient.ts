@@ -7,6 +7,7 @@ import {
   type HubArtifactImportRows,
   type HubArtifactNote,
   type HubArtifactOpKind,
+  type HubArtifactRestore,
   type HubArtifactRevision,
   type HubArtifactState,
   type HubFeedEntry,
@@ -24,8 +25,10 @@ import type {
   ArtifactSummary,
   CollectingArtifactReadResult,
   CreateArtifactRequest,
+  DecisionPlace,
   DiffArtifactRequest,
   ListArtifactDraftsRequest,
+  LockArtifactTextRequest,
   PublishArtifactRequest,
   PublishedArtifactReadResult,
   ReadArtifactDraftRequest,
@@ -38,19 +41,30 @@ import type {
   SetArtifactRationaleRequest,
   SignArtifactRequest,
   SubmitArtifactDraftRequest,
+  UnlockArtifactTextRequest,
+  AddArtifactFileRequest,
+  AddedArtifactFile,
+  ArtifactFile,
+  AskLockedChangeRequest,
+  RemoveArtifactFileRequest,
   UpdateArtifactAccessRequest,
   UpdateArtifactDraftRosterRequest,
   WithdrawArtifactDraftRequest
 } from "../../shared/types";
+import { ARTIFACT_USER_MEMBER } from "../../shared/types";
+import { allowsLockedChange, askedLockOf } from "../../shared/lockedChange";
 import { ArtifactService, artifactCreateMixedFieldError } from "./artifacts";
 import { serverStateProblem, type ArtifactStore } from "./artifactStore";
 import { newOpId } from "./chatServerOps";
+import { type AgreedTextFile, LockedTextGuard } from "./lockedTextGuard";
 import type { HubOpOutcome } from "./hubOpsClient";
 
 /** How long a document action waits for the server's answer before it is
  *  taken back and reported as not made (Д13). Under the minute a member's
  *  command line gives a tool call. */
 export const ARTIFACT_SERVER_WAIT_MS = 45_000;
+/** The User waits for a large file to go up a slow line; a tool call cannot. */
+const USER_FILE_WAIT_MS = 5 * 60_000;
 /** How long an accepted action waits for this device's copy to show it, so
  *  the caller's next read sees its own change. */
 export const ARTIFACT_COPY_WAIT_MS = 15_000;
@@ -69,6 +83,8 @@ export interface ArtifactServerLink {
   /** Resolves true once this device's copy holds the server's order through
    *  `seq`. */
   applied(seq: number, timeoutMs: number): Promise<boolean>;
+  /** Whether an action of this kind may still reach the server from here. */
+  isSending(kind: HubArtifactOpKind, conversationId: string): Promise<boolean>;
   /** A chat's documents as the server holds them (no revision bodies). */
   conversationArtifacts(conversationId: string): Promise<HubArtifactState[]>;
   /** One document (undefined: the server has none). */
@@ -80,7 +96,7 @@ export interface ArtifactServerLink {
 /** The document actions the tools and the window call. The same on the
  *  computer and on every machine (parity requirement 1). */
 export type ArtifactOperations = Pick<ArtifactService,
-  "list" | "read" | "diff" | "create" | "revise" | "rename" | "sign" | "updateAccess" | "setArchived" | "setRationale" |
+  "list" | "read" | "diff" | "create" | "revise" | "rename" | "sign" | "updateAccess" | "setArchived" | "setRationale" | "lock" | "unlock" | "askLockedChange" | "addFile" | "removeFile" |
   "listDrafts" | "readDraft" | "saveDraft" | "submitDraft" | "replaceDraft" | "withdrawDraft" | "updateDraftRoster" | "publish">;
 
 /** What a document's chat note is filed under besides its own text. */
@@ -101,6 +117,11 @@ export interface ArtifactClientDeps {
   /** This chat's documents changed here. */
   onChanged?(conversationId: string): void;
   logger?(event: string, payload: Record<string, unknown>): void;
+  /** The User's computer: where the text she locked is kept, to be put back
+   *  when something changes it around the app (LockedTextGuard). */
+  agreedText?: AgreedTextFile;
+  /** There: the key of a phone of hers, which may have allowed a change. */
+  phoneKey?(deviceId: string): Promise<string | undefined>;
   /** Tests: how long an action waits for the server (ARTIFACT_SERVER_WAIT_MS). */
   serverWaitMs?: number;
 }
@@ -124,6 +145,7 @@ export class ArtifactClient implements ArtifactOperations {
    *  database refused it): read again with the next feed entries, so one
    *  document never holds back the chats' feed. */
   private readonly uncopied = new Map<string, string>();
+  private readonly guard?: LockedTextGuard;
 
   constructor(private readonly deps: ArtifactClientDeps) {
     this.reader = new ArtifactService({
@@ -132,21 +154,63 @@ export class ArtifactClient implements ArtifactOperations {
       postNote: (conversationId, eventId, content) => deps.postNote(conversationId, eventId, content),
       ...(deps.logger ? { logger: deps.logger } : {})
     });
+    if (deps.agreedText) {
+      this.guard = new LockedTextGuard({
+        file: deps.agreedText,
+        store: deps.store,
+        link: () => this.link,
+        hasChat: (conversationId) => deps.hasChat(conversationId),
+        phoneKey: async (deviceId) => deps.phoneKey?.(deviceId),
+        refresh: (conversationId, artifactId) => this.refresh(conversationId, artifactId),
+        restore: (request) => this.restore(ARTIFACT_USER_MEMBER, request),
+        changed: (conversationId) => this.notify(conversationId),
+        log: (event, payload) => this.log(event, payload)
+      });
+    }
   }
 
   /** The link to the server (undefined while there is none). */
   setServerLink(link: ArtifactServerLink | undefined): void {
     this.link = link;
+    if (link) void this.checkLockedText();
+  }
+
+  /** Whether the text the User locked is still as she agreed, here and on the
+   *  server: at start, and after a turn (its member had a terminal). */
+  async checkLockedText(): Promise<void> {
+    await this.settleLocks();
+    await this.guard?.checkServer();
+  }
+
+  /** The User read what was undone. */
+  seenRestored(request: { conversationId: string; artifactId: string }): Promise<void> {
+    return this.guard?.seen(request.conversationId, request.artifactId) ?? Promise.resolve();
+  }
+
+  private async settleLocks(conversationId?: string): Promise<void> {
+    await this.guard?.settle(conversationId).catch((error: unknown) => {
+      this.log("artifact.locks.unchecked", { message: error instanceof Error ? error.message : String(error) });
+    });
+  }
+
+  /** What was undone in a document, for the User alone. */
+  private withRestored(actor: string, summary: ArtifactSummary): ArtifactSummary {
+    const restored = normalizeArtifactMember(actor) === ARTIFACT_USER_MEMBER ? this.guard?.undone(summary.id) : undefined;
+    return restored ? { ...summary, restored } : summary;
   }
 
   // --- reading (this device's copy) ----------------------------------------
 
-  list(actor: string, conversationId: string): Promise<ArtifactResult<ArtifactSummary[]>> {
-    return this.reader.list(actor, conversationId);
+  async list(actor: string, conversationId: string): Promise<ArtifactResult<ArtifactSummary[]>> {
+    await this.settleLocks(conversationId);
+    const listed = await this.reader.list(actor, conversationId);
+    return listed.ok ? { ok: true, value: listed.value.map((summary) => this.withRestored(actor, summary)) } : listed;
   }
 
-  read(actor: string, request: ReadArtifactRequest): Promise<ArtifactResult<ArtifactReadResult>> {
-    return this.reader.read(actor, request);
+  async read(actor: string, request: ReadArtifactRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    await this.settleLocks(request.conversationId);
+    const read = await this.reader.read(actor, request);
+    return read.ok ? { ok: true, value: { ...read.value, summary: this.withRestored(actor, read.value.summary) } } : read;
   }
 
   diff(actor: string, request: DiffArtifactRequest): Promise<ArtifactResult<ArtifactDiffResult>> {
@@ -193,6 +257,64 @@ export class ArtifactClient implements ArtifactOperations {
 
   setRationale(actor: string, request: SetArtifactRationaleRequest): Promise<ArtifactResult<ArtifactReadResult>> {
     return this.write("artifact.rationale", actor, request, (answer, member) => this.readBack(member, request, answer));
+  }
+
+  lock(actor: string, request: LockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.write("artifact.lock", actor, request, (answer, member) => this.readBack(member, request, answer));
+  }
+
+  async unlock(actor: string, request: UnlockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    if (request.artifactId) await this.guard?.release(request.lockId, request.artifactId);
+    const answer = await this.write("artifact.unlock", actor, request, (kept, member) => this.readBack(member, request, kept)).catch(async (error: unknown) => {
+      await this.guard?.unsure(request.lockId);
+      throw error;
+    });
+    // Not confirmed is not refused: the server may have taken the lock off.
+    if (!answer.ok) await (answer.error.code === "server_unavailable" ? this.guard?.unsure(request.lockId) : this.guard?.hold(request.lockId, request.conversationId));
+    return answer;
+  }
+
+  askLockedChange(actor: string, request: AskLockedChangeRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.write("artifact.ask", actor, request, (answer, member) => this.readBack(member, request, answer));
+  }
+
+  /** Its bytes, kept on this device, go to the server first (serverFiles.ts). */
+  addFile(actor: string, request: AddArtifactFileRequest): Promise<ArtifactResult<AddedArtifactFile>> {
+    return this.write("artifact.file.add", actor, request, async (answer) => {
+      const file = await this.file(request.conversationId, request.file.id);
+      return file && answer?.artifactId ? { ok: true, value: { artifactId: answer.artifactId, file } } : notFound("The file is not in the paper.");
+    }, normalizeArtifactMember(actor) === ARTIFACT_USER_MEMBER ? USER_FILE_WAIT_MS : undefined);
+  }
+
+  removeFile(actor: string, request: RemoveArtifactFileRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.write("artifact.file.remove", actor, request, (answer, member) => this.readBack(member, request, answer));
+  }
+
+  /** A file of any of a chat's papers. */
+  async file(conversationId: string, fileId: string): Promise<ArtifactFile | undefined> {
+    return (await this.deps.store.files(conversationId)).find(({ id }) => id === fileId);
+  }
+
+  /**
+   * The User's answers at this computer to changes of her locked text, about
+   * to be sent. One that allows a change she confirms herself (`confirm`, with
+   * the papers' names); false when she did not, and then none is sent.
+   */
+  async answerLockedChanges(answers: readonly DecisionPlace[], confirm: (papers: string[]) => Promise<boolean>): Promise<boolean> {
+    const known = (await Promise.all(answers.map(async (answer) => {
+      const record = await this.deps.store.getById(answer.artifactId);
+      const lock = askedLockOf(record?.locks, answer);
+      // Allowed is what she read on the card.
+      return record && lock ? [{ record, lock, asked: { id: lock.asked.id, to: answer.wording ?? "" }, allows: allowsLockedChange(answer) }] : [];
+    }))).flat();
+    const allowing = known.filter(({ allows }) => allows);
+    if (allowing.length > 0 && !await confirm(allowing.map(({ record }) => record.name))) return false;
+    for (const one of known) await this.guard?.answered(one.record.id, one.lock.id, one.asked, one.allows);
+    return true;
+  }
+
+  private restore(actor: string, request: HubArtifactRestore): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.write("artifact.restore", actor, request, (answer, member) => this.readBack(member, request, answer));
   }
 
   saveDraft(actor: string, request: SaveArtifactDraftRequest): Promise<ArtifactResult<ArtifactDraftContent>> {
@@ -244,7 +366,8 @@ export class ArtifactClient implements ArtifactOperations {
     kind: HubArtifactOpKind,
     actorRaw: string,
     request: unknown,
-    readBack: (answer: HubArtifactAnswer | undefined, actor: string) => Promise<ArtifactResult<T>>
+    readBack: (answer: HubArtifactAnswer | undefined, actor: string) => Promise<ArtifactResult<T>>,
+    waitMs = ARTIFACT_SERVER_WAIT_MS
   ): Promise<ArtifactResult<T>> {
     if (!isRequest(request)) return invalid("A request is required.");
     const conversationId = request.conversationId;
@@ -258,7 +381,7 @@ export class ArtifactClient implements ArtifactOperations {
     }
     const op = { opId: newOpId(), kind, conversationId, actor, request: wireRequest(request) } as HubOp;
     const started = Date.now();
-    const outcome = await link.write(op, this.deps.serverWaitMs ?? ARTIFACT_SERVER_WAIT_MS);
+    const outcome = await link.write(op, this.deps.serverWaitMs ?? waitMs);
     this.log("artifact.server.answer", { kind, conversationId, opId: op.opId, status: outcome.status, ms: Date.now() - started,
       ...(outcome.status === "rejected" ? { reason: outcome.reason } : {}) });
     if (outcome.status === "unconfirmed") return unavailable(outcome.reason);
@@ -307,7 +430,8 @@ export class ArtifactClient implements ArtifactOperations {
   // --- the copy ------------------------------------------------------------
 
   /** A chat deleted here: its documents go, and stay gone. */
-  deleteConversationArtifacts(conversationId: string): Promise<void> {
+  async deleteConversationArtifacts(conversationId: string): Promise<void> {
+    await this.guard?.forget(conversationId);
     return this.deps.store.deleteByConversation(conversationId);
   }
 
@@ -371,6 +495,7 @@ export class ArtifactClient implements ArtifactOperations {
         this.log("artifact.server.copy-failed", { conversationId, artifactId, message: error instanceof Error ? error.message : String(error) });
         return;
       }
+      void this.settleLocks(conversationId);
       this.notify(state?.record.conversationId ?? conversationId);
     });
   }
@@ -390,6 +515,7 @@ export class ArtifactClient implements ArtifactOperations {
       }
       const bodies = await this.bodiesFor(link, held);
       await this.deps.store.applyServerStates(conversationId, held, bodies, { replaceConversation: true, keep: kept });
+      void this.settleLocks(conversationId);
       this.notify(conversationId);
     });
   }

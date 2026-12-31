@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type {
   ChatChoiceOption, ChatMessage, ChatParticipant, ChatPendingChoice, ChatPendingMention, Conversation
 } from "../../../../shared/types";
+import { choiceOptionText } from "../../../../shared/decisionCards";
 import { participantForMentionHandle, withoutFencedCode } from "./mentions";
 import { chatParticipants } from "../members/identity";
 import { extractParticipantRequestMentions } from "../requests/inferredRequestText";
@@ -143,7 +144,7 @@ function parseUserChoiceBlock(lines: string[]): ChatChoiceDraft | undefined {
 }
 
 function addChoiceOption(draft: ChatChoiceDraft, optionId: string, value: string, usedOptionIds: Set<string>): void {
-  const parsed = parseChoiceOptionText(value);
+  const parsed = choiceOptionText(value);
   if (!parsed.label) {
     return;
   }
@@ -157,16 +158,6 @@ function addChoiceOption(draft: ChatChoiceDraft, optionId: string, value: string
   }
   usedOptionIds.add(id);
   draft.options.push({ id, ...parsed });
-}
-
-function parseChoiceOptionText(value: string): { label: string; description?: string } {
-  const parts = value.split(/\s+\|\s+/);
-  const label = parts.shift()?.trim() ?? "";
-  const description = parts.join(" | ").trim();
-  return {
-    label,
-    description: description || undefined
-  };
 }
 
 function resolveRecommendedChoiceOptionId(value: string | undefined, options: ChatChoiceOption[]): string | undefined {

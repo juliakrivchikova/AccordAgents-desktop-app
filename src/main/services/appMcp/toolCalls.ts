@@ -9,7 +9,7 @@ import {
   APP_CHAT_SEND_MESSAGE_TOOL, APP_CHAT_SET_TITLE_TOOL, APP_CHAT_DELEGATE_TASK_TOOL, APP_CHAT_START_ACCORD_TOOL,
   APP_CHAT_COMPACT_PARTICIPANT_TOOL, APP_CHAT_ANSWER_APPROVAL_TOOL, APP_CHAT_ASK_USER_TOOL, APP_CHAT_STOP_PARTICIPANT_TOOL,
   APP_ARTIFACT_TOOL_NAMES, APP_SCRIPT_TOOL_NAMES, APP_MEMORY_TOOL_NAMES, APP_TASK_TOOL_NAMES, APP_URGENT_ALERT_TOOL, APP_TOOL_PERMISSION_WAIT_MS,
-  APP_CHAT_CREATE_TOOL, APP_CROSS_CHAT_TOOL_NAMES,
+  APP_CHAT_CREATE_TOOL, APP_COMMENT_TOOL_NAMES, APP_CROSS_CHAT_TOOL_NAMES,
   APP_ENVIRONMENT_SAVE_TOOL, isAppBrowserTool
 } from "../../../shared/appMcpToolContracts";
 import { CONNECTOR_CALL_WAIT_MS } from "../../../shared/connectorSignIn";
@@ -103,7 +103,7 @@ export class ToolCalls {
       if (!this.mcp.toolHandlers.artifactToolHandler) {
         throw new Error("Paper tools are not available.");
       }
-      return toolTextResult(await this.mcp.toolHandlers.artifactToolHandler(actor, record.name, record.arguments));
+      return toolImageResult(await this.mcp.toolHandlers.artifactToolHandler(actor, record.name, record.arguments));
     }
     if (record.name === APP_URGENT_ALERT_TOOL) {
       if (!this.mcp.toolHandlers.urgentAlertToolHandler) {
@@ -131,6 +131,12 @@ export class ToolCalls {
         throw new Error("Writing to other chats is not available on this host yet.");
       }
       return toolTextResult(await this.mcp.toolHandlers.crossChatToolHandler(actor, record.name, record.arguments));
+    }
+    if (typeof record.name === "string" && (APP_COMMENT_TOOL_NAMES as readonly string[]).includes(record.name)) {
+      if (!this.mcp.toolHandlers.commentToolHandler) {
+        throw new Error("Comments are not available on this host yet.");
+      }
+      return toolTextResult(await this.mcp.toolHandlers.commentToolHandler(actor, record.name, record.arguments));
     }
     if (typeof record.name === "string" && (APP_SCRIPT_TOOL_NAMES as readonly string[]).includes(record.name)) {
       if (!this.mcp.toolHandlers.scriptToolHandler) {

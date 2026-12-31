@@ -43,6 +43,7 @@ export function wireAppTools(desktopApp: DesktopApp): void {
   }));
 
   desktopApp.dispatchArtifactTool = createArtifactToolDispatcher(desktopApp.artifactService);
+  desktopApp.chatService.paperFiles.papers = desktopApp.artifactService;
   wireArtifactToolHandler(desktopApp.appMcpService, desktopApp.chatService, desktopApp.dispatchArtifactTool, () => desktopApp.serverChatLink);
 
   // Members' memory lives on the User's server only (shared/memory.ts).

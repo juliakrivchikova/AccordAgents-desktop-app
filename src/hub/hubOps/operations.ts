@@ -28,7 +28,7 @@ export class Operations {
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
-    private readonly ops: Pick<HubOpsModules, "cards" | "chatCache" | "feed" | "imports" | "memberRules" | "serverCards" | "serverChats" | "turns">,
+    private readonly ops: Pick<HubOpsModules, "cards" | "chatCache" | "feed" | "imports" | "memberRules" | "paperAnswers" | "serverCards" | "serverChats" | "turns">,
     private readonly deps: Pick<HubOpsDependencies, "artifacts" | "log" | "now" | "storage">
   ) {}
 
@@ -73,11 +73,7 @@ export class Operations {
           ...(outcome.result.claim ? { claim: outcome.result.claim } : {})
         });
       }
-      if (outcome.applied) {
-        for (const listener of this.ops.feed.listeners) {
-          try { listener(outcome.applied); } catch { /* a listener never breaks the order */ }
-        }
-      }
+      this.tellListeners([outcome.applied ?? []].flat());
     }
     if (results.some((result) => result.status === "accepted")) this.ops.feed.wake();
     return { results, head: await this.ops.feed.head() };
@@ -119,6 +115,14 @@ export class Operations {
     return this.serverWrite(() => this.ops.serverCards.change(conversationId, change));
   }
 
+  private tellListeners(written: readonly HubOpApplied[]): void {
+    for (const applied of written) {
+      for (const listener of this.ops.feed.listeners) {
+        try { listener(applied); } catch { /* a listener never breaks the order */ }
+      }
+    }
+  }
+
   /** A write of the server's own, in the same order as devices' operations,
    *  fed to every device once it is applied. */
   private serverWrite(apply: () => Promise<{ applied: HubOpApplied } | { refused: string }>): Promise<{ seq: number } | { refused: string }>;
@@ -131,11 +135,7 @@ export class Operations {
       const written = [outcome.applied].flat();
       if (!written.length) return {};
       this.ops.feed.wake();
-      for (const applied of written) {
-        for (const listener of this.ops.feed.listeners) {
-          try { listener(applied); } catch { /* a listener never breaks the order */ }
-        }
-      }
+      this.tellListeners(written);
       return { seq: written[written.length - 1]!.entry.seq };
     }, (error: unknown) => {
       this.ops.chatCache.cache.clear();
@@ -377,8 +377,10 @@ export class Operations {
         const closedLaunchId = accordClosedLaunchId(message);
         if (!closedLaunchId) conversation.updatedAt = acceptedAt;
         const done = accepted({ kind: "message.create", message, ...(turns.length ? { turns } : {}) });
-        await this.ops.chatCache.save(conversation, done, (condition) => turns.map((turn) => store.turnSql(turn, condition)).join("\n"));
-        return { result: done.result, applied: { deviceId: device.deviceId, entry: done.entry, conversation } };
+        const answers = device.role === "machine" ? undefined : await this.ops.paperAnswers.change(conversation, message, { seq: seq + 1, at: acceptedAt, device });
+        if (answers && "refused" in answers) return reject(opId, answers.refused);
+        await this.ops.chatCache.save(conversation, done, (condition) => [...turns.map((turn) => store.turnSql(turn, condition)), answers?.sql(condition) ?? ""].join("\n"));
+        return { result: done.result, applied: [{ deviceId: device.deviceId, entry: done.entry, conversation }, ...(answers ? [answers.applied] : [])] };
       }
       case "message.update": {
         const index = conversation.messages.findIndex((message) => message.id === op.message.id);
@@ -428,11 +430,15 @@ export class Operations {
         return { result: done.result, applied: { deviceId: device.deviceId, entry: done.entry, conversation } };
       }
       case "message.remove": {
+        const removed = conversation.messages.find((message) => message.id === op.messageId);
         conversation.messages = conversation.messages.filter((message) => message.id !== op.messageId);
         conversation.updatedAt = acceptedAt;
         const done = accepted({ kind: "message.remove", messageId: op.messageId });
-        await this.ops.chatCache.save(conversation, done, (condition) => store.removedSql(op.conversationId, op.messageId, acceptedAt, condition));
-        return { result: done.result, applied: { deviceId: device.deviceId, entry: done.entry, conversation } };
+        // Its answers to a paper's questions go with it.
+        const answers = removed && await this.ops.paperAnswers.change(conversation, removed, { seq: seq + 1, at: acceptedAt, device });
+        if (answers && "refused" in answers) return reject(opId, answers.refused);
+        await this.ops.chatCache.save(conversation, done, (condition) => `${store.removedSql(op.conversationId, op.messageId, acceptedAt, condition)} ${answers?.sql(condition) ?? ""}`);
+        return { result: done.result, applied: [{ deviceId: device.deviceId, entry: done.entry, conversation }, ...(answers ? [answers.applied] : [])] };
       }
     }
   }

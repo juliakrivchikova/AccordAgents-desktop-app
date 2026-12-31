@@ -2,6 +2,7 @@ import type {
   ArtifactDraftContent, ArtifactDraftSummary, ArtifactDraftView, ArtifactSummary, CollectingArtifactReadResult
 } from "../../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
+import { openDecisionCount } from "../../../shared/decisionCards";
 import { computeArtifactApproval, normalizeArtifactMemberList } from "../../../shared/artifacts";
 import type { ArtifactDraftRecord, ArtifactRecord, ArtifactSignatureRecord } from "../artifactStore";
 
@@ -98,6 +99,7 @@ export function summaryFromRecord(
   drafts: ArtifactDraftRecord[] = []
 ): ArtifactSummary {
   const submittedAuthors = new Set(drafts.filter((draft) => draft.state === "submitted").map((draft) => draft.author));
+  const openDecisions = openDecisionCount(record.decisions);
   return {
     id: record.id,
     conversationId: record.conversationId,
@@ -117,6 +119,7 @@ export function summaryFromRecord(
     approval: computeArtifactApproval(
       record.requiredSigners,
       headSignatures.map((signature) => ({ signer: signature.signer, signedAt: signature.signedAt }))
-    )
+    ),
+    ...(openDecisions ? { openDecisions } : {})
   };
 }

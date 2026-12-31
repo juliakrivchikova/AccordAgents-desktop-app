@@ -13,7 +13,7 @@ import { DidNotOpen, PairingScreen } from "../pairing/pairing-screen";
 import { ALL_STORES, openDatabase } from "../storage/database";
 import { openLocalStore } from "../storage/local";
 import { readPairing } from "../storage/pairing";
-import { screenOf } from "./screens";
+import { loadTheRest, screenOf } from "./screens";
 
 const RELOADED_FROM = "accordagents.mobile.reloadedFrom";
 
@@ -51,7 +51,10 @@ const openPage = async (): Promise<() => JSX.Element> => {
 const root = createRoot(document.getElementById("root")!);
 
 openPage().then(
-  (Page) => root.render(<StrictMode><Page /></StrictMode>),
+  (Page) => {
+    root.render(<StrictMode><Page /></StrictMode>);
+    loadTheRest();
+  },
   (error: unknown) => {
     console.error("The phone's own storage did not open.", error);
     root.render(<div className="phone"><div className="phone-usable"><section className="phone-screen"><DidNotOpen /></section></div></div>);

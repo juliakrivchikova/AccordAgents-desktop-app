@@ -14,6 +14,7 @@ import { memberActorOf } from "./memberActor";
 import { quote } from "./memoryRows";
 import { TaskCards, cardsAfterChange, needsCard, type TaskCardChats, type TaskCardsStore } from "./taskCards";
 import { TaskChats, type ChatChanges } from "./taskChats";
+import { TaskPapers } from "./taskPapers";
 import { checklistApplied } from "./taskChecklist";
 import { pauseSql, tellPaused, type PauseTold } from "./taskFocus";
 import { listChatsSql, listFilters, listHandlesSql } from "./taskListFilters";
@@ -56,6 +57,7 @@ export class HubTasks {
   private readonly comments: TaskComments;
   /** The cards that block tasks, and what chats' changes do to tasks. */
   private readonly cards: TaskCards;
+  private readonly papers: TaskPapers;
   private readonly chats: TaskChats;
   private readonly io = { query: <T>(sql: string) => this.query<T>(sql), run: (sql: string) => this.run(sql) };
   /** The order of changes, read as summaries or whole (a move to another server). */
@@ -73,8 +75,9 @@ export class HubTasks {
     this.comments = new TaskComments({ ...store, requestKey });
     const cardsStore: TaskCardsStore = { ...store, full: (row, board) => this.full(row, board), told: (task, causedBy) => this.toldMoved(task, causedBy) };
     this.cards = new TaskCards(cardsStore);
+    this.papers = new TaskPapers({ store: cardsStore, cards: this.cards, projectOf: async (id) => projectOfChat(await this.storage.conversationAccess(id)) });
     this.chats = new TaskChats({
-      store: cardsStore, cards: this.cards, ready: () => this.init(), serialize: (work) => this.serialize(work),
+      store: cardsStore, cards: this.cards, papers: this.papers, ready: () => this.init(), serialize: (work) => this.serialize(work),
       unfollowRemoved: (conversationId, removed) => this.comments.unfollowRemoved(conversationId, removed)
     });
   }
@@ -89,9 +92,11 @@ export class HubTasks {
    *  server stop left undone with them is finished first. */
   useCards(chats: TaskCardChats): void {
     this.cards.useChats(chats);
+    this.papers.useChats(chats);
     void this.serialize(async () => {
       await this.init();
       await this.cards.reconcile();
+      await this.papers.reconcile();
     }).catch((error) => this.log("hub.tasks.cards-error", { message: error instanceof Error ? error.message : String(error) }));
   }
 
@@ -143,7 +148,10 @@ export class HubTasks {
         if (request.action === "import") {
           return this.serialize(async () => {
             const imported = await this.copies.importRows(request);
-            if (request.tasks?.length) await this.cards.reconcile();
+            if (request.tasks?.length) {
+              await this.cards.reconcile();
+              await this.papers.reconcile();
+            }
             return imported;
           });
         }
@@ -250,7 +258,7 @@ export class HubTasks {
   private async read(actor: Actor, taskId: unknown): Promise<TaskResult<TaskRecord>> {
     const row = await this.visibleRow(actor, taskId);
     if ("code" in row) return { ok: false, error: row };
-    return { ok: true, value: await this.comments.withComments(recordOfTask(row, await this.board(row.project))) };
+    return { ok: true, value: await this.full(row, await this.board(row.project)) };
   }
 
   private async list(actor: Actor, request: Extract<HubTasksRequest, { action: "list" }>): Promise<TaskResult<TaskListValue>> {
@@ -295,7 +303,7 @@ export class HubTasks {
       const board = await this.board(again[0].project);
       // The tasks it paused whose telling a server stop cut short are told now.
       await tellPaused(this.io, again[0].id, actor, `${key}:${hash}`, this.toldMoved);
-      return { ok: true, value: recordOfTask(again[0], board) };
+      return { ok: true, value: await this.full(again[0], board) };
     }
     if (typeof request.title !== "string" || !request.title.trim()) return invalid("A new task has a title.");
     if (request.id !== undefined) {
@@ -313,7 +321,7 @@ export class HubTasks {
     } else if (typeof request.chat === "string" && request.chat) {
       const access = await this.storage.conversationAccess(request.chat);
       if (!access || access.kind !== "chat") return { ok: false, error: { code: "not_found", message: "The server has no such chat." } };
-      project = typeof access.repoPath === "string" ? access.repoPath.trim() : "";
+      project = projectOfChat(access)!;
       chat = request.chat;
     } else {
       const named = projectOf(actor, request.project);
@@ -342,15 +350,16 @@ export class HubTasks {
     const pause = await pauseSql(this.io, undefined, row, board, at, `${key}:${hash}`);
     await this.run(`begin immediate; ${TASK_BUMP_SQL} insert into hub_tasks(id, project, title, type, priority, column_id, column_at, column_seq, moved_by, fields_json,
       conversation_id, assignee_id, assignee_handle, links_json, version, created_at, updated_at, created_by, updated_by, change_seq,
-      create_request_key, create_request_hash, last_request, history_json, notes, search_text, column_note, column_note_at, members_json, checklist_json, moved_in) values (
+      create_request_key, create_request_hash, last_request, history_json, notes, search_text, column_note, column_note_at, members_json, checklist_json, papers_json, moved_in) values (
       ${quote(row.id)}, ${quote(project)}, ${quote(row.title)}, ${nullable(row.type)}, ${nullable(row.priority)}, ${quote(row.columnId)}, ${quote(at)},
       ${TASK_SEQ_SQL}, ${quote(actor.by)}, ${quote(row.fieldsJson)}, ${nullable(row.conversationId)}, ${nullable(row.assigneeId)}, ${nullable(row.assigneeHandle)},
       ${quote(row.linksJson)}, 1, ${quote(at)}, ${quote(at)}, ${quote(actor.by)}, ${quote(actor.by)}, ${TASK_SEQ_SQL},
       ${quote(key)}, ${quote(hash)}, ${quote(`${key}:${hash}`)}, ${quote(JSON.stringify(entries))}, ${quote(row.notes ?? "")},
-      ${quote(taskSearchText(row.title, row.notes ?? ""))}, ${nullable(row.columnNote ?? null)}, ${row.columnNote ? quote(at) : "null"}, ${nullable(row.membersJson)}, ${nullable(row.checklistJson)}, ${nullable(moverChat(actor))});
+      ${quote(taskSearchText(row.title, row.notes ?? ""))}, ${nullable(row.columnNote ?? null)}, ${row.columnNote ? quote(at) : "null"}, ${nullable(row.membersJson)}, ${nullable(row.checklistJson)}, ${nullable(row.papersJson)}, ${nullable(moverChat(actor))});
       ${pause.sql} commit;`);
     this.log("hub.tasks.created", { taskId: row.id, deviceId: actor.deviceId, by: actor.kind, paused: pause.count });
     await tellPaused(this.io, row.id, actor, `${key}:${hash}`, this.toldMoved);
+    await this.papers.sync(row.id);
     return this.read(actor, row.id);
   }
 
@@ -366,7 +375,7 @@ export class HubTasks {
   /** A task as the task view shows it: with its followers and newest
    *  comments, so an answer that replaces the shown record keeps them. */
   private async full(row: Parameters<typeof recordOfTask>[0], board: TaskBoard): Promise<TaskRecord> {
-    return this.comments.withComments(recordOfTask(row, board));
+    return this.comments.withComments({ ...recordOfTask(row, board), ...await this.papers.of(row) });
   }
 
   private async update(actor: Actor, request: Change): Promise<TaskResult<TaskRecord>> {
@@ -421,7 +430,7 @@ export class HubTasks {
     await this.run(`begin immediate; ${TASK_BUMP_SQL} update hub_tasks set title = ${quote(row.title)}, type = ${nullable(row.type)}, priority = ${nullable(row.priority)},
       conversation_id = ${nullable(row.conversationId)}, column_id = ${quote(row.columnId)}${moveSql},
       fields_json = ${quote(row.fieldsJson)}, assignee_id = ${nullable(row.assigneeId)}, assignee_handle = ${nullable(row.assigneeHandle)},
-      members_json = ${nullable(row.membersJson)},${row.planJson === found.planJson ? "" : ` plan_json = ${nullable(row.planJson ?? null)},`}${row.checklistJson === found.checklistJson ? "" : ` checklist_json = ${nullable(row.checklistJson)},`}${row.cardsJson === found.cardsJson ? "" : ` cards_json = ${nullable(row.cardsJson)},`}
+      members_json = ${nullable(row.membersJson)},${row.papersJson === found.papersJson ? "" : ` papers_json = ${nullable(row.papersJson)},`}${row.planJson === found.planJson ? "" : ` plan_json = ${nullable(row.planJson ?? null)},`}${row.checklistJson === found.checklistJson ? "" : ` checklist_json = ${nullable(row.checklistJson)},`}${row.cardsJson === found.cardsJson ? "" : ` cards_json = ${nullable(row.cardsJson)},`}
       links_json = ${quote(row.linksJson)}, notes = ${quote(row.notes ?? "")}, search_text = ${quote(taskSearchText(row.title, row.notes ?? ""))},
       history_json = ${quote(JSON.stringify(withHistory(rowHistory(found), history)))}, version = version + 1, updated_at = ${quote(at)},
       updated_by = ${quote(actor.by)}, last_request = ${quote(done)}, change_seq = ${TASK_SEQ_SQL}
@@ -438,7 +447,8 @@ export class HubTasks {
     await this.cards.close(found.conversationId, cards.close, row.assigneeId === found.assigneeId ? "The task was moved" : "The task was given to another member");
     // Its followers hear of a move; a notice that cannot be written never undoes it.
     if (columnMoved || claimed) await this.tellMove(after, actor);
-    return { ok: true, value: await this.full(after, board) };
+    await this.papers.sync(after.id);
+    return { ok: true, value: await this.full(await this.row(after.id) ?? after, board) };
   }
 
   /** The followers of a column the app moved a task to hear of it (but the
@@ -480,7 +490,7 @@ export class HubTasks {
     if (typeof chat !== "string" || !CHAT_ID.test(chat)) return { code: "invalid_request", message: "Name the chat by its id." };
     const access = await this.storage.conversationAccess(chat);
     if (access && access.kind !== "chat") return { code: "invalid_request", message: "That is not a chat." };
-    if (access && (typeof access.repoPath === "string" ? access.repoPath.trim() : "") !== found.project) {
+    if (access && projectOfChat(access) !== found.project) {
       return { code: "invalid_request", message: "That chat is in another project than the task." };
     }
     // Its assignee and its members (their plans too) were members of the chat it leaves: an app's hold for its assignee's answer ends (taskWaits).
@@ -589,6 +599,8 @@ export class HubTasks {
       if (links.length > TASK_LINKS_MAX) return bad(`A task keeps at most ${TASK_LINKS_MAX} links.`);
       row.linksJson = JSON.stringify(links);
     }
+    const refused = await this.papers.applied(row, change, note);
+    if (refused) return refused;
     if (change.assignee !== undefined) {
       if (change.assignee === null || change.assignee === "") {
         if (row.assigneeId) note("Unassigned");
@@ -836,6 +848,8 @@ function projectOf(actor: Actor, asked: unknown): string | TaskError {
   return asked.trim();
 }
 
+const projectOfChat = (chat: { repoPath?: unknown } | undefined): string | undefined => chat && (typeof chat.repoPath === "string" ? chat.repoPath.trim() : "");
+
 /** A retry key that is the actor's own: the same requestId from another
  *  member, chat or device is another key. */
 function requestKey(actor: Actor, requestId: string): string {
@@ -851,7 +865,7 @@ export function requestHash(request: object): string {
     .map((field) => [field, fields[field] ?? null]);
   asked.push(["boardFields", fields.action === "board-update" ? fields.fields ?? null : null]);
   // Fields added since, only when sent: a retry of a change a server before them recorded still matches it.
-  for (const field of ["addMember", "reason", "checklist", "cards", "withdraw", "member"]) if (fields[field] !== undefined) asked.push([field, fields[field]]);
+  for (const field of ["addMember", "reason", "checklist", "cards", "withdraw", "member", "addPapers", "removePapers"]) if (fields[field] !== undefined) asked.push([field, fields[field]]);
   return createHash("sha256").update(JSON.stringify(asked)).digest("hex").slice(0, 32);
 }
 

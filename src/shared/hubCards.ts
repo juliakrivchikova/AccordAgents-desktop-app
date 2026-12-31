@@ -13,7 +13,7 @@
  */
 
 import { APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_ROSTER_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts/toolNames";
-import type { HubCard, HubCardKind } from "./hubOps";
+import { isPhoneConfirmation, type HubCard, type HubCardKind } from "./hubOps";
 import { approvalHasCard } from "./mobileControlCards";
 import { USER_QUESTION_ANSWER_MAX_CHARS, USER_QUESTION_ID_MAX_CHARS, USER_QUESTION_LABEL_MAX_CHARS } from "./userQuestions";
 import { stableJson } from "./stableJson";
@@ -30,6 +30,7 @@ import type {
   ChatPendingChoice,
   ChatPendingMention,
   ChatUserQuestionAnswers,
+  PhoneConfirmation,
   Conversation
 } from "./types";
 
@@ -97,6 +98,9 @@ export interface HubApprovalCardAnswer {
    *  address the browser was sent back to (checked against the card's
    *  sign-in by the member's device). */
   signInCallbackUrl?: string;
+  /** A task's card that lets locked text of a paper change, answered on her
+   *  phone (src/shared/taskPapers.ts): the server checks it. */
+  confirmation?: PhoneConfirmation;
 }
 
 export interface HubChoiceCardAnswer {
@@ -296,6 +300,7 @@ export function isHubApprovalCardAnswer(value: unknown): value is HubApprovalCar
     (answer!.questionAnswers === undefined || isQuestionAnswers(answer!.questionAnswers)) &&
     (answer!.declinedByMessageId === undefined || (typeof answer!.declinedByMessageId === "string" && answer!.declinedByMessageId.length <= 128)) &&
     (answer!.answeredBy === undefined || isApprovalAnsweredBy(answer!.answeredBy)) &&
+    (answer!.confirmation === undefined || isPhoneConfirmation(answer!.confirmation)) &&
     (answer!.signInCallbackUrl === undefined ||
       (typeof answer!.signInCallbackUrl === "string" && answer!.signInCallbackUrl.length <= MAX_SIGN_IN_RETURN_LENGTH));
 }

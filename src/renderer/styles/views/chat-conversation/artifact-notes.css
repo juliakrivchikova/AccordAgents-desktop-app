@@ -72,6 +72,32 @@
   vertical-align: 1px;
 }
 
+/* What the version asks of the User or tells her. */
+.chat-artifact-note-badge {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+  padding: 0 8px;
+  border-radius: var(--ui-radius-6);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.chat-artifact-note-badge + .chat-artifact-note-badge {
+  margin-left: 0;
+}
+
+.chat-artifact-note-badge.is-waiting {
+  background: color-mix(in srgb, var(--ui-warning) 14%, transparent);
+  color: var(--ui-warning);
+}
+
+.chat-artifact-note-badge.is-danger {
+  background: color-mix(in srgb, var(--ui-danger) 14%, transparent);
+  color: var(--ui-danger);
+}
+
 /* One mark per member the artifact waits for: grey until their draft or
    signature is in, lilac once it is, green when every signature is. */
 .chat-artifact-note-marks {
@@ -95,6 +121,10 @@
 }
 
 /* Many members: smaller marks, so the text keeps its room. */
+.chat-artifact-note-badge + .chat-artifact-note-marks {
+  margin-left: 0;
+}
+
 .chat-artifact-note-marks.is-many {
   gap: 3px;
 }

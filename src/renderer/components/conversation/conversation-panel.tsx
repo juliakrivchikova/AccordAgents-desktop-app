@@ -101,6 +101,7 @@ export function ConversationPanel({
             chatActions.sendChatMessage({ content, repoFileMentions, imageAttachments, fileAttachments, skillMentions, targetParticipantIds, fromMainComposer: true })}
           onSendToMember={(request) => chatActions.sendChatMessage(request)}
           onChatViewError={state.setError}
+          onChatViewWarnings={state.setWarnings}
           accordDisabledReason={accordDisabledReason}
           accordNeedsAgent={accordNeedsAgent}
           onOpenAccord={onOpenAccord}

@@ -12,7 +12,9 @@ import {
   TASK_APP_ACTOR, TASK_BLOCKED_REASON_MAX_CHARS, appMoveColumn, workColumn,
   type HubTasksRequest, type TaskBlocked, type TaskBoard, type TaskCardsAsked, type TaskColumn, type TaskError, type TaskHistoryEntry, type TaskRecord, type TaskResult
 } from "../shared/tasks";
-import type { ChatMessage, ChatUserQuestionSet, Conversation } from "../shared/types";
+import { chatMessageAddressees } from "../shared/mainSession";
+import type { ChatMessage, ChatUserQuestionAnswers, ChatUserQuestionSet, Conversation, DecisionAnswer, DecisionPlace } from "../shared/types";
+import { answeredInPaper } from "../shared/taskPapers";
 import { chatUserQuestionSet, userQuestionAnswerText, userQuestionAsk } from "../shared/userQuestions";
 import { isWaitingReply } from "../shared/waitingMessages";
 import type { TaskCommentActor, TaskNoticeWriter } from "./hubTaskComments";
@@ -20,6 +22,7 @@ import { quote } from "./memoryRows";
 import { seededId } from "./seededId";
 import { normalizeHandle } from "./taskMembers";
 import { pauseSql, tellPaused, type PauseTold } from "./taskFocus";
+import { passedPapers, type TaskPaperStore } from "./taskPapers";
 import { answersOf, taskTurnEnds, type TaskAnswerNotice } from "./taskTurnEnds";
 import { blockedForWait } from "./taskWaits";
 import {
@@ -35,6 +38,8 @@ export interface TaskCardChats extends TaskNoticeWriter {
   /** Cards the server raised, by id, and those of them still open. */
   taskCard(cardId: string): Promise<HubCard | undefined>;
   openTaskCards(conversationId?: string): Promise<HubCard[]>;
+  /** The server's papers (taskPapers). */
+  readonly artifacts: { readonly store: TaskPaperStore };
 }
 
 /** What the cards need of the tasks' store (HubTasks). */
@@ -54,6 +59,16 @@ type Block = Extract<HubTasksRequest, { action: "block" }>;
 
 /** The member whose work a card holds: the task's assignee, or a member doing a part of it. */
 interface Held { participantId: string; handle: string; part?: StoredMember }
+
+/** A question of a paper attached to a task (taskPapers), as a card of the task asks it. */
+export interface PaperQuestion {
+  key: string;
+  set: ChatUserQuestionSet;
+  place: DecisionPlace;
+  held: Held;
+  /** The member that asks it; none that is in the task's chat, the one whose work it holds. */
+  asker?: { participantId: string; handle: string };
+}
 
 /** Why a task's open cards close when the task leaves them (their rows say it). */
 export const CARD_NOT_NEEDED = "No longer needed";
@@ -156,39 +171,109 @@ export class TaskCards {
     const cards = rowCards(found);
     const entry = cards.find((item) => item.id === card.cardId);
     if (!entry || entry.state !== "open") return;
-    const chat = await this.chats?.chat(card.conversationId);
+    const words = approval.questionAnswers?.[set.questions[0]!.id];
+    const picked = entry.paper && set.questions[0]!.options.find(({ label }) => label === words?.selected[0]);
+    await this.settle(found, entry, {
+      answer: taskCardAnswer(set, approval.questionAnswers), whole: words?.other && !words.selected.length && !words.note ? words.other : userQuestionAnswerText(words),
+      by: approval.answeredBy ? `@${normalizeHandle(approval.answeredBy.handle)}` : "User", at: approval.updatedAt, noticeId: answerNoticeId(card.cardId), ...(picked ? { option: picked } : {})
+    });
+  }
+
+  /** The User answered a card's question in its paper, with a message of hers:
+   *  the card closes, and its member goes on with that answer. */
+  async answeredInPaper(found: TaskRow, entry: StoredTaskCard, answer: DecisionAnswer): Promise<TaskRow | undefined> {
+    const chat = await this.chats?.chat(found.conversationId!);
+    const message = chat?.messages.find(({ id }) => id === answer.messageId);
+    const whole = answer.option ?? answer.words ?? "";
+    // Sent to this very member, her message brings it the answer itself.
+    const told = Boolean(message && chatMessageAddressees(message).includes(entry.toId));
+    return this.settle(found, entry, {
+      answer: shortened(whole), whole, by: "User", at: answer.at, noticeId: told ? answer.messageId : answerNoticeId(entry.id),
+      ...(answer.option === undefined ? {} : { option: { label: answer.option } })
+    }, { told, answers: answeredInPaper(entry.set, answer) });
+  }
+
+  /** The task has a card's answer, and the member whose work it holds goes on
+   *  with it. `inPaper`: it was given there, so the card itself still waits, and closes with those answers. */
+  private async settle(
+    found: TaskRow, entry: StoredTaskCard, given: { answer: string; whole: string; by: string; at: string; noticeId: string; option?: DecisionPlace["option"] }, inPaper?: { told: boolean; answers: ChatUserQuestionAnswers }
+  ): Promise<TaskRow | undefined> {
+    const { answer, whole, by, at } = given;
+    const cards = rowCards(found);
+    const chat = await this.chats?.chat(found.conversationId!);
     const board = await this.store.board(found.project);
     const held = heldOf(found, entry);
-    const at = approval.updatedAt;
-    const by = approval.answeredBy ? `@${normalizeHandle(approval.answeredBy.handle)}` : "User";
-    const answer = taskCardAnswer(set, approval.questionAnswers);
-    const words = approval.questionAnswers?.[set.questions[0]!.id];
-    const whole = words?.other && !words.selected.length && !words.note ? words.other : userQuestionAnswerText(words);
     const failure = entry.kind === "failure";
     // Continue after a failure says again what was answered and maybe not read.
-    const untaken = failure ? cards.filter((item) => item !== entry && item.toId === entry.toId && item.state === "answered") : [];
+    const untaken = failure ? cards.filter((item) => item.id !== entry.id && item.toId === entry.toId && item.state === "answered") : [];
     const earlier = [...(entry.earlier ?? []), ...untaken.map(answeredOf)];
-    const settled: StoredTaskCard = { ...entry, state: "answered", answer, ...(whole !== answer ? { answerWhole: whole } : {}), answeredBy: by, answeredAt: at, noticeId: seededId(`task-answer\n${card.cardId}`), ...(earlier.length ? { earlier } : {}) };
+    const settled: StoredTaskCard = {
+      ...entry, state: "answered", answer, ...(whole !== answer ? { answerWhole: whole } : {}), answeredBy: by, answeredAt: at, noticeId: given.noticeId,
+      ...(entry.paper && given.option ? { paper: { ...entry.paper, option: given.option } } : {}), ...(earlier.length ? { earlier } : {})
+    };
     // At work on it now, the member takes the answer into that turn (or right after it).
-    const onIt = Boolean(chat && this.worksOn(chat, found, held, cards));
-    const rest = cards.filter((item) => item !== entry && !untaken.includes(item));
+    const onIt = Boolean(chat && this.worksOn(chat, found, held, [...cards, settled]));
+    const rest = cards.filter((item) => item.id !== entry.id && !untaken.includes(item));
     const open = openOf(rest, held);
     const toWork = onIt && !open.length;
-    const next = toWork ? rest.filter((item) => item.toId !== entry.toId) : onIt ? rest : cards.filter((item) => !untaken.includes(item)).map((item) => item === entry ? settled : item);
+    const next = toWork ? rest.filter((item) => item.toId !== entry.toId) : onIt ? rest : cards.filter((item) => !untaken.includes(item)).map((item) => item.id === entry.id ? settled : item);
     // A permission it asks for in that turn holds the task still, as any wait of a turn does (taskWaits).
     const waits = toWork && (held.part ? held.part.live : rowLive(found))?.state === "waiting";
     const work = toWork && !waits ? workColumn(board) : undefined;
     const outcome = await this.write({
       found, board, cards: next, held, at: this.store.now().toISOString(), by: TASK_APP_ACTOR, ...(waits ? { waits } : {}),
       history: [{ at, by, text: failure ? `Continue pressed` : `Answered “${oneLine(entry.question, 80)}”: ${oneLine(answer, 120)}` }],
-      request: `task-answer:${card.cardId}`, ...(work ? { to: work } : {})
+      request: `task-answer:${entry.id}`, ...(work ? { to: work } : {}), ...(inPaper ? { close: [{ cardId: entry.id, answers: inPaper.answers }] } : {})
     });
-    if ("refused" in outcome) return;
+    if ("refused" in outcome) return undefined;
+    if (inPaper?.told) return outcome.row;
     await this.tellAnswer(outcome.row, settled, {
       kind: "answer", ...taskFields(outcome.row, board), participantId: entry.toId, cardId: entry.id, ...(entry.runId ? { runId: entry.runId } : {}), cardKind: entry.kind,
       answered: answeredOf(settled),
       ...(earlier.length ? { earlier } : {}), waiting: open.map((item) => item.question)
     });
+    return this.store.row(found.id);
+  }
+
+  /** The questions of the task's papers that wait now (`raised`), and the
+   *  cards of those that do not any more: the task is blocked with the first,
+   *  and leaves Blocked with the last of the others, as app_tasks_block does it. */
+  async paperCards(found: TaskRow, chat: Conversation, raised: readonly PaperQuestion[], gone: readonly StoredTaskCard[]): Promise<void> {
+    const holders = new Map([...gone.map((card) => heldOf(found, card)), ...raised.map(({ held }) => held)].map((held) => [held.participantId, held]));
+    let row = found;
+    for (const held of holders.values()) {
+      const [asks, leaves] = [raised.filter((question) => question.held.participantId === held.participantId), gone.filter((card) => card.toId === held.participantId)];
+      const board = await this.store.board(row.project);
+      const [cards, at, batchId] = [rowCards(row), this.store.now().toISOString(), randomUUID()];
+      const runId = turnNow(chat, held.participantId)?.metadata?.runId;
+      const asked = asks.map(({ key, set, place, asker }): StoredTaskCard => ({
+        id: randomUUID(), kind: "question", question: shortened(userQuestionAsk(set)), askedAt: at, byId: (asker ?? held).participantId, by: normalizeHandle((asker ?? held).handle),
+        toId: held.participantId, to: normalizeHandle(held.handle), state: "open", set, batchId, key, paper: place, ...(runId && asker?.participantId === held.participantId ? { runId } : {})
+      }));
+      // An answer the User took back before its member read it is asked again, not kept beside the question.
+      const kept = cards.filter((card) => !leaves.some(({ id }) => id === card.id) && !asked.some(({ key, paper }) => card.state === "answered" && card.key === key && card.paper?.artifactId === paper!.artifactId));
+      const next = [...kept, ...asked];
+      const stands = board.columns.find((column) => column.id === (held.part ? held.part.column : row.columnId))?.kind;
+      const free = stands === "blocked" && !next.some((card) => card.toId === held.participantId);
+      const to = openOf(next, held).length ? appMoveColumn(board, "blocked") : free ? this.worksOn(chat, row, held, cards) ? workColumn(board) : appMoveColumn(board, "paused") : undefined;
+      const [first] = asked;
+      const outcome = await this.write({
+        found: row, board, cards: next, held, at, by: first ? `@${first.by}` : TASK_APP_ACTOR,
+        history: [
+          ...leaves.map((card) => ({ at, by: TASK_APP_ACTOR, text: `${CARD_NOT_NEEDED}: ${oneLine(card.question, 120)}` })),
+          ...asked.map((card) => ({ at, by: `@${card.by}`, text: `Waits for an answer: ${oneLine(card.question, 160)}` }))
+        ],
+        // The change it follows stays the task's last: sent again, that one is known by it (HubTasks.update).
+        request: row.lastRequest ?? `task-papers:${batchId}`, ...(to ? { to } : {}),
+        raise: asked.map((card) => this.raiseOf(card, row, card.byId)), close: leaves.map((card) => ({ cardId: card.id, why: CARD_NOT_NEEDED }))
+      }, first && { kind: "member", conversationId: row.conversationId!, participantId: first.byId });
+      if ("refused" in outcome) {
+        this.store.log("hub.tasks.paper-cards-refused", { taskId: row.id, reason: outcome.refused });
+        return;
+      }
+      this.store.log("hub.tasks.paper-cards", { taskId: row.id, raised: asked.length, withdrawn: leaves.length });
+      row = outcome.row;
+    }
   }
 
   /** The answer's message to its member, which starts it. One that cannot
@@ -204,7 +289,8 @@ export class TaskCards {
   /** The chat's main session hears of members' cards, once for those raised together. */
   private async tellMain(row: TaskRow, chat: Conversation | undefined, raised: readonly StoredTaskCard[], board: TaskBoard): Promise<void> {
     const mainId = chat?.metadata?.mainSessionParticipantId;
-    const theirs = raised.filter((card) => card.kind !== "failure" && card.byId !== mainId);
+    // A paper's question is the User's alone.
+    const theirs = raised.filter((card) => card.kind !== "failure" && card.byId !== mainId && !card.paper);
     if (!mainId || !theirs.length) return;
     const refused = await this.tell(row.conversationId!, seededId(`task-cards\n${theirs[0]!.batchId}`), {
       kind: "cards", ...taskFields(row, board), participantId: mainId, member: `@${theirs[0]!.by}`,
@@ -240,7 +326,7 @@ export class TaskCards {
       const mine = cards.filter((card) => card.toId === participantId);
       if (!mine.length) continue;
       const held = heldOf(found, mine[0]!);
-      const onTask = tasks.includes(found.id) || mine.some((card) => card.runId && card.runId === reply.metadata?.runId);
+      const onTask = tasks.includes(found.id) || mine.some((card) => (card.runId && card.runId === reply.metadata?.runId) || (card.noticeId && sources.has(card.noticeId)));
       // The User wrote to it after a failure, or has it go on after a restart of the app: it goes on with what it was at, unless it is at another task now.
       const goesOn = byUser && mine.every((card) => card.kind === "failure" || card.state === "answered") && !await this.atWorkElsewhere(found, participantId);
       if (!onTask && !goesOn) continue;
@@ -324,6 +410,8 @@ export class TaskCards {
       const missing: StoredTaskCard[] = [];
       for (const card of rowCards(row)) {
         if (card.state === "answered") {
+          // Her own message to the member brought it (answeredInPaper).
+          if (card.paper && card.noticeId !== answerNoticeId(card.id)) continue;
           await this.tellAnswer(row, card, {
             kind: "answer", ...taskFields(row, board), participantId: card.toId, cardId: card.id, ...(card.runId ? { runId: card.runId } : {}), cardKind: card.kind, answered: answeredOf(card),
             ...(card.earlier?.length ? { earlier: card.earlier } : {}), waiting: openOf(rowCards(row), card).map((item) => item.question)
@@ -411,7 +499,8 @@ export class TaskCards {
   private worksOn(chat: Conversation, task: TaskRow, held: Held, cards: readonly StoredTaskCard[]): boolean {
     const turn = turnNow(chat, held.participantId);
     if (!turn) return false;
-    return cards.some((card) => card.toId === held.participantId && card.runId && card.runId === turn.metadata?.runId) || new RequestIndex(chat.messages).ofReply(turn).includes(task.id);
+    const sources = turnSourceIds(turn);
+    return cards.some((card) => card.toId === held.participantId && ((card.runId && card.runId === turn.metadata?.runId) || (card.noticeId && sources.includes(card.noticeId)))) || new RequestIndex(chat.messages).ofReply(turn).includes(task.id);
   }
 
   private async atWorkElsewhere(task: TaskRow, participantId: string): Promise<boolean> {
@@ -425,14 +514,14 @@ export class TaskCards {
   private raiseOf(card: StoredTaskCard, task: TaskRow, participantId: string): TaskCardRaise {
     return {
       cardId: card.id, participantId, set: card.set,
-      block: { taskId: task.id, title: task.title, participantId: card.toId, handle: card.to, batchId: card.batchId, ...(card.runId ? { runId: card.runId } : {}), ...(card.kind === "failure" ? { failure: true as const } : {}) }
+      block: { taskId: task.id, title: task.title, participantId: card.toId, handle: card.to, batchId: card.batchId, ...(card.runId ? { runId: card.runId } : {}), ...(card.kind === "failure" ? { failure: true as const } : {}), ...(card.paper ? { paper: card.paper } : {}) }
     };
   }
 
   /** Writes the task's cards and where it (or the held member's part) goes,
    *  with the chat's cards, as one change; then those that a move concerns
    *  are told. */
-  private async write(change: CardsWrite, actor?: MemberActor): Promise<{ row: TaskRow } | { refused: string }> {
+  private async write(change: CardsWrite, actor?: Pick<MemberActor, "kind" | "conversationId" | "participantId">): Promise<{ row: TaskRow } | { refused: string }> {
     const { found, board, at, by, held, request } = change;
     const note = change.waits ? TASK_WAITS_NOTE : change.note ?? questionNote(change.cards, held);
     const members = rowMembers(found);
@@ -528,12 +617,15 @@ export function cardsAfterChange(found: TaskRow, row: TaskRow, actor: TaskCommen
     return {
       code: "invalid_request",
       message: `The task waits for an answer, so it stays blocked: ${waiting.map((card) => `"${card.question}" (card ${card.id})`).join("; ")}. ` +
-        "It goes back to work by itself once these are answered. A card that is no longer needed is taken back with app_tasks_block (withdraw)."
+        "It goes back to work by itself once these are answered. A card that is no longer needed is taken back with app_tasks_block (withdraw)." +
+        (waiting.some((card) => card.paper) ? ` ${PAPER_CARD_NOTE}` : "")
     };
   }
   const kept = cards.filter((card) => !gone.includes(card));
   row.cardsJson = cardsJson(kept);
   const close = gone.filter((card) => card.state === "open");
+  // The User moved it on without its papers' answers: they block it no more. Given to another, it asks them again.
+  row.papersJson = passedPapers(row, close.filter(stays));
   if (kept.length || row.columnId !== found.columnId || kind(row.columnId) !== "blocked") return { close };
   const backlog = appMoveColumn(board, "backlog");
   if (!backlog) return { close };
@@ -541,6 +633,9 @@ export function cardsAfterChange(found: TaskRow, row: TaskRow, actor: TaskCommen
   row.columnNote = null;
   return { close, note: `Moved to ${backlog.name}` };
 }
+
+/** How a question of a paper is taken back. */
+const PAPER_CARD_NOTE = "A question of a paper goes away once the paper asks it no more (app_artifact_revise), or once the paper is taken off the task (app_tasks_update, removePapers).";
 
 /** A member with app_tasks_block never moves a task into Blocked by a plain
  *  move: a task is blocked with the card that says what it waits for. */
@@ -572,8 +667,11 @@ function questionNote(cards: readonly StoredTaskCard[], held: Held): string | nu
 }
 
 function answeredOf(card: StoredTaskCard): TaskCardAnswered {
-  return { question: card.set.questions[0]?.question ?? card.question, answer: card.answerWhole ?? card.answer ?? "", askedAt: card.askedAt, by: card.answeredBy ?? "User" };
+  return { question: card.set.questions[0]?.question ?? card.question, answer: card.answerWhole ?? card.answer ?? "", askedAt: card.askedAt, by: card.answeredBy ?? "User", ...(card.paper ? { paper: card.paper } : {}) };
 }
+
+/** The message that brings a card's answer to its member. */
+const answerNoticeId = (cardId: string): string => seededId(`task-answer\n${cardId}`);
 
 function heldOf(task: TaskRow, card: StoredTaskCard): Held {
   const part = task.assigneeId === card.toId ? undefined : rowMembers(task).find((member) => member.participantId === card.toId);
@@ -610,6 +708,7 @@ function withdrawnCards(cards: readonly StoredTaskCard[], raw: unknown, actor: M
   for (const id of new Set(raw)) {
     const card = mine.find((item) => item.id === id);
     if (!card) return bad(`The task has no card ${oneLine(String(id), 64)} of yours. Open: ${mine.filter((item) => item.state === "open").map((item) => `${item.id} "${oneLine(item.question, 80)}"`).join("; ") || "none"}.`);
+    if (card.paper) return bad(`"${oneLine(card.question, 80)}" stands in the paper "${oneLine(card.paper.name, 80)}". ${PAPER_CARD_NOTE}`);
     if (card.state === "answered") return bad(`"${oneLine(card.question, 80)}" was answered by ${card.answeredBy ?? "User"} already: ${card.answer ?? ""}`);
     named.push(card);
   }

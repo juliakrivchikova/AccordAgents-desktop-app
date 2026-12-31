@@ -1,8 +1,8 @@
 import { artifactRevision, revisionInsertSql, type ArtifactRevision } from "../artifactRevisions";
 import { artifactNameKey } from "../../../shared/artifacts";
-import type { HubArtifactImportRows, HubArtifactRevision, HubArtifactState } from "../../../shared/hubOps";
-import { type ArtifactDraftRow, DRAFT_SELECT } from "./artifactRows";
-import { deleteByConversationSql, draftFromRow } from "./artifactSql";
+import type { HubArtifactHead, HubArtifactImportRows, HubArtifactRevision, HubArtifactState } from "../../../shared/hubOps";
+import { ARTIFACT_SELECT, type ArtifactDraftRow, type ArtifactRow, DRAFT_SELECT, listText } from "./artifactRows";
+import { deleteByConversationSql, draftFromRow, recordFromRow } from "./artifactSql";
 import {
   draftInsertSql, forgetSql, hubDraft, hubRecord, REVISION_META_COLUMNS, revisionMeta, type RevisionMetaRow, serverStateProblem
 } from "./serverRecords";
@@ -62,6 +62,23 @@ export class ArtifactServerCopies {
       for (const row of drafts) states.get(row.artifactId)?.drafts.push(hubDraft(draftFromRow(row)));
     }
     return records.map((record) => states.get(record.id)!);
+  }
+
+  /** The current versions of the documents with locked text (of one chat, or of
+   *  all) and of `ids`, as the tables hold them: nothing here is taken for right. */
+  async heldHeads(ids: readonly string[], conversationId?: string): Promise<HubArtifactHead[]> {
+    await this.store.artifactDatabase.init();
+    const rows = await this.store.artifactDatabase.queryJson<ArtifactRow & RevisionMetaRow & { revisionAuthor: string; revisionCreatedAt: string; content: string }>(`
+      select d.*, r.version_event_id as versionEventId, r.original_version as originalVersion, r.base_version_event_id as baseVersionEventId,
+        r.content_hash as contentHash, r.author as revisionAuthor, r.note, r.created_at as revisionCreatedAt, r.content
+      from (${ARTIFACT_SELECT}) d
+        join artifact_version_projection p on p.artifact_id = d.id and p.version = d.headVersion
+        join artifact_revisions r on r.version_event_id = p.version_event_id and r.artifact_id = d.id
+      where d.id in (${ids.map(sqlString).join(", ")}) or (d.locksJson is not null${conversationId ? ` and d.conversationId = ${sqlString(conversationId)}` : ""});`);
+    return rows.map((row) => ({
+      record: hubRecord(recordFromRow(row)),
+      revision: { ...revisionMeta({ ...row, artifactId: row.id, author: row.revisionAuthor, createdAt: row.revisionCreatedAt }), content: row.content }
+    }));
   }
 
   /** One revision with its body, whether or not it shows a number now. */
@@ -128,20 +145,22 @@ export class ArtifactServerCopies {
         and name_key = ${sqlString(artifactNameKey(record.name))};`);
       statements.push(`insert into artifacts (id, conversation_id, name, name_key, owner, contributors_json, required_signers_json, labels_json,
           lifecycle, allowed_draft_authors_json, required_draft_authors_json, audience_policy_json, draft_roster_revision, head_version,
-          created_at, updated_at, archived_at, origin_message_id, rationale, subject)
+          created_at, updated_at, archived_at, origin_message_id, rationale, subject, locks_json, decisions_json, files_json)
         values (${id}, ${chat}, ${sqlString(record.name)}, ${sqlString(artifactNameKey(record.name))}, ${sqlString(record.owner)},
           ${sqlString(JSON.stringify(record.contributors))}, ${sqlString(JSON.stringify(record.requiredSigners))}, ${sqlString(JSON.stringify(record.labels))},
           ${sqlString(record.lifecycle)}, ${sqlString(JSON.stringify(record.allowedDraftAuthors))}, ${sqlString(JSON.stringify(record.requiredDraftAuthors))},
           ${sqlString(JSON.stringify(record.audiencePolicyByAuthor))}, ${Math.floor(record.draftRosterRevision)}, ${Math.floor(record.headVersion)},
           ${sqlString(record.createdAt)}, ${sqlString(record.updatedAt)}, ${sqlString(record.archivedAt)},
-          ${sqlString(record.originMessageId)}, ${sqlString(record.rationale)}, ${sqlString(record.subject)})
+          ${sqlString(record.originMessageId)}, ${sqlString(record.rationale)}, ${sqlString(record.subject)}, ${sqlString(listText(record.locks))},
+          ${sqlString(listText(record.decisions))}, ${sqlString(listText(record.files))})
         on conflict(id) do update set name = excluded.name, name_key = excluded.name_key, owner = excluded.owner,
           contributors_json = excluded.contributors_json, required_signers_json = excluded.required_signers_json, labels_json = excluded.labels_json,
           lifecycle = excluded.lifecycle, allowed_draft_authors_json = excluded.allowed_draft_authors_json,
           required_draft_authors_json = excluded.required_draft_authors_json, audience_policy_json = excluded.audience_policy_json,
           draft_roster_revision = excluded.draft_roster_revision, head_version = excluded.head_version, created_at = excluded.created_at,
           updated_at = excluded.updated_at, archived_at = excluded.archived_at,
-          origin_message_id = excluded.origin_message_id, rationale = excluded.rationale, subject = excluded.subject
+          origin_message_id = excluded.origin_message_id, rationale = excluded.rationale, subject = excluded.subject, locks_json = excluded.locks_json,
+          decisions_json = excluded.decisions_json, files_json = excluded.files_json
         where artifacts.conversation_id = excluded.conversation_id;`);
       statements.push(`delete from artifact_version_projection where artifact_id = ${id};`);
       statements.push(`delete from artifact_bound_signatures where artifact_id = ${id};`);
@@ -257,13 +276,14 @@ export class ArtifactServerCopies {
       existing.set(artifactNameKey(name), record.id);
       statements.push(`insert or ignore into artifacts (id, conversation_id, name, name_key, owner, contributors_json, required_signers_json, labels_json,
           lifecycle, allowed_draft_authors_json, required_draft_authors_json, audience_policy_json, draft_roster_revision, head_version,
-          created_at, updated_at, archived_at, origin_message_id, rationale, subject)
+          created_at, updated_at, archived_at, origin_message_id, rationale, subject, locks_json, decisions_json, files_json)
         values (${sqlString(record.id)}, ${chat}, ${sqlString(name)}, ${sqlString(artifactNameKey(name))}, ${sqlString(record.owner)},
           ${sqlString(JSON.stringify(record.contributors))}, ${sqlString(JSON.stringify(record.requiredSigners))}, ${sqlString(JSON.stringify(record.labels))},
           ${sqlString(record.lifecycle)}, ${sqlString(JSON.stringify(record.allowedDraftAuthors))}, ${sqlString(JSON.stringify(record.requiredDraftAuthors))},
           ${sqlString(JSON.stringify(record.audiencePolicyByAuthor))}, ${Math.floor(record.draftRosterRevision)}, ${Math.floor(record.headVersion)},
           ${sqlString(record.createdAt)}, ${sqlString(record.updatedAt)}, ${sqlString(record.archivedAt)},
-          ${sqlString(record.originMessageId)}, ${sqlString(record.rationale)}, ${sqlString(record.subject)});`);
+          ${sqlString(record.originMessageId)}, ${sqlString(record.rationale)}, ${sqlString(record.subject)}, ${sqlString(listText(record.locks))},
+          ${sqlString(listText(record.decisions))}, ${sqlString(listText(record.files))});`);
     }
     // Rows of a document go only to that document, in this chat.
     const owned = (artifactId: string) => `exists(select 1 from artifacts a where a.id = ${sqlString(artifactId)} and a.conversation_id = ${chat})`;

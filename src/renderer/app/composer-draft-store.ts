@@ -28,7 +28,8 @@ import {
  * outweighs a newer one.
  *
  * A key is `<part>|<composer>`; the composer is `chat:<id>`,
- * `member:<id>:<participantId>`, `thread:<id>:<rootMessageId>` or `new` (the
+ * `member:<id>:<participantId>`, `thread:<id>:<rootMessageId>`, `files:<id>`
+ * (comments being written: comments/use-comment-drafts.ts) or `new` (the
  * New chat screen, which also keeps what was chosen on it: new-chat-draft.ts).
  */
 

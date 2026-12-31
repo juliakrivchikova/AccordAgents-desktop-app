@@ -110,7 +110,7 @@ function digitsOf(state: EditorState): number {
 }
 
 /** Where a line of the file stands against the file before the reply. */
-function rowAt(state: EditorState, pos: number): DiffRow {
+export function diffRowAt(state: EditorState, pos: number): DiffRow {
   const original = getOriginalDoc(state);
   let posBefore = pos;
   for (const chunk of getChunks(state)?.chunks ?? []) {
@@ -128,40 +128,100 @@ function removedAt(state: EditorState, pos: number): RemovedCells | null {
   return new RemovedCells(original.lineAt(chunk.fromA).number, original.lineAt(chunk.endA).number, digitsOf(state));
 }
 
-/** The rows of one block of removed lines as drawn: each line's height, or
- *  "gap" for the fold in the middle of a long run. */
-type RemovedRows = { firstLine: number; rows: Array<number | "gap"> };
-
-function readRemovedRows(view: EditorView): RemovedRows[] {
-  const chunks = getChunks(view.state)?.chunks ?? [];
-  const original = getOriginalDoc(view.state);
-  const found: RemovedRows[] = [];
-  for (const block of view.contentDOM.querySelectorAll<HTMLElement>(".cm-deletedChunk")) {
-    const pos = view.posAtDOM(block);
-    const chunk = chunks.find((candidate) => candidate.fromB === pos && candidate.fromA < candidate.toA);
-    if (!chunk) continue;
-    const rows = [...block.querySelectorAll<HTMLElement>(".cm-deletedLine, .cm-collapsedLines")].map((row) => (
-      row.classList.contains("cm-collapsedLines") ? "gap" as const : row.getBoundingClientRect().height / view.scaleY
-    ));
-    found.push({ firstLine: original.lineAt(chunk.fromA).number, rows });
-  }
-  return found;
+/** A line the change removed: its number before the change, and the line of
+ *  the file it stands above; drawn, its element. */
+interface RemovedLine {
+  number: number;
+  text: string;
+  above: number;
+  element?: HTMLElement;
 }
 
-function writeRemovedRows(found: RemovedRows[], view: EditorView): void {
+/** The lines of a block of removed ones, each with its number: those past
+ *  the fold in the middle of a long run count from its end. */
+function numberedLines(block: HTMLElement, first: number, last: number): Array<{ element: HTMLElement; number?: number }> {
+  const elements = [...block.querySelectorAll<HTMLElement>(".cm-deletedLine, .cm-collapsedLines")];
+  const fold = elements.findIndex((element) => element.classList.contains("cm-collapsedLines"));
+  return elements.map((element, index) => ({
+    element,
+    ...(index === fold ? {} : { number: fold < 0 || index < fold ? first + index : last - (elements.length - 1 - index) })
+  }));
+}
+
+/** The lines the change removed, in order; with the view, the elements of those on screen. */
+export function removedLinesOf(state: EditorState, view?: EditorView): RemovedLine[] {
+  const chunks = getChunks(state)?.chunks;
+  // A file shown without a change has no text before it.
+  if (!chunks) return [];
+  const blocks = new Map(view && [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-deletedChunk")].map((block) => [view.posAtDOM(block), block]));
+  const original = getOriginalDoc(state);
+  return chunks.flatMap((chunk) => {
+    if (chunk.fromA >= chunk.toA) return [];
+    const first = original.lineAt(chunk.fromA).number;
+    const last = original.lineAt(chunk.endA).number;
+    const above = state.doc.lineAt(Math.min(chunk.fromB, state.doc.length)).number;
+    const block = blocks.get(chunk.fromB);
+    const elements = new Map(block && numberedLines(block, first, last).map((line) => [line.number, line.element]));
+    return Array.from({ length: last - first + 1 }, (_, index) => ({
+      number: first + index, text: original.line(first + index).text, above, element: elements.get(first + index)
+    }));
+  });
+}
+
+/** One row of the numbers beside a block of removed lines: a line's, the fold
+ *  in the middle of a long run, or the room a comment takes (editor-comments.ts). */
+type RemovedRow = { kind: "line"; number: number; height: number; marked: boolean } | { kind: "gap" } | { kind: "comment"; height: number };
+
+function readRemovedRows(view: EditorView): Array<{ firstLine: number; rows: RemovedRow[] }> {
+  const chunks = getChunks(view.state)?.chunks ?? [];
+  const original = getOriginalDoc(view.state);
+  return [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-deletedChunk")].flatMap((block) => {
+    const pos = view.posAtDOM(block);
+    const chunk = chunks.find((candidate) => candidate.fromB === pos && candidate.fromA < candidate.toA);
+    if (!chunk) return [];
+    const firstLine = original.lineAt(chunk.fromA).number;
+    const height = (element: Element): number => element.getBoundingClientRect().height / view.scaleY;
+    const rows = numberedLines(block, firstLine, original.lineAt(chunk.endA).number).flatMap(({ element, number }): RemovedRow[] => {
+      const comments: RemovedRow[] = [];
+      for (let next = element.nextElementSibling; next?.classList.contains(COMMENT_HOST_CLASS); next = next.nextElementSibling) {
+        comments.push({ kind: "comment", height: height(next) });
+      }
+      return [number === undefined ? { kind: "gap" } : { kind: "line", number, height: height(element), marked: element.classList.contains(COMMENTED_CLASS) }, ...comments];
+    });
+    return [{ firstLine, rows }];
+  });
+}
+
+/** The element a comment is drawn in, and the mark of a line being commented on (editor-comments.ts). */
+export const COMMENT_HOST_CLASS = "comment-slot";
+export const COMMENTED_CLASS = "is-commented";
+
+const REMOVED_ROW_CLASS = { gap: "cm-diff-removed-gap", comment: "cm-diff-removed-comment" };
+
+function removedRowElement(row: RemovedRow, digits: number): HTMLElement {
+  if (row.kind === "line") return rowCells({ kind: "removed", old: row.number }, digits);
+  const element = document.createElement("div");
+  element.className = REMOVED_ROW_CLASS[row.kind];
+  return element;
+}
+
+function isRowElement(element: Element | undefined, row: RemovedRow): boolean {
+  return row.kind === "line" ? element?.firstElementChild?.textContent === String(row.number) : element?.className === REMOVED_ROW_CLASS[row.kind];
+}
+
+function writeRemovedRows(found: ReturnType<typeof readRemovedRows>, view: EditorView): void {
   for (const { firstLine, rows } of found) {
     const stack = view.dom.querySelector<HTMLElement>(`.cm-diff-removed-stack[data-first-line="${firstLine}"]`);
     if (!stack) continue;
-    if (stack.children.length !== rows.length) {
-      // The User opened the fold in a long run: the block shows every line
-      // now, so every line gets its number.
-      if (rows.includes("gap")) continue;
+    // A comment came or went, or the User opened the fold in a long run.
+    if (stack.children.length !== rows.length || rows.some((row, index) => !isRowElement(stack.children[index], row))) {
       const digits = Number((stack.firstElementChild as HTMLElement | null)?.style.getPropertyValue("--cm-diff-digits")) || 1;
-      stack.replaceChildren(...rows.map((_, index) => rowCells({ kind: "removed", old: firstLine + index }, digits)));
+      stack.replaceChildren(...rows.map((row) => removedRowElement(row, digits)));
     }
     rows.forEach((row, index) => {
-      const cells = stack.children[index] as HTMLElement;
-      if (row !== "gap" && cells.style.height !== `${row}px`) cells.style.height = `${row}px`;
+      const element = stack.children[index] as HTMLElement;
+      if (row.kind !== "gap" && element.style.height !== `${row.height}px`) element.style.height = `${row.height}px`;
+      if (row.kind === "line") element.classList.toggle(COMMENTED_CLASS, row.marked);
     });
   }
 }
@@ -171,7 +231,7 @@ function writeRemovedRows(found: RemovedRows[], view: EditorView): void {
  * height of the line it stands for, measured once the lines are laid out
  * (the gutter cannot know how a line in the merge view's block wraps).
  */
-const removedRowHeights = ViewPlugin.fromClass(class {
+export const removedRowHeights = ViewPlugin.fromClass(class {
   constructor(readonly view: EditorView) {
     this.measure();
   }
@@ -199,7 +259,7 @@ function foldedLines(state: EditorState, block: BlockInfo): number {
 export function diffGutter(): Extension {
   return [removedRowHeights, gutter({
     class: "cm-diff-gutter",
-    lineMarker: (view, line) => new LineCells(rowAt(view.state, line.from), digitsOf(view.state)),
+    lineMarker: (view, line) => new LineCells(diffRowAt(view.state, line.from), digitsOf(view.state)),
     widgetMarker: (view, _widget, block) => {
       if (block.type === BlockType.WidgetBefore) return removedAt(view.state, block.from);
       return block.type === BlockType.WidgetRange ? new FoldLabel(foldedLines(view.state, block)) : null;
@@ -236,7 +296,9 @@ export const diffGutterTheme = EditorView.theme({
   ".cm-diff-row-removed": { backgroundColor: "var(--ui-diff-removed-gutter-bg)" },
   ".cm-diff-row-removed .cm-diff-cells": { color: "var(--ui-danger)" },
   ".cm-diff-removed-stack": { display: "flex", flexDirection: "column", height: "100%" },
-  ".cm-diff-removed-stack > .cm-diff-cells": { flex: "none" },
+  ".cm-diff-removed-stack > .cm-diff-cells, .cm-diff-removed-comment": { flex: "none" },
+  // Nothing of a comment is a removed line.
+  ".cm-diff-removed-comment": { backgroundColor: "var(--app-surface)" },
   ".cm-diff-removed-gap": { flex: "1 1 auto" },
   ".cm-diff-row-fold": { backgroundColor: "var(--ui-bg-subtle)", cursor: "pointer" },
   ".cm-diff-fold": {

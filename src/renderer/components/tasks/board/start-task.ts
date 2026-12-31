@@ -8,7 +8,7 @@ import { tasksRequest } from "../use-tasks";
 /** The first message of a chat started from the board: the task as the
  *  User wrote it, and its id, so the main session works on this task (and
  *  gives it on with app_chat_delegate_task's taskId). */
-export function taskStartMessage(task: Pick<TaskRecord, "id" | "title" | "notes" | "links" | "labels" | "checklist">): string {
+export function taskStartMessage(task: Pick<TaskRecord, "id" | "title" | "notes" | "links" | "papers" | "labels" | "checklist">): string {
   const lines = [task.title];
   const kind = [task.labels.type ? `Type: ${task.labels.type}.` : "", task.labels.priority ? `Priority: ${task.labels.priority}.` : ""].filter(Boolean).join(" ");
   if (kind) lines.push("", kind);
@@ -20,6 +20,7 @@ export function taskStartMessage(task: Pick<TaskRecord, "id" | "title" | "notes"
       ...task.checklist.map((item) => `- [${item.done ? "x" : " "}] ${item.text}`));
   }
   if (task.links.length) lines.push("", "Links:", ...task.links.map((link) => `- [${link.label}](${link.url})`));
+  if (task.papers?.length) lines.push("", "Papers:", ...task.papers.map((paper) => `- [${paper.name}](#artifact:${paper.artifactId})`));
   lines.push("", `This is task ${task.id} on the board.`);
   return lines.join("\n");
 }

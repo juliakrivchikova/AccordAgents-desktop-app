@@ -8,6 +8,8 @@ import {
   artifactApprovalShortLabel, artifactMemberLabel, artifactNameKey, artifactReference, computeArtifactApproval,
   normalizeArtifactMember, normalizeArtifactMemberList, normalizeArtifactName
 } from "../../../shared/artifacts";
+import { withPicturesOf } from "../../../shared/paperFiles";
+import { carriedDecisions } from "./artifactDecisions";
 import { archivedMutationError, artifactEvent, canManageAccess, requireContributor } from "./artifactRules";
 import { fail, invalid } from "./results";
 import {
@@ -19,7 +21,7 @@ import type { ArtifactServiceDeps } from "./dependencies";
 /** Changes a published document. */
 export class ArtifactChanges {
   constructor(
-    private readonly artifacts: Pick<ArtifactModules, "artifactLookups" | "artifactMutations" | "artifactReads">,
+    private readonly artifacts: Pick<ArtifactModules, "artifactLocks" | "artifactLookups" | "artifactMutations" | "artifactReads">,
     private readonly deps: Pick<ArtifactServiceDeps, "store">
   ) {}
 
@@ -66,6 +68,14 @@ export class ArtifactChanges {
           (request.baseContentHash !== undefined && request.baseContentHash !== baseRevision.contentHash)) {
         return this.artifacts.artifactLookups.staleVersionError(record, baseVersion);
       }
+      const locks = this.artifacts.artifactLocks.carried(record, actor, baseRevision.content, request.content);
+      if (!locks.ok) {
+        return locks;
+      }
+      const decisions = carriedDecisions(record, actor, baseRevision.content, request.content, locks.value);
+      if (!decisions.ok) {
+        return decisions;
+      }
       const now = this.artifacts.artifactMutations.now();
       const note = normalizeNote(request.note);
       const nextVersion = record.headVersion + 1;
@@ -92,7 +102,9 @@ export class ArtifactChanges {
       const accepted = await this.artifacts.artifactMutations.commit(
         { conversationId: request.conversationId, artifactId: record.id, event },
         artifactRevisionExistsSql(record.id, versionEventId),
-        (sql) => this.deps.store.appendVersion(appendVersionRecord, record.headVersion, event, sql)
+        (sql) => this.deps.store.appendVersion(appendVersionRecord, record.headVersion, event, sql, {
+          locks: locks.value, decisions: decisions.value, ...(record.files ? { files: withPicturesOf(request.content, record.files) } : {})
+        })
       );
       if (!accepted) {
         // Another writer advanced the head between our read and the guarded

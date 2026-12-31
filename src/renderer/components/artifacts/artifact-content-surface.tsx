@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SealCheckIcon, CheckCircleIcon, CopyIcon, InfoIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { MarkdownText } from "../content/markdown-text";
 import { IconButton } from "../primitives/icon-button";
+import { PaperText } from "./decision-card";
 
 export function ArtifactContentSurface(props: {
   content: string;
+  /** The content drawn with what stands on it (ArtifactText); without it, as it only reads. */
+  children?: ReactNode;
   testId: string;
   note?: string;
   /** The document's unsigned rationale, shown apart from what was signed. */
@@ -70,7 +73,7 @@ export function ArtifactContentSurface(props: {
         />
       </div>
       <div className="artifact-content-markdown">
-        <MarkdownText content={props.content} />
+        {props.children ?? <PaperText content={props.content} />}
         {props.note ? (
           <div className="artifact-version-note">
             <InfoIcon size={14} aria-hidden />

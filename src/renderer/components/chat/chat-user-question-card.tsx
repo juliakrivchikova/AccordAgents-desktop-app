@@ -24,6 +24,7 @@ import { ChatProposalBlock } from "./chat-proposal-block";
 import { ChatTime } from "./chat-time";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
+import { shownAnswer, shownQuestionSet } from "./question-words";
 
 /** What is picked and typed for one question before Submit. */
 export interface QuestionDraft {
@@ -78,6 +79,7 @@ export function ChatUserQuestionCard(props: {
   const requesterAvatar = requester
     ? avatarForChatParticipant(requester, requesterLabel)
     : avatarForParticipant(requesterLabel, approval.requesterParticipantId);
+  const shown = shownQuestionSet(approval, set);
   const [drafts, setDrafts] = useState<Record<string, QuestionDraft>>({});
   const rawTitle = set.proposal ? userQuestionAsk(set) : userQuestionCardTitle(set);
   const title = rawTitle === USER_QUESTION_CARD_TITLE ? t(USER_QUESTION_CARD_TITLE) : rawTitle;
@@ -96,8 +98,8 @@ export function ChatUserQuestionCard(props: {
   }
 
   if (approval.status !== "pending") {
-    const { preview, answer, ended, detail, error } = usedQuestionLine(approval, set);
-    const outcome = answer === undefined ? undefined : `${answer || tMessage(ended)} · ${t(approval.answeredBy ? "main session" : "you")}`;
+    const { preview, answer, ended, detail, error } = usedQuestionLine(approval, shown);
+    const outcome = answer === undefined ? undefined : `${shownAnswer(taskBlockOf(approval), answer) || tMessage(ended)} · ${t(approval.answeredBy ? "main session" : "you")}`;
     return <ChatUsedApprovalLine approval={approval} kind={t("Question")} icon={ChatCircleDotsIcon} preview={preview}
       ended={tMessage(ended)} detail={detail ? t(detail) : error && tMessage(error)} outcome={outcome} />;
   }
@@ -143,13 +145,14 @@ export function ChatUserQuestionCard(props: {
                 : t("@{handle} is no longer waiting on this question. Your answer goes to it as a message.", { handle: approval.requesterHandle }))}
             </p>
           )}
-          {set.proposal ? <ChatProposalBlock set={set} submitting={props.submitting} onAnswer={answer} /> : (
+          {set.proposal ? <ChatProposalBlock set={set} shown={shown} submitting={props.submitting} onAnswer={answer} /> : (
             <>
-              {set.questions.map((question) => (
+              {set.questions.map((question, index) => (
                 <ChatQuestionBlock
                   key={question.id}
                   cardId={approval.id}
                   question={question}
+                  shown={shown.questions[index]}
                   label={question.header === rawTitle ? undefined : question.header}
                   draft={drafts[question.id] ?? EMPTY_QUESTION_DRAFT}
                   submitting={props.submitting}
@@ -177,6 +180,8 @@ export function ChatUserQuestionCard(props: {
 export function ChatQuestionBlock(props: {
   cardId: string;
   question: ChatUserQuestion;
+  /** Its words as the User reads them, where the app wrote some of them. */
+  shown?: ChatUserQuestion;
   /** The small grey chip over the question, if any. */
   label?: string;
   draft: QuestionDraft;
@@ -184,7 +189,7 @@ export function ChatQuestionBlock(props: {
   onChange: (change: (draft: QuestionDraft) => QuestionDraft) => void;
 }): JSX.Element {
   useLocale();
-  const { question, draft } = props;
+  const { question, draft, shown = question } = props;
   const wordsOnly = question.options.length === 0;
   const otherOpen = wordsOnly || draft.otherOn;
   // Its own radio group: the same card can be on screen twice (the chat and a task's box).
@@ -206,18 +211,19 @@ export function ChatQuestionBlock(props: {
   return (
     <div className="chat-question" data-question-id={question.id}>
       {props.label && <span className="chat-question-header">{props.label}</span>}
-      <p className="chat-choice-question chat-question-text">{question.question}</p>
+      <p className="chat-choice-question chat-question-text">{shown.question}</p>
       {!wordsOnly && (
-        <div className="chat-choice-options" role={question.multiSelect ? "group" : "radiogroup"} aria-label={question.question}>
+        <div className="chat-choice-options" role={question.multiSelect ? "group" : "radiogroup"} aria-label={shown.question}>
           {question.options.map((option, index) => {
+            const { label, description } = shown.options[index]!;
             const selected = draft.selected.includes(option.label);
             return (
               <label className={`chat-choice-option ${selected ? "selected" : ""}`} key={option.label}>
                 <input type={inputType} name={name} checked={selected} disabled={props.submitting} onChange={() => pick(option.label)} />
                 <span className="chat-choice-num" aria-hidden="true">{index + 1}.</span>
                 <span className="chat-choice-option-body">
-                  <span className="chat-choice-option-title"><strong>{option.label}</strong></span>
-                  {option.description && <span className="chat-choice-option-description">{option.description}</span>}
+                  <span className="chat-choice-option-title"><strong>{label}</strong></span>
+                  {description && <span className="chat-choice-option-description">{description}</span>}
                 </span>
               </label>
             );

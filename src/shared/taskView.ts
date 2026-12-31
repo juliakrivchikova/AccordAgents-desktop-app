@@ -1,5 +1,5 @@
 import { sessionsCompactDuration } from "./mainSessionView";
-import { openTaskCards, taskWaitsLine } from "./taskCards";
+import { openTaskCards, taskWaitsLine, type TaskCard } from "./taskCards";
 import { boardNameText, type TaskBoard, type TaskField, type TaskFieldValue, type TaskLive, type TaskMember, type TaskSummary } from "./tasks";
 import { type AppText, appSentence } from "./i18n/appText";
 
@@ -188,7 +188,13 @@ function cardsStatus(task: Partial<Pick<TaskSummary, "cards">>, live: TaskLive |
   if (!task.cards?.length || live?.state === "archived" || live?.state === "removed") return undefined;
   const open = openTaskCards(task);
   if (!open.length) return live?.state === "running" ? undefined : { tone: "quiet", label: say("Answered"), detail: say("not taken yet") };
-  return { tone: "wait", label: say("Waits for answer"), ...withDetail(say(elapsed(open[0]!.askedAt, nowMs) ?? "")), question: taskWaitsLine(open), ...(live?.state === "running" ? { working: true } : {}) };
+  return { tone: "wait", label: say("Waits for answer"), ...withDetail(say(elapsed(open[0]!.askedAt, nowMs) ?? "")), question: waitsText(open, say), ...(live?.state === "running" ? { working: true } : {}) };
+}
+
+/** The app itself asks after a failure and about locked text of a paper; any other question is in its author's words. */
+function waitsText(open: readonly TaskCard[], say: SayTaskText): string {
+  const line = taskWaitsLine(open);
+  return open[0]!.kind === "failure" || open[0]!.paper?.wording !== undefined ? say(appSentence(line)) : line;
 }
 
 function inPanel(column: string, { tone, label, detail, working }: TaskStatusView, say: SayTaskText): TaskStatusView {

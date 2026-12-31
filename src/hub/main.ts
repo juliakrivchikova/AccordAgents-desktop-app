@@ -4,6 +4,7 @@ import path from "node:path";
 import { ChatSearchService } from "../main/services/chatSearch";
 import { APP_CHAT_SEND_MESSAGE_TOOL } from "../shared/appMcpToolContracts";
 import { deviceIdForPublicKey } from "../main/services/hubAuth";
+import { ArtifactStore } from "../main/services/artifactStore";
 import { StorageService } from "../main/services/storage";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
 import { HubOps } from "./hubOps";
@@ -93,6 +94,8 @@ function finish(result: unknown): Promise<never> {
 
 /** Who the hub's pushes say they come from. */
 const PUSH_SUBJECT = "mailto:push@accordagents.com";
+/** Changes of a paper that write nothing into its chat (`artifact.import`: the User answered its questions, or it was put back whole). */
+const PAPER_CHANGES_WITHOUT_NOTE = ["artifact.rationale", "artifact.restore", "artifact.unlock", "artifact.ask", "artifact.file.add", "artifact.file.remove", "artifact.import"];
 
 export function hubId(dir = userDataPath()): string {
   const file = path.join(dir, "hub-id.json");
@@ -179,9 +182,9 @@ export function composeHub(options: {
   let rungBatch: string | undefined;
   ops.onApplied(({ entry, conversation, previous }) => {
     const effect = entry.effect;
-    // A document changed: no chat did (its note is a message of its own). A
-    // rationale has no note: a phone showing the document learns of it here.
-    if (effect.kind.startsWith("artifact.") && effect.kind !== "artifact.rationale") return;
+    // A document changed: no chat did (its note is a message of its own). What
+    // has no note a phone showing the document, or its card in the chat, learns of here.
+    if (effect.kind.startsWith("artifact.") && !PAPER_CHANGES_WITHOUT_NOTE.includes(effect.kind)) return;
     feed.note(entry.conversationId);
     // A card raised for the User rings the phone once: raised again while
     // it waits (what it shows changed), it keeps the moment it was raised.
@@ -259,6 +262,8 @@ export function composeHub(options: {
     machineNames: async () => new Map((await storage.hub().devices())
       .filter((device) => device.role === "machine" && device.machineId)
       .map((device) => [device.machineId as string, device.name])),
+    openDecisions: (conversationId) => ops.artifacts.store.openDecisions(conversationId),
+    paperFiles: (conversationId) => ops.artifacts.store.files(conversationId),
     log
   });
   const phoneApi = phone;
@@ -443,11 +448,18 @@ async function pinNamedBodies(storage: StorageService): Promise<void> {
   const hub = storage.hub();
   if (await hub.document(BLOB_PINS_DONE_KEY)) return;
   const blobs = storage.deviceEventBlobs();
-  await blobs.pin(await hub.namedPictureHashes(), "attachment");
+  await blobs.pin(await namedAttachmentHashes(storage), "attachment");
   const catalog = (await hub.document("composer-catalog"))?.value as { avatars?: Record<string, { blob?: unknown }> } | undefined;
   const avatars = Object.values(catalog?.avatars ?? {}).map((entry) => entry?.blob).filter(isDeviceEventBlobReference).map((blob) => blob.blobHash);
   if (avatars.length > 0) await blobs.pin(avatars, "catalog");
   await hub.setDocument(BLOB_PINS_DONE_KEY, { at: new Date().toISOString() }, new Date().toISOString());
+}
+
+/** The bodies the chats' messages and papers name. */
+async function namedAttachmentHashes(storage: StorageService): Promise<string[]> {
+  const database = storage.sqlExecutor();
+  const files = await new ArtifactStore(database.path, "sqlite3", database).files();
+  return [...await storage.hub().namedPictureHashes(), ...files.flatMap(({ hubBlob }) => (hubBlob ? [hubBlob.blobHash] : []))];
 }
 
 const BLOB_PINS_DONE_KEY = "blob-pins-v1";
@@ -460,7 +472,7 @@ async function renewPicturePins(storage: StorageService): Promise<void> {
   const hub = storage.hub();
   const last = Date.parse(((await hub.document(PICTURE_PINS_RENEWED_KEY))?.value as { at?: string } | undefined)?.at ?? "");
   if (Number.isFinite(last) && Date.now() - last < PICTURE_PINS_RENEW_MS) return;
-  await storage.deviceEventBlobs().pinOnly(await hub.namedPictureHashes(), "attachment");
+  await storage.deviceEventBlobs().pinOnly(await namedAttachmentHashes(storage), "attachment");
   await hub.setDocument(PICTURE_PINS_RENEWED_KEY, { at: new Date().toISOString() }, new Date().toISOString());
 }
 

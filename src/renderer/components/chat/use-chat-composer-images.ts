@@ -11,6 +11,7 @@ import {
 import type { PickedElement } from "../../../shared/pickedElements";
 import type { ChatFileInput, ChatImageInput } from "../../../shared/types";
 import { draftKey, isEmptyDraftList, useStoredDraft } from "../../app/composer-draft-store";
+import { readFileAsBase64 } from "../../lib/read-file";
 import { defaultImageFilename, formatBytes } from "./chat-format";
 
 export interface PendingChatImage {
@@ -233,25 +234,6 @@ function tooManyAttachmentsError(): PendingChatImage {
     status: "error",
     error: `Attach at most ${CHAT_FILE_MAX_ATTACHMENTS} files.`
   };
-}
-
-function readFileAsBase64(file: File): Promise<string> {
-  if (file.size === 0) {
-    return Promise.resolve("");
-  }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Unable to read file."));
-    reader.onload = () => {
-      if (typeof reader.result !== "string") {
-        reject(new Error("Unable to read file."));
-        return;
-      }
-      const comma = reader.result.indexOf(",");
-      resolve(comma >= 0 ? reader.result.slice(comma + 1) : "");
-    };
-    reader.readAsDataURL(file);
-  });
 }
 
 /** Those that count as the message's files, one still loading too: not one that failed, nor an element without a picture. */

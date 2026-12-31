@@ -3,6 +3,7 @@ import { zhTWChatAndComposer } from "./chatAndComposer";
 import { zhTWChatApprovalsAndCards } from "./chatApprovalsAndCards";
 import { zhTWPanelsAndTasks } from "./panelsAndTasks";
 import { zhTWPanelsBrowserAndFiles } from "./panelsBrowserAndFiles";
+import { zhTWPapersAndComments } from "./papersAndComments";
 import { zhTWSentences } from "./sentences";
 import { zhTWSettingsGeneral } from "./settingsGeneral";
 import { zhTWSettingsMachines } from "./settingsMachines";
@@ -14,6 +15,7 @@ export const zhTWDictionary: Record<keyof typeof zhCNDictionary, string> = {
   ...zhTWChatApprovalsAndCards,
   ...zhTWPanelsAndTasks,
   ...zhTWPanelsBrowserAndFiles,
+  ...zhTWPapersAndComments,
   ...zhTWSentences,
   ...zhTWSettingsGeneral,
   ...zhTWSettingsMachines

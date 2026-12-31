@@ -1,10 +1,9 @@
-// Line-based unified diff between two artifact versions. Dependency-free so it
-// can run in both the main process (service/tool responses) and the renderer.
+// Line-based unified diff between two artifact versions, for the main process
+// (service/tool responses) and the renderer.
+
+import { commonRuns } from "./commonRuns";
 
 const DEFAULT_CONTEXT_LINES = 3;
-// LCS is O(a*b); above this product fall back to a whole-document replacement
-// hunk instead of burning CPU on pathological inputs.
-const MAX_LCS_CELLS = 4_000_000;
 
 interface DiffOp {
   kind: "same" | "del" | "add";
@@ -39,68 +38,17 @@ function splitLines(text: string): string[] {
 }
 
 function diffOps(before: string[], after: string[]): DiffOp[] {
-  // Trim common prefix/suffix first; it keeps the DP table small for the
-  // common "edit one section of a large document" case.
-  let start = 0;
-  while (start < before.length && start < after.length && before[start] === after[start]) {
-    start += 1;
-  }
-  let endBefore = before.length;
-  let endAfter = after.length;
-  while (endBefore > start && endAfter > start && before[endBefore - 1] === after[endAfter - 1]) {
-    endBefore -= 1;
-    endAfter -= 1;
-  }
-  const midBefore = before.slice(start, endBefore);
-  const midAfter = after.slice(start, endAfter);
-  const middle = (midBefore.length + 1) * (midAfter.length + 1) > MAX_LCS_CELLS
-    ? [
-        ...midBefore.map((line): DiffOp => ({ kind: "del", line })),
-        ...midAfter.map((line): DiffOp => ({ kind: "add", line }))
-      ]
-    : lcsOps(midBefore, midAfter);
-  return [
-    ...before.slice(0, start).map((line): DiffOp => ({ kind: "same", line })),
-    ...middle,
-    ...before.slice(endBefore).map((line): DiffOp => ({ kind: "same", line }))
-  ];
-}
-
-function lcsOps(before: string[], after: string[]): DiffOp[] {
-  const rows = before.length + 1;
-  const cols = after.length + 1;
-  const table = new Uint32Array(rows * cols);
-  for (let i = before.length - 1; i >= 0; i -= 1) {
-    for (let j = after.length - 1; j >= 0; j -= 1) {
-      table[i * cols + j] = before[i] === after[j]
-        ? table[(i + 1) * cols + j + 1] + 1
-        : Math.max(table[(i + 1) * cols + j], table[i * cols + j + 1]);
-    }
-  }
   const ops: DiffOp[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < before.length && j < after.length) {
-    if (before[i] === after[j]) {
-      ops.push({ kind: "same", line: before[i] });
-      i += 1;
-      j += 1;
-    } else if (table[(i + 1) * cols + j] >= table[i * cols + j + 1]) {
-      ops.push({ kind: "del", line: before[i] });
-      i += 1;
-    } else {
-      ops.push({ kind: "add", line: after[j] });
-      j += 1;
-    }
+  let [i, j] = [0, 0];
+  const upTo = (endBefore: number, endAfter: number): void => {
+    for (; i < endBefore; i += 1) ops.push({ kind: "del", line: before[i] });
+    for (; j < endAfter; j += 1) ops.push({ kind: "add", line: after[j] });
+  };
+  for (const run of commonRuns(before, after)) {
+    upTo(run.before, run.after);
+    for (const end = i + run.length; i < end; i += 1, j += 1) ops.push({ kind: "same", line: before[i] });
   }
-  while (i < before.length) {
-    ops.push({ kind: "del", line: before[i] });
-    i += 1;
-  }
-  while (j < after.length) {
-    ops.push({ kind: "add", line: after[j] });
-    j += 1;
-  }
+  upTo(before.length, after.length);
   return ops;
 }
 

@@ -9,6 +9,8 @@ import { USER_QUESTION_ANSWER_MAX_CHARS, proposalParts } from "../../../shared/u
 
 interface ChatProposalBlockProps {
   set: ChatUserQuestionSet;
+  /** Its words as the User reads them, where the app wrote some of them. */
+  shown: ChatUserQuestionSet;
   submitting: boolean;
   onAnswer: (answers: ChatUserQuestionAnswers) => void;
 }
@@ -20,12 +22,13 @@ const LABEL = "h-auto min-h-7 max-w-full shrink py-1 whitespace-normal";
  *  question, and a button per answer, the recommended one at the right end;
  *  "Own answer" puts a field in their place. The task's waiting box draws it
  *  too. */
-export const ChatProposalBlock = ({ set, submitting, onAnswer }: ChatProposalBlockProps): JSX.Element | null => {
+export const ChatProposalBlock = ({ set, shown, submitting, onAnswer }: ChatProposalBlockProps): JSX.Element | null => {
   useLocale();
   const [words, setWords] = useState<string>();
   const question = set.questions[0];
-  if (!question) return null;
-  const { about, ask } = proposalParts(question.question);
+  const read = shown.questions[0];
+  if (!question || !read) return null;
+  const { about, ask } = proposalParts(read.question);
   const own = words?.trim().slice(0, USER_QUESTION_ANSWER_MAX_CHARS);
   return (
     <div className="chat-proposal" data-testid="chat-proposal">
@@ -46,11 +49,11 @@ export const ChatProposalBlock = ({ set, submitting, onAnswer }: ChatProposalBlo
             {question.allowsOther && (
               <Button type="button" size="sm" variant="ghost" disabled={submitting} onClick={() => setWords("")}><PencilLineIcon aria-hidden="true" />{t("Own answer")}</Button>
             )}
-            {[...question.options].reverse().map((option) => (
-              <Button key={option.label} type="button" size="sm" title={option.description} disabled={submitting}
+            {question.options.map((option, index) => ({ option, words: read.options[index] ?? option })).reverse().map(({ option, words: label }) => (
+              <Button key={option.label} type="button" size="sm" title={label.description} disabled={submitting}
                 {...(option === question.options[0] ? { className: LABEL } : { variant: "outline", className: `${LABEL} bg-transparent` })}
                 onClick={() => onAnswer({ [question.id]: { selected: [option.label] } })}>
-                {option.label}
+                {label.label}
               </Button>
             ))}
           </>

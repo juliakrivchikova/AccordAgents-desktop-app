@@ -1,7 +1,7 @@
 import { accordClosedLine } from "../../shared/accordProgress";
 import { hubTurnMessageId, hubTurnOfRun, type HubConversationFields, type HubOp } from "../../shared/hubOps";
 import { newChatIntro, newChatMetadata } from "../../shared/newChat";
-import type { ChatMessage, ChatParticipant, ChatViewMode } from "../../shared/types";
+import type { ChatMessage, ChatParticipant, ChatViewMode, PhoneConfirmation } from "../../shared/types";
 import type { Card } from "../protocol/cards";
 import { memberOf, type Chat, type Member } from "../protocol/chats";
 import type { TimelineEvent } from "../protocol/timeline";
@@ -77,9 +77,11 @@ export const editQueued = (conversationId: string, turns: readonly TurnName[], e
 export const stopRequest = (conversationId: string, requestMessageId: string, participantId: string): NewEntry[] =>
   [written({ kind: "request.stop", payload: { requestMessageId, participantId } }, conversationId)];
 
-/** Her answer to a card a member waits on. */
-export const answerCard = (card: Card, given: CardAnswer): NewEntry[] =>
-  [written({ kind: "card.answer", payload: { cardId: card.id, cardKind: card.kind, ...answerOf(card, given) } }, card.conversationId)];
+/** Her answer to a card a member waits on. `confirmation`: the phone's word that it is she, where the answer needs it. */
+export const answerCard = (card: Card, given: CardAnswer, confirmation?: PhoneConfirmation): NewEntry[] => {
+  const { answer, label } = answerOf(card, given);
+  return [written({ kind: "card.answer", payload: { cardId: card.id, cardKind: card.kind, answer: { ...answer, ...(confirmation ? { confirmation } : {}) }, label } }, card.conversationId)];
+};
 
 export const removeNote = (conversationId: string, messageId: string): NewEntry[] => [written({ kind: "message.remove", payload: { messageId } }, conversationId)];
 

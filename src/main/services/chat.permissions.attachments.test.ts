@@ -10,7 +10,7 @@ import {
 } from "./appMcp";
 import { toolsForActor } from "./appMcp/protocol";
 import { chatParts } from "./chat/test/chatParts";
-import { readFileWithMaxBytes } from "./chat/attachments/imageRecords";
+import { readFileWithMaxBytes, resolveImportSource } from "./chat/attachments/importSource";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import {
   chatConversation, chatParticipant, inferredRequestMessages, NOW, participantRequestActor, ROLE, testService
@@ -185,7 +185,7 @@ test("app_chat_send_message rejects unsafe image import sources", async () => {
         content: "temp root",
         attachments: [{ kind: "image", sourcePath: outsidePath }]
       }),
-      /no allowed image import roots/
+      /no allowed import roots/
     );
     await assert.rejects(
       () => service.sendChatMessageFromTool(actor, {
@@ -258,7 +258,7 @@ test("app_chat_send_message pins imported image file identity while reading", as
   const serviceAny = service as any;
 
   try {
-    const source = await chatParts(serviceAny).attachments.resolveChatAttachmentImportSource(conversation, actor, "shot.png");
+    const source = await resolveImportSource(conversation, actor, "shot.png", 10 * 1024 * 1024, () => undefined);
     await assert.rejects(
       () => readFileWithMaxBytes({ ...source, ino: source.ino + 1 }, 10 * 1024 * 1024),
       /changed during import/

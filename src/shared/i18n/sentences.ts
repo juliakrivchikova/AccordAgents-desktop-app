@@ -77,6 +77,7 @@ export const APP_SENTENCES: readonly Template[] = [
   "The main session asked @{who} to stop; it still runs: {reason}",
   "The main session stopped @{who}. {reason}",
   "The main session stopped @{who}.",
+  "@{who} stopped: {ownReason}.",
   "Imported from {name} on {when}: {ownCount}, {whenFirst} to {whenLast}. Tool steps and pictures stay in the session and are not shown here. Your next message continues the same session.",
   "{count} message",
   "{count} messages",
@@ -108,6 +109,20 @@ export const APP_SENTENCES: readonly Template[] = [
   "v{version} by @{who}",
   "by @{who}",
   "was \"{title}\"",
+  // Questions, places and locked text of papers.
+  "{count} decision needed",
+  "{count} decisions needed",
+  "removed line {count}",
+  "removed lines {min}-{max}",
+  "line {count}",
+  "lines {min}-{max}",
+  "Change locked text in “{name}”?\nNow: {now}\nNew: {next}\n{why}",
+  "Change locked text in “{name}”?\nNow: {now}\nNew: {next}",
+  "Change locked text in “{name}”? Now: {now} New: {next}",
+  "Change locked text in “{name}”? Now: {now}",
+  "Confirmed with {ownWay}. The lock stays.",
+  "A task keeps at most {max} papers.",
+  "A file of a paper holds up to {max} MB.",
   // Compaction.
   "Compact @{who}'s conversation?",
   "Compact @{who}'s conversation",
@@ -292,5 +307,7 @@ export const APP_MESSAGES: readonly Template[] = [
   "Worker terminated with {count} cleanup warning(s).",
   "{name} is managed by AccordAgents or the operating system and cannot be configured manually.",
   "Cannot open: {reason}",
-  "The {model} download was interrupted."
+  "The {model} download was interrupted.",
+  "The paper \"{name}\" does not ask this any more. Look at the paper: the task gets its new question.",
+  "Nothing was saved: this version of \"{name}\" changes, moves out or removes locked text:\n{texts}\nPut it back as it was, or remove its lock first."
 ];

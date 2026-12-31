@@ -99,7 +99,8 @@ export function openTaskChat(desktopApp: DesktopApp, raw: unknown): void {
     conversationId: value.conversationId,
     ...(typeof value.messageId === "string" && value.messageId ? { messageId: value.messageId } : {}),
     ...(typeof value.approvalId === "string" && value.approvalId ? { approvalId: value.approvalId } : {}),
-    ...(typeof value.participantId === "string" && value.participantId ? { participantId: value.participantId } : {})
+    ...(typeof value.participantId === "string" && value.participantId ? { participantId: value.participantId } : {}),
+    ...(typeof value.artifactId === "string" && value.artifactId ? { artifactId: value.artifactId } : {})
   };
   // One whose page crashed is loaded again and asks for the chat as it starts.
   let window = openAppWindow(desktopApp);

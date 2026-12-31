@@ -7,6 +7,7 @@ import type { HubDevice } from "../shared/hubProtocol";
 import type {
   HubArtifactAnswer,
   HubArtifactOpKind,
+  HubArtifactRestore,
   HubArtifactRevision,
   HubArtifactState,
   HubFeedEntry,
@@ -16,13 +17,17 @@ import type {
 } from "../shared/hubOps";
 import {
   ARTIFACT_USER_MEMBER,
+  type AddArtifactFileRequest,
+  type AskLockedChangeRequest,
   type ArtifactError,
   type ArtifactResult,
   type ChatParticipant,
   type Conversation,
   type CreateArtifactRequest,
+  type LockArtifactTextRequest,
   type PublishArtifactRequest,
   type RenameArtifactRequest,
+  type RemoveArtifactFileRequest,
   type ReplaceArtifactDraftRequest,
   type ReviseArtifactRequest,
   type SaveArtifactDraftRequest,
@@ -30,6 +35,7 @@ import {
   type SetArtifactRationaleRequest,
   type SignArtifactRequest,
   type SubmitArtifactDraftRequest,
+  type UnlockArtifactTextRequest,
   type UpdateArtifactAccessRequest,
   type UpdateArtifactDraftRosterRequest,
   type WithdrawArtifactDraftRequest
@@ -164,6 +170,11 @@ export class HubArtifacts {
 
   private async mayAct(device: HubDevice, op: ArtifactOp, home: (conversation: Conversation, participantId: string) => string | undefined): Promise<ArtifactError | undefined> {
     const actor = normalizeArtifactMember(op.actor);
+    if (op.kind === "artifact.unlock" || op.kind === "artifact.restore") {
+      // Asked for there with the User's finger or password (artifact.unlock).
+      return device.role === "owner" && actor === ARTIFACT_USER_MEMBER ? undefined
+        : { code: "access_denied", message: "Only the User unlocks text, on the computer." };
+    }
     if (actor === ARTIFACT_USER_MEMBER) {
       return device.role === "machine"
         ? { code: "access_denied", message: "A machine acts only for the members that run on it, never as the User." }
@@ -197,6 +208,12 @@ export class HubArtifacts {
       case "artifact.draft.withdraw": return this.rules.withdrawDraft(actor, request as unknown as WithdrawArtifactDraftRequest);
       case "artifact.roster": return this.rules.updateDraftRoster(actor, request as unknown as UpdateArtifactDraftRosterRequest);
       case "artifact.publish": return this.rules.publish(actor, request as unknown as PublishArtifactRequest);
+      case "artifact.lock": return this.rules.lock(actor, request as unknown as LockArtifactTextRequest);
+      case "artifact.unlock": return this.rules.unlock(actor, request as unknown as UnlockArtifactTextRequest);
+      case "artifact.ask": return this.rules.askLockedChange(actor, request as unknown as AskLockedChangeRequest);
+      case "artifact.file.add": return this.rules.addFile(actor, request as unknown as AddArtifactFileRequest);
+      case "artifact.file.remove": return this.rules.removeFile(actor, request as unknown as RemoveArtifactFileRequest);
+      case "artifact.restore": return this.rules.restore(actor, request as unknown as HubArtifactRestore);
       case "artifact.rationale": return this.rules.setRationale(actor, request as unknown as SetArtifactRationaleRequest);
     }
   }

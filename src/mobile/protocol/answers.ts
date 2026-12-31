@@ -2,7 +2,7 @@ import type { HubNotice } from "../../main/services/hubStorage";
 import type { HubArtifactResponse, HubArtifactRevisionResponse, HubArtifactState, HubOpResult } from "../../shared/hubOps";
 import { isHubPhoneScope, type HubMachineStatus, type HubNewChatOptions, type HubPhoneCertificate, type HubPhoneEnrollResponse, type HubPhoneForkSource } from "../../shared/hubProtocol";
 import type { MachineStartRequestView } from "../../shared/machineDiskKey";
-import type { ChatSkillMention } from "../../shared/types";
+import type { ChatSkillMention, OpenDecisions } from "../../shared/types";
 import type { UrgentAlertCallFrom } from "../../shared/urgentAlerts";
 import { readCard, type Card } from "./cards";
 import { readChat, type Chat } from "./chats";
@@ -15,6 +15,8 @@ export interface PageAnswer {
   /** Only with the newest page: the cards that wait, the used ones of this page's messages, and the finished notes she removed. */
   cards?: Card[];
   removedNoteIds?: string[];
+  /** Only with the newest page: the documents with questions that wait for her. An older server names none. */
+  openDecisions?: OpenDecisions[];
   archived?: true;
   /** What to ask the page before this one with; absent when the chat begins here. */
   before?: string;
@@ -66,11 +68,13 @@ export const readPage: Reader<PageAnswer> = (value) => {
   const page = isRecord(value.page) ? value.page : {};
   const cards = list(readCard)(value.cards);
   const removedNoteIds = list(name)(value.removedNoteIds);
+  const openDecisions = list(shape<OpenDecisions>({ artifactId: name, version: count, open: count }, {}))(value.openDecisions);
   const before = page.hasMoreBefore === true ? name(page.beforeMessageId) ?? events[0]?.id : undefined;
   return {
     events,
     ...(cards ? { cards } : {}),
     ...(removedNoteIds ? { removedNoteIds } : {}),
+    ...(openDecisions?.length ? { openDecisions } : {}),
     ...(value.archived === true ? { archived: true } : {}),
     ...(before ? { before } : {})
   };

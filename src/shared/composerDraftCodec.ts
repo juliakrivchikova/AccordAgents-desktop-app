@@ -28,7 +28,7 @@ const DRAFT_ASIDE_PREFIX = "\u0000accordagents-drafts-aside\u0000";
 
 /** A composer's parts (keys are `<part>|<composer>`); the New chat screen's
  *  files are kept per folder (`files|new:<folder>`). */
-export const DRAFT_PARTS = ["text", "skills", "plugins", "files", "images", "provider", "overrides", "overrideFor", "folder"] as const;
+export const DRAFT_PARTS = ["text", "skills", "plugins", "files", "images", "provider", "overrides", "overrideFor", "folder", "comments"] as const;
 
 export function draftAsideKey(draft: string, id: string): string {
   return `${DRAFT_ASIDE_PREFIX}${id}\u0000${draft}`;

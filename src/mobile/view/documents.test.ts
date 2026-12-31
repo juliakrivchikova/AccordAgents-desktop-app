@@ -39,6 +39,11 @@ test("a note says who had signed when it was written, and a new version starts o
   assert.deepEqual([marks.r5, marks.r6, marks.r7].map((mark) => [mark?.done, mark?.total, mark?.complete]), [[["taylor"], 2, false], [["taylor", "drew"], 2, true], [[], 2, false]]);
 });
 
+test("the note of a document's current version says how many of its questions wait", () => {
+  const revised = row(7, "@taylor revised [Plan](#artifact:p) · v2 — shorter");
+  assert.deepEqual(documentsOf([plan, revised], [], [{ artifactId: "p", version: 2, open: 3 }]).open, { r7: 3 });
+});
+
 test("an Accord started with a picture is a message, which shows it", () => {
   assert.deepEqual(launchOf(launch)?.members, ["drew", "gera"]);
   assert.equal(launchOf({ ...launch, attachments: [{ id: "i", filename: "a.png", mimeType: "image/png" }] as Row["attachments"] }), undefined);

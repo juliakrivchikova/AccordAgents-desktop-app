@@ -1,3 +1,4 @@
+export const APP_ARTIFACT_ADD_FILE_TOOL = "app_artifact_add_file";
 export const APP_ARTIFACT_CREATE_TOOL = "app_artifact_create";
 export const APP_ARTIFACT_DIFF_TOOL = "app_artifact_diff";
 export const APP_ARTIFACT_DRAFT_LIST_TOOL = "app_artifact_draft_list";
@@ -10,7 +11,9 @@ export const APP_ARTIFACT_DRAFT_WITHDRAW_TOOL = "app_artifact_draft_withdraw";
 export const APP_ARTIFACT_LIST_TOOL = "app_artifact_list";
 export const APP_ARTIFACT_PUBLISH_TOOL = "app_artifact_publish";
 export const APP_ARTIFACT_READ_TOOL = "app_artifact_read";
+export const APP_ARTIFACT_READ_FILE_TOOL = "app_artifact_read_file";
 export const APP_ARTIFACT_RENAME_TOOL = "app_artifact_rename";
+export const APP_ARTIFACT_REQUEST_CHANGE_TOOL = "app_artifact_request_change";
 export const APP_ARTIFACT_REVISE_TOOL = "app_artifact_revise";
 export const APP_ARTIFACT_SET_ACCESS_TOOL = "app_artifact_set_access";
 export const APP_ARTIFACT_SET_ARCHIVED_TOOL = "app_artifact_set_archived";
@@ -36,6 +39,10 @@ export const APP_CHAT_SEND_MESSAGE_TOOL = "app_chat_send_message";
 export const APP_CHAT_SET_TITLE_TOOL = "app_chat_set_title";
 export const APP_CHAT_START_ACCORD_TOOL = "app_chat_start_accord";
 export const APP_CHAT_STOP_PARTICIPANT_TOOL = "app_chat_stop_participant";
+/** The User's comments on files, for the member they were sent to (shared/chatComments.ts). */
+export const APP_COMMENT_LIST_TOOL = "app_comment_list";
+export const APP_COMMENT_DONE_TOOL = "app_comment_done";
+export const APP_COMMENT_TOOL_NAMES = [APP_COMMENT_LIST_TOOL, APP_COMMENT_DONE_TOOL] as const;
 export const APP_CONNECTOR_SIGN_IN_TOOL = "app_connector_sign_in";
 export const APP_PARTICIPANTS_DESCRIBE_OPTIONS_TOOL = "app_participants_describe_options";
 export const APP_PARTICIPANTS_REQUEST_CHANGE_TOOL = "app_participants_request_change";
@@ -154,6 +161,9 @@ export const APP_ARTIFACT_TOOL_NAMES = [
   APP_ARTIFACT_DIFF_TOOL,
   APP_ARTIFACT_CREATE_TOOL,
   APP_ARTIFACT_REVISE_TOOL,
+  APP_ARTIFACT_REQUEST_CHANGE_TOOL,
+  APP_ARTIFACT_ADD_FILE_TOOL,
+  APP_ARTIFACT_READ_FILE_TOOL,
   APP_ARTIFACT_RENAME_TOOL,
   APP_ARTIFACT_SIGN_TOOL,
   APP_ARTIFACT_SET_ACCESS_TOOL,

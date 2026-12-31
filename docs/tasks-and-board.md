@@ -339,6 +339,33 @@ machines and members reach them through it; nothing keeps a copy.
     User moves the task out of Blocked, the task goes to another member, its
     member leaves the chat, or the chat is archived (the task goes to the
     Backlog).
+  - **Papers attached to a task** (the User, 2026-12-30): a paper of the
+    project stands among the task's links (`papers_json`,
+    `src/hub/taskPapers.ts`, `src/shared/taskPapers.ts`), and each open
+    question of it is one of these ordinary cards, with nothing new on the
+    screen. Nobody raises them with a tool: `TaskPapers.sync` compares the
+    papers with the cards after every change of either and raises, keeps or
+    closes, while the task has an assignee and is not done. Such a card has
+    `paper` (which question, of which version); only the User answers it, here
+    or in the paper, and either way the paper keeps the answer and the card
+    shows it. A request to change locked text is such a question too, and
+    allowing it asks for Touch ID or Face ID as in the paper. Moved out of
+    Blocked by the User, the task is not asked the same question again
+    (`passed`).
+    Members attach papers as she does: `papers` in `app_tasks_create` and
+    `app_chat_delegate_task`, `addPapers` and `removePapers` in
+    `app_tasks_update`; `app_tasks_read` lists them, and a card of theirs
+    names its paper. A paper a delegation's task cannot take leaves the task
+    given without it, and the answer says so, as with a checklist.
+    **When they do** (the User, 2026-12-30: «если надо что-то согласовать с
+    пользователем, зафиксировать решения, например план реализации задачи,
+    hld, AC»): the instructions every member gets say that what has to be
+    agreed with the User goes into a paper on its task, unless she explicitly
+    asked for something else (`MEMBER_PAPER_INSTRUCTIONS`). Small models wrote
+    the paper and forgot the task, so the answer of `app_artifact_create`
+    starts with that next step (`PAPER_NEXT_STEP`) when the paper asks
+    something; a question written without its block comes back with how it is
+    written (`looseOptionsProblem`, `src/main/appToolWiring.ts`).
   - **Tasks blocked before cards**: once a computer or machine runs a program
     with the tool, the main session of each of its chats (not archived) is
     given that chat's blocked tasks without a card, once, to raise a card or

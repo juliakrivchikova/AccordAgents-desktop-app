@@ -7,6 +7,7 @@ import {
   artifactMemberLabel, artifactNameKey, artifactReference, normalizeArtifactMemberList, normalizeArtifactName
 } from "../../../shared/artifacts";
 import type { ArtifactRecord, ArtifactVersionSourceRecord } from "../artifactStore";
+import { firstDecisions } from "./artifactDecisions";
 import { archivedMutationError, artifactEvent, artifactOperation } from "./artifactRules";
 import { summaryFromRecord } from "./artifactViews";
 import { artifactCreateMixedFieldError, fail, invalid, ok } from "./results";
@@ -175,6 +176,10 @@ export class ArtifactPublishing {
       if (contentError) {
         return invalid<ArtifactReadResult>(contentError);
       }
+      const decisions = firstDecisions(request.content);
+      if (!decisions.ok) {
+        return decisions;
+      }
       const existing = await this.deps.store.getByName(request.conversationId, artifactNameKey(name));
       if (existing) {
         return fail<ArtifactReadResult>({
@@ -199,7 +204,8 @@ export class ArtifactPublishing {
         headVersion: 1,
         createdAt: now,
         updatedAt: now,
-        ...subject
+        ...subject,
+        decisions: decisions.value
       };
       const note = normalizeNote(request.note);
       const event = artifactEvent(
@@ -240,6 +246,10 @@ export class ArtifactPublishing {
       const contentError = validateContent(request.content);
       if (contentError) {
         return invalid(contentError);
+      }
+      const decisions = firstDecisions(request.content);
+      if (!decisions.ok) {
+        return decisions;
       }
       const operationIdError = validateOperationId(request.operationId);
       if (operationIdError) {
@@ -360,7 +370,8 @@ export class ArtifactPublishing {
         lifecycle: "published",
         headVersion: 1,
         requiredSigners,
-        updatedAt: now
+        updatedAt: now,
+        decisions: decisions.value
       };
       const event = artifactEvent(
         artifact,
@@ -382,6 +393,7 @@ export class ArtifactPublishing {
           signatures: [],
           content: request.content
         },
+        ...(decisions.value.length ? { decisions: decisions.value } : {}),
         sources
       };
       const operation = artifactOperation(
@@ -396,7 +408,7 @@ export class ArtifactPublishing {
       );
       const firstVersion = { artifactId: artifact.id, version: 1, versionEventId: event.id, content: request.content, author: actor, note, createdAt: now };
       const accepted = await this.artifacts.artifactMutations.commit({ conversationId: request.conversationId, artifactId: artifact.id, event }, this.deps.store.operationCommittedSql(operation),
-        sql => this.deps.store.publishFirstVersion(artifact, firstVersion, sources, requiredSigners, operation, event, sql)
+        sql => this.deps.store.publishFirstVersion({ ...artifact, decisions: decisions.value }, firstVersion, sources, requiredSigners, operation, event, sql)
       );
       if (!accepted) {
         return invalid("Publication readiness changed before v1 could be committed.");

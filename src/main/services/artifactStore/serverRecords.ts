@@ -30,10 +30,10 @@ export function revisionMeta(row: RevisionMetaRow): HubArtifactRevisionMeta {
 }
 
 export function hubRecord(record: ArtifactRecord): HubArtifactRecord {
-  const { archivedAt, originMessageId, rationale, subject, ...rest } = record;
+  const { archivedAt, originMessageId, rationale, subject, locks, decisions, files, ...rest } = record;
   return {
     ...rest, ...(archivedAt ? { archivedAt } : {}), ...(originMessageId ? { originMessageId } : {}), ...(rationale ? { rationale } : {}),
-    ...(subject ? { subject } : {})
+    ...(subject ? { subject } : {}), ...(locks?.length ? { locks } : {}), ...(decisions?.length ? { decisions } : {}), ...(files?.length ? { files } : {})
   };
 }
 

@@ -16,7 +16,6 @@ import {
   CHAT_ATTACHMENT_STORAGE_KEY_RE, CHAT_ATTACHMENTS_MAX_TOTAL_BYTES, CHAT_FILE_MAX_ATTACHMENTS, CHAT_FILE_MAX_BYTES,
   inferChatAttachmentMimeType, normalizeChatFileFilename, orderChatListedAttachments, sanitizeChatAttachmentExtension
 } from "../../../../shared/chatAttachments";
-import { chatInterimPostAttachmentIds } from "../../../../shared/interimPosts";
 import { normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { isDeviceEventBlobReference, type DeviceEventBlobReference } from "../../../../shared/deviceEventBlobs";
 import type { CliAgentImageInput, CliAgentTurnImages } from "../../cliAgents";
@@ -28,11 +27,11 @@ import {
   chatAttachmentForTool, decodeFileInputBase64, fileAttachments, visibleAttachmentRecords
 } from "./fileRecords";
 import {
-  chatAttachmentImportRoots, chatImageAttachmentForTool, chatImageDimensions, decodeImageInputBase64, detectChatImageMimeType,
-  formatBytes, imageAttachments, normalizeChatImageFilename, normalizeChatImageMimeType,
-  readFileWithMaxBytes
+  chatImageAttachmentForTool, chatImageDimensions, decodeImageInputBase64, detectChatImageMimeType,
+  formatBytes, imageAttachments, normalizeChatImageFilename, normalizeChatImageMimeType
 } from "./imageRecords";
-import type { ChatAttachmentImportSource } from "./types";
+import { readFileWithMaxBytes, resolveImportSource } from "./importSource";
+import { attachmentsOf } from "./serverFiles";
 import { isPathInside } from "../choices/mentions";
 import { CHAT_IMAGE_MAX_BYTES } from "../constants";
 import { chatParticipants, messageAuthor } from "../members/identity";
@@ -68,7 +67,7 @@ const CHAT_IMAGE_MAX_PIXELS = 25_000_000;
 /** Pictures of a chat: taken in, stored, sent to members and to the User's server, exported. */
 export class ChatAttachments {
   constructor(
-    private readonly chat: Pick<ChatModules, "bodyTransport" | "store">,
+    private readonly chat: Pick<ChatModules, "bodyTransport" | "paperFiles" | "store">,
     private readonly deps: Pick<ChatDependencies, "debugLogs">
   ) {}
 
@@ -79,8 +78,9 @@ export class ChatAttachments {
     const metadata = await this.chat.store.attachmentMetadata(conversationId, attachmentId);
     const message = { metadata } as ChatMessage;
     const attachment = [...imageAttachments(message), ...fileAttachments(message)].find((item) => item.id === attachmentId);
-    if (!attachment) throw new Error("Attachment was not found in this conversation.");
-    return attachment;
+    const stored = attachment ?? await this.chat.paperFiles.stored(conversationId, attachmentId);
+    if (!stored) throw new Error("Attachment was not found in this conversation.");
+    return stored;
   }
 
   async readChatAttachment(request: ReadChatAttachmentRequest): Promise<{ attachment: ChatAttachment; dataBase64: string }> {
@@ -655,7 +655,7 @@ export class ChatAttachments {
     try {
       for (let index = 0; index < inputs.length; index += 1) {
         const input = inputs[index];
-        const source = await this.resolveChatAttachmentImportSource(conversation, actor, input.sourcePath);
+        const source = await resolveImportSource(conversation, actor, input.sourcePath, CHAT_IMAGE_MAX_BYTES, (event, payload) => void this.deps.debugLogs.write(event, payload));
         const bytes = await readFileWithMaxBytes(source, CHAT_IMAGE_MAX_BYTES);
         const persisted = await this.persistChatImageAttachment(conversation.id, {
           bytes,
@@ -766,11 +766,9 @@ export class ChatAttachments {
    * Puts on the User's server the pictures these operations name that this
    * device holds, before the operations go: the phone does the same, and
    * every other device (the computer, a machine, the phone) reads a picture
-   * from there. A picture is in a message from the message's creation (a
-   * later update names the same one), and a chat moving to a server carries
-   * its messages whole. A failed put throws, so the operations wait and are
-   * tried again with it: a message never reaches the server ahead of its
-   * picture.
+   * from there. A failed put throws, so the operations wait and are tried
+   * again with it: a message, or a paper, never reaches the server ahead of
+   * its picture.
    */
   async putServerPictures(
     ops: readonly HubOp[],
@@ -778,151 +776,34 @@ export class ChatAttachments {
     alreadyPut: (blobHash: string) => boolean
   ): Promise<void> {
     for (const op of ops) {
-      const messages = op.kind === "message.create" || op.kind === "message.update" ? [op.message] : op.kind === "chat.import" ? op.messages : [];
-      for (const message of messages) {
-        const images = Array.isArray(message.metadata?.imageAttachments) ? message.metadata.imageAttachments : [];
-        const files = Array.isArray(message.metadata?.fileAttachments) ? message.metadata.fileAttachments : [];
-        // An update brings only the pictures of posts made into a running
-        // reply during its turn (interimPosts.ts); a message's own attachments
-        // went up with it when it was written.
-        const posted = op.kind === "message.update" ? chatInterimPostAttachmentIds(message) : undefined;
-        const candidates: ChatAttachment[] = [
-          ...(posted ? images.filter((attachment) => posted.has(attachment?.id)) : images),
-          ...(op.kind === "message.update" ? [] : files)
-        ];
-        for (const attachment of candidates) {
-          const reference = attachment?.hubBlob;
-          if (!isDeviceEventBlobReference(reference) || alreadyPut(reference.blobHash) || typeof attachment.storageKey !== "string") continue;
-          let bytes: Buffer;
-          try {
-            bytes = await readFile(this.attachmentPath(op.conversationId, attachment.storageKey));
-          } catch (error) {
-            // Not on this device (a picture the phone or a machine made, in
-            // a chat moving to a server): its own device put it there. Kept
-            // in the log, as a picture this device made and lost would be.
-            void this.deps.debugLogs.write("chat.attachments.server-put-missing", {
-              conversationId: op.conversationId, attachmentId: attachment.id,
-              message: error instanceof Error ? error.message : String(error)
-            });
-            continue;
-          }
-          const held = blobReferenceOf(bytes);
-          if (held.blobHash !== reference.blobHash || held.byteLength !== reference.byteLength) {
-            // This device's file is not the picture the message names (a
-            // copy cached from elsewhere and changed since): nothing to put.
-            void this.deps.debugLogs.write("chat.attachments.server-put-mismatch", {
-              conversationId: op.conversationId, attachmentId: attachment.id
-            });
-            continue;
-          }
-          await put(reference, bytes);
+      for (const attachment of attachmentsOf(op)) {
+        const reference = attachment?.hubBlob;
+        if (!isDeviceEventBlobReference(reference) || alreadyPut(reference.blobHash) || typeof attachment.storageKey !== "string") continue;
+        let bytes: Buffer;
+        try {
+          bytes = await readFile(this.attachmentPath(op.conversationId, attachment.storageKey));
+        } catch (error) {
+          // Not on this device (a picture the phone or a machine made, in
+          // a chat moving to a server): its own device put it there. Kept
+          // in the log, as a picture this device made and lost would be.
+          void this.deps.debugLogs.write("chat.attachments.server-put-missing", {
+            conversationId: op.conversationId, attachmentId: attachment.id,
+            message: error instanceof Error ? error.message : String(error)
+          });
+          continue;
         }
+        const held = blobReferenceOf(bytes);
+        if (held.blobHash !== reference.blobHash || held.byteLength !== reference.byteLength) {
+          // This device's file is not the picture the message names (a
+          // copy cached from elsewhere and changed since): nothing to put.
+          void this.deps.debugLogs.write("chat.attachments.server-put-mismatch", {
+            conversationId: op.conversationId, attachmentId: attachment.id
+          });
+          continue;
+        }
+        await put(reference, bytes);
       }
     }
-  }
-
-  private async resolveChatAttachmentImportSource(
-    conversation: Conversation,
-    actor: ChatAppMcpActor,
-    sourcePath: string
-  ): Promise<ChatAttachmentImportSource> {
-    const runPermissions = actor.runPermissions
-      ? normalizeChatAgentPermissions(actor.runPermissions)
-      : undefined;
-    if (!runPermissions) {
-      throw new Error(
-        "AttachmentImportDenied. Problem: sourcePath import permission could not be verified for this member run. Cause: the app MCP token does not include a run-scoped permission snapshot. Fix: retry in a new member turn."
-      );
-    }
-    const allowedRoots = await chatAttachmentImportRoots(conversation, runPermissions);
-    if (allowedRoots.length === 0) {
-      throw new Error(
-        "AttachmentImportDenied. Problem: this member run has no allowed image import roots. Cause: sourcePath imports require repoRead for selected-repository files. Fix: request repoRead or attach image content another way."
-      );
-    }
-
-    const candidatePath = path.isAbsolute(sourcePath)
-      ? path.resolve(sourcePath)
-      : conversation.repoPath && runPermissions.repoRead
-        ? path.resolve(conversation.repoPath, sourcePath)
-        : undefined;
-    if (!candidatePath) {
-      throw new Error(
-        "AttachmentImportDenied. Problem: relative sourcePath cannot be resolved. Cause: relative imports require repoRead and a selected repository. Fix: pass a repository-relative path in a repo-enabled chat."
-      );
-    }
-    const normalizedCandidatePath = path.resolve(candidatePath);
-    const lexicalRoot = allowedRoots.find((root) =>
-      isPathInside(root.rootPath, normalizedCandidatePath) ||
-      isPathInside(root.realPath, normalizedCandidatePath)
-    );
-    if (!lexicalRoot) {
-      void this.deps.debugLogs.write("chat.attachments.import-denied", {
-        conversationId: conversation.id,
-        participantId: actor.participantId,
-        reason: "outside-allowed-roots"
-      });
-      throw new Error(
-        "AttachmentImportDenied. Problem: sourcePath is outside allowed roots for this run. Cause: sourcePath imports are limited to the selected repository when repoRead is granted. Fix: use an image file path inside the selected repository."
-      );
-    }
-
-    let linkInfo: Awaited<ReturnType<typeof lstat>>;
-    try {
-      linkInfo = await lstat(normalizedCandidatePath);
-    } catch (error) {
-      throw new Error(
-        `AttachmentImportDenied. Problem: sourcePath could not be inspected. Cause: ${error instanceof Error ? error.message : String(error)}. Fix: pass an existing image file path visible to this run.`
-      );
-    }
-    if (linkInfo.isSymbolicLink()) {
-      throw new Error(
-        "AttachmentImportDenied. Problem: sourcePath points to a symlink. Cause: importing through symlinks could escape allowed roots. Fix: pass the real image file path inside an allowed root."
-      );
-    }
-    if (linkInfo.isDirectory()) {
-      throw new Error(
-        "AttachmentImportDenied. Problem: sourcePath points to a directory. Cause: image attachments require a file path. Fix: pass a PNG, JPEG, or WebP file."
-      );
-    }
-    if (!linkInfo.isFile()) {
-      throw new Error(
-        "AttachmentImportDenied. Problem: sourcePath is not a regular file. Cause: app_chat_send_message can import regular image files only. Fix: pass a PNG, JPEG, or WebP file."
-      );
-    }
-    if (linkInfo.size > CHAT_IMAGE_MAX_BYTES) {
-      throw new Error(`ImageTooLarge. Problem: sourcePath is ${formatBytes(linkInfo.size)}. Cause: v1 accepts images up to ${formatBytes(CHAT_IMAGE_MAX_BYTES)}. Fix: crop or compress the image and try again.`);
-    }
-
-    let realFilePath: string;
-    try {
-      realFilePath = await realpath(normalizedCandidatePath);
-    } catch (error) {
-      throw new Error(
-        `AttachmentImportDenied. Problem: sourcePath could not be resolved. Cause: ${error instanceof Error ? error.message : String(error)}. Fix: pass an existing image file path visible to this run.`
-      );
-    }
-    const allowedRoot = allowedRoots.find((root) => isPathInside(root.realPath, realFilePath));
-    if (!allowedRoot) {
-      void this.deps.debugLogs.write("chat.attachments.import-denied", {
-        conversationId: conversation.id,
-        participantId: actor.participantId,
-        reason: "outside-allowed-roots"
-      });
-      throw new Error(
-        "AttachmentImportDenied. Problem: sourcePath is outside allowed roots for this run. Cause: sourcePath imports are limited to the selected repository when repoRead is granted. Fix: use an image file path inside the selected repository."
-      );
-    }
-    const fileInfo = await stat(realFilePath);
-    if (!fileInfo.isFile()) {
-      throw new Error(
-        "AttachmentImportDenied. Problem: sourcePath is not a regular file after resolution. Cause: app_chat_send_message can import regular image files only. Fix: pass a PNG, JPEG, or WebP file."
-      );
-    }
-    if (fileInfo.size > CHAT_IMAGE_MAX_BYTES) {
-      throw new Error(`ImageTooLarge. Problem: sourcePath is ${formatBytes(fileInfo.size)}. Cause: v1 accepts images up to ${formatBytes(CHAT_IMAGE_MAX_BYTES)}. Fix: crop or compress the image and try again.`);
-    }
-    return { realPath: realFilePath, root: allowedRoot.root, dev: fileInfo.dev, ino: fileInfo.ino };
   }
 
   async rollbackPreparedImageAttachments(

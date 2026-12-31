@@ -186,6 +186,7 @@ button.file-review-name:focus-visible {
 .file-patch {
   /* Digits of the change's longest line number (set by RecordedPatchView). */
   --patch-digits: 2;
+  position: relative;
   padding: 4px 0 12px;
   font-family: var(--font-mono);
   font-size: 12.5px;

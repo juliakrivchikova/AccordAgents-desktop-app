@@ -4,16 +4,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { EditorView } from "@codemirror/view";
 
+import "./code-editor.test-helpers";
 import CodeEditor from "./code-editor";
-
-// jsdom lays nothing out; CodeMirror measures through these.
-if (typeof window.requestAnimationFrame !== "function") {
-  window.requestAnimationFrame = (callback: FrameRequestCallback): number => window.setTimeout(() => callback(performance.now()), 16);
-  window.cancelAnimationFrame = (handle: number): void => window.clearTimeout(handle);
-}
-const emptyRects = (): DOMRectList => Object.assign([], { item: () => null }) as unknown as DOMRectList;
-Range.prototype.getClientRects ??= emptyRects;
-Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 
 async function mount(text: string, diff?: { original: string; changes: "inline" | "gutter" }, filename = "notes.txt") {
   const host = document.createElement("div");

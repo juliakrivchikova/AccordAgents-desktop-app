@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Card } from "../protocol/cards";
-import { answerOf, type CardAnswer } from "./card-answer";
+import { allowedBy, answerOf, type CardAnswer } from "./card-answer";
 
 const card = (more: Partial<Card>): Card => ({
   id: "card", kind: "permission", conversationId: "chat", title: "", summary: "", allowsCustomAnswer: false, allowsCancel: false, status: "pending", createdAt: "",
@@ -28,3 +28,13 @@ const CASES: Array<{ name: string; card: Card; given: CardAnswer; answer: Record
 ];
 
 for (const { name, card: asked, given, answer, label } of CASES) test(name, () => assert.deepEqual(answerOf(asked, given), { answer, label }));
+
+test("an answer that lets locked text change is one the phone confirms first; keeping it, or her own words, is not", () => {
+  const lockedChange = { artifactId: "a", id: "1", to: "One file.", option: "Allow this change" };
+  const asked = card({ questions: [], blocksTask: { taskId: "t", title: "Export", participantId: "p", handle: "taylor", lockedChange } });
+  const answer = (selected: string[], other?: string): CardAnswer => ({ questionAnswers: { q1: { selected, ...(other ? { other } : {}) } } });
+  assert.equal(allowedBy(asked, answer(["Allow this change"])), lockedChange);
+  assert.equal(allowedBy(asked, answer(["Keep as it is"])), undefined);
+  assert.equal(allowedBy(asked, answer([], "Allow this change")), undefined);
+  assert.equal(allowedBy(card({ questions: [] }), answer(["Allow this change"])), undefined);
+});

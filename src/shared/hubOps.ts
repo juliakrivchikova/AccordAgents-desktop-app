@@ -13,8 +13,9 @@
  * device any more (Д10), only the request that carries it.
  */
 
-import type { ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor } from "./types";
+import type { ArtifactDecision, ArtifactFile, ArtifactLock, ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor, PhoneConfirmation } from "./types";
 import { MAX_AGENT_TOOL_SURFACE_JSON } from "./agentToolSurface";
+import { isArtifactFile } from "./paperFiles";
 import { isRecord } from "./stableJson";
 
 /** Protocol version of operations and the feed. A device that speaks an older
@@ -61,7 +62,13 @@ export type HubArtifactOpKind =
   | "artifact.draft.withdraw"
   | "artifact.roster"
   | "artifact.publish"
-  | "artifact.rationale";
+  | "artifact.rationale"
+  | "artifact.lock"
+  | "artifact.unlock"
+  | "artifact.ask"
+  | "artifact.file.add"
+  | "artifact.file.remove"
+  | "artifact.restore";
 
 export const HUB_ARTIFACT_OP_KINDS: readonly HubArtifactOpKind[] = [
   "artifact.create",
@@ -76,7 +83,13 @@ export const HUB_ARTIFACT_OP_KINDS: readonly HubArtifactOpKind[] = [
   "artifact.draft.withdraw",
   "artifact.roster",
   "artifact.publish",
-  "artifact.rationale"
+  "artifact.rationale",
+  "artifact.lock",
+  "artifact.unlock",
+  "artifact.ask",
+  "artifact.file.add",
+  "artifact.file.remove",
+  "artifact.restore"
 ];
 
 export function isHubArtifactOpKind(value: unknown): value is HubArtifactOpKind {
@@ -334,7 +347,8 @@ export type HubOpEffect =
   /** A document changed: every device reads it again (HUB_ARTIFACT_PATH).
    *  `note` is the chat note the device that acted writes into the chat. */
   | { kind: HubArtifactOpKind; artifactId: string; note?: HubArtifactNote }
-  /** Documents moved to the server: every device reads these again. */
+  /** Documents moved to the server, or a message of the User answered their
+   *  questions (or was taken back): every device reads these again. */
   | { kind: "artifact.import"; artifactIds: string[] };
 
 /** The brief line a document change shows in the chat ("@gera revised
@@ -513,6 +527,11 @@ export interface HubArtifactRecord {
   rationale?: string;
   /** What the document answers or is about: set at creation, never changed, in no revision. */
   subject?: string;
+  /** The locked text of the head version. */
+  locks?: ArtifactLock[];
+  /** The questions of the head version, with what the User answered. */
+  decisions?: ArtifactDecision[];
+  files?: ArtifactFile[];
 }
 
 /** One immutable revision, without its body. `originalVersion` is the number
@@ -530,6 +549,22 @@ export interface HubArtifactRevisionMeta {
 
 export interface HubArtifactRevision extends HubArtifactRevisionMeta {
   content: string;
+}
+
+/** The text the User agreed to, put back after something changed it around
+ *  the app: the version that held it is the current one again. */
+export interface HubArtifactRestore {
+  conversationId: string;
+  artifactId: string;
+  version: number;
+  revision: HubArtifactRevision;
+  locks: ArtifactLock[];
+}
+
+/** A document and its current version. */
+export interface HubArtifactHead {
+  record: HubArtifactRecord;
+  revision: HubArtifactRevision;
 }
 
 export interface HubArtifactProjectionRow {
@@ -823,10 +858,37 @@ function isArtifactRecord(value: unknown): value is HubArtifactRecord {
     isRecord(policy) && Object.values(policy).every((entry) => isRecord(entry) && isStringList(entry.allowedReaders) && isStringList(entry.requiredReaders)) &&
     Number.isSafeInteger(value.draftRosterRevision) && Number.isSafeInteger(value.headVersion) &&
     isText(value.createdAt, 64) && isText(value.updatedAt, 64) && isOptionalText(value.archivedAt, 64) &&
-    isOptionalText(value.originMessageId, 256) && [value.rationale, value.subject].every((text) => text === undefined || typeof text === "string");
+    isOptionalText(value.originMessageId, 256) && [value.rationale, value.subject].every((text) => text === undefined || typeof text === "string") &&
+    (value.locks === undefined || (Array.isArray(value.locks) && value.locks.every(isArtifactLock))) &&
+    (value.decisions === undefined || (Array.isArray(value.decisions) && value.decisions.every(isArtifactDecision))) &&
+    (value.files === undefined || (Array.isArray(value.files) && value.files.every(isArtifactFile)));
 }
 
-function isArtifactRevision(value: unknown): value is HubArtifactRevision {
+export function isArtifactDecision(value: unknown): value is ArtifactDecision {
+  if (!isRecord(value) || !isText(value.id, 256) || typeof value.question !== "string") return false;
+  const { answer } = value;
+  return answer === undefined || (isRecord(answer) && isText(answer.at, 64) && isText(answer.messageId, 256) &&
+    [answer.option, answer.words].every((text) => text === undefined || typeof text === "string") &&
+    (answer.confirmation === undefined || isPhoneConfirmation(answer.confirmation)));
+}
+
+export function isPhoneConfirmation(value: unknown): value is PhoneConfirmation {
+  return isRecord(value) && isText(value.deviceId, 128) && Array.isArray(value.covers) && value.covers.every((line) => isText(line, 1_024)) &&
+    isText(value.authenticatorData, 8_192) && isText(value.clientDataJSON, 8_192) && isText(value.signature, 512);
+}
+
+export function isArtifactLock(value: unknown): value is ArtifactLock {
+  if (!isRecord(value) || !isRecord(value.passage)) return false;
+  const { from, to, quote, before, after } = value.passage;
+  const { asked, allowed } = value;
+  if (asked !== undefined && !(isRecord(asked) && isText(asked.id, 256) && typeof asked.to === "string" && isOptionalText(asked.why, 4_096) && isText(asked.by, 256) &&
+    isText(asked.at, 64))) return false;
+  if (allowed !== undefined && !(isRecord(allowed) && isText(allowed.id, 256) && typeof allowed.to === "string" && isPhoneConfirmation(allowed.confirmation))) return false;
+  return isText(value.id, 256) && isText(value.setAt, 64) && Number.isSafeInteger(from) && Number.isSafeInteger(to) &&
+    [quote, before, after].every((text) => typeof text === "string");
+}
+
+export function isArtifactRevision(value: unknown): value is HubArtifactRevision {
   return isRecord(value) && isHubOpId(value.artifactId) && isText(value.versionEventId, 256) && (value.versionEventId as string).length > 0 &&
     Number.isSafeInteger(value.originalVersion) && isOptionalText(value.baseVersionEventId, 256) && isText(value.contentHash, 128) &&
     typeof value.content === "string" && isText(value.author, 256) && isOptionalText(value.note, 4_096) && isText(value.createdAt, 64);

@@ -12,6 +12,12 @@ export interface Pairing {
   protocol: number;
 }
 
+/** The passkey the phone's system asks her for (data/presence.ts); `misses`: how often in a row nothing came of asking. */
+export interface KeptPasskey {
+  id: string;
+  misses: number;
+}
+
 /** What the version of the app before this one reads beside the queue. This one only writes it (data/way-back.ts). */
 export interface WayBackMarks {
   /** The answer she gave to each card. */
@@ -33,6 +39,7 @@ interface LocalValues extends WayBackMarks {
   sendLogSeenAt: string;
   foldedGroups: readonly string[];
   accordDock: Record<string, unknown>;
+  passkey: KeptPasskey;
   /** A pairing through her computer's relay, which phones had before they were paired with a server. */
   relayPairing: unknown;
   relayCursor: unknown;
@@ -49,6 +56,7 @@ const NAMES: Record<keyof LocalValues, string> = {
   sendLogSeenAt: "accordagents.mobile.sendLogSeenAt.v1",
   foldedGroups: "accordagents.mobile.collapsedChatGroups.v1",
   accordDock: "accordagents.accordDock.v1",
+  passkey: "accordagents.mobile.passkey.v1",
   answeredCards: "accordagents.mobile.controlCardSent.v1",
   startedChats: "accordagents.mobile.startedChats.v1",
   ownChats: "accordagents.mobile.ownChats.v1",

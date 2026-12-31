@@ -1,5 +1,5 @@
 import {
-  APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_DIFF_TOOL, APP_ARTIFACT_LIST_TOOL, APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_RENAME_TOOL,
+  APP_ARTIFACT_ADD_FILE_TOOL, APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_DIFF_TOOL, APP_ARTIFACT_LIST_TOOL, APP_ARTIFACT_READ_FILE_TOOL, APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_RENAME_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL,
   APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SET_ACCESS_TOOL, APP_ARTIFACT_SET_ARCHIVED_TOOL, APP_ARTIFACT_SET_RATIONALE_TOOL, APP_ARTIFACT_SIGN_TOOL
 } from "./toolNames";
 import type { AppMcpToolContract } from "./types";
@@ -11,6 +11,17 @@ export function artifactRef(): Record<string, { type: "string"; description: str
     name: { type: "string", description: "Current paper name (case-insensitive) as an alternative to artifactId." }
   };
 }
+
+/** How a member asks the User inside a paper (decisionCards.ts). The example is what small models follow: from the words alone they wrote the question as plain text. */
+const DECISION_HELP = "A question the User has to decide goes into the text as a decision block, right under the words it is about, never as plain text:\n" +
+  "```decision\nid: file-format\nquestion: Which format should the file have?\noption: Markdown | Opens in any editor\noption: PDF | Easy to send, hard to edit\nrecommended: 1\n```\n" +
+  "She sees a card there, picks an option (2 to 12, each with what choosing it means) or answers in her own words, and the answer comes to you as her message. " +
+  "The id is the block's own and stays the same in every version; recommended is the number of the option you advise, if any. " +
+  "Use it when several things have to be decided or one needs the text around it; a single short question stays an ordinary question in the chat.";
+/** How a picture gets into the text (paperFiles.ts). */
+const PICTURE_HELP = " A picture stands in the text where the text names it, as ![what it shows](file name.png); the file itself is put into the paper with app_artifact_add_file, before or after.";
+/** Said again where the text is written: the description above is read long before. */
+const CONTENT_QUESTIONS = " What the User has to decide is asked in it with decision blocks (see app_artifact_create).";
 
 /** Documents of the chat. */
 export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
@@ -45,7 +56,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Read Paper",
-      "description": "Read one paper. Published papers return the current version by default; collecting papers return only drafts visible to the caller plus durable draft progress. Set includeHistory for published version metadata. Pass conversationId to read a paper of another chat of this chat's project (a published one, as its members agreed it; a text beyond about 300 KB is cut, and says so): reading only.",
+      "description": "Read one paper. Published papers return the current version by default; collecting papers return only drafts visible to the caller plus durable draft progress. Set includeHistory for published version metadata. lockedText lists the text the User locked, each with its id: only the User lets it change, a revision must keep it exactly as it is, and app_artifact_request_change asks her to let it change. decisions lists the questions the current version asks her, each open or decided with her answer. files lists the pictures of its text and the files attached to it: app_artifact_read_file reads one. Pass conversationId to read a paper of another chat of this chat's project (a published one, as its members agreed it; a text beyond about 300 KB is cut, and says so): reading only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -118,7 +129,8 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Create Paper",
-      "description": "Create a durable paper: a text of this chat with versions and sign-off. When you write to User, call it a paper, in User's language (its word for a paper one signs), not a document or an artifact. Omit initialState (or use published) for an ordinary v1 paper. Use collecting_drafts with a roster, per-author audience policy, and stable operationId to collect private drafts before publishing v1.",
+      "description": "Create a durable paper: a text of this chat with versions and sign-off. When you write to User, call it a paper, in User's language (its word for a paper one signs), not a document or an artifact. Omit initialState (or use published) for an ordinary v1 paper. Use collecting_drafts with a roster, per-author audience policy, and stable operationId to collect private drafts before publishing v1. " +
+        DECISION_HELP + PICTURE_HELP,
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -140,7 +152,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
           },
           "content": {
             "type": "string",
-            "description": "Free-form text content of version 1. Required for published; omit while collecting drafts."
+            "description": "Free-form text content of version 1. Required for published; omit while collecting drafts." + CONTENT_QUESTIONS
           },
           "note": {
             "type": "string",
@@ -298,7 +310,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Revise Paper",
-      "description": "Create the next version of a paper with new full content. You MUST pass baseVersion = the version your edit is based on; if someone else already revised it you get a stale_version error carrying the current version and its content — redo your edit on top of that and retry. Nothing is ever silently overwritten. Only the owner and contributors can revise. New versions start unsigned.",
+      "description": "Create the next version of a paper with new full content. You MUST pass baseVersion = the version your edit is based on; if someone else already revised it you get a stale_version error carrying the current version and its content — redo your edit on top of that and retry. Nothing is ever silently overwritten. Only the owner and contributors can revise. Text the User locked (lockedText in a read) stays exactly as it is and in its place: a revision that changes, moves out or removes it is refused with text_locked, which names it. If it really has to change, ask her first with app_artifact_request_change. A question to the User (a decision block, see app_artifact_create) may be added, changed or removed while it is open; one she has answered stays as it is, or the revision is refused with decision_made. New versions start unsigned.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -319,7 +331,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
           },
           "content": {
             "type": "string",
-            "description": "Complete new content for the next version."
+            "description": "Complete new content for the next version." + CONTENT_QUESTIONS
           },
           "note": {
             "type": "string",
@@ -329,6 +341,113 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
         "required": [
           "baseVersion",
           "content"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+  },
+  {
+    name: APP_ARTIFACT_ADD_FILE_TOOL,
+    policyOrder: 16.6,
+    effect: "app-managed",
+    desktop: {
+      "title": "Add a File to a Paper",
+      "description": "Put a file into a paper: a picture its text shows (a screenshot where it helps the User understand), or a file attached to it, listed under the text and opened from there. Any type, up to 25 MB; PNG, JPEG, WebP, GIF and SVG can stand in the text. The answer gives the name the file has in the paper (a number is added when another file has that name) and, for a picture, the markdown that shows it: put it into the text with app_artifact_revise. A text may name the picture before the file is added. Adding a file makes no new version. Owner and contributors only; the User alone removes files.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          ...artifactRef(),
+          "sourcePath": {
+            "type": "string",
+            "description": "Path of the file inside the selected repository, absolute or relative to it. A file from elsewhere: copy it into the repository first, and delete the copy afterwards."
+          },
+          "filename": {
+            "type": "string",
+            "description": "Name to show, with its extension. Defaults to the file's own name. Give a readable one: the User sees it."
+          }
+        },
+        "required": [
+          "sourcePath"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+  },
+  {
+    name: APP_ARTIFACT_READ_FILE_TOOL,
+    policyOrder: 13.5,
+    effect: "app-managed",
+    desktop: {
+      "title": "Read a File of a Paper",
+      "description": "Read a picture or an attached file of a paper (files in app_artifact_read): a picture comes as an image, a text file as its text, any other file as a path on this device. Pass conversationId for a paper of another chat of this chat's project.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "conversationId": {
+            "type": "string",
+            "description": "Optional id of another chat of this chat's project (this chat when omitted)."
+          },
+          ...artifactRef(),
+          "file": {
+            "type": "string",
+            "description": "The file's name in the paper, or its id."
+          }
+        },
+        "required": [
+          "file"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+  },
+  {
+    name: APP_ARTIFACT_REQUEST_CHANGE_TOOL,
+    policyOrder: 16.5,
+    effect: "app-managed",
+    desktop: {
+      "title": "Ask to Change Locked Text",
+      "description": "Ask the User to let text she locked in a paper change. She sees the new wording as a card right under the locked text and allows it, keeps the text as it is, or answers in her own words; the answer comes to you as her message, so do not ask her in the chat too. Nothing changes by itself: once she allows it, revise the paper with exactly this wording in the place of the locked text. That lets this one change through, and the lock stays on the new text. Ask only when the locked text really has to change; everything outside it needs no permission. Asking again about the same text replaces the wording asked for before; withdraw: true takes the question back. Owner and contributors only.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          ...artifactRef(),
+          "lockedTextId": {
+            "type": "string",
+            "description": "The id of the locked text (lockedText in app_artifact_read)."
+          },
+          "newText": {
+            "type": "string",
+            "description": "The whole locked text as it would read after the change, in Markdown; not only the words that change."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why it has to change, in a sentence or two, in the User's language: she reads it on the card."
+          },
+          "withdraw": {
+            "type": "boolean",
+            "description": "Take back a request she has not answered."
+          }
+        },
+        "required": [
+          "lockedTextId"
         ]
       },
       "annotations": {

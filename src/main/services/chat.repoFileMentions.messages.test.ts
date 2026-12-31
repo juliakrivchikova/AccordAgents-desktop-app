@@ -180,8 +180,10 @@ test("buildPromptParts: a resumed session's message is User's text alone; its in
     // a recurring task goes into its runbook, copies of a CLI's memory are
     // folded and archived, the memory skill (2026-12-08); 19,100 (measured
     // 18,853): when each message was sent, a task is blocked with cards, and a
-    // suggestion goes on a proposal card (2026-12-26).
-    assert.ok(parts.sections.staticEnvelope < 19100, `staticEnvelope too large: ${parts.sections.staticEnvelope}`);
+    // suggestion goes on a proposal card (2026-12-26); 20,000 (measured
+    // 19,757): what has to be agreed with User goes into a paper on its task
+    // (the User, 2026-12-30).
+    assert.ok(parts.sections.staticEnvelope < 20000, `staticEnvelope too large: ${parts.sections.staticEnvelope}`);
   }
   assert.match(fullRepoRead.prompt, /Repository: \/repo \(repoRead allowed\)/);
   assert.match(fullNoRepoRead.prompt, /Repository: \/repo \(repoRead blocked\)/);

@@ -1,14 +1,16 @@
+import type { ArtifactDecision, ArtifactFile, ArtifactLock, OpenDecisions } from "../../shared/types";
 import type { ArtifactRevision } from "./artifactRevisions";
-import type { HubArtifactImportRows, HubArtifactRevision, HubArtifactState } from "../../shared/hubOps";
+import type { HubArtifactHead, HubArtifactImportRows, HubArtifactRestore, HubArtifactRevision, HubArtifactState } from "../../shared/hubOps";
 import { deleteByConversationSql, operationCommittedSql } from "./artifactStore/artifactSql";
 import type {
   ArtifactDraftRecord, ArtifactEventRecord, ArtifactOperationRecord, ArtifactRecord, ArtifactSignatureRecord, ArtifactSqlExecutor,
-  ArtifactVersionMetaRecord, ArtifactVersionRecord, ArtifactVersionSourceRecord
+  ArtifactVersionMetaRecord, ArtifactVersionRecord, ArtifactVersionSourceRecord, HeadMarks
 } from "./artifactStore/types";
 import { createArtifactStoreModules, type ArtifactStoreModules } from "./artifactStore/modules";
 import { systemSqliteExecutable } from "./sqliteCli";
 
 export type { ArtifactSqlExecutor, ArtifactRecord, ArtifactDraftRecord, ArtifactVersionSourceRecord, ArtifactOperationRecord, ArtifactEventRecord, ArtifactVersionRecord, ArtifactVersionMetaRecord, ArtifactSignatureRecord } from "./artifactStore/types";
+export { decisionsUpdateSql } from "./artifactStore/artifactSql";
 export { serverStateProblem } from "./artifactStore/serverRecords";
 
 /** Documents in the database. The work is done by the parts in ./artifactStore. */
@@ -65,6 +67,10 @@ export class ArtifactStore {
     return this.modules.artifactRecords.listByConversation(conversationId);
   }
 
+  openDecisions(conversationId: string): Promise<OpenDecisions[]> {
+    return this.modules.artifactRecords.openDecisions(conversationId);
+  }
+
   getVersion(artifactId: string, version: number): Promise<ArtifactRevision | undefined> {
     return this.modules.artifactVersions.getVersion(artifactId, version);
   }
@@ -111,9 +117,26 @@ export class ArtifactStore {
     /** Statements committed with this change, so the two are one transaction.
      *  A caller uses it for the chat event that makes the change visible to
      *  other peers: a failure here loses both, never one. */
-    alsoCommitSql?: string
+    alsoCommitSql?: string,
+    marks?: HeadMarks
   ): Promise<boolean> {
-    return this.modules.artifactVersions.appendVersion(record, expectedHeadVersion, event, alsoCommitSql);
+    return this.modules.artifactVersions.appendVersion(record, expectedHeadVersion, event, alsoCommitSql, marks);
+  }
+
+  restoreVersion(restore: HubArtifactRestore & Pick<HeadMarks, "decisions">, updatedAt: string, alsoCommitSql?: string): Promise<void> {
+    return this.modules.artifactVersions.restoreVersion(restore, updatedAt, alsoCommitSql);
+  }
+
+  updateLocks(id: string, locks: readonly ArtifactLock[], decisions: readonly ArtifactDecision[], alsoCommitSql?: string): Promise<void> {
+    return this.modules.artifactRecords.updateLocks(id, locks, decisions, alsoCommitSql);
+  }
+
+  updateFiles(id: string, files: readonly ArtifactFile[], updatedAt: string, alsoCommitSql?: string): Promise<void> {
+    return this.modules.artifactRecords.updateFiles(id, files, updatedAt, alsoCommitSql);
+  }
+
+  files(conversationId?: string): Promise<ArtifactFile[]> {
+    return this.modules.artifactRecords.files(conversationId);
   }
 
   updateName(
@@ -276,6 +299,11 @@ export class ArtifactStore {
   /** Every document of a chat, without revision bodies. */
   serverStates(conversationId: string): Promise<HubArtifactState[]> {
     return this.modules.artifactServerCopies.serverStates(conversationId);
+  }
+
+  /** The current versions of the documents with locked text and of `ids`, as the tables hold them. */
+  heldHeads(ids: readonly string[], conversationId?: string): Promise<HubArtifactHead[]> {
+    return this.modules.artifactServerCopies.heldHeads(ids, conversationId);
   }
 
   /** One revision with its body, whether or not it shows a number now. */

@@ -35,7 +35,8 @@
 
 .chat-view.is-sessions-view .chat-main .virtual-timeline-item,
 .chat-view.is-sessions-view .chat-main > .chat-composer,
-.chat-view.is-sessions-view .chat-main .chat-accord-dock-wrap {
+.chat-view.is-sessions-view .chat-main .chat-accord-dock-wrap,
+.chat-view.is-sessions-view .chat-main .comment-batch-dock {
   padding-inline: max(28px, var(--chat-reading-inset));
 }
 

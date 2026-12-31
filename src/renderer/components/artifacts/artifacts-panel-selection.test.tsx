@@ -14,6 +14,7 @@ import type {
 } from "../../../shared/types";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ArtifactDetailView } from "./artifact-detail";
+import { NO_PAPER_FILES } from "./artifact-drafts.test-helpers";
 import { ArtifactsPanel } from "./artifacts-panel";
 
 declare global {
@@ -368,8 +369,7 @@ test("a diff for a superseded pair is never captioned as the current one", async
     compare: { fromVersion: 2, toVersion: 3, diff: "+stale line" },
     showDiff: true,
     onStartRevise: noop,
-    onSubmitRevise: noop,
-    onCancelForm: noop,
+    files: NO_PAPER_FILES, onSubmitRevise: async () => true, onCancelForm: noop,
     onSign: noop,
     onShowVersion: noop,
     onShowDiffChange: noop,

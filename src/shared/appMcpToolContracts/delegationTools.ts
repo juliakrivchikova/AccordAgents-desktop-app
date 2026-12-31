@@ -2,7 +2,7 @@ import { TASK_CHECKLIST_MAX } from "../taskChecklist";
 import {
   APP_CHAT_ANSWER_APPROVAL_TOOL, APP_CHAT_COMPACT_PARTICIPANT_TOOL, APP_CHAT_DELEGATE_TASK_TOOL, APP_CHAT_START_ACCORD_TOOL, APP_CHAT_STOP_PARTICIPANT_TOOL
 } from "./toolNames";
-import { CHECKLIST_ITEMS, CHECKLIST_ITEM_TEXT } from "./taskTools";
+import { CHECKLIST_ITEMS, CHECKLIST_ITEM_TEXT, PAPERS, PAPERS_TEXT } from "./taskTools";
 import type { AppMcpToolContract } from "./types";
 
 /** New members, Accords, other members' compaction, their approval cards and their Stop. */
@@ -27,7 +27,7 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
           },
           "task": {
             "type": "string",
-            "description": "The member's task: everything it needs to do the work and what to report back. Left out only when User asked to add a new member without a task: it joins the chat and waits for her or you, nothing is sent and nothing goes on the board (no assignee, taskId, type, priority, description or checklist then, and no fork)."
+            "description": "The member's task: everything it needs to do the work and what to report back. Left out only when User asked to add a new member without a task: it joins the chat and waits for her or you, nothing is sent and nothing goes on the board (no assignee, taskId, type, priority, description, checklist or papers then, and no fork)."
           },
           "start": {
             "type": "string",
@@ -116,7 +116,8 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
           },
           "checklist": CHECKLIST_ITEMS("Optional: what must be done before the task can go to a done column, as User or a skill names it (e.g. \"Close the Jira ticket\", \"Remove the worktree\"); " +
             `at most ${TASK_CHECKLIST_MAX} items, ${CHECKLIST_ITEM_TEXT}. A new task gets them as its checklist; a task given again (taskId) gets those it does not have yet. ` +
-            "Its members tick them with app_tasks_update as they do them: a task with an item open is never moved to a done column.")
+            "Its members tick them with app_tasks_update as they do them: a task with an item open is never moved to a done column."),
+          "papers": PAPERS(`Optional: papers to attach to the task: ${PAPERS_TEXT}. A task given again (taskId) keeps those it has.`)
         },
         "required": ["title"]
       },
@@ -212,7 +213,7 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
     capability: "participants.control",
     desktop: {
       "title": "Answer a Member's Approval Card",
-      "description": "Answer a member's card: one that blocks its task (app_tasks_block, also when you raised it for that member), or an approval card its CLI is waiting on (it asks to run a command, edit files, use a tool, approve its plan, or asks User questions with its own question tool), with one of the choices that card offers User, in its CLI's own words. User sees the card too; whoever answers first wins, and the card shows that you answered it. When and what you approve is between User and you: follow what she has told you; when she has not said and her task does not make the answer plain, leave the card to her or ask her. A member's waiting card shows in app_chat_get_participant_activity (activeWork of kind approval, with its approvalId and choices), and you are woken when a member doing your task waits on one; the cards of a blocked task are in app_tasks_read with their ids, and their one choice is \"answer\". Not the app's own (rights, members, scheduled tasks, sign-ins). Returns once your answer is on User's server; refused when the card was answered already or no longer waits.",
+      "description": "Answer a member's card: one that blocks its task (app_tasks_block, also when you raised it for that member), or an approval card its CLI is waiting on (it asks to run a command, edit files, use a tool, approve its plan, or asks User questions with its own question tool), with one of the choices that card offers User, in its CLI's own words. User sees the card too; whoever answers first wins, and the card shows that you answered it. When and what you approve is between User and you: follow what she has told you; when she has not said and her task does not make the answer plain, leave the card to her or ask her. A member's waiting card shows in app_chat_get_participant_activity (activeWork of kind approval, with its approvalId and choices), and you are woken when a member doing your task waits on one; the cards of a blocked task are in app_tasks_read with their ids, and their one choice is \"answer\"; one that asks a question of a paper is User's alone. Not the app's own (rights, members, scheduled tasks, sign-ins). Returns once your answer is on User's server; refused when the card was answered already or no longer waits.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

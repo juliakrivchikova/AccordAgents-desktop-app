@@ -3,7 +3,12 @@ import test from "node:test";
 import { normalizeAppLanguage, resolveAppLanguage, resolveSystemLocale, setActiveLocale, t, tc, tMessage, tOwn, appSentence } from "./i18n";
 import { zhCNDictionary } from "./i18n/zhCN";
 import { zhTWDictionary } from "./i18n/zhTW";
+import { decisionsNeeded } from "./artifacts";
+import { commentWhere } from "./chatComments";
+import { ALLOW_LOCKED_CHANGE, lockedChangeCard } from "./lockedChange";
 import { ownStepText } from "./sessionsActivity";
+import { taskFailureCard } from "./taskCards";
+import { paperQuestionSet } from "./taskPapers";
 import { sessionsViewNames, sessionsViewReplyText } from "./sessionsViewText";
 
 test("system languages resolve to Simplified, Traditional or English", () => {
@@ -87,6 +92,42 @@ test("among a turn's rows and a stopped reply only the app's own words are trans
       assert.match(stopped("@drew stopped by user.", "drew"), /^[“「]Settings[”」]\P{ASCII}+$/u, "a member's title stays as she gave it");
       assert.equal(tMessage("npm ERR!\nstep 3 stopped by user."), "npm ERR!\nstep 3 stopped by user.", "a CLI's own line is no stop of a member");
     }
+  } finally {
+    setActiveLocale("en");
+  }
+});
+
+test("the app's own question about locked text is translated around the paper's words", () => {
+  const content = "Settings open the menu.";
+  const lock = (why?: string) => ({
+    id: "l1", setAt: "2026-12-31T10:00:00.000Z", passage: { from: 0, to: content.length, quote: content, before: "", after: "" },
+    asked: { id: "a1", by: "drew", to: "Settings close the menu.", at: "2026-12-31T10:00:00.000Z", ...(why ? { why } : {}) }
+  });
+  try {
+    for (const locale of ["zh-CN", "zh-TW"] as const) {
+      setActiveLocale(locale);
+      for (const why of [undefined, "Settings:\nNew: Settings"]) {
+        const question = paperQuestionSet(lockedChangeCard(lock(why)), "Settings", content).questions[0]!.question;
+        const lines = [question, question.replace(/\s+/g, " ")].map((text) => t(appSentence(text)));
+        assert.match(lines[0]!, /[“「]Settings[”」]/u, "the paper keeps its name");
+        assert.ok(lines[0]!.endsWith(why ?? "Settings close the menu."), "the wording and the reason come as they were written");
+        for (const line of lines) assert.ok(!/Change locked text|Now:/.test(line), line);
+      }
+      for (const text of [decisionsNeeded(1), decisionsNeeded(2), ALLOW_LOCKED_CHANGE, appSentence(commentWhere([{ kind: "removed", old: 3, text: "" }, { kind: "removed", old: 5, text: "" }])), appSentence(commentWhere([{ new: 7, text: "" }]))] as const) {
+        assert.match(t(text), /\p{Script=Han}/u, text);
+      }
+    }
+  } finally {
+    setActiveLocale("en");
+  }
+});
+
+test("the app's own card after a failure is translated, its reason too", () => {
+  try {
+    setActiveLocale("zh-CN");
+    const [asked] = taskFailureCard("main", "Usage limit until 15:00").questions;
+    assert.match(t(appSentence(asked!.question)), /^@main 已停止：[^A-Za-z]*15:00[^A-Za-z]*。$/u);
+    assert.match(t(appSentence(asked!.options[0]!.label)), /^\p{Script=Han}+$/u);
   } finally {
     setActiveLocale("en");
   }
