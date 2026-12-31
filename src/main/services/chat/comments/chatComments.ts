@@ -45,6 +45,11 @@ export class ChatComments {
     });
   }
 
+  /** Whether the User's answers to changes of locked text can go: one that allows a change only once she confirmed it is she. */
+  async confirmed(changes: readonly DecisionPlace[]): Promise<boolean> {
+    return changes.length === 0 || !this.confirmLockedChanges || await this.confirmLockedChanges(changes);
+  }
+
   private async send(
     conversationId: string, runId: string, one: ChatComment | undefined, signal?: AbortSignal, progress?: ProgressCallback
   ): Promise<ChatCommentsResult> {
@@ -59,7 +64,7 @@ export class ChatComments {
       byMember.set(to, [...byMember.get(to) ?? [], { ...comment, to, ...(isDecisionComment(comment) ? { createdAt: new Date().toISOString() } : {}) }]);
     }
     const changes = lockedChangeAnswers([...byMember.values()].flat());
-    if (changes.length > 0 && this.confirmLockedChanges && !await this.confirmLockedChanges(changes)) return commentsOf(conversation);
+    if (!await this.confirmed(changes)) return commentsOf(conversation);
     const warnings: string[] = [];
     let after = conversation;
     for (const [to, comments] of byMember) {

@@ -3,6 +3,7 @@ import { APP_ASK_USER_TOOL, chatUserQuestionSet } from "../../../../shared/userQ
 import { randomUUID } from "node:crypto";
 import type { HubApprovalCardAnswer } from "../../../../shared/hubCards";
 import { taskBlockOf } from "../../../../shared/taskCards";
+import { lockedChangeAnswered } from "../../../../shared/taskPapers";
 import type {
   ChatAppToolApproval, ChatParticipant, ChatParticipantChangeRequest, ChatRosterChangeParticipantInput, ChatRosterChangeRequest, Conversation, RespondToChatAppToolApprovalRequest
 } from "../../../../shared/types";
@@ -56,7 +57,7 @@ export class ApprovalDecisions {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "codexApprovals" | "connectorSignIns" | "crossChat" | "delegation" | "host" | "participantRequests" | "permissionRequests" | "questionMessages" | "queuedRosterChanges"
+      | "codexApprovals" | "comments" | "connectorSignIns" | "crossChat" | "delegation" | "host" | "participantRequests" | "permissionRequests" | "questionMessages" | "queuedRosterChanges"
       | "requestGrants" | "requestRecovery" | "requesterResumes" | "rosterChanges" | "scheduledTasks" | "environmentSaves" | "compactionRight" | "memberCompaction" | "selfCompaction"
       | "selfCompactionResumes" | "serverCards" | "store" | "toolPermissions"
     >,
@@ -716,6 +717,8 @@ export class ApprovalDecisions {
     const approval = chatAppToolApprovals(conversation).find((item) => item.id === request.approvalId);
     if (!approval) throw new Error("App tool approval request was not found.");
     if (approval.status !== "pending" || approval.machineDecisionPending) throw new Error("App tool approval request has already been answered.");
+    const change = lockedChangeAnswered(taskBlockOf(approval), request.questionAnswers);
+    if (change && !await this.chat.comments.confirmed([change])) return;
     // Claude Code's plan approval: Activity's Deny is the CLI's "No, keep
     // planning" without words.
     const planDecision = request.planDecision ??

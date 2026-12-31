@@ -377,6 +377,7 @@
   font-size: 13px;
   line-height: 19px;
   overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 .task-card .chat-question {
@@ -631,6 +632,13 @@
   font-size: 13px;
 }
 
+.task-link > button.message-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+}
+
 .task-link .message-link {
   flex: none;
   max-width: 50%;
@@ -672,6 +680,13 @@
   cursor: pointer;
 }
 
+.task-adds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.task-add[data-state="open"],
 .task-add:hover {
   color: var(--ui-text);
 }

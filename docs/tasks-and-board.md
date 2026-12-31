@@ -339,6 +339,19 @@ machines and members reach them through it; nothing keeps a copy.
     User moves the task out of Blocked, the task goes to another member, its
     member leaves the chat, or the chat is archived (the task goes to the
     Backlog).
+  - **Papers attached to a task** (the User, 2026-12-30): a paper of the
+    project stands among the task's links (`papers_json`,
+    `src/hub/taskPapers.ts`, `src/shared/taskPapers.ts`), and each open
+    question of it is one of these ordinary cards, with nothing new on the
+    screen. Nobody raises them with a tool: `TaskPapers.sync` compares the
+    papers with the cards after every change of either and raises, keeps or
+    closes, while the task has an assignee and is not done. Such a card has
+    `paper` (which question, of which version); only the User answers it, here
+    or in the paper, and either way the paper keeps the answer and the card
+    shows it. A request to change locked text is such a question too, and
+    allowing it asks for Touch ID or Face ID as in the paper. Moved out of
+    Blocked by the User, the task is not asked the same question again
+    (`passed`).
   - **Tasks blocked before cards**: once a computer or machine runs a program
     with the tool, the main session of each of its chats (not archived) is
     given that chat's blocked tasks without a card, once, to raise a card or

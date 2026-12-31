@@ -1,0 +1,187 @@
+import assert from "node:assert/strict";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
+import test from "node:test";
+import { HubTasks } from "../../hub/hubTasks";
+import { openTaskCards } from "../../shared/taskCards";
+import type { HubOp, HubOpResult } from "../../shared/hubOps";
+import type { TaskRecord } from "../../shared/tasks";
+import type { ChatAppToolApproval, ChatParticipant, DecisionPlace } from "../../shared/types";
+import { APP_TASKS_CREATE_TOOL, APP_TASKS_UPDATE_TOOL } from "./appMcp";
+import { mainActor } from "./chat/test/mainSessionFixtures";
+import { phoneConfirmed } from "./artifacts/test/phoneConfirmed";
+import { CHAT_A, CHAT_C, CHAT_E, cardNotices, drew, led, main, ok, refused, taylor, until } from "./test/tasksServer";
+
+/**
+ * Papers attached to a task (the User, 2026-12-30): their open questions are
+ * the task's cards, answered on either side for both. The stand of
+ * tasks.server.cards.test.ts.
+ */
+
+const card = (id: string, question: string, options = ["Markdown | Reads anywhere", "HTML"]) =>
+  ["```decision", `id: ${id}`, `question: ${question}`, ...options.map((option) => `option: ${option}`), "recommended: 1", "```"].join("\n");
+const FORMAT = card("format", "Which format?");
+const PLACE = card("place", "Where does the button go?", ["Header", "Menu"]);
+
+type Written = { ok: boolean; value?: { summary?: { id: string; headVersion: number }; version?: { versionEventId: string } }; error?: { message: string } };
+
+async function stand(t: test.TestContext) {
+  const context = await led(t);
+  const { ops, owner, desktopLink, read } = context;
+  const apply = async (op: Record<string, unknown>, from: unknown = owner): Promise<HubOpResult> => (await ops.apply(from as never, { ops: [{ opId: `op-${randomUUID()}`, conversationId: CHAT_E, ...op } as HubOp] })).results[0]!;
+  const write = async (kind: string, actor: string, request: Record<string, unknown>, chat = CHAT_E): Promise<Written> =>
+    (await apply({ kind, conversationId: chat, actor, request: { conversationId: chat, ...request } }) as unknown as { artifact: { result: Written } }).artifact.result;
+  const paper = async (content: string, author = "taylor", chat = CHAT_E) => (await write("artifact.create", author, { name: "Plan", content }, chat)).value!.summary!.id;
+  const revise = async (artifactId: string, baseVersion: number, content: string) => assert.ok((await write("artifact.revise", "taylor", { artifactId, baseVersion, content })).ok);
+  const answers = async (artifactId: string) => ((await ops.artifacts.store.getById(artifactId))!.decisions ?? []).map(({ id, answer }) => [id, answer?.option ?? answer?.words]);
+  const update = (taskId: string, change: Record<string, unknown>) => desktopLink.tasks({ action: "update", requestId: randomUUID(), taskId, ...change } as never);
+  const started = async (member: ChatParticipant = taylor) => ok<{ id: string }>(await context.tool(member === drew ? "machine" : "desktop", CHAT_E, member, APP_TASKS_CREATE_TOOL,
+    { title: "Export a chat", type: "Feature", column: "In progress", assignee: "self" })).id;
+  const open = async (taskId: string) => openTaskCards(await read(taskId)).map(({ question }) => question);
+  /** The User answers in the paper, with a message to the member. */
+  const inPaper = async (artifactId: string, decisionId: string, question: string, label: string, to: ChatParticipant = taylor) => {
+    const place: DecisionPlace = { kind: "decision", artifactId, name: "Plan", version: 1, decisionId, question, option: { label } };
+    const id = `answer-${randomUUID()}`;
+    const message = { id, role: "user", content: "", createdAt: new Date().toISOString(), metadata: { deliveryTargets: [to.id], comments: [{ id: `c-${id}`, to: to.id, text: label, createdAt: new Date().toISOString(), place }] } };
+    assert.equal((await apply({ kind: "message.create", message })).status, "accepted");
+    return id;
+  };
+  return { ...context, apply, write, paper, revise, answers, update, started, open, inPaper };
+}
+
+const setOf = (approval: ChatAppToolApproval) => (approval.request as { userQuestion: { questions: Array<{ id: string; question: string; options: Array<{ label: string; description?: string }> }> } }).userQuestion.questions[0]!;
+
+test("a paper's open questions block the task as its ordinary cards; answered on the task or in the paper, both have the answer and the member hears it once", async (t) => {
+  const context = await stand(t);
+  const { read, answer, asked, told, answers, update, open, inColumn, of } = context;
+  const taskId = await context.started();
+  const artifactId = await context.paper(`Saved as a file.\n\n${FORMAT}\n\nA button.\n\n${PLACE}`);
+  const attached = ok<TaskRecord>(await update(taskId, { addPapers: [artifactId] }));
+  assert.deepEqual(attached.papers, [{ artifactId, conversationId: CHAT_E, name: "Plan", version: 1, openDecisions: 2 }]);
+  assert.equal(attached.labels.columnKind, "blocked");
+  assert.deepEqual(attached.cards?.map(({ by, to, state, question }) => [by, to, state, question]), [["taylor", "taylor", "open", "Which format?"], ["taylor", "taylor", "open", "Where does the button go?"]]);
+  const first = await asked("Which format?");
+  assert.deepEqual(setOf(first).options, [{ label: "Markdown (Recommended)", description: "Reads anywhere" }, { label: "HTML" }]);
+
+  await answer(first, "Markdown (Recommended)");
+  assert.match((await told("taylor", 1))[0]!, /question of version 1 of the paper "Plan"[\s\S]*Still unanswered: "Where does the button go\?"[\s\S]*Markdown/);
+  assert.deepEqual(await answers(artifactId), [["format", "Markdown"], ["place", undefined]]);
+  assert.deepEqual(await open(taskId), ["Where does the button go?"]);
+
+  // In the paper: her message brings the answer, no notice says it again.
+  await context.inPaper(artifactId, "place", "Where does the button go?", "Menu");
+  await inColumn(taskId, "working");
+  await until(context.pending, (cards) => cards.length === 0);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal((await cardNotices(context.page, CHAT_E, taylor.id)).length, 1);
+  assert.equal(of("main").length, 0, "the main session is not asked what only the User decides");
+  assert.equal((await read(taskId)).papers?.[0]?.openDecisions, undefined);
+  const row = (await context.cards()).find((item) => item.summary.includes("Where does the button go?"))!;
+  assert.deepEqual([row.status, row.questionAnswers], ["approved", { q1: { selected: ["Menu"] } }], "the card in the chat shows her answer, not Cancelled");
+});
+
+test("the task follows its papers: a question reworded, answered elsewhere, taken back, gone, or its paper taken off", async (t) => {
+  const context = await stand(t);
+  const { answer, asked, answers, update, open, revise, read, inPaper } = context;
+  const taskId = await context.started();
+  const artifactId = await context.paper(`Text.\n\n${FORMAT}\n\n${PLACE}`);
+  ok(await update(taskId, { addPapers: [artifactId] }));
+  const old = await asked("Which format?");
+  await revise(artifactId, 1, `Text.\n\n${card("format", "Which file format?")}\n\n${PLACE}`);
+  await until(() => open(taskId), (list) => list.includes("Which file format?") && !list.includes("Which format?"));
+  await assert.rejects(answer(old, "HTML"));
+  assert.deepEqual(await answers(artifactId), [["format", undefined], ["place", undefined]]);
+  // Words around the questions change nothing on the task.
+  const before = openTaskCards(await read(taskId)).map(({ id }) => id);
+  await revise(artifactId, 2, `Other text.\n\n${card("format", "Which file format?")}\n\n${PLACE}`);
+  await until(() => read(taskId), (task) => task.papers?.[0]?.version === 3);
+  assert.deepEqual(openTaskCards(await read(taskId)).map(({ id }) => id).sort(), before.sort());
+  // The User takes her message back: the question waits again.
+  const messageId = await inPaper(artifactId, "format", "Which file format?", "HTML", main);
+  await until(() => open(taskId), (list) => list.length === 1);
+  assert.equal((await context.apply({ kind: "message.remove", messageId })).status, "accepted");
+  await until(() => open(taskId), (list) => list.length === 2);
+  assert.equal((await read(taskId)).cards!.length, 2);
+  await revise(artifactId, 3, `Other text.\n\n${PLACE}`);
+  await until(() => open(taskId), (list) => list.length === 1);
+  // Its turn with the answer she took back is over: nobody works on the task.
+  await until(async () => (await context.page(CHAT_E)).messages!.filter(({ participantId, status }) => participantId === taylor.id && status === "done").length, (count) => count === 1);
+  const off = ok<TaskRecord>(await update(taskId, { removePapers: [artifactId] }));
+  assert.deepEqual([off.papers, off.cards, off.labels.columnKind], [undefined, undefined, "paused"]);
+  await until(context.pending, (cards) => cards.length === 0);
+  assert.equal((await context.cards()).every(({ taskCardClosed, status }) => status !== "pending" || taskCardClosed), true);
+});
+
+test("the User moves the task on without an answer: that question blocks it no more, a new one does; another assignee is asked them all", async (t) => {
+  const context = await stand(t);
+  const { update, open, revise, read, tool } = context;
+  const taskId = await context.started();
+  const artifactId = await context.paper(`Text.\n\n${FORMAT}`);
+  ok(await update(taskId, { addPapers: [artifactId] }));
+  assert.match(refused(await tool("desktop", CHAT_E, taylor, APP_TASKS_UPDATE_TOOL, { taskId, column: "In progress" }), "invalid_request").message, /app_artifact_revise/);
+  assert.match(refused(await context.block(taylor, taskId, { withdraw: [openTaskCards(await read(taskId))[0]!.id] }), "invalid_request").message, /stands in the paper "Plan"/);
+  const moved = ok<TaskRecord>(await update(taskId, { column: "In progress" }));
+  assert.deepEqual([moved.labels.columnKind, moved.cards], ["working", undefined]);
+  await revise(artifactId, 1, `New text.\n\n${FORMAT}\n\n${PLACE}`);
+  await until(() => open(taskId), (list) => list.join() === "Where does the button go?");
+  assert.equal((await read(taskId)).labels.columnKind, "blocked");
+  ok(await update(taskId, { assignee: { participantId: drew.id, handle: "drew" } }));
+  await until(() => read(taskId), (task) => openTaskCards(task).length > 0 && openTaskCards(task).every(({ to }) => to === "drew"));
+  // Done or with nobody, it asks nothing.
+  ok(await update(taskId, { column: "Done" }));
+  assert.deepEqual(await open(taskId), []);
+});
+
+test("a change of locked text is let by the User alone: on the computer, or with her phone's word; the main session cannot answer it", async (t) => {
+  const context = await stand(t);
+  const { answer, asked, answers, update, write, ops, apply } = context;
+  const taskId = await context.started();
+  const created = await write("artifact.create", "taylor", { name: "Plan", content: "The export is a folder." });
+  const artifactId = created.value!.summary!.id;
+  ok(await update(taskId, { addPapers: [artifactId] }));
+  assert.ok((await write("artifact.lock", "user", { artifactId, versionEventId: created.value!.version!.versionEventId, from: 0, to: 23 })).ok);
+  const lock = async () => (await ops.artifacts.store.getById(artifactId))!.locks![0]!;
+  assert.ok((await write("artifact.ask", "taylor", { artifactId, lockId: (await lock()).id, to: "The export is one zip file.", why: "One file is easier to send." })).ok);
+  const approval = await asked("Change locked text");
+  assert.equal(setOf(approval).question, "Change locked text in “Plan”?\nNow: The export is a folder.\nNew: The export is one zip file.\nOne file is easier to send.");
+  await assert.rejects(answer(approval, "Allow this change", { participantId: main.id, handle: "main" }), /Only the User/);
+  const byMain = await context.desktopChat.memberControlFromTool("answer", mainActor(["participants.control"], { conversationId: CHAT_E, participantId: main.id }),
+    { approvalId: approval.id, choice: "answer", answers: { q1: { selected: ["Allow this change"] } } });
+  assert.match(String(byMain.error), /only User decides it/);
+  // On the computer she is asked for her finger first; without it nothing is sent.
+  const confirmed: string[] = [];
+  context.desktopChat.comments.confirmLockedChanges = async ([place]) => { confirmed.push(`${place!.option!.label}: ${place!.wording}`); return false; };
+  await answer(approval, "Allow this change");
+  assert.deepEqual(confirmed, ["Allow this change: The export is one zip file."]);
+
+  const keys = generateKeyPairSync("ed25519");
+  const phone = { originId: "phone-1", publicKeyDerBase64: keys.publicKey.export({ type: "spki", format: "der" }).toString("base64"), privateKeyDerBase64: keys.privateKey.export({ type: "pkcs8", format: "der" }).toString("base64") };
+  const device = { deviceId: phone.originId, publicKeyDerBase64: phone.publicKeyDerBase64, role: "phone" as const, name: "Phone", addedAt: "" };
+  const byPhone = async (confirmation?: unknown) => (await apply({ kind: "card.answer", cardId: approval.id, answer: { approve: true, questionAnswers: { q1: { selected: ["Allow this change"] } }, ...(confirmation ? { confirmation } : {}) } }, device)) as { status: string; reason?: string };
+  assert.match((await byPhone()).reason ?? "", /Face ID/);
+  assert.match((await byPhone(phoneConfirmed(phone as never, artifactId, { ...(await lock()).asked!, to: "Anything." }))).reason ?? "", /Face ID/);
+  assert.deepEqual((await answers(artifactId)).map(([, given]) => given), [undefined]);
+  assert.equal((await byPhone(phoneConfirmed(phone as never, artifactId, (await lock()).asked!))).status, "accepted");
+  assert.deepEqual((await answers(artifactId)).map(([, given]) => given), ["Allow this change"]);
+  assert.match((await context.told("taylor", 1))[0]!, /The new text, whole: "The export is one zip file\."[\s\S]*Make the change now/);
+});
+
+test("only a published paper of the task's project is attached; a server that stopped midway raises the cards at its start, and a deleted paper leaves the task", async (t) => {
+  const context = await stand(t);
+  const { update, open, read, inColumn, hubStorage, ops } = context;
+  const taskId = await context.started(drew);
+  const [other, near] = [await context.paper(FORMAT, "user", CHAT_C), await context.paper(FORMAT, "user", CHAT_A)];
+  assert.match(refused(await update(taskId, { addPapers: [other] }), "invalid_request").message, /in this project/);
+  assert.match(refused(await update(taskId, { removePapers: [near] }), "invalid_request").message, /It has none/);
+  // Another chat of the project: its author is not here, so the card is the assignee's.
+  const sql = hubStorage.sqlExecutor();
+  await sql.runSql(`update hub_tasks set papers_json = '${JSON.stringify([{ artifactId: near, conversationId: CHAT_A }])}' where id = '${taskId}';`);
+  assert.deepEqual(await open(taskId), []);
+  const restarted = new HubTasks(hubStorage, () => undefined);
+  restarted.useNotices(ops);
+  restarted.useCards(ops);
+  await until(() => read(taskId), (task) => openTaskCards(task).map(({ by, to }) => `${by} ${to}`).join() === "drew drew");
+  await inColumn(taskId, "blocked");
+  await context.desktopChat.setArchived({ conversationId: CHAT_A, archived: true });
+  await context.desktopChat.deleteConversation({ conversationId: CHAT_A } as never);
+  await until(() => read(taskId), (task) => !task.papers && !task.cards && task.labels.columnKind !== "blocked");
+});

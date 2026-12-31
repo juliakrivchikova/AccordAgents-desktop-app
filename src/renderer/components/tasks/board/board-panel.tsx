@@ -138,7 +138,7 @@ const BoardTask = ({ task, board, chat, update, rewrite, openInChat, start, relo
           ) : task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}
           <BoardTaskNotes task={task} rewrite={rewrite} />
           {!checklistFirst && checklist}
-          <TaskLinks links={task.links} onAdd={(link) => update({ addLinks: [link] })}
+          <TaskLinks task={task} onPapers={(delta) => void change(delta)} onAdd={(link) => update({ addLinks: [link] })}
             onRemove={(index) => change({ links: task.links.filter((_, at) => at !== index), baseVersion: task.version })} />
         </TabsContent>
         <TabsContent value="properties" forceMount className="tasks-board-tab">

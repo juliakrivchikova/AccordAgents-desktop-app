@@ -1,9 +1,8 @@
-import type { ArtifactCommentPlace, ChatComment, DecisionPlace, FileCommentPlace } from "../../../../shared/types";
+import type { ArtifactCommentPlace, ChatComment, FileCommentPlace } from "../../../../shared/types";
 import { commentQuote, isDecisionComment } from "../../../../shared/chatComments";
-import { APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
-import { allowsLockedChange, isLockedChange } from "../../../../shared/lockedChange";
-
-const paperOf = ({ artifactId, name, version }: ArtifactCommentPlace | DecisionPlace): string => `version ${version} of the paper "${name}" (artifactId ${artifactId})`;
+import { APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
+import { isLockedChange } from "../../../../shared/lockedChange";
+import { paperAnswersNote, paperOf } from "../../../../shared/paperAnswerNote";
 
 /** What a comment is on, as its member can find it. */
 function placeSentence(place: FileCommentPlace | ArtifactCommentPlace): string {
@@ -26,25 +25,13 @@ function quoted({ id, place }: ChatComment): string {
 /** The app's note on what to do with the comments and answers above it. */
 function whatNext(comments: readonly ChatComment[]): string {
   const [decided, asked] = [comments.filter(isDecisionComment), comments.filter((comment) => !isDecisionComment(comment))];
-  const [answers, changes] = [decided.filter(({ place }) => !isLockedChange(place)), decided.filter(({ place }) => isLockedChange(place))];
   const lines: string[] = [];
   if (asked.length > 0) {
     const [one, many] = [asked.length === 1, asked.map(({ id }) => id).join(", ")];
     lines.push(`User wrote ${one ? "this comment on the text quoted above it" : `these ${asked.length} comments, each on the text quoted above it`}. ` +
       `Once ${one ? "it is" : "each is"} done, or its question answered in your reply, take ${one ? "it" : "them"} off with \`${APP_COMMENT_DONE_TOOL}\` (${one ? "id" : "ids"} ${many}): until then User sees ${one ? "it" : "them"} on its place as waiting for you.`);
   }
-  if (answers.length > 0) {
-    const one = answers.length === 1;
-    lines.push(`User made ${one ? "the decision quoted above" : `the ${answers.length} decisions quoted above`}. The paper keeps ${one ? "it" : "each"} on its card: leave ${one ? "that card" : "those cards"} in place and unchanged in later versions, since only User changes a decision. ` +
-      `\`${APP_ARTIFACT_READ_TOOL}\` lists every question of the paper with its answer.`);
-  }
-  if (changes.some(({ place }) => allowsLockedChange(place))) {
-    lines.push(`User lets the locked text change. Make the change now: revise the paper with \`${APP_ARTIFACT_REVISE_TOOL}\`, with exactly the text quoted above in the place of the locked text. This lets that one change through; the lock stays on the new text.`);
-  }
-  if (changes.some(({ place }) => !allowsLockedChange(place))) {
-    lines.push("User did not let the locked text change as you asked: it stays exactly as it is" +
-      (changes.some(({ place }) => !place.option) ? `. If what she wrote asks for another wording, ask for that one with \`${APP_ARTIFACT_REQUEST_CHANGE_TOOL}\`: only her answer to a request lets locked text change.` : "."));
-  }
+  lines.push(...paperAnswersNote(decided.map(({ place }) => place)));
   return lines.join("\n");
 }
 

@@ -122,7 +122,8 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
       {notStarted && assignee}
       {notStarted && checklist}
       <TaskLinks
-        links={task.links}
+        task={task}
+        onPapers={(change) => void update(change)}
         onAdd={(link) => props.update({ addLinks: [link] })}
         onRemove={(index) => update({ links: task.links.filter((_, at) => at !== index), baseVersion: task.version })}
       />

@@ -2,6 +2,7 @@ import { decisionCards, decisionsOf } from "./decisionCards";
 import { documentWords } from "./documentWords";
 import { wordingChange } from "./lockedText";
 import type { ArtifactDecision, ArtifactLock, ChangedPiece, ChatComment, DecisionCard, DecisionPlace, LockedChangeAsked } from "./types";
+import type { MobileLockedChange } from "./mobileControlCards";
 
 /**
  * A member asks the User to let locked text change (app_artifact_request_change).
@@ -18,7 +19,8 @@ const KEEP_LOCKED_TEXT = "Keep as it is";
 export type AskedLock = ArtifactLock & { asked: LockedChangeAsked };
 
 /** No card in a paper's text has such an id: theirs hold no spaces. */
-const cardIdOf = ({ id }: LockedChangeAsked): string => `lock ${id}`;
+const CARD_ID = "lock ";
+const cardIdOf = ({ id }: LockedChangeAsked): string => `${CARD_ID}${id}`;
 
 /** `confirmedWith`: how this device makes sure that it is the User. */
 export const lockedChangeCard = (lock: AskedLock, confirmedWith = ""): DecisionCard => ({
@@ -48,6 +50,10 @@ export const allowedWordings = (locks: readonly ArtifactLock[] | undefined, deci
 /** Whether an answer is to a change of locked text, and lets it through. */
 export const isLockedChange = ({ wording }: DecisionPlace): boolean => wording !== undefined;
 export const allowsLockedChange = (place: DecisionPlace): boolean => isLockedChange(place) && place.option?.label === ALLOW_LOCKED_CHANGE;
+
+/** What a phone confirms (confirmedChange.ts) when the User gives `option` to such a question; nothing for any other. */
+export const phoneConfirms = ({ artifactId, decisionId, wording }: DecisionPlace): MobileLockedChange | undefined =>
+  (wording === undefined ? undefined : { artifactId, id: decisionId.slice(CARD_ID.length), to: wording, option: ALLOW_LOCKED_CHANGE });
 
 /** The lock such an answer is about, while that is still asked. */
 export const askedLockOf = (locks: readonly ArtifactLock[] | undefined, { decisionId }: Pick<DecisionPlace, "decisionId">): AskedLock | undefined =>

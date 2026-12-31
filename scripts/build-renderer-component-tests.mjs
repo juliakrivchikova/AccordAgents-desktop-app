@@ -93,6 +93,7 @@ await build({
     "renderer/components/tasks/chat-tasks.comments.test.tsx",
     "renderer/components/tasks/task-members.test.tsx",
     "renderer/components/tasks/task-checklist.test.tsx",
+    "renderer/components/tasks/task-papers.test.tsx",
     "renderer/components/tasks/board/board.test.tsx",
     "renderer/components/tasks/board/board-settings.test.tsx",
     "renderer/components/tasks/board/board-settings-edit.test.tsx",

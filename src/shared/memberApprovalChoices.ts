@@ -56,8 +56,9 @@ export function isMemberCliApproval(approval: Pick<ChatAppToolApproval, "toolNam
 /** The choices a member's approval card offers, in its order; undefined for
  *  a card that is not a member's CLI approval. */
 export function memberApprovalChoices(approval: Pick<ChatAppToolApproval, "toolName" | "request">): MemberApprovalChoice[] | undefined {
-  // A card that blocks a task has no Cancel: it stays until it is answered.
-  if (taskBlockOf(approval)) return QUESTION_CHOICES.slice(0, 1);
+  // A card that blocks a task has no Cancel: it stays until it is answered; a paper's question only the User answers.
+  const block = taskBlockOf(approval);
+  if (block) return block.paper ? [] : QUESTION_CHOICES.slice(0, 1);
   if (isMemberCliApproval(approval) && chatUserQuestionSet(approval.request)) return QUESTION_CHOICES;
   if (approval.toolName === MEMBER_CLI_CODEX_APPROVAL_TOOL && isCodexApproval(approval.request)) {
     const request = approval.request;

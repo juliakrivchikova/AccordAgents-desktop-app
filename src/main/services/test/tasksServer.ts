@@ -7,13 +7,14 @@ import type test from "node:test";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../../shared/agentPermissions";
 import type { HubChatPage } from "../../../shared/hubOps";
 import { DEFAULT_CHAT_PROMPT_CONTEXT } from "../../../shared/chatPromptContext";
-import { taskCardNoticeOf, type TaskCardNotice } from "../../../shared/taskCards";
-import type { TaskNotice, TaskResult } from "../../../shared/tasks";
-import type { ChatMessage, ChatMessageMetadata, ChatParticipant, Conversation, ParticipantConfig } from "../../../shared/types";
+import { taskBlockOf, taskCardNoticeOf, type TaskCardNotice } from "../../../shared/taskCards";
+import type { TaskNotice, TaskRecord, TaskResult } from "../../../shared/tasks";
+import type { ChatAppToolApproval, ChatMessage, ChatMessageMetadata, ChatParticipant, Conversation, ParticipantConfig } from "../../../shared/types";
 import { HubCrossChat } from "../../../hub/hubCrossChat";
 import { HubOps } from "../../../hub/hubOps";
 import { HubServer } from "../../../hub/hubServer";
 import { HubTasks } from "../../../hub/hubTasks";
+import { APP_TASKS_BLOCK_TOOL } from "../appMcp";
 import { ChatService } from "../chat";
 import { chatParts } from "../chat/test/chatParts";
 import { GENERIC_ROLE } from "../chat/test/mainSessionFixtures";
@@ -42,6 +43,7 @@ export const CHAT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 export const CHAT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 export const CHAT_C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 export const CHAT_D = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+export const CHAT_E = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 export const PROJECT = "/work/accord";
 
 export function trace(device: string, event: string, payload: Record<string, unknown>): void {
@@ -194,6 +196,39 @@ export async function setup(t: test.TestContext, run?: MemberRun) {
   /** The server's database, for a row stored by an earlier version. */
   const hubDb = path.join(dir, "hub.sqlite3");
   return { clock, tasks, desktopLink, machineLink, connected, machineDeviceId: machineIdentity.originId, tool, oldTool, hubUrl, desktopChat, machineChat, machineStorage, page, hubStorage, hubDb, ops, owner };
+}
+
+/** A chat led by a main session (CHAT_E); each member's turn is `turns[handle]`. */
+export async function led(t: test.TestContext, turns: Record<string, (prompt: string, signal?: AbortSignal) => Promise<string>> = {}) {
+  const prompts: Array<{ who: string; prompt: string }> = [];
+  const run: MemberRun = async (participant, prompt, signal) => {
+    const who = [main, taylor, drew].find((member) => member.id === participant.id)?.handle ?? "";
+    prompts.push({ who, prompt });
+    return turns[who]?.(prompt, signal) ?? "Noted.";
+  };
+  const context = await setup(t, run);
+  const conversation = chat(CHAT_E, PROJECT, [{ ...main, roleConfigId: "main-session", permissions: { ...main.permissions!, requestParticipants: "allow" } }, taylor, drew], "Led chat");
+  conversation.metadata.mainSessionParticipantId = main.id;
+  await save(context.desktopChat, conversation);
+  await until(async () => (await context.page(CHAT_E)).conversation?.metadata?.mainSessionParticipantId, (id) => id === main.id);
+  const read = async (taskId: string): Promise<TaskRecord> => ok<TaskRecord>(await context.desktopLink.tasks({ action: "read", taskId }));
+  const local = async (device: "desktop" | "machine" = "desktop"): Promise<Conversation> => chatParts(device === "desktop" ? context.desktopChat : context.machineChat).store.requireChat(CHAT_E);
+  const cards = async (device: "desktop" | "machine" = "desktop"): Promise<ChatAppToolApproval[]> =>
+    ((await local(device)).metadata.pendingAppToolApprovals as ChatAppToolApproval[] | undefined ?? []).filter((approval) => taskBlockOf(approval));
+  const pending = async () => (await cards()).filter((approval) => approval.status === "pending");
+  const answer = async (approval: ChatAppToolApproval, words: string, by?: { participantId: string; handle: string }) => {
+    const set = (approval.request as { userQuestion: { questions: Array<{ id: string; options: Array<{ label: string }> }> } }).userQuestion;
+    const picked = set.questions[0]!.options.some((option) => option.label === words);
+    return chatParts(context.desktopChat).approvalDecisions.answerAppToolApprovalCard({ conversationId: CHAT_E, approvalId: approval.id, approve: true,
+      questionAnswers: { [set.questions[0]!.id]: { selected: picked ? [words] : [], ...(picked ? {} : { other: words }) } }, ...(by ? { answeredBy: by } : {}) } as never);
+  };
+  const asked = async (text: string): Promise<ChatAppToolApproval> =>
+    (await until(cards, (all) => all.some((approval) => approval.status === "pending" && approval.summary.includes(text)))).find((approval) => approval.summary.includes(text))!;
+  const block = (member: ChatParticipant, taskId: string, args: Record<string, unknown>) =>
+    context.tool(member === drew ? "machine" : "desktop", CHAT_E, member, APP_TASKS_BLOCK_TOOL, { taskId, ...args });
+  const told = (who: string, count: number) => until(async () => prompts.filter((entry) => entry.who === who).map((entry) => entry.prompt), (all) => all.length === count);
+  const inColumn = (taskId: string, kind: string) => until(() => read(taskId), (task) => task.labels.columnKind === kind);
+  return { ...context, prompts, read, local, cards, pending, answer, asked, block, told, inColumn, of: (who: string) => prompts.filter((entry) => entry.who === who).map((entry) => entry.prompt) };
 }
 
 type NoticeOf<T> = ChatMessage & { metadata: ChatMessageMetadata & { taskNotice: T } };

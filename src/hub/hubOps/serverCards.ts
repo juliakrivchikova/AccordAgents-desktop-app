@@ -5,7 +5,7 @@ import { isApprovalAnsweredBy, isHubApprovalCardAnswer, isServerCard, type HubAp
 import { mainSessionParticipantId } from "../../shared/mainSession";
 import { APP_CHAT_ASK_USER_TOOL } from "../../shared/appMcpToolContracts/toolNames";
 import { taskBlockOf } from "../../shared/taskCards";
-import type { ChatAppToolApproval, ChatParticipant, ChatTaskBlock, ChatUserQuestionSet, Conversation } from "../../shared/types";
+import type { ChatAppToolApproval, ChatParticipant, ChatTaskBlock, ChatUserQuestionAnswers, ChatUserQuestionSet, Conversation } from "../../shared/types";
 import { chatUserQuestionSet, keptUserQuestionAnswers, normalizeUserQuestionAnswers, userQuestionSummary } from "../../shared/userQuestions";
 import { homeDeviceId, reject } from "./chatRecords";
 import { HUB_SERVER_WRITER } from "./constants";
@@ -27,8 +27,8 @@ export interface TaskCardRaise {
 /** One change of a chat's task cards, written with the task's own (`alsoSql`). */
 export interface TaskCardsChange {
   raise?: readonly TaskCardRaise[];
-  /** Closed without an answer: `why`, as the card's row says it; none leaves no row. */
-  close?: ReadonlyArray<{ cardId: string; why?: string }>;
+  /** Closed: with the answer the User gave in its paper, or without one: `why`, as the card's row says it; none leaves no row. */
+  close?: ReadonlyArray<{ cardId: string; why?: string; answers?: ChatUserQuestionAnswers }>;
   alsoSql?: string;
 }
 
@@ -71,11 +71,11 @@ export class ServerCards {
       };
       placed.push({ cardId: raise.cardId, conversationId, cardKind: "permission", participantId: asker.id, raisedBy: HUB_SERVER_WRITER, raisedAt: raise.raisedAt ?? at, card: { approval }, state: "pending" });
     }
-    for (const { cardId, why } of change.close ?? []) {
+    for (const { cardId, why, answers } of change.close ?? []) {
       const card = await store.card(cardId);
       if (!card || card.raisedBy !== HUB_SERVER_WRITER || card.state === "settled") continue;
-      const approval: ChatAppToolApproval = { ...approvalOf(card), status: "cancelled", ...(why ? { taskCardClosed: why } : {}), updatedAt: at };
-      placed.push({ ...card, state: "settled", outcome: { result: "closed", ...(why ? { reason: why } : {}), approval }, settledAt: at });
+      const approval: ChatAppToolApproval = answers ? answeredWith(approvalOf(card), answers, at) : { ...approvalOf(card), status: "cancelled", ...(why ? { taskCardClosed: why } : {}), updatedAt: at };
+      placed.push({ ...card, state: "settled", outcome: { result: answers ? "applied" : "closed", ...(why ? { reason: why } : {}), approval }, settledAt: at });
     }
     if (!placed.length) {
       if (change.alsoSql) await store.execute(change.alsoSql);
@@ -117,11 +117,12 @@ export class ServerCards {
     if (by === undefined ? device.role === "machine" : !mainAnswers(device, by, card, conversation, devices)) {
       return reject(op.opId, "Only the User, or the chat's main session as itself, answers this card.");
     }
+    if (by !== undefined && taskBlockOf(approval)?.paper) return reject(op.opId, "Only the User decides a question of a paper.");
     if (conversation.metadata?.archived === true) return reject(op.opId, "Unarchive the chat before starting a member.");
     if (!answer.approve || !answer.questionAnswers) return reject(op.opId, "This card blocks a task: it takes an answer, and stays until it has one.");
     try {
       const answers = keptUserQuestionAnswers(set, normalizeUserQuestionAnswers(set, answer.questionAnswers));
-      const decided: ChatAppToolApproval = { ...approval, status: "approved", approvalScope: "once", questionAnswers: answers, ...(by ? { answeredBy: by } : {}), updatedAt: at };
+      const decided: ChatAppToolApproval = { ...answeredWith(approval, answers, at), ...(by ? { answeredBy: by } : {}) };
       return {
         card: { ...card, state: "settled", answer: op.answer, answeredBy: device.deviceId, answeredAt: at, answerOpId: op.opId, outcome: { result: "applied", approval: decided }, settledAt: at }
       };
@@ -133,6 +134,8 @@ export class ServerCards {
 
 /** More than all tasks' open cards ever come to. */
 const OPEN_TASK_CARDS_MAX = 10_000;
+
+const answeredWith = (approval: ChatAppToolApproval, questionAnswers: ChatUserQuestionAnswers, at: string): ChatAppToolApproval => ({ ...approval, status: "approved", approvalScope: "once", questionAnswers, updatedAt: at });
 
 function approvalOf(card: HubCard): ChatAppToolApproval {
   return (card.card as unknown as HubApprovalCardPayload).approval;

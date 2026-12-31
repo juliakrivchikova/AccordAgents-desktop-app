@@ -370,7 +370,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     onLoadOlderMessages: props.onLoadOlderMessages,
     onLoadMessagePageForMessage: props.onLoadMessagePageForMessage
   });
-  const openChatCard = useTaskChatFocus(props.conversation, { approval: viewport.focusApproval, member: rightPanel.openMember });
+  const openChatCard = useTaskChatFocus(props.conversation, { approval: viewport.focusApproval, member: rightPanel.openMember, paper: artifacts.openArtifact });
   viewportRootRef.current = viewport.viewRef;
 
   return {

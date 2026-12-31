@@ -25,6 +25,7 @@
 
 .chat-used-card-summary {
   color: var(--ui-text);
+  white-space: pre-line;
 }
 
 .chat-used-card-muted,

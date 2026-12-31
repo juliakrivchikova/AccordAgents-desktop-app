@@ -10,7 +10,8 @@
  * a short line of each card (TaskCard) for the board. Shared by the devices
  * and the server; nothing here imports Node.
  */
-import type { ChatAppToolApproval, ChatTaskBlock, ChatUserQuestionAnswers, ChatUserQuestionOption, ChatUserQuestionSet } from "./types";
+import type { ChatAppToolApproval, ChatTaskBlock, ChatUserQuestionAnswers, ChatUserQuestionOption, ChatUserQuestionSet, DecisionPlace } from "./types";
+import { paperAnswersNote, paperOf } from "./paperAnswerNote";
 import { asRecord } from "./stableJson";
 import type { TaskColumnKind } from "./tasks";
 import { URGENT_ALERT_SERVER_WRITER } from "./urgentAlerts";
@@ -57,6 +58,8 @@ export interface TaskCard {
   /** "User" or "@handle". */
   answeredBy?: string;
   answeredAt?: string;
+  /** The question of a paper attached to the task that it asks (taskPapers.ts). */
+  paper?: DecisionPlace;
 }
 
 /** The cards of a task still waiting for an answer, oldest first. */
@@ -170,6 +173,8 @@ export interface TaskCardAnswered {
   askedAt: string;
   /** "User" or "@handle". */
   by: string;
+  /** The question stands in a paper, which keeps the answer too. */
+  paper?: DecisionPlace;
 }
 
 /**
@@ -220,6 +225,10 @@ function when(at: string): string {
   return at.replace("T", " ").replace(/\.\d+Z$|Z$/, " UTC");
 }
 
+/** What an answer to a paper's question means beside it. */
+const paperQuestionNote = (place: DecisionPlace): string =>
+  [`It asks a question of ${paperOf(place)}.`, ...(place.wording === undefined ? [] : [`The new text, whole: "${place.wording}"`]), ...paperAnswersNote([place])].join(" ");
+
 /** What the member is told with an answer; the answer itself comes after it,
  *  as the words of whoever gave it. */
 export function taskAnswerNote(notice: Extract<TaskCardNotice, { kind: "answer" }>): string {
@@ -227,7 +236,7 @@ export function taskAnswerNote(notice: Extract<TaskCardNotice, { kind: "answer" 
   const task = `task ${notice.taskId} on the project's board`;
   const asked = notice.cardKind === "failure"
     ? `Your last turn on ${task} was cut off, and ${answered.by} pressed ${TASK_CONTINUE_BUTTON}: go on with it from where it stands.`
-    : `${answered.by} answered a card that blocks ${task}. The card, raised ${when(answered.askedAt)}: "${answered.question}" The answer follows this note.`;
+    : `${answered.by} answered a card that blocks ${task}. The card, raised ${when(answered.askedAt)}: "${answered.question}" The answer follows this note.${answered.paper ? ` ${paperQuestionNote(answered.paper)}` : ""}`;
   const before = earlier?.length
     ? ` Answers given before, in case you did not read them: ${earlier.map((item) => `"${item.question}" ${item.by} answered: ${item.answer}`).join("; ")}.` : "";
   const left = waiting.length

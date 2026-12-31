@@ -3,18 +3,18 @@ import type { HubDevice } from "../../shared/hubProtocol";
 import { HUB_CARD_ANSWERED_FIRST, isApprovalAnsweredBy, isServerCard } from "../../shared/hubCards";
 import { chatMessageAddressees, mainSessionParticipantId } from "../../shared/mainSession";
 import { isMemberCliApproval } from "../../shared/memberApprovalChoices";
-import type { ChatAppToolApproval, Conversation } from "../../shared/types";
+import type { ChatAppToolApproval, Conversation, PhoneConfirmation } from "../../shared/types";
 import { chatUserQuestionSet } from "../../shared/userQuestions";
 import type { HubCard, HubFeedEntry, HubOp, HubOpEffect, HubOpResult } from "../../shared/hubOps";
 import { contentHash, homeDeviceId, reject } from "./chatRecords";
-import type { Outcome } from "./types";
+import type { HubOpApplied, Outcome } from "./types";
 import type { HubOpsModules } from "./modules";
 import type { HubOpsDependencies } from "./dependencies";
 
 /** Cards the User answers. */
 export class Cards {
   constructor(
-    private readonly ops: Pick<HubOpsModules, "chatCache" | "serverCards">,
+    private readonly ops: Pick<HubOpsModules, "chatCache" | "paperAnswers" | "serverCards">,
     private readonly deps: Pick<HubOpsDependencies, "storage">
   ) {}
 
@@ -32,12 +32,12 @@ export class Cards {
     if (!conversation) return reject(opId, "There is no such chat.");
     const current = await store.card(op.cardId);
     if (current && current.conversationId !== op.conversationId) return reject(opId, "This card belongs to another chat.");
-    const placeCard = async (card: HubCard, alsoSql = "", kind: "card.raise" | "card.answer" | "card.settle" = op.kind): Promise<Outcome> => {
+    const placeCard = async (card: HubCard, alsoSql = "", kind: "card.raise" | "card.answer" | "card.settle" = op.kind, also?: HubOpApplied): Promise<Outcome> => {
       const effect: HubOpEffect = { kind, card } as HubOpEffect;
       const result: HubOpResult = { opId, status: "accepted", seq, card };
       const entry: HubFeedEntry = { seq, opId, deviceId: device.deviceId, conversationId: op.conversationId, acceptedAt, effect };
       await store.execute(`${store.cardSql(card)} ${alsoSql} ${store.insertSql({ ...entry, kind, result })}`);
-      return { result, applied: { deviceId: device.deviceId, entry, conversation } };
+      return { result, applied: [{ deviceId: device.deviceId, entry, conversation }, ...(also ? [also] : [])] };
     };
     if (op.kind === "card.raise") {
       // A card always names its member, and only the device that member
@@ -65,7 +65,10 @@ export class Cards {
       // A card that blocks a task is the server's own: answered, it is done.
       if (isServerCard(current)) {
         const answered = this.ops.serverCards.answer(device, op, current, conversation, devices, acceptedAt);
-        return "card" in answered ? placeCard(answered.card, "", "card.settle") : answered;
+        if (!("card" in answered)) return answered;
+        // A paper's question is answered in the paper too, in the same commit.
+        const paper = await this.ops.paperAnswers.ofCard(answered.card, (op.answer as { confirmation?: PhoneConfirmation }).confirmation, { seq: seq + 1, at: acceptedAt, device });
+        return paper && "refused" in paper ? reject(opId, paper.refused) : placeCard(answered.card, paper?.sql(), "card.settle", paper?.applied);
       }
       // The chat's main session answers its members' approval cards as the
       // User lets it (the User, 2026-11-30): as itself, and only from the

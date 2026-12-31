@@ -123,6 +123,8 @@ export const TASK_ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; 
   { table: "hub_tasks", column: "checklist_json", definition: "text" },
   // The cards that hold it blocked (StoredTaskCard[] as JSON, taskCards); null for none.
   { table: "hub_tasks", column: "cards_json", definition: "text" },
+  // The papers attached to it (StoredTaskPaper[] as JSON, taskPapers); null for none.
+  { table: "hub_tasks", column: "papers_json", definition: "text" },
   // What wakes a follower (taskFollows); null for one from before the choice.
   { table: "hub_task_subscriptions", column: "events_json", definition: "text" }
 ];
@@ -168,6 +170,7 @@ export interface TaskRow {
   checklistTotal?: number;
   checklistDone?: number;
   cardsJson?: string | null;
+  papersJson?: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -193,7 +196,7 @@ export const TASK_SUMMARY_COLUMNS = `t.id, t.project, t.title, t.type, t.priorit
   (select count(*) from hub_task_comments k where k.task_id = t.id) as commentCount,
   (select count(*) from ${CHECKLIST_ITEMS_SQL}) as checklistTotal,
   (select count(*) from ${CHECKLIST_ITEMS_SQL} and json_extract(i.value, '$.done') = 1) as checklistDone`;
-export const TASK_FULL_COLUMNS = `${TASK_SUMMARY_COLUMNS}, t.history_json as historyJson, t.notes, t.last_request as lastRequest, t.checklist_json as checklistJson`;
+export const TASK_FULL_COLUMNS = `${TASK_SUMMARY_COLUMNS}, t.history_json as historyJson, t.notes, t.last_request as lastRequest, t.checklist_json as checklistJson, t.papers_json as papersJson`;
 /** The chat's title, as the server's copy of it has it. */
 export const TASK_FROM = "hub_tasks t left join conversations c on c.id = t.conversation_id";
 
@@ -319,6 +322,26 @@ export interface StoredTaskCard extends TaskCard {
   noticeId?: string;
   /** Answers the member may not have read when its turn failed (a failure card). */
   earlier?: TaskCardAnswered[];
+  /** Which question of its paper it asks, as it reads (taskPapers questionKey). */
+  key?: string;
+}
+
+/** A paper attached to a task, as the server keeps it. */
+export interface StoredTaskPaper {
+  artifactId: string;
+  conversationId: string;
+  /** Its questions (questionKey) the User moved the task on without: they block it no more. */
+  passed?: string[];
+}
+
+export function rowPapers(row: Pick<TaskRow, "papersJson">): StoredTaskPaper[] {
+  const value = parsed<unknown>(row.papersJson, []);
+  return Array.isArray(value) ? value.filter((paper): paper is StoredTaskPaper => typeof paper?.artifactId === "string" && typeof paper?.conversationId === "string") : [];
+}
+
+/** Papers as stored: null when there are none. */
+export function papersJson(papers: readonly StoredTaskPaper[]): string | null {
+  return papers.length ? JSON.stringify(papers) : null;
 }
 
 export function rowCards(row: Pick<TaskRow, "cardsJson">): StoredTaskCard[] {
@@ -337,7 +360,7 @@ export const TASK_CARD_WAITS_SQL = `instr(coalesce(cards_json, ''), '"state":"op
 
 /** The cards as lists and reads give them. */
 function cardsOf(row: Pick<TaskRow, "cardsJson">): TaskCard[] {
-  return rowCards(row).map(({ set: _set, batchId: _batch, runId: _run, answerWhole: _whole, noticeId: _notice, earlier: _earlier, ...card }) => card);
+  return rowCards(row).map(({ set: _set, batchId: _batch, runId: _run, answerWhole: _whole, noticeId: _notice, earlier: _earlier, key: _key, ...card }) => card);
 }
 
 /** What a move writes in moved_in. */

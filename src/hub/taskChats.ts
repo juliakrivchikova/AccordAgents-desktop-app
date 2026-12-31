@@ -5,6 +5,7 @@ import { TASK_APP_ACTOR, appMoveColumn, workColumn, type TaskBoard } from "../sh
 import type { HubOpApplied } from "./hubOps/types";
 import { quote } from "./memoryRows";
 import { isTurnReply, type TaskCards, type TaskCardsStore } from "./taskCards";
+import type { TaskPapers } from "./taskPapers";
 import { memberIds, partTurnEndSql, removedMembersSql } from "./taskMembers";
 import { TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SEQ_SQL, cardsJson, rowCards, rowHistory, rowMembers, withHistory, type StoredTaskCard, type TaskRow } from "./taskRows";
 import { taskTurnEnds, type TaskTurnEnd } from "./taskTurnEnds";
@@ -18,6 +19,7 @@ export interface ChatChanges {
 interface TaskChatsDependencies {
   store: TaskCardsStore;
   cards: TaskCards;
+  papers: TaskPapers;
   ready: () => Promise<void>;
   serialize: <T>(work: () => Promise<T>) => Promise<T>;
   unfollowRemoved: (conversationId: string, removed: readonly string[]) => Promise<void>;
@@ -42,7 +44,9 @@ export class TaskChats {
   }
 
   private workOf({ entry, conversation, before, previous }: HubOpApplied): { does: () => Promise<unknown>; failed: string } | undefined {
-    const { cards } = this.deps;
+    const { cards, papers } = this.deps;
+    const changed = papers.namedBy(entry.effect);
+    if (changed.length) return { does: () => papers.changed(changed), failed: "hub.tasks.papers-error" };
     const effect = entry.effect as { kind: string; metadata?: Record<string, unknown>; message?: ChatMessage; card?: HubCard; last?: boolean };
     if (effect.kind === "message.update" || effect.kind === "message.create") {
       // An archived chat's tasks go back to the backlog (chatChanged).
@@ -61,13 +65,14 @@ export class TaskChats {
       return card && isServerCard(card) && (card.outcome as HubCardOutcome | undefined)?.result === "applied"
         ? { does: () => cards.answered(card), failed: "hub.tasks.card-answered-error" } : undefined;
     }
-    // A chat came from another server: its tasks' cards are raised here.
+    // A chat came from another server: its tasks' cards are raised here, and what their papers ask.
     if (effect.kind === "chat.import") {
-      return effect.last && cards.mayHold(entry.conversationId) ? { does: () => cards.reconcile(entry.conversationId), failed: "hub.tasks.cards-error" } : undefined;
+      return effect.last ? { does: async () => {
+        if (cards.mayHold(entry.conversationId)) await cards.reconcile(entry.conversationId);
+        await papers.chatCame(entry.conversationId);
+      }, failed: "hub.tasks.cards-error" } : undefined;
     }
-    if (effect.kind === "conversation.delete") {
-      return cards.mayHold(entry.conversationId) ? { does: () => this.chatDeleted(entry.conversationId), failed: "hub.tasks.chat-changed-error" } : undefined;
-    }
+    if (effect.kind === "conversation.delete") return { does: () => this.chatDeleted(entry.conversationId), failed: "hub.tasks.chat-changed-error" };
     if (effect.kind !== "conversation.update" || !conversation || !effect.metadata) return undefined;
     const change = membersChange(effect.metadata, conversation, before);
     return change && { does: () => this.chatChanged(conversation.id, change), failed: "hub.tasks.chat-changed-error" };
@@ -114,8 +119,9 @@ export class TaskChats {
   }
 
   /** A deleted chat's tasks that waited on a card wait on nothing now: its
-   *  cards went with it. */
+   *  cards went with it. So did its papers, off the tasks of other chats. */
   private async chatDeleted(conversationId: string): Promise<void> {
+    await this.deps.papers.chatDeleted(conversationId);
     for (const found of await this.deps.cards.rowsOf(conversationId)) await this.unassigned(found, "Chat deleted", true);
   }
 
