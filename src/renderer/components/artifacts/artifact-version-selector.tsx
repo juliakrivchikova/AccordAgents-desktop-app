@@ -38,6 +38,10 @@ function formatWhen(value: string): string {
     : value;
 }
 
+/** Who wrote a version and when. */
+export const artifactVersionMeta = ({ author, createdAt }: Pick<ArtifactVersionMeta, "author" | "createdAt">): string =>
+  `${tOwn(artifactMemberLabel(author), "User")} · ${formatWhen(createdAt)}`;
+
 export function artifactDraftLabel(draft: ArtifactDraftView): string {
   return t("Draft by {author}", { author: tOwn(artifactMemberLabel(draft.author), "User") });
 }
@@ -60,7 +64,7 @@ export function artifactPickerEntries(props: {
   const versions = [...props.history].sort((left, right) => right.version - left.version).map((version) => ({
     value: artifactVersionEntryValue(version.version),
     title: version.version === props.headVersion ? t("v{version} · Current", { version: version.version }) : `v${version.version}`,
-    meta: `${tOwn(artifactMemberLabel(version.author), "User")} · ${formatWhen(version.createdAt)}`,
+    meta: artifactVersionMeta(version),
     note: version.note,
     signed: signedOf(version)
   }));

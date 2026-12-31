@@ -383,7 +383,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
           onSign={() => void submitSign()}
           onShowVersion={showVersion}
           onShowDiffChange={changeShowDiff}
-          onRetryDrafts={() => void loadDetail(detail.summary.id, viewVersion)}
+          onReload={() => void loadDetail(detail.summary.id, viewVersion)}
         />
       )}
     </div>

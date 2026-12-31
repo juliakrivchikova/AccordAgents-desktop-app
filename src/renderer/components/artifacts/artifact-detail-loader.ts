@@ -9,8 +9,8 @@ interface ArtifactDetailLoadCallbacks {
 
 type ReadBridge = Pick<AppBridge, "readArtifact" | "listArtifactDrafts">;
 
-/** The version the User read last, when the current one is newer: what is new
- *  in it is marked. The first one she opens is read as it is. */
+/** The version the User had on screen before the current one: what is new
+ *  since then is marked. The first one she opens is read as it is. */
 async function readBefore(bridge: ReadBridge, detail: ArtifactReadResult): Promise<ArtifactVersionContent | undefined> {
   const { id, conversationId, headVersion } = detail.summary;
   if (detail.lifecycle !== "published" || detail.version.version !== headVersion) return undefined;

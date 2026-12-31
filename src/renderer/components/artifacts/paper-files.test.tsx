@@ -55,7 +55,7 @@ async function mount(content: string, files: ArtifactFile[], mode: "view" | "rev
     return (
       <ArtifactDetailView
         detail={detail as PublishedArtifactReadResult} drafts={[]} mode={shown} busy={false} canEdit reviseBase={1} showDiff={false} files={paper}
-        onStartRevise={noop} onCancelForm={() => setShown("view")} onSign={noop} onShowVersion={noop} onShowDiffChange={noop} onRetryDrafts={noop}
+        onStartRevise={noop} onCancelForm={() => setShown("view")} onSign={noop} onShowVersion={noop} onShowDiffChange={noop} onReload={noop}
         onSubmitRevise={async (text, note) => {
           if (app.isSaveRefused) return false;
           app.saved.push([text, note]);

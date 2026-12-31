@@ -177,14 +177,20 @@
   font-weight: 500;
 }
 
-.artifact-text-strip > [role="status"] {
+.artifact-text-strip-words {
   display: flex;
   flex: 1;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0 12px;
   min-width: 0;
   padding: 0 8px;
   white-space: nowrap;
+}
+
+.artifact-text-strip-since {
+  display: inline-flex;
+  align-items: center;
 }
 
 .artifact-text-strip > label[for] {
@@ -198,7 +204,7 @@
 }
 
 @container (width < 460px) {
-  .artifact-text-strip > [role="status"]:has(strong) ~ label[for] {
+  .artifact-text-strip-words:has(strong) ~ label[for] {
     display: none;
   }
 }

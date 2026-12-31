@@ -1,9 +1,8 @@
-import { useCallback, useMemo, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useState, type RefObject } from "react";
 
 import { documentChanges, type DocumentChange } from "../../../shared/documentChanges";
 import { documentWords } from "../../../shared/documentWords";
 import type { ArtifactReadResult, ArtifactVersionContent, PublishedArtifactReadResult } from "../../../shared/types";
-import { t, useLocale, type AppText } from "../../lib/i18n";
 import { storedValue, type StoredValue } from "../../lib/stored-value";
 
 /** Artifacts remembered; the ones not opened for longest go first. */
@@ -15,8 +14,10 @@ type Versions = Readonly<Record<string, number>>;
 const storedVersions = (key: string): StoredValue<Versions> => storedValue<Versions>(key, (kept) =>
   Object.fromEntries(Object.entries(kept ?? {}).filter((entry): entry is [string, number] => typeof entry[1] === "number")));
 
-/** The one the User has read: what came after it is marked as changed. */
+/** The one the current version is compared with: what came after it is marked as changed. */
 const seenVersions = storedVersions("accordagents.artifacts.seenVersions.v1");
+/** The last one the User had on screen: the next version is compared with it (2026-12-31). */
+const shownVersions = storedVersions("accordagents.artifacts.shownVersions.v1");
 /** The one whose marks she hid. She can have them back until a newer one comes. */
 const hiddenVersions = storedVersions("accordagents.artifacts.hiddenChanges.v1");
 
@@ -27,51 +28,74 @@ function keepVersion(versions: StoredValue<Versions>, artifactId: string, versio
 
 export const markArtifactSeen = (artifactId: string, version: number): void => keepVersion(seenVersions, artifactId, version);
 
-/** `version`: the current one, or none to show its changes again. */
-export const hideArtifactChanges = (artifactId: string, version: number | undefined): void => keepVersion(hiddenVersions, artifactId, version);
+export const markArtifactShown = (artifactId: string, version: number): void => keepVersion(shownVersions, artifactId, version);
 
-/** The version the User read last, now that `head` is the current one: a later one than she hid the changes of makes that one read. */
+/** What to compare `head`, the current version, with: the one the User had on screen before it came. */
 export function seenArtifactVersion(artifactId: string, head: number): number | undefined {
-  const hidden = hiddenVersions.read()[artifactId];
   const seen = seenVersions.read()[artifactId];
-  if (hidden === undefined || hidden >= head) return seen;
-  hideArtifactChanges(artifactId, undefined);
-  const read = Math.max(hidden, seen ?? 0);
-  markArtifactSeen(artifactId, read);
-  return read;
+  const shown = shownVersions.read()[artifactId];
+  if (shown === undefined || shown >= head || shown <= (seen ?? 0)) return seen;
+  markArtifactSeen(artifactId, shown);
+  return shown;
 }
 
-/** An artifact as the panel holds it: with the version the User read last, when a newer one is on screen. */
+/** A version that only flashed by, before a newer one came or she left, is not read yet. */
+const READ_AFTER_MS = 10_000;
+
+/** Remembers that the User had `version` on screen, once it stood there for a while in the window she works in. */
+export function useArtifactShown(artifactId: string, version: number | undefined): void {
+  useEffect(() => {
+    if (version === undefined) return undefined;
+    let timer: number | undefined;
+    const stop = (): void => window.clearTimeout(timer);
+    const start = (): void => {
+      stop();
+      if (document.hasFocus()) timer = window.setTimeout(() => markArtifactShown(artifactId, version), READ_AFTER_MS);
+    };
+    start();
+    window.addEventListener("focus", start);
+    window.addEventListener("blur", stop);
+    return () => {
+      stop();
+      window.removeEventListener("focus", start);
+      window.removeEventListener("blur", stop);
+    };
+  }, [artifactId, version]);
+}
+
+/** An artifact as the panel holds it: with the version its current one is compared with. */
 export type OpenedArtifact = ArtifactReadResult & { read?: ArtifactVersionContent };
 
-/** What is new in a version since the one the User read. */
+/** What is new in the current version since an earlier one. */
 export interface ArtifactChanges {
   list: readonly DocumentChange[];
-  /** "2 changes in v3" */
-  label: string;
+  /** The version it is compared with: the one the User had on screen before, or the one she picked. */
+  since: number;
+  /** Compares with another version until a newer one comes. */
+  compareWith: (version: number) => void;
   /** The User hid the marks (2026-12-31: she can have them back). */
   isHidden: boolean;
   /** Hides the marks, or shows them again. */
   toggle: () => void;
 }
 
-/** "2 changes in v3" */
-function changesLabel(count: number, seen: number, head: number): string {
-  const [text, version]: [AppText, number] = head === seen + 1
-    ? [count === 1 ? "{count} change in v{version}" : "{count} changes in v{version}", head]
-    : [count === 1 ? "{count} change since v{version}" : "{count} changes since v{version}", seen];
-  return t(text, { count, version });
-}
-
-export function useArtifactChanges({ summary, version, read }: PublishedArtifactReadResult & Pick<OpenedArtifact, "read">): ArtifactChanges | undefined {
-  useLocale();
-  const seen = seenVersions.use()[summary.id];
-  const isHidden = hiddenVersions.use()[summary.id] === summary.headVersion;
-  const before = read && read.version === seen && version.version === summary.headVersion ? read.content : undefined;
-  const list = useMemo(() => (before === undefined ? [] : documentChanges(documentWords(before), documentWords(version.content))), [before, version.content]);
-  if (!list.length || seen === undefined) return undefined;
-  const { id, headVersion } = summary;
-  return { list, label: changesLabel(list.length, seen, headVersion), isHidden, toggle: () => hideArtifactChanges(id, isHidden ? undefined : headVersion) };
+/** `reload` reads the artifact again, with the version it is now compared with. */
+export function useArtifactChanges({ summary: { id, headVersion }, version, read }: PublishedArtifactReadResult & Pick<OpenedArtifact, "read">, reload: () => void): ArtifactChanges | undefined {
+  const isHidden = hiddenVersions.use()[id] === headVersion;
+  const before = version.version === headVersion ? read : undefined;
+  const list = useMemo(() => (before ? documentChanges(documentWords(before.content), documentWords(version.content)) : []), [before, version.content]);
+  if (!before) return undefined;
+  const hide = (hidden: boolean): void => {
+    keepVersion(hiddenVersions, id, hidden ? headVersion : undefined);
+    // Whatever she does with the marks, she has the version before her.
+    markArtifactShown(id, headVersion);
+  };
+  const compareWith = (earlier: number): void => {
+    hide(false);
+    markArtifactSeen(id, earlier);
+    reload();
+  };
+  return { list, since: before.version, compareWith, isHidden, toggle: () => hide(!isHidden) };
 }
 
 /** Where the arrows stop in the text: each change, by the first thing drawn of it, and each decision that waits. */

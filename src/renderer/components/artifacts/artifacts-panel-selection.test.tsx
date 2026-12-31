@@ -371,7 +371,7 @@ test("a diff for a superseded pair is never captioned as the current one", async
     onSign: noop,
     onShowVersion: noop,
     onShowDiffChange: noop,
-    onRetryDrafts: noop
+    onReload: noop
   };
   try {
     await act(async () => { root.render(<TooltipProvider><ArtifactDetailView {...props} /></TooltipProvider>); });

@@ -43,7 +43,7 @@ test("revise preview renders the unsaved edit without leaving revise mode", () =
     detail: publishedDetail("original"), drafts: [], mode: "revise", busy: false, canEdit: true,
     reviseBase: 1, showDiff: false, onStartRevise: noop,
     files: NO_PAPER_FILES, onSubmitRevise: async (content, note) => { saved.push([content, note]); return true; },
-    onCancelForm: () => { cancelled += 1; }, onSign: noop, onShowVersion: noop, onShowDiffChange: noop, onRetryDrafts: noop
+    onCancelForm: () => { cancelled += 1; }, onSign: noop, onShowVersion: noop, onShowDiffChange: noop, onReload: noop
   };
   const renderer = create(<TooltipProvider><ArtifactDetailView {...props} /></TooltipProvider>);
   const edited = "# Draft title\n\nNew body";
@@ -75,7 +75,7 @@ test("the rationale shows apart from the signed text, under the current version 
   const props: Parameters<typeof ArtifactDetailView>[0] = {
     detail: { ...publishedDetail("Yes."), rationale: "Because **logs**." }, drafts: [], mode: "view", busy: false, canEdit: true,
     reviseBase: 1, showDiff: false, onStartRevise: noop, files: NO_PAPER_FILES, onSubmitRevise: async () => true,
-    onCancelForm: noop, onSign: noop, onShowVersion: noop, onShowDiffChange: noop, onRetryDrafts: noop
+    onCancelForm: noop, onSign: noop, onShowVersion: noop, onShowDiffChange: noop, onReload: noop
   };
   const renderer = create(<TooltipProvider><ArtifactDetailView {...props} /></TooltipProvider>);
   const rationale = renderer.root.findByProps({ "data-testid": "artifact-rationale" });

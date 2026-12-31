@@ -52,7 +52,7 @@ test("retrying a stale revision preserves the edit and note when its base identi
     reviseBase: 1, showDiff: false, onStartRevise: noop,
     files: NO_PAPER_FILES,
     onSubmitRevise: async (content, note) => { saved.push([content, note]); return true; }, onCancelForm: noop, onSign: noop,
-    onShowVersion: noop, onShowDiffChange: noop, onRetryDrafts: noop
+    onShowVersion: noop, onShowDiffChange: noop, onReload: noop
   };
   const render = (next: typeof props): JSX.Element => <TooltipProvider><ArtifactDetailView {...next} /></TooltipProvider>;
   const renderer = create(render(props));
@@ -75,7 +75,7 @@ function detailProps(overrides: Partial<Parameters<typeof ArtifactDetailView>[0]
   return {
     detail: publishedDetail("artifact-a", "Artifact A", "VERSION BODY", true), drafts: [publishedDraft()], mode: "view", busy: false,
     canEdit: true, reviseBase: 1, showDiff: false, onStartRevise: noop,
-    files: NO_PAPER_FILES, onSubmitRevise: async () => true, onCancelForm: noop, onSign: noop, onShowVersion: noop, onShowDiffChange: noop, onRetryDrafts: noop,
+    files: NO_PAPER_FILES, onSubmitRevise: async () => true, onCancelForm: noop, onSign: noop, onShowVersion: noop, onShowDiffChange: noop, onReload: noop,
     ...overrides
   };
 }
@@ -127,7 +127,7 @@ test("show diff replaces the version content and offers the way back", () => {
 test("a drafts load error is shown with a retry", () => {
   let retries = 0;
   const renderer = renderDetail(detailProps({
-    drafts: [], draftError: { code: "invalid_request", message: "archive unreadable" }, onRetryDrafts: () => { retries += 1; }
+    drafts: [], draftError: { code: "invalid_request", message: "archive unreadable" }, onReload: () => { retries += 1; }
   }));
   const alert = renderer.root.findByProps({ role: "alert" });
   assert.match(textOf(alert), /Drafts could not be loaded: archive unreadable/);

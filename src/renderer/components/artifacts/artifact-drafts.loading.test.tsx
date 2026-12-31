@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ArtifactDraftView, ArtifactResult } from "../../../shared/types";
 import { artifactSummaryStatusLabel } from "../../../shared/artifacts";
-import { hideArtifactChanges, markArtifactSeen, type OpenedArtifact } from "./artifact-changes";
+import { markArtifactSeen, markArtifactShown, type OpenedArtifact } from "./artifact-changes";
 import { loadArtifactDetail } from "./artifact-detail-loader";
 import { NOW, collectingDetail, artifactSwitch, publishedDetail, publishedDraft, deferred } from "./artifact-drafts.test-helpers";
 
@@ -55,20 +55,24 @@ test("a paper opens although the version the User read last cannot be read", asy
   assert.equal(shown, detail);
 });
 
-test("changes the User hid are compared again until a newer version comes, which is compared with the one she hid them in", async () => {
-  markArtifactSeen("artifact-hidden", 1);
-  hideArtifactChanges("artifact-hidden", 2);
+test("a new version is compared with the last one the User had on screen, and stays compared with it while it is read", async () => {
+  markArtifactSeen("artifact-shown", 1);
   const comparedWith = async (head: number): Promise<number | undefined> => {
     let shown: OpenedArtifact | undefined;
-    const at = (version: number) => { const detail = publishedDetail("artifact-hidden", "Hidden", `VERSION ${version}`, false); detail.summary.headVersion = head; detail.version.version = version; return detail; };
+    const at = (version: number) => { const detail = publishedDetail("artifact-shown", "Shown", `VERSION ${version}`, false); detail.summary.headVersion = head; detail.version.version = version; return detail; };
     await loadArtifactDetail({
       bridge: { readArtifact: async ({ version = head }) => ({ ok: true, value: at(version) }), listArtifactDrafts: async () => ({ ok: true, value: [] }) },
-      conversationId: "chat-1", artifactId: "artifact-hidden", isCurrent: () => true,
+      conversationId: "chat-1", artifactId: "artifact-shown", isCurrent: () => true,
       callbacks: { onReadError: () => undefined, onDetail: (next) => { shown = next; }, onDrafts: () => undefined }
     });
     return shown?.read?.version;
   };
-  assert.deepEqual([await comparedWith(2), await comparedWith(2), await comparedWith(3)], [1, 1, 2]);
+  // v2 only flashed by; v3 was read, opened again and compared with another version; v4 came after it.
+  assert.deepEqual([await comparedWith(2), await comparedWith(3)], [1, 1]);
+  markArtifactShown("artifact-shown", 3);
+  assert.equal(await comparedWith(3), 1);
+  markArtifactSeen("artifact-shown", 2);
+  assert.deepEqual([await comparedWith(3), await comparedWith(4), await comparedWith(5)], [2, 3, 3]);
 });
 
 test("artifact status labels never describe collecting artifacts as v0", () => {

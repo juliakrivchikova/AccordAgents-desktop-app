@@ -104,7 +104,7 @@ test("a pending signature is a shortcut next to edit, not an extra line", () => 
   const props: Parameters<typeof ArtifactDetailView>[0] = {
     detail, drafts: [], mode: "view", busy: false, canEdit: true, signVersion: 3, reviseBase: 3,
     showDiff: false, onStartRevise: noop, files: NO_PAPER_FILES, onSubmitRevise: async () => true, onCancelForm: noop, onSign: () => { signed += 1; },
-    onShowVersion: noop, onShowDiffChange: noop, onRetryDrafts: noop
+    onShowVersion: noop, onShowDiffChange: noop, onReload: noop
   };
   const renderer = create(<TooltipProvider><ArtifactDetailView {...props} /></TooltipProvider>);
   const shortcut = renderer.root.findByProps({ "data-testid": "artifact-sign-shortcut" });
