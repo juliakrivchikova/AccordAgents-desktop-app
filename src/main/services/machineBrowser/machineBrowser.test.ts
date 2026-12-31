@@ -29,12 +29,19 @@ class FakeChrome {
   private readonly held: string[] = [];
   /** What has the keyboard is out of sight. */
   unseen = false;
-  /** To an address, in place of its page. */
-  answers?: { isDownload: true };
+  /** Addresses with no page: a download, one nothing answers at, one whose certificate is refused, or one stopped on its way. */
+  readonly without = new Map<string, "download" | "dead" | "refused" | "stopped">();
+  /** What Back leads to. */
+  past?: string;
+  /** The pages it will open again by itself. */
+  readonly retries = new Set<string>();
+  /** Told to close, it tells of its pages and takes its time to be gone. */
+  slow = false;
   readonly pages = new Map<string, string>();
   readonly child: ChildProcess;
   private readonly out = new PassThrough();
   private count = 0;
+  private readonly errorPages = new Map<string, NodeJS.Timeout>();
 
   constructor(readonly start: ChromeStart) {
     let rest = "";
@@ -68,6 +75,8 @@ class FakeChrome {
 
   /** `type`: what Chrome says of it as it starts. */
   goes(targetId: string, address: string, type = "differentDocument"): void {
+    // The page of one that failed before comes before this one or not at all.
+    clearTimeout(this.errorPages.get(targetId));
     this.starts(targetId, address, type);
     const [url, fragment] = address.split("#") as [string, string?];
     this.pages.set(targetId, url);
@@ -75,8 +84,10 @@ class FakeChrome {
     this.event("Page.loadEventFired", {}, `at-${targetId}`);
   }
 
-  starts(targetId: string, url: string, navigationType: string): void {
-    this.event("Page.frameStartedNavigating", { frameId: targetId, url, loaderId: `load-${++this.count}`, navigationType }, `at-${targetId}`);
+  starts(targetId: string, url: string, navigationType: string): string {
+    const loaderId = `load-${++this.count}`;
+    this.event("Page.frameStartedNavigating", { frameId: targetId, url, loaderId, navigationType }, `at-${targetId}`);
+    return loaderId;
   }
 
   /** The page changes its own address. */
@@ -85,7 +96,43 @@ class FakeChrome {
   }
 
   close(targetId: string): void {
+    this.loses(targetId);
     if (this.pages.delete(targetId)) this.event("Target.targetDestroyed", { targetId });
+  }
+
+  /** The page's process ends: on Linux said of a page that closes too. */
+  private loses(targetId: string): void {
+    this.event("Inspector.detached", { reason: "Render process gone." }, `at-${targetId}`);
+  }
+
+  /** The system ends it: of its pages it says only this. */
+  terminated(): void {
+    for (const id of this.pages.keys()) this.loses(id);
+    this.end();
+  }
+
+  /** The error page of an address, which it opens again by itself unless it is stopped once that is there. */
+  fails(targetId: string, url: string, settles = true): string {
+    const loaderId = this.starts(targetId, url, "differentDocument");
+    this.event("Network.loadingFailed", { requestId: loaderId, errorText: "net::ERR_CONNECTION_REFUSED" }, `at-${targetId}`);
+    const comes = (): void => {
+      this.event("Page.frameNavigated", { frame: { id: targetId, loaderId, url: "chrome-error://chromewebdata/", unreachableUrl: url } }, `at-${targetId}`);
+      if (settles) setTimeout(() => {
+        this.retries.add(targetId);
+        this.event("Page.frameStoppedLoading", { frameId: targetId }, `at-${targetId}`);
+      }, 10);
+    };
+    if (this.held.includes("error page")) this.holds.set("error page", comes);
+    else this.errorPages.set(targetId, setTimeout(comes, 1));
+    return loaderId;
+  }
+
+  /** A load that ends with no page: the one that was there stays. */
+  endsWithNone(targetId: string, url: string, type = "differentDocument", refused = false): void {
+    const requestId = this.starts(targetId, url, type);
+    if (refused) this.event("Security.certificateError", { eventId: 1, errorType: "net::ERR_CERT_DATE_INVALID", requestURL: url }, `at-${targetId}`);
+    this.event("Network.loadingFailed", { requestId, errorText: "net::ERR_ABORTED", canceled: true }, `at-${targetId}`);
+    this.event("Page.frameStoppedLoading", { frameId: targetId }, `at-${targetId}`);
   }
 
   /** Commands with this word wait for an answer until it is called. */
@@ -94,6 +141,7 @@ class FakeChrome {
     return () => {
       this.held.splice(this.held.indexOf(word), 1);
       this.holds.get(word)?.();
+      this.holds.delete(word);
     };
   }
 
@@ -110,15 +158,32 @@ class FakeChrome {
     let result: unknown = {};
     switch (method) {
       case "Browser.getVersion": result = { userAgent: "Chrome" }; break;
-      case "Browser.close": return this.end();
+      case "Browser.close":
+        if (!this.slow) return this.end();
+        for (const page of this.pages.keys()) this.close(page);
+        setTimeout(() => this.end(), 700);
+        return;
       case "Target.createTarget": result = { targetId: this.open(undefined, params.url) }; break;
       case "Target.closeTarget": this.close(params.targetId); break;
-      case "Page.navigate":
-        if (this.answers) result = this.answers;
-        else this.goes(page!, new URL(params.url).href);
+      case "Page.stopLoading": this.retries.delete(page!); break;
+      case "Page.navigate": {
+        const { href } = new URL(params.url);
+        const none = this.without.get(href);
+        if (none === "dead") {
+          this.fails(page!, href);
+          result = { errorText: "net::ERR_CONNECTION_REFUSED" };
+        } else if (none) {
+          this.endsWithNone(page!, href, undefined, none === "refused");
+          result = { errorText: "net::ERR_ABORTED", isDownload: none === "download" };
+        } else if (href.startsWith(`${this.pages.get(page!)}#`)) setImmediate(() => this.rewrites(page!, href.replace(/#:~:.*$/, "")));
+        else {
+          this.goes(page!, href);
+          result = { loaderId: "load" };
+        }
         break;
+      }
       case "Page.getFrameTree": result = { frameTree: { frame: { id: page, url: this.pages.get(page!), loaderId: this.pages.get(page!) } } }; break;
-      case "Page.getNavigationHistory": result = { currentIndex: 0, entries: [{ id: 1, url: this.pages.get(page!), title: "" }] }; break;
+      case "Page.getNavigationHistory": result = { currentIndex: this.past ? 1 : 0, entries: [this.past, this.pages.get(page!)].filter(Boolean).map((url, id) => ({ id, url, title: "" })) }; break;
       case "DOM.describeNode": result = { node: { frameId: page } }; break;
       case "DOM.getContentQuads": result = { quads: this.unseen ? [] : [[0, 0, 10, 0, 10, 10, 0, 10]] }; break;
       case "Page.getLayoutMetrics": result = { cssLayoutViewport: { clientWidth: 800, clientHeight: 600 } }; break;
@@ -139,8 +204,9 @@ async function until(what: () => unknown): Promise<void> {
   }
 }
 
-async function machine(t: TestContext) {
-  const dataDir = await mkdtemp(path.join(tmpdir(), "machine-browser-"));
+/** `before`: the folder of a program that ran there before. */
+async function machine(t: TestContext, before?: string) {
+  const dataDir = before ?? await mkdtemp(path.join(tmpdir(), "machine-browser-"));
   const chromes: FakeChrome[] = [];
   const logs: unknown[] = [];
   const news: MachineBrowserNews[] = [];
@@ -374,12 +440,12 @@ test("whose a page is goes by who led the tab to it: a member, or the User", asy
   const opened = tab.open("https://files.example/file.zip");
   assert.equal(membersPage(), true);
   await until(() => chrome().holds.size);
-  assert.equal(await at("https://hers.example/inbox", () => chrome().rewrites(target!, "https://hers.example/inbox")), false);
+  // It goes on meanwhile, which changes nothing about where the tab is going.
+  assert.equal(await at("https://hers.example/inbox", () => chrome().rewrites(target!, "https://hers.example/inbox")), true);
   chrome().starts(target!, "https://files.example/file.zip", "differentDocument");
-  chrome().answers = { isDownload: true };
+  chrome().without.set("https://files.example/file.zip", "download");
   answer();
   await opened;
-  chrome().answers = undefined;
   assert.equal(membersPage(), false);
 
   // She clicks while a member's page is on its way: it is a member's still, and so is where it goes by itself.
@@ -433,6 +499,305 @@ test("whose a page is goes by who led the tab to it: a member, or the User", asy
   await until(() => !tab.started());
   assert.deepEqual([tab.state().url, membersPage()], ["https://dead.example/", true]);
   never();
+});
+
+test("a page that did not open says why until one comes, whatever ends with no page meanwhile", async (t) => {
+  const { browser, chrome, open, tell } = await machine(t);
+  await open("a", "https://a.example/");
+  const tab = browser.tabs(CHAT)[0]!;
+  const [target] = chrome().pages.keys();
+  const shows = (): unknown => [tab.state().url, /^Nothing answers/.test(tab.state().problem ?? "")];
+  const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 30));
+  for (const url of ["https://dead.example/", "https://dead.example/again"]) chrome().without.set(url, "dead");
+  chrome().without.set("https://files.example/file.zip", "download").set("https://slow.example/", "stopped");
+  await tell({ type: "open", address: "https://dead.example" });
+  await until(() => tab.state().problem);
+  await settled();
+  // Chrome is told not to try it again by itself; one that does all the same finds nothing.
+  assert.equal(chrome().retries.size, 0);
+  chrome().endsWithNone(target!, "https://dead.example/", "reload");
+  await settled();
+  assert.deepEqual(shows(), ["https://dead.example", true]);
+  for (const url of ["https://files.example/file.zip", "https://slow.example/"]) {
+    assert.equal(await tab.open(url), "none");
+    await settled();
+    assert.deepEqual(shows(), ["https://dead.example", true]);
+  }
+  // On its way back she stops it.
+  const requestId = chrome().starts(target!, "https://a.example/", "historyDifferentDocument");
+  await until(() => !tab.state().problem);
+  chrome().event("Network.loadingFailed", { requestId, errorText: "net::ERR_ABORTED", canceled: true }, `at-${target}`);
+  chrome().event("Page.frameStoppedLoading", { frameId: target }, `at-${target}`);
+  await until(() => tab.state().problem);
+  // Another that does not open either; and at last one that does.
+  await tell({ type: "open", address: "https://dead.example/again" });
+  await until(() => tab.state().problem && tab.state().url === "https://dead.example/again");
+  chrome().without.clear();
+  await tell({ type: "reload" });
+  await until(() => !tab.state().problem && !tab.state().loading && tab.pageUrl() === "https://dead.example/again");
+  chrome().endsWithNone(target!, "https://a.example/");
+  await settled();
+  assert.deepEqual(shows(), ["https://dead.example/again", false]);
+  // Back from one that did not open, while another was on its way.
+  await tell({ type: "open", address: "https://a.example/" });
+  chrome().without.set("https://dead.example/", "dead").set("https://slow.example/", "stopped");
+  await tell({ type: "open", address: "https://dead.example/" });
+  await until(() => tab.state().problem);
+  await settled();
+  const answer = chrome().hold("slow.example");
+  await tell({ type: "open", address: "https://slow.example/" });
+  await until(() => chrome().holds.size);
+  answer();
+  chrome().starts(target!, "https://a.example/", "historyDifferentDocument");
+  await settled();
+  chrome().event("Page.frameNavigated", { frame: { id: target, url: "https://a.example/" } }, `at-${target}`);
+  await settled();
+  assert.deepEqual(shows(), ["https://a.example/", false]);
+});
+
+test("a page that did not open gives way to the next one asked for, and to nothing the page before it does", async (t) => {
+  const { browser, chrome, open, tell } = await machine(t);
+  await open("a", "https://a.example/");
+  const tab = browser.tabs(CHAT)[0]!;
+  const [target] = chrome().pages.keys();
+  const shows = (): unknown => [tab.state().url, tab.state().problem !== undefined];
+  const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 30));
+  // The page before one whose certificate was refused is there still, and writes its own address on.
+  chrome().without.set("https://expired.example/", "refused").set("https://dead.example/", "dead");
+  const refuse = chrome().hold("expired.example");
+  await tell({ type: "open", address: "https://expired.example/" });
+  await until(() => chrome().holds.size);
+  chrome().past = "https://a.example/";
+  chrome().rewrites(target!, "https://a.example/#2");
+  await until(() => tab.pageUrl() === "https://a.example/#2" && tab.state().canGoBack);
+  assert.deepEqual(shows(), ["https://expired.example/", false]);
+  refuse();
+  await until(() => tab.state().problem);
+  chrome().rewrites(target!, "https://a.example/#3");
+  await settled();
+  assert.deepEqual(shows(), ["https://expired.example/", true]);
+  chrome().starts(target!, "https://a.example/#1", "historySameDocument");
+  chrome().rewrites(target!, "https://a.example/#1");
+  await until(() => !tab.state().problem);
+  assert.deepEqual(shows(), ["https://a.example/#1", false]);
+  // An address within that page, which Chrome tells of without the text to look for.
+  await tell({ type: "open", address: "https://expired.example/" });
+  await until(() => tab.state().problem);
+  await tell({ type: "open", address: "https://a.example/#:~:text=word" });
+  await settled();
+  assert.deepEqual([shows(), tab.state().loading], [["https://a.example/", false], false]);
+  // She opens another as a member's one fails: the error page of that one comes, and settles, on the way.
+  const next = async (): Promise<() => void> => {
+    const [answer, errorPage] = ["next.example", "error page"].map((word) => chrome().hold(word)) as [() => void, () => void];
+    void tab.open("https://dead.example/");
+    await until(() => tab.state().problem);
+    await tell({ type: "open", address: "https://next.example/" });
+    await until(() => chrome().holds.has("next.example"));
+    errorPage();
+    await until(() => chrome().retries.size);
+    await settled();
+    assert.deepEqual([shows(), chrome().retries.size], [["https://next.example/", false], 1]);
+    return answer;
+  };
+  (await next())();
+  await until(() => tab.pageUrl() === "https://next.example/");
+  await settled();
+  assert.deepEqual([shows(), tab.membersPage()], [["https://next.example/", false], false]);
+  chrome().retries.clear();
+  const answer = await next();
+  chrome().without.set("https://next.example/", "download");
+  answer();
+  await until(() => tab.state().problem);
+  await settled();
+  assert.deepEqual([shows(), tab.membersPage(), chrome().retries.size], [["https://dead.example/", true], true, 0]);
+  assert.match(tab.state().problem!, /^Nothing answers/);
+  // Of two that fail with a download in between, whose end comes before the second one's error page.
+  chrome().without.set("https://dead.example/2", "dead");
+  const errorPage = chrome().hold("error page");
+  void tab.open("https://dead.example/2");
+  assert.equal(await tab.open("https://next.example/"), "none");
+  errorPage();
+  await settled();
+  assert.deepEqual(shows(), ["https://dead.example/2", true]);
+  assert.match(tab.state().problem!, /^Nothing answers/);
+  // Forward where there is no page, as another is stopped.
+  const requestId = chrome().starts(target!, "https://a.example/", "differentDocument");
+  await until(() => !tab.state().problem);
+  const history = chrome().hold("getNavigationHistory");
+  await tell({ type: "forward" });
+  chrome().event("Network.loadingFailed", { requestId, errorText: "net::ERR_ABORTED", canceled: true }, `at-${target}`);
+  chrome().event("Page.frameStoppedLoading", { frameId: target }, `at-${target}`);
+  await settled();
+  history();
+  await until(() => tab.state().problem);
+  // Back, pressed as soon as she reads that, also before the error page is there: Chrome is not told to stop then.
+  await settled();
+  const late = chrome().hold("error page");
+  const stops = (): number => chrome().said.filter(({ method }) => method === "Page.stopLoading").length;
+  void tab.open("https://dead.example/");
+  await until(() => tab.state().problem);
+  const before = stops();
+  await tell({ type: "back" });
+  await until(() => chrome().said.at(-1)!.method === "Page.navigateToHistoryEntry");
+  late();
+  await settled();
+  assert.equal(stops(), before);
+  chrome().fails(target!, "https://dead.example/", false);
+  await settled();
+  await tell({ type: "back" });
+  chrome().event("Page.frameStoppedLoading", { frameId: target }, `at-${target}`);
+  await until(() => chrome().said.at(-1)!.method === "Page.navigateToHistoryEntry");
+  await settled();
+  assert.equal(chrome().said.at(-1)!.method, "Page.navigateToHistoryEntry");
+  // Back to a page Chrome still has whole: it says that it stopped loading before that page is there.
+  chrome().starts(target!, "https://a.example/", "historyDifferentDocument");
+  chrome().event("Page.frameStoppedLoading", { frameId: target }, `at-${target}`);
+  await until(() => !tab.state().problem);
+  await settled();
+  assert.deepEqual(shows(), ["https://dead.example/", false]);
+});
+
+test("tabs and their addresses outlive the program, however slowly its Chrome closes", async (t) => {
+  const { browser, chrome, chromes, dataDir, open, tell, watch } = await machine(t);
+  await open("a", "https://a.example/");
+  await open("b", "https://b.example/");
+  const page = [...chrome().pages.keys()].at(-1)!;
+  await open("c", "https://c.example/");
+  await browser.ask({ type: "new-tab", conversationId: CHAT, tabId: "closed", url: "https://closed.example/" });
+  await tell({ type: "close" }, "closed");
+  await watch("a");
+  const written = async (url: string): Promise<void> => {
+    for (let left = 100; !(await readFile(path.join(dataDir, "browser.json"), "utf8").catch(() => "")).includes(url); left -= 1) {
+      assert.ok(left > 0, `${url} was not written`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+  // Where a tab is counts also when that did not come, or not yet; not where one with a page may go.
+  chrome().fails(page, "https://dead.example/");
+  await written("https://dead.example/");
+  const answer = chrome().hold("slow.example");
+  await tell({ type: "open", address: "https://slow.example/file.zip" }, "c");
+  await browser.ask({ type: "new-tab", conversationId: CHAT, tabId: "d", url: "" });
+  await tell({ type: "open", address: "https://slow.example/" }, "d");
+  await written("https://slow.example/");
+  // Of one on its way Chrome says that it will not come.
+  chrome().without.set("https://slow.example/", "download");
+  setTimeout(answer, 50);
+  chrome().slow = true;
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 60_000 });
+  await browser.quit();
+  assert.equal(chromes.length, 1);
+  const tabs = [["a", "https://a.example/"], ["b", "https://dead.example/"], ["c", "https://c.example/"], ["d", "https://slow.example/"]];
+  const after = await machine(t, dataDir);
+  assert.deepEqual(after.browser.tabs(CHAT).map((tab) => [tab.id, tab.state().url]).sort(), tabs);
+  // One that goes without a word is not started again for the page she looks at.
+  await after.watch("a");
+  await until(() => after.chromes.length && [...after.chrome().pages.values()].includes("https://a.example/"));
+  t.mock.timers.setTime(Date.now() + 60_000);
+  await after.browser.quit();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(after.chromes.length, 1);
+  assert.equal((await machine(t, dataDir)).browser.tabs(CHAT).length, 4);
+});
+
+test("Chrome that is ended takes no tab along, a page that closes does, alone", async (t) => {
+  const { browser, chrome, chromes, open, urls, watch } = await machine(t);
+  await open("a", "https://a.example/");
+  await open("b", "https://b.example/");
+  await watch("a");
+  const [page] = chrome().pages.keys();
+  const popup = chrome().open(page, "https://login.example/");
+  await until(() => browser.tabs(CHAT).length === 3);
+  chrome().close(popup);
+  await until(() => browser.tabs(CHAT).length === 2);
+  await open("c", "https://c.example/");
+  assert.equal(chromes.length, 1);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 60_000 });
+  chrome().terminated();
+  await until(() => chromes.length === 2);
+  await browser.ask({ type: "tab", conversationId: CHAT, tabId: "c", command: { type: "reload" } });
+  for (const url of ["https://a.example/", "https://c.example/"]) await until(() => [...chrome().pages.values()].includes(url));
+  assert.deepEqual(urls().sort(), ["https://a.example/", "https://b.example/", "https://c.example/"]);
+  // Nor does one that is closed for another storage, whose pages go while the next one has its own.
+  chrome().slow = true;
+  browser.apply({ ...SETTINGS, keepCookies: false });
+  await until(() => chromes.length === 3 && [...chrome().pages.values()].includes("https://a.example/"));
+  assert.equal(urls().length, 3);
+  assert.ok(!chrome().said.some(({ method }) => method === "Browser.close"));
+});
+
+test("a tab of an earlier start keeps its address when what is opened in it has no page", async (t) => {
+  const first = await machine(t);
+  await first.open("a", "https://a.example/");
+  await first.browser.quit();
+  const { browser, chrome, chromes, open, tell } = await machine(t, first.dataDir);
+  const tab = browser.tabs(CHAT)[0]!;
+  await open("b", "https://b.example/");
+  chrome().without.set("https://files.example/file.zip", "download");
+  assert.equal(await tab.open("https://files.example/file.zip"), "none");
+  // Its page opens in place of the one that was none.
+  await until(() => tab.pageUrl() === "https://a.example/");
+  // So it does when Chrome is gone while that one is on its way: it is opened again, and is none.
+  chrome().hold("file.zip");
+  void tab.open("https://files.example/file.zip");
+  await until(() => chrome().holds.size);
+  chrome().terminated();
+  await until(() => !tab.started());
+  assert.equal(tab.state().url, "https://files.example/file.zip");
+  await tell({ type: "reload" });
+  await until(() => chromes.length === 2);
+  chrome().without.set("https://files.example/file.zip", "download");
+  await until(() => tab.pageUrl() === "https://a.example/");
+  // One asked for while its page is set up is opened once, in place of its own.
+  await browser.quit();
+  const early = await machine(t, first.dataDir);
+  const begun = early.browser.tabs(CHAT).find(({ id }) => id === "a")!;
+  await early.open("e", "https://e.example/");
+  const setUp = early.chrome().hold("setOverrideCertificateErrors");
+  begun.start();
+  await until(() => early.chrome().holds.size);
+  const replaced = begun.open("https://files.example/file.zip");
+  await early.tell({ type: "open", address: "https://b.example/2" });
+  setUp();
+  assert.equal(await replaced, "replaced");
+  await until(() => begun.pageUrl() === "https://b.example/2");
+  assert.deepEqual(early.chrome().said.filter(({ method }) => method === "Page.navigate").map(({ params }) => params.url), ["https://e.example/", "https://b.example/2"]);
+  await early.tell({ type: "open", address: "https://a.example/" });
+  await until(() => begun.pageUrl() === "https://a.example/");
+  // A page dropped as it is set up, for another storage, opens nothing any more.
+  const setUpAgain = early.chrome().hold("setOverrideCertificateErrors");
+  const dropped = early.browser.tabs(CHAT).find(({ id }) => id === "b")!;
+  dropped.start();
+  await until(() => early.chrome().holds.size);
+  early.chrome().slow = true;
+  setUpAgain();
+  early.browser.apply({ ...SETTINGS, keepCookies: false });
+  dropped.start();
+  await until(() => early.chromes.length === 2 && dropped.pageUrl() === "https://b.example/");
+  assert.ok(!early.chromes[0]!.said.some(({ method, params }) => method === "Page.navigate" && params.url === "https://b.example/"));
+  // One stopped on its way says that it is not there, and is opened again by Reload.
+  await early.browser.quit();
+  const again = await machine(t, first.dataDir);
+  const stopped = again.browser.tabs(CHAT).find(({ id }) => id === "a")!;
+  await again.open("c", "https://c.example/");
+  again.chrome().without.set("https://a.example/", "stopped");
+  stopped.start();
+  await stopped.send("Page.enable");
+  await stopped.arrival();
+  assert.deepEqual([stopped.state().url, stopped.state().loading], ["https://a.example/", false]);
+  assert.match(stopped.state().problem ?? "", /^The page did not open/);
+  again.chrome().without.clear();
+  await again.tell({ type: "reload" });
+  await until(() => !stopped.state().problem && stopped.pageUrl() === "https://a.example/");
+  // An address that is a download by now is no page's.
+  await again.browser.quit();
+  const last = await machine(t, first.dataDir);
+  await last.open("d", "https://d.example/");
+  last.chrome().without.set("https://a.example/", "download");
+  const gone = last.browser.tabs(CHAT).find(({ id }) => id === "a")!;
+  gone.start();
+  await until(() => gone.state().url === "");
+  assert.deepEqual([gone.state().problem, gone.state().loading], [undefined, false]);
 });
 
 test("a deleted chat's pages close, and its tabs are forgotten", async (t) => {

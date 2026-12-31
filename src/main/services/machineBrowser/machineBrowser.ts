@@ -68,6 +68,9 @@ export class MachineBrowser implements ChatBrowser {
   private readonly askHelper: typeof askBrowserHelper;
   private setup?: NodeJS.Timeout;
   private usedAt = 0;
+  /** The pages go with the program from now on, however long Chrome takes:
+   *  what it says of them is not written down as the tabs' own end. */
+  private quitting = false;
 
   constructor(private readonly deps: MachineBrowserDependencies) {
     this.askHelper = deps.askHelper ?? askBrowserHelper;
@@ -309,6 +312,7 @@ export class MachineBrowser implements ChatBrowser {
   }
 
   async quit(): Promise<void> {
+    this.quitting = true;
     clearTimeout(this.setup);
     this.seat.leave();
     this.devServers.killAll();
@@ -338,6 +342,7 @@ export class MachineBrowser implements ChatBrowser {
 
   /** Chrome is gone. A page the User sees comes back by itself. */
   private ended(problem: string | undefined): void {
+    if (this.quitting) return;
     for (const tab of this.allTabs()) {
       tab.gone(problem);
       if (!problem && tab.onScreen()) tab.start();
@@ -349,9 +354,9 @@ export class MachineBrowser implements ChatBrowser {
   }
 
   private newTab(conversationId: string, url: string, { id = randomUUID(), page, ...options }: { id?: string; page?: ChromePage; background?: boolean; opener?: string; windowOf?: string } = {}): ChromeTab {
-    const tab = this.makeTab(conversationId, { id, url, title: "" }, page);
+    const tab = this.makeTab(conversationId, { id, url: "", title: "" }, page);
     this.chats.add(conversationId, tab, options);
-    if (url) tab.start();
+    if (url) tab.openSoon(url);
     this.remember(conversationId);
     this.changed(conversationId, tab);
     // The User's own is in front of her already.
@@ -414,12 +419,16 @@ export class MachineBrowser implements ChatBrowser {
   }
 
   private remember(conversationId: string): void {
-    if (!this.chats.has(conversationId)) return;
+    if (this.quitting || !this.chats.has(conversationId)) return;
     const { tabs, activeTabId } = this.chats.of(conversationId);
     if (tabs.length === 0) this.store.chats.delete(conversationId);
     else {
       this.store.chats.set(conversationId, {
-        tabs: tabs.map((tab) => { const { id, url, title } = tab.state(); return { id, url, title, openedAt: tab.openedAt, membersPage: tab.membersPage() }; }), ...(activeTabId ? { activeTabId } : {})
+        tabs: tabs.map((tab) => {
+          const { url, title, byMember } = tab.kept();
+          return { id: tab.id, url, title, openedAt: tab.openedAt, membersPage: byMember };
+        }),
+        ...(activeTabId ? { activeTabId } : {})
       });
     }
     this.store.save();
