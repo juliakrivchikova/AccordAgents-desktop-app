@@ -1482,7 +1482,7 @@ once, in the main session's text, which every CLI's main session gets.
     provider. Below Agents come Changes (latest reply with recorded file changes across the whole
     chat), Pull requests (chat and task links plus unambiguous local branch
     PRs, capped at 4 rows with Show all), Background tasks (chat-wide running
-    background work across the main session and subagents), Artifacts (static
+    background work across the main session and subagents), Papers (static
     28px header with `+` when empty), Attachments (collapsed by default, hidden
     when empty, fixed right hover slot), and MCP servers (CLI-reported runtime
     surface only, collapsed by default). A member opens its **whole session** in

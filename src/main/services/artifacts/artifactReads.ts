@@ -44,7 +44,7 @@ export class ArtifactReads {
     const record = resolved.value;
     if (record.lifecycle === "collecting_drafts") {
       if (request.version !== undefined) {
-        return invalid("A collecting artifact has no published version yet.");
+        return invalid("A collecting paper has no published version yet.");
       }
       return this.artifacts.artifactLookups.collectingRead(context.value.actor, record);
     }
@@ -56,7 +56,7 @@ export class ArtifactReads {
     if (!versionRecord) {
       return fail({
         code: "not_found",
-        message: `Version ${version} of artifact "${record.name}" does not exist (versions run 1..${record.headVersion}).`
+        message: `Version ${version} of paper "${record.name}" does not exist (versions run 1..${record.headVersion}).`
       });
     }
     const signatures = await this.deps.store.listSignatures(record.id);
@@ -107,7 +107,7 @@ export class ArtifactReads {
     }
     const record = resolved.value;
     if (record.lifecycle !== "published") {
-      return invalid("A collecting artifact has no published versions to compare.");
+      return invalid("A collecting paper has no published versions to compare.");
     }
     if (!isVersionNumber(request.fromVersion) || !isVersionNumber(request.toVersion)) {
       return invalid("fromVersion and toVersion must be positive integers.");
@@ -122,7 +122,7 @@ export class ArtifactReads {
       const missing = !from ? fromVersion : toVersion;
       return fail({
         code: "not_found",
-        message: `Version ${missing} of artifact "${record.name}" does not exist (versions run 1..${record.headVersion}).`
+        message: `Version ${missing} of paper "${record.name}" does not exist (versions run 1..${record.headVersion}).`
       });
     }
     const headSignatures = (await this.deps.store.listSignatures(record.id))

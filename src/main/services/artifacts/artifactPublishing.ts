@@ -94,7 +94,7 @@ export class ArtifactPublishing {
         if (existing) {
           return fail({
             code: "name_taken",
-            message: `An artifact named "${existing.name}" already exists in this chat.`
+            message: `A paper named "${existing.name}" already exists in this chat.`
           });
         }
         const now = this.artifacts.artifactMutations.now();
@@ -155,8 +155,8 @@ export class ArtifactPublishing {
           }
           const conflicting = await this.deps.store.getByName(request.conversationId, artifactNameKey(name));
           return conflicting
-            ? fail({ code: "name_taken", message: `An artifact named "${conflicting.name}" already exists in this chat.` })
-            : invalid("The collecting artifact could not be created.");
+            ? fail({ code: "name_taken", message: `A paper named "${conflicting.name}" already exists in this chat.` })
+            : invalid("The collecting paper could not be created.");
         }
         const durable = await this.artifacts.artifactMutations.operationResult(
           request.conversationId,
@@ -184,7 +184,7 @@ export class ArtifactPublishing {
       if (existing) {
         return fail<ArtifactReadResult>({
           code: "name_taken",
-          message: `An artifact named "${existing.name}" already exists in this chat. Names must be unique (case-insensitive); pick another name or revise the existing artifact.`
+          message: `A paper named "${existing.name}" already exists in this chat. Names must be unique (case-insensitive); pick another name or revise the existing paper.`
         });
       }
       const now = this.artifacts.artifactMutations.now();
@@ -212,7 +212,7 @@ export class ArtifactPublishing {
         record,
         actor,
         "created",
-        `${artifactMemberLabel(actor)} created artifact ${artifactReference(record.id, name)} · v1`,
+        `${artifactMemberLabel(actor)} created paper ${artifactReference(record.id, name)} · v1`,
         now
       );
       const firstVersion = { artifactId: record.id, version: 1, versionEventId: event.id, content: request.content, author: actor, note, createdAt: now };
@@ -220,7 +220,7 @@ export class ArtifactPublishing {
         sql => this.deps.store.insertArtifact(record, artifactNameKey(name), firstVersion, event, sql)
       );
       if (!inserted) {
-        return invalid("The chat was deleted before the artifact could be created.");
+        return invalid("The chat was deleted before the paper could be created.");
       }
       this.artifacts.artifactMutations.notifyChanged(request.conversationId);
       await this.artifacts.artifactMutations.flushPendingArtifactEvents();
@@ -280,17 +280,17 @@ export class ArtifactPublishing {
         const priorRead = await this.artifacts.artifactReads.read(actorRaw, { conversationId: request.conversationId, artifactId: prior.value.artifactId });
         return priorRead.ok && priorRead.value.lifecycle === "published"
           ? priorRead as ArtifactResult<PublishedArtifactReadResult>
-          : invalid("Published artifact could not be read.");
+          : invalid("Published paper could not be read.");
       }
       const archivedError = archivedMutationError(artifact, "publishing it");
       if (archivedError) {
         return fail<PublishedArtifactReadResult>(archivedError);
       }
       if (artifact.lifecycle !== "collecting_drafts") {
-        return invalid("Only a collecting artifact can publish its first version.");
+        return invalid("Only a collecting paper can publish its first version.");
       }
       if (artifact.owner !== actor) {
-        return fail({ code: "access_denied", message: "Only the artifact owner can publish v1." });
+        return fail({ code: "access_denied", message: "Only the paper owner can publish v1." });
       }
       const signerError = validateMemberSets(members, [], requiredSigners);
       if (signerError) {
@@ -336,7 +336,7 @@ export class ArtifactPublishing {
         sourceIds.add(source.draftId);
         const draft = drafts.find((candidate) => candidate.id === source.draftId);
         if (!draft || draft.state === "editing") {
-          return invalid(`Source draft ${source.draftId} is not a frozen draft of this artifact.`);
+          return invalid(`Source draft ${source.draftId} is not a frozen draft of this paper.`);
         }
         if (source.disposition !== "considered" && source.disposition !== "excluded") {
           return invalid(`Invalid source disposition for ${source.draftId}.`);

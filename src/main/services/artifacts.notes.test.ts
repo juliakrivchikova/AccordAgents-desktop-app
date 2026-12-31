@@ -112,6 +112,15 @@ test("every chat note the service writes reads as a timeline card", async () => 
   }
 });
 
+test("a note written while papers were called artifacts is still a card", () => {
+  const link = "[Plan](#artifact:ab-1)";
+  for (const [action, tail] of [["created", " · v1"], ["renamed", ' (was "Old")'], ["archived", ""], ["restored", ""]]) {
+    const read = parseArtifactNoteCard(`@taylor ${action} artifact ${link}${tail}`);
+    assert.equal(read?.action, action);
+    assert.deepEqual(read, parseArtifactNoteCard(`@taylor ${action} paper ${link}${tail}`));
+  }
+});
+
 test("a note the card does not know stays a plain message", () => {
   // Notes already in the User's chats use these exact sentences.
   assert.deepEqual(parseArtifactNoteCard("@taylor revised [Память участников — план v1](#artifact:ab-1) · v4 — Правило выбора"), {

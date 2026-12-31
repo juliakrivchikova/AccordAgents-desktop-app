@@ -337,7 +337,7 @@ export class ArtifactClient implements ArtifactOperations {
     return this.write("artifact.roster", actor, request, async (answer, member) => {
       const read = await this.readBack(member, request, answer);
       if (!read.ok) return read;
-      return read.value.lifecycle === "collecting_drafts" ? { ok: true, value: read.value } : invalid("The document is no longer collecting drafts.");
+      return read.value.lifecycle === "collecting_drafts" ? { ok: true, value: read.value } : invalid("The paper is no longer collecting drafts.");
     });
   }
 
@@ -345,7 +345,7 @@ export class ArtifactClient implements ArtifactOperations {
     return this.write("artifact.publish", actor, request, async (answer, member) => {
       const read = await this.readBack(member, request, answer);
       if (!read.ok) return read;
-      return read.value.lifecycle === "published" ? { ok: true, value: read.value } : invalid("Published artifact could not be read.");
+      return read.value.lifecycle === "published" ? { ok: true, value: read.value } : invalid("Published paper could not be read.");
     });
   }
 
@@ -383,7 +383,7 @@ export class ArtifactClient implements ArtifactOperations {
     if (outcome.status === "rejected") {
       // A server of an older program than this device's (it updates with the app).
       if (outcome.reason === HUB_UNKNOWN_OP_KIND) {
-        return invalid("Your server runs an older program that does not know this document action yet: update your server, then try again.");
+        return invalid("Your server runs an older program that does not know this paper action yet: update your server, then try again.");
       }
       return (outcome.artifact?.result as ArtifactResult<T> | undefined) ?? invalid(outcome.reason);
     }
@@ -525,7 +525,7 @@ export class ArtifactClient implements ArtifactOperations {
       if (held.get(meta.versionEventId) === meta.contentHash) continue;
       const revision = await link.revision(meta.artifactId, meta.versionEventId);
       if (!revision || revision.contentHash !== meta.contentHash) {
-        throw new Error(`The server could not give revision ${meta.versionEventId} of document ${meta.artifactId}.`);
+        throw new Error(`The server could not give revision ${meta.versionEventId} of paper ${meta.artifactId}.`);
       }
       bodies.set(meta.versionEventId, revision);
     }

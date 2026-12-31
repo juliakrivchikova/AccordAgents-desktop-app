@@ -44,6 +44,8 @@ export function textsOfBlock(block: MarkdownBlock): readonly string[] {
     case "ol":
     case "ul": return block.items;
     case "table": return [block.headers, ...block.rows].flat().map(tableCellText);
+    // A visualization is only ever read in a member's reply, never in a paper.
+    case "visualization":
     case "quote": return [];
   }
 }

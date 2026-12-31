@@ -474,7 +474,7 @@ function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDis
           rationale: args.rationale as string
         });
       default:
-        throw new Error(`Unknown artifact tool: ${toolName}.`);
+        throw new Error(`Unknown paper tool: ${toolName}.`);
     }
   };
 }

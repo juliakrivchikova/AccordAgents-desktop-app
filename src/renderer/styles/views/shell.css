@@ -118,8 +118,9 @@
   -webkit-app-region: no-drag;
 }
 
-/* Dialogs, their overlays and menus are portaled over everything: where they
-   cover a title row, a click there must reach them, not drag the window. */
+/* Dialogs, their overlays and menus are portaled over everything, and an
+   expanded visualization is in the top layer: where they cover a title row, a
+   click there must reach them, not drag the window. */
 [data-slot="dialog-overlay"],
 [role="dialog"],
 [role="alertdialog"],
@@ -127,6 +128,8 @@
 [role="menu"],
 [data-radix-popper-content-wrapper],
 .aa-searchmodal-scrim,
+.chat-visualization:popover-open,
+.chat-visualization::backdrop,
 .app-notice-stack {
   -webkit-app-region: no-drag;
 }

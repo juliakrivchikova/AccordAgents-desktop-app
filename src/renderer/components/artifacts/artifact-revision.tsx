@@ -77,7 +77,7 @@ export function ArtifactRevisionSurface({ baseVersion, initialContent, files, bu
             {(open) => <IconButton floating label="Add picture" tooltip="Add picture" icon={ImageIcon} onClick={open} />}
           </FilePicker>
         )}
-        <div ref={modeTabs} className="artifact-fab-segment" role="tablist" aria-label="Artifact edit mode">
+        <div ref={modeTabs} className="artifact-fab-segment" role="tablist" aria-label="Paper edit mode">
           <button
             type="button"
             className={preview ? "is-selected" : undefined}
@@ -120,7 +120,7 @@ export function ArtifactRevisionSurface({ baseVersion, initialContent, files, bu
         ref={field}
         id="artifact-revise-content"
         className="artifact-content-edit-textarea"
-        aria-label={`Artifact content for v${baseVersion + 1}`}
+        aria-label={`Paper content for v${baseVersion + 1}`}
         hidden={preview}
         data-unsaved={content !== initial || files.isEdited || undefined}
         value={content}

@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { build } from "esbuild";
 
+import { rawText } from "./raw-text-plugin.mjs";
+
 const sourceRoot = path.join(process.cwd(), "src");
 const outdir = path.join(process.cwd(), "dist", "renderer-tests");
 await mkdir(outdir, { recursive: true });
@@ -31,6 +33,7 @@ await build({
     "renderer/components/avatar/avatar-studio-dialog.test.tsx",
     "renderer/components/chat/chat-artifact-note-card.test.tsx",
     "renderer/components/content/markdown-chips.test.tsx",
+    "renderer/components/content/inline-visualization.test.tsx",
     "renderer/components/chat/plan-usage/use-plan-usage.test.tsx",
     "renderer/components/chat/plan-usage/top-bar-plan-usage.test.tsx",
     "renderer/components/chat/chat-accord-launch-card.test.tsx",
@@ -179,6 +182,7 @@ await build({
   format: "esm",
   target: "node20",
   jsx: "automatic",
+  plugins: [rawText],
   loader: {
     ".png": "dataurl",
     ".jpg": "dataurl",

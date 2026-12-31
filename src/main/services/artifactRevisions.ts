@@ -52,7 +52,7 @@ export const ARTIFACT_REVISION_SCHEMA = `
 
 export function artifactRevision(record: ArtifactVersionRecord, eventId?: string): ArtifactRevision {
   const contentHash = createHash("sha256").update(record.content, "utf8").digest("hex");
-  if (record.contentHash && record.contentHash !== contentHash) throw new Error("Artifact content does not match its immutable hash.");
+  if (record.contentHash && record.contentHash !== contentHash) throw new Error("Paper content does not match its immutable hash.");
   return { ...record, baseVersionEventId: record.baseVersionEventId ?? undefined,
     versionEventId: record.versionEventId ?? eventId ?? randomUUID(), contentHash };
 }
@@ -101,7 +101,7 @@ export async function migrateArtifactRevisions(database: { query<T>(sql: string)
     const row = rows[0];
     if (row.version > 1) {
       const parent = await database.query<{ id: string }>(`select version_event_id as id from artifact_version_projection where artifact_id = ${q(row.artifactId)} and version = ${row.version - 1};`);
-      if (!parent[0]) throw new Error("The legacy artifact history has a missing parent revision.");
+      if (!parent[0]) throw new Error("The legacy paper history has a missing parent revision.");
       row.baseVersionEventId = parent[0].id;
     }
     const hash = createHash("sha256").update(JSON.stringify([row.artifactId, row.version, row.content, row.author, row.note ?? null, row.createdAt])).digest("hex");

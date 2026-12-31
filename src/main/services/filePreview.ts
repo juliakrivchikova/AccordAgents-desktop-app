@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { commandEnvironment } from "./command";
+import { codexHome } from "./cliImport/codexAppProjects";
 import { refuseWhenDataGone } from "./databaseFileGuard";
 
 import {
@@ -33,6 +34,7 @@ import { WorkspaceFileResolver } from "./workspaceFiles";
 const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 const SNIFF_BYTES = 8 * 1024;
 const WATCH_DEBOUNCE_MS = 200;
+const VISUALIZATION_LIMIT = 8 * 1024 * 1024;
 /** A chat's project folder is read from storage at most this often per chat. */
 const REPO_PATH_CACHE_MS = 10_000;
 /** Largest file whose content decides "changed": bigger ones compare size and time. */
@@ -161,6 +163,34 @@ export class FilePreviewService {
   ) {
     this.unsavedDir = path.join(userDataPath, "unsaved-edits");
     this.viewOnly = { userDataPath, ...cliHome };
+  }
+
+  /** A reply can request this automatically. Never give it a panel grant,
+   *  an editable file, or the contents of a link outside visualizations. */
+  async readVisualization(file: unknown, env: NodeJS.ProcessEnv): Promise<string | null> {
+    if (typeof file !== "string" || !path.isAbsolute(file) || path.extname(file).toLowerCase() !== ".html") return null;
+    const home = codexHome(env);
+    const root = path.resolve(home, "visualizations");
+    if (file.split(path.sep).includes("..")) return null;
+    try {
+      const expectedRoot = path.join(await realpath(home), "visualizations");
+      if (!isPathInside(root, file) && !isPathInside(expectedRoot, file)) return null;
+      const resolved = await realpath(file);
+      if (!isPathInside(expectedRoot, resolved) || path.extname(resolved).toLowerCase() !== ".html") return null;
+      const handle = await open(resolved, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
+      try {
+        const info = await handle.stat();
+        if (!info.isFile() || info.nlink !== 1 || !info.size || info.size > VISUALIZATION_LIMIT) return null;
+        const bytes = Buffer.alloc(info.size);
+        const { bytesRead } = await handle.read(bytes);
+        if (bytesRead !== info.size || hasNulByte(bytes)) return null;
+        return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      } finally {
+        await handle.close();
+      }
+    } catch {
+      return null;
+    }
   }
 
   private async resolution(conversationId: unknown, rawPath: unknown): Promise<LocalFileResolution> {

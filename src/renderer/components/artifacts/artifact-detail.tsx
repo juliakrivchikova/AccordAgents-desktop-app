@@ -105,7 +105,7 @@ export function ArtifactDetailView(props: {
   return (
     <PaperFilesContext.Provider value={paper}>
     {reading && (changes || decisions.open > 0) && <TextStrip decisions={decisions.open} changes={changes} onNext={stops.next} />}
-    <div ref={body} className="artifacts-panel-body artifact-detail" tabIndex={0} aria-label="Artifact details">
+    <div ref={body} className="artifacts-panel-body artifact-detail" tabIndex={0} aria-label="Paper details">
       {selectedDraft || viewingOlder ? (
         <div className="artifact-view-notice" role="status" data-testid="artifact-view-notice">
           <ClockCounterClockwiseIcon size={14} aria-hidden />

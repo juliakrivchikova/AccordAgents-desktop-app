@@ -17,7 +17,7 @@ export function pictureFeedOf({ threadRootId, memberId }: { threadRootId?: strin
  */
 export const FileLinkAuthorContext = createContext<{ cloud: boolean; machineId?: string }>({ cloud: false });
 
-export const CLOUD_FILE_LINK_TITLE = "This file is on the member's cloud machine, not on this computer. Ask them to send it as an artifact or an image.";
+export const CLOUD_FILE_LINK_TITLE = "This file is on the member's cloud machine, not on this computer. Ask them to send it as a paper or an image.";
 
 /** A picture the viewer shows: a chat's attachment, or a file on this computer (`path`). */
 export type ViewerPicture = Pick<ChatFeedPicture, "id" | "filename">

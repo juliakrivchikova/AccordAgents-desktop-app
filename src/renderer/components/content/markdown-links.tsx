@@ -84,7 +84,7 @@ export function MessageLink({ messageId, label }: { messageId: string; label: st
 export function ArtifactLink({ artifactId, label, inert }: { artifactId: string; label?: string; inert?: boolean }): JSX.Element {
   const artifacts = useContext(ArtifactsContext);
   const summary = artifacts?.byId.get(artifactId);
-  const name = summary?.name ?? label ?? "artifact";
+  const name = summary?.name ?? label ?? "paper";
   // Opening another document would drop an edit in progress: the name only.
   if (inert) {
     return (
@@ -94,8 +94,8 @@ export function ArtifactLink({ artifactId, label, inert }: { artifactId: string;
     );
   }
   const title = summary
-    ? `Open artifact "${summary.name}" · ${artifactSummaryStatusLabel(summary)}`
-    : "Artifact reference";
+    ? `Open paper "${summary.name}" · ${artifactSummaryStatusLabel(summary)}`
+    : "Paper reference";
   const activate = (): void => {
     artifacts?.openArtifact(artifactId);
   };

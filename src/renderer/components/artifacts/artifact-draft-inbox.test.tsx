@@ -43,7 +43,7 @@ test("collecting artifact body is just the selected draft", () => {
   const renderer = create(<TooltipProvider><ArtifactDraftInbox detail={collectingDetail()} /></TooltipProvider>);
   const root = renderer.root;
 
-  assert.equal(root.findAllByProps({ "aria-label": "New artifact name" }).length, 0);
+  assert.equal(root.findAllByProps({ "aria-label": "New paper name" }).length, 0);
   assert.equal(root.findAllByProps({ className: "artifact-toolbar" }).length, 0);
   assert.equal(root.findAllByProps({ "data-testid": "artifact-version-selector" }).length, 0);
   assert.equal(root.findByProps({ testId: "artifact-draft-content" }).props.content, "# Independent proposal");

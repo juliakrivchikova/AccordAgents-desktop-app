@@ -8,19 +8,29 @@ import { CopyButton } from "../primitives";
 import { ArtifactLink, ExternalLink, MessageLink } from "./markdown-links";
 import { ChatLink } from "./markdown-chips";
 import { Mention } from "./markdown-mentions";
+import { InlineVisualization } from "./inline-visualization";
 
 export { MessageLinkContext, useFocusChatMessage, markRenderedMessage, ExternalLink } from "./markdown-links";
 
 /** A message's markdown. `recognizedCommand`: `/goal` is read as the command it starts. */
-export const MarkdownText = memo(({ content, recognizedCommand }: { content: string; recognizedCommand?: "goal" }): JSX.Element => (
-  <Markdown content={content} parts={useMarkdownParts(recognizedCommand)} />
+interface MarkdownTextProps {
+  content: string;
+  recognizedCommand?: "goal";
+  visualizationMessageId?: string;
+}
+
+export const MarkdownText = memo(({ content, recognizedCommand, visualizationMessageId }: MarkdownTextProps): JSX.Element => (
+  <Markdown content={content} parts={useMarkdownParts(recognizedCommand, visualizationMessageId)} />
 ));
 MarkdownText.displayName = "MarkdownText";
 
 /** How the desktop draws a message's code, links and members; in the sessions view members' handles go by the shared rule. */
-export const useMarkdownParts = (recognizedCommand?: "goal"): MarkdownParts => {
+export const useMarkdownParts = (recognizedCommand?: "goal", messageId?: string): MarkdownParts => {
   const links = useChatSessionsLinks();
-  return useMemo(() => ({ code: drawCode, piece: drawPiece, inline: { recognizedCommand }, mentions: links && mentionsOf(links) }), [links, recognizedCommand]);
+  return useMemo(() => ({
+    code: drawCode, piece: drawPiece, inline: { recognizedCommand }, mentions: links && mentionsOf(links),
+    visualization: messageId ? (path: string) => <InlineVisualization key={messageId + path} messageId={messageId} path={path} /> : undefined
+  }), [links, recognizedCommand, messageId]);
 };
 
 const mentionsOf = ({ byHandle, mainHandle }: ChatSessionsLinks): MarkdownParts["mentions"] =>

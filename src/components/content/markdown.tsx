@@ -14,6 +14,7 @@ export type MarkdownPiece = Exclude<MarkdownInlineNode, { type: "text" | "strong
 export interface MarkdownParts {
   /** `words`: the content with the document's marks on it, where it has notes. */
   code: (content: string, language?: string, words?: ReactNode) => ReactNode;
+  visualization?: (path: string) => ReactNode;
   piece: (piece: MarkdownPiece) => ReactNode;
   /** A question to the User, given where a paper is drawn; without it, the code block it is written as. */
   card?: (card: DecisionCard) => ReactNode;
@@ -28,7 +29,8 @@ export interface MarkdownParts {
 
 /** Markdown as both apps read it. The look is each app's own, by the classes `markdown-*`. */
 export const Markdown = ({ content, parts }: { content: string; parts: MarkdownParts }): JSX.Element => {
-  const blocks = useMemo(() => markdownBlocks(content), [content]);
+  const visualizations = Boolean(parts.visualization && content.includes("\ue200visualize"));
+  const blocks = useMemo(() => markdownBlocks(content, 0, visualizations), [content, visualizations]);
   return <div className="markdown-text">{blocks.map((block, index) => <Block key={index} block={block} parts={parts} />)}</div>;
 };
 
@@ -104,6 +106,8 @@ const Block = memo(
         if (card) return <>{parts.card!(card)}</>;
         return <>{parts.code(block.content, block.language, notes && placed && markedText(block.content, placed.at, notes))}</>;
       }
+      case "visualization":
+        return <>{parts.visualization?.(block.path)}</>;
       case "ol":
         return <ol dir={parts.dir} className="markdown-list" start={block.start} data-indent={block.indent || undefined}>{itemsOf(block.items, parts, noted)}</ol>;
       case "ul":

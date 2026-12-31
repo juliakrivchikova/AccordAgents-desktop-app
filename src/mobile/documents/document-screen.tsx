@@ -37,10 +37,10 @@ export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documen
   if (!chat || !found || found === "gone") {
     return (
       <>
-        <Header title={known ?? "Document"} />
+        <Header title={known ?? "Paper"} />
         <Body>
-          {found === "gone" ? <Empty icon={FileXIcon} title="This document is no longer on your server." note="Its text cannot be read here any more." action={<Button onClick={nav.back}>Back</Button>} />
-            : <ReadState loading="Loading document" failed="Could not open it" load={load} onRetry={read} />}
+          {found === "gone" ? <Empty icon={FileXIcon} title="This paper is no longer on your server." note="Its text cannot be read here any more." action={<Button onClick={nav.back}>Back</Button>} />
+            : <ReadState loading="Loading paper" failed="Could not open it" load={load} onRetry={read} />}
         </Body>
       </>
     );
@@ -78,7 +78,7 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing }: ReadDocument
         <div className="flex flex-col gap-4 px-4 py-3">
           <About document={document} chat={chat} />
           {content === undefined
-            ? <Empty icon={FileDashedIcon} title="Drafts are being collected" note="The document appears once it is published." />
+            ? <Empty icon={FileDashedIcon} title="Drafts are being collected" note="The paper appears once it is published." />
             : <><div ref={text}><DecidingContext.Provider value={deciding}><DocumentText text={content} chatId={chat.id} locks={state.record.locks} /></DecidingContext.Provider></div><DocumentFiles text={content} /></>}
           {reading.rationale && (
             <section className="border-t border-ui-border pt-3">

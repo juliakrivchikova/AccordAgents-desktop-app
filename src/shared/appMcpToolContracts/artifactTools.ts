@@ -7,8 +7,8 @@ import type { AppMcpToolContract } from "./types";
 /** How an artifact tool names its artifact: by id, or by its current name. */
 export function artifactRef(): Record<string, { type: "string"; description: string }> {
   return {
-    artifactId: { type: "string", description: "Stable artifact id. Preferred: it survives renames." },
-    name: { type: "string", description: "Current artifact name (case-insensitive) as an alternative to artifactId." }
+    artifactId: { type: "string", description: "Stable paper id. Preferred: it survives renames." },
+    name: { type: "string", description: "Current paper name (case-insensitive) as an alternative to artifactId." }
   };
 }
 
@@ -30,8 +30,8 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     policyOrder: 12,
     effect: "app-managed",
     desktop: {
-      "title": "List Artifacts",
-      "description": "List this chat's artifacts as lightweight summaries (id, name, current version, approval state, owner/contributors, last-updated) WITHOUT contents. Artifacts are durable shared work products (plans, QA checklists, specs, todo lists — any name works). Reference one in chat as [name](#artifact:<id>); the link always shows the artifact's current name and never embeds its body. Pass conversationId to list the artifacts of another chat of this chat's project (a search hit's conversationId): reading only.",
+      "title": "List Papers",
+      "description": "List this chat's papers as lightweight summaries (id, name, current version, approval state, owner/contributors, last-updated) WITHOUT contents. Papers are durable shared work products (plans, QA checklists, specs, todo lists — any name works). They were called artifacts before: the tools' names and links still say artifact, and User may too; when you write to User, call one a paper, in User's language (its word for a paper one signs), not a document or an artifact. Reference one in chat as [name](#artifact:<id>); the link always shows the paper's current name and never embeds its body. Pass conversationId to list the papers of another chat of this chat's project (a search hit's conversationId): reading only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -55,8 +55,8 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     policyOrder: 13,
     effect: "app-managed",
     desktop: {
-      "title": "Read Artifact",
-      "description": "Read one artifact. Published artifacts return the current version by default; collecting artifacts return only drafts visible to the caller plus durable draft progress. Set includeHistory for published version metadata. lockedText lists the text the User locked, each with its id: only the User lets it change, a revision must keep it exactly as it is, and app_artifact_request_change asks her to let it change. decisions lists the questions the current version asks her, each open or decided with her answer. files lists the pictures of its text and the files attached to it: app_artifact_read_file reads one. Pass conversationId to read an artifact of another chat of this chat's project (a published one, as its members agreed it; a text beyond about 300 KB is cut, and says so): reading only.",
+      "title": "Read Paper",
+      "description": "Read one paper. Published papers return the current version by default; collecting papers return only drafts visible to the caller plus durable draft progress. Set includeHistory for published version metadata. lockedText lists the text the User locked, each with its id: only the User lets it change, a revision must keep it exactly as it is, and app_artifact_request_change asks her to let it change. decisions lists the questions the current version asks her, each open or decided with her answer. files lists the pictures of its text and the files attached to it: app_artifact_read_file reads one. Pass conversationId to read a paper of another chat of this chat's project (a published one, as its members agreed it; a text beyond about 300 KB is cut, and says so): reading only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -90,8 +90,8 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     policyOrder: 14,
     effect: "app-managed",
     desktop: {
-      "title": "Compare Artifact Versions",
-      "description": "Return a unified line diff between two versions of an artifact instead of both full bodies. Pass conversationId for an artifact of another chat of this chat's project: reading only.",
+      "title": "Compare Paper Versions",
+      "description": "Return a unified line diff between two versions of a paper instead of both full bodies. Pass conversationId for a paper of another chat of this chat's project: reading only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -128,8 +128,8 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     policyOrder: 15,
     effect: "app-managed",
     desktop: {
-      "title": "Create Artifact",
-      "description": "Create a durable artifact. Omit initialState (or use published) for an ordinary v1 artifact. Use collecting_drafts with a roster, per-author audience policy, and stable operationId to collect private drafts before publishing v1. " +
+      "title": "Create Paper",
+      "description": "Create a durable paper: a text of this chat with versions and sign-off. When you write to User, call it a paper, in User's language (its word for a paper one signs), not a document or an artifact. Omit initialState (or use published) for an ordinary v1 paper. Use collecting_drafts with a roster, per-author audience policy, and stable operationId to collect private drafts before publishing v1. " +
         DECISION_HELP + PICTURE_HELP,
       "inputSchema": {
         "type": "object",
@@ -141,7 +141,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
           },
           "subject": {
             "type": "string",
-            "description": "What this document answers or is about, shown above its text to everyone who reads or signs it. Set only here, never changed later, not part of what is signed. For example a review: the PR link and commit hash; a plan: what it plans. Omit when it would repeat the name."
+            "description": "What this paper answers or is about, shown above its text to everyone who reads or signs it. Set only here, never changed later, not part of what is signed. For example a review: the PR link and commit hash; a plan: what it plans. Omit when it would repeat the name."
           },
           "initialState": {
             "type": "string",
@@ -309,8 +309,8 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     policyOrder: 16,
     effect: "app-managed",
     desktop: {
-      "title": "Revise Artifact",
-      "description": "Create the next version of an artifact with new full content. You MUST pass baseVersion = the version your edit is based on; if someone else already revised it you get a stale_version error carrying the current version and its content — redo your edit on top of that and retry. Nothing is ever silently overwritten. Only the owner and contributors can revise. Text the User locked (lockedText in a read) stays exactly as it is and in its place: a revision that changes, moves out or removes it is refused with text_locked, which names it. If it really has to change, ask her first with app_artifact_request_change. A question to the User (a decision block, see app_artifact_create) may be added, changed or removed while it is open; one she has answered stays as it is, or the revision is refused with decision_made. New versions start unsigned.",
+      "title": "Revise Paper",
+      "description": "Create the next version of a paper with new full content. You MUST pass baseVersion = the version your edit is based on; if someone else already revised it you get a stale_version error carrying the current version and its content — redo your edit on top of that and retry. Nothing is ever silently overwritten. Only the owner and contributors can revise. Text the User locked (lockedText in a read) stays exactly as it is and in its place: a revision that changes, moves out or removes it is refused with text_locked, which names it. If it really has to change, ask her first with app_artifact_request_change. A question to the User (a decision block, see app_artifact_create) may be added, changed or removed while it is open; one she has answered stays as it is, or the revision is refused with decision_made. New versions start unsigned.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -463,8 +463,8 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     policyOrder: 17,
     effect: "app-managed",
     desktop: {
-      "title": "Rename Artifact",
-      "description": "Change an artifact's display name. Label-only: no new version, signatures intact, and existing [..](#artifact:<id>) references keep working and show the new name. The freed name may be reused by a different artifact without redirecting old references. Owner and contributors only.",
+      "title": "Rename Paper",
+      "description": "Change a paper's display name. Label-only: no new version, signatures intact, and existing [..](#artifact:<id>) references keep working and show the new name. The freed name may be reused by a different paper without redirecting old references. Owner and contributors only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -492,8 +492,8 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     policyOrder: 18,
     effect: "app-managed",
     desktop: {
-      "title": "Sign Artifact Version",
-      "description": "Sign a specific version (defaults to current) to record your approval. Only members of the artifact's required-signer set can sign. A signature sticks to the version it was made on; later revisions start unsigned while earlier signatures stay in history. The artifact is fully approved when every required signer has signed the current version.",
+      "title": "Sign Paper Version",
+      "description": "Sign a specific version (defaults to current) to record your approval. Only members of the paper's required-signer set can sign. A signature sticks to the version it was made on; later revisions start unsigned while earlier signatures stay in history. The paper is fully approved when every required signer has signed the current version.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -527,7 +527,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     policyOrder: 19,
     effect: "app-managed",
     desktop: {
-      "title": "Manage Artifact Access",
+      "title": "Manage Paper Access",
       "description": "Owner-only: transfer ownership, or replace the contributor set, required-signer set, or labels. Omitted fields stay unchanged; provided arrays replace the existing set.",
       "inputSchema": {
         "type": "object",
@@ -574,8 +574,8 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     policyOrder: 20,
     effect: "app-managed",
     desktop: {
-      "title": "Archive Artifact",
-      "description": "Archive or restore one artifact without deleting versions, drafts, signatures, or stable links. Archived artifacts stay readable and appear under the Archived tab. User or owner only.",
+      "title": "Archive Paper",
+      "description": "Archive or restore one paper without deleting versions, drafts, signatures, or stable links. Archived papers stay readable and appear under the Archived tab. User or owner only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -583,7 +583,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
           ...artifactRef(),
           "archived": {
             "type": "boolean",
-            "description": "true archives the artifact; false restores it to Active."
+            "description": "true archives the paper; false restores it to Active."
           }
         },
         "required": [
@@ -603,8 +603,8 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     policyOrder: 20.5,
     effect: "app-managed",
     desktop: {
-      "title": "Set Artifact Rationale",
-      "description": "Set the rationale of a published artifact: what its content rests on (evidence, links, how each concern was handled). It is the document's own field, shown under the content as its Details: nobody signs it, it is not part of any version, and changing it keeps every signature. Replaces the whole rationale; an empty one clears it. Owner and contributors only.",
+      "title": "Set Paper Rationale",
+      "description": "Set the rationale of a published paper: what its content rests on (evidence, links, how each concern was handled). It is the paper's own field, shown under the content as its Details: nobody signs it, it is not part of any version, and changing it keeps every signature. Replaces the whole rationale; an empty one clears it. Owner and contributors only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

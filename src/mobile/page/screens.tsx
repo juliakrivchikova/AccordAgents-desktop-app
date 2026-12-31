@@ -42,7 +42,7 @@ export const screenOf = (place: Place): JSX.Element => {
       return <SessionScreen chatId={place.chatId} memberId={place.memberId} messageId={place.messageId} />;
     case "document":
       return (
-        <Suspense fallback={<><Header title="Document" /><Body><Loading label="Loading document" /></Body></>}>
+        <Suspense fallback={<><Header title="Paper" /><Body><Loading label="Loading paper" /></Body></>}>
           <DocumentScreen chatId={place.chatId} documentId={place.documentId} />
         </Suspense>
       );

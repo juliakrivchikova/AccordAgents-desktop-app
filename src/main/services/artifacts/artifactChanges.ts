@@ -42,7 +42,7 @@ export class ArtifactChanges {
       }
       const record = resolved.value;
       if (record.lifecycle !== "published") {
-        return invalid<ArtifactReadResult>("Publish the artifact before revising published versions.");
+        return invalid<ArtifactReadResult>("Publish the paper before revising published versions.");
       }
       const accessError = requireContributor(record, actor, "revise");
       if (accessError) {
@@ -148,7 +148,7 @@ export class ArtifactChanges {
       if (existing && existing.id !== record.id) {
         return fail<ArtifactSummary>({
           code: "name_taken",
-          message: `An artifact named "${existing.name}" already exists in this chat.`
+          message: `A paper named "${existing.name}" already exists in this chat.`
         });
       }
       if (record.name === newName) {
@@ -161,7 +161,7 @@ export class ArtifactChanges {
         record,
         actor,
         "renamed",
-        `${artifactMemberLabel(actor)} renamed artifact ${artifactReference(record.id, newName)} (was "${oldName}")`,
+        `${artifactMemberLabel(actor)} renamed paper ${artifactReference(record.id, newName)} (was "${oldName}")`,
         now
       );
       await this.artifacts.artifactMutations.commit({ conversationId: request.conversationId, artifactId: record.id, event }, "1",
@@ -187,7 +187,7 @@ export class ArtifactChanges {
       }
       const record = resolved.value;
       if (record.lifecycle !== "published") {
-        return invalid<ArtifactReadResult>("Publish the artifact before giving it a rationale.");
+        return invalid<ArtifactReadResult>("Publish the paper before giving it a rationale.");
       }
       const accessError = requireContributor(record, context.value.actor, "change the rationale of") ?? archivedMutationError(record, "changing its rationale");
       if (accessError) {
@@ -221,7 +221,7 @@ export class ArtifactChanges {
       }
       const record = resolved.value;
       if (record.lifecycle !== "published") {
-        return invalid<ArtifactSummary>("Publish the artifact before signing a published version.");
+        return invalid<ArtifactSummary>("Publish the paper before signing a published version.");
       }
       if (!record.requiredSigners.includes(actor)) {
         return fail<ArtifactSummary>({
@@ -241,14 +241,14 @@ export class ArtifactChanges {
       if (!versionRecord) {
         return fail<ArtifactSummary>({
           code: "not_found",
-          message: `Version ${version} of artifact "${record.name}" does not exist (versions run 1..${record.headVersion}).`
+          message: `Version ${version} of paper "${record.name}" does not exist (versions run 1..${record.headVersion}).`
         });
       }
       const now = this.artifacts.artifactMutations.now();
       const existingSignatures = await this.deps.store.listSignatures(record.id);
       if ((request.versionEventId !== undefined && request.versionEventId !== versionRecord.versionEventId) ||
           (request.contentHash !== undefined && request.contentHash !== versionRecord.contentHash)) {
-        return fail<ArtifactSummary>({ code: "stale_version", message: "The displayed artifact version now refers to different content; read it again before signing." });
+        return fail<ArtifactSummary>({ code: "stale_version", message: "The displayed paper version now refers to different content; read it again before signing." });
       }
       const projected = computeArtifactApproval(
         record.requiredSigners,
@@ -378,7 +378,7 @@ export class ArtifactChanges {
         record,
         actor,
         request.archived ? "archived" : "restored",
-        `${artifactMemberLabel(actor)} ${request.archived ? "archived" : "restored"} artifact ${artifactReference(record.id, record.name)}`,
+        `${artifactMemberLabel(actor)} ${request.archived ? "archived" : "restored"} paper ${artifactReference(record.id, record.name)}`,
         now
       );
       await this.artifacts.artifactMutations.commit({ conversationId: request.conversationId, artifactId: record.id, event }, "1",

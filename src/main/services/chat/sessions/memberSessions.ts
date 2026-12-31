@@ -333,7 +333,7 @@ export class MemberSessions {
       // A member on a cloud machine: its files are not on User's computer, and
       // the app shows a path it writes as plain text that does not open
       // (decided by the User 2026-10-30, file panel design).
-      ...(this.chat.host.machineRuntime ? ["- You run on a cloud machine, not on User's computer. Files on this machine are not reachable by User: a file path you write will not open for them. To show User a file, publish it as an artifact or attach an image to a message."] : []),
+      ...(this.chat.host.machineRuntime ? ["- You run on a cloud machine, not on User's computer. Files on this machine are not reachable by User: a file path you write will not open for them. To show User a file, publish it as a paper or attach an image to a message."] : []),
       "",
       ...messageDeliveryInstructions(participant),
       ...(session.participantKind === "claude-code"

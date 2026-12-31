@@ -10,7 +10,7 @@ export function ArtifactListTabs(props: {
 }): JSX.Element {
   const track = useTabSlide<HTMLDivElement>(props.status);
   return (
-    <div ref={track} className="artifact-list-tabs" role="tablist" aria-label="Artifact status">
+    <div ref={track} className="artifact-list-tabs" role="tablist" aria-label="Paper status">
       <button
         type="button"
         className={`artifact-list-tab${props.status === "active" ? " is-active" : ""}`}
