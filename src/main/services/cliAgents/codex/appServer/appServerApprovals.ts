@@ -1,3 +1,4 @@
+import { CODEX_MCP_REQUEST_METHOD } from "../../../../../shared/codexApproval";
 import {
   codexApprovalCancellationResult, isCodexApprovalMethod, isCodexApprovalServerRequest, validateCodexApprovalCorrelation, type CodexApprovalCorrelation,
   type CodexServerRequestDelivery
@@ -23,7 +24,15 @@ export class AppServerApprovals {
   readonly pendingInboundRequests = new Map<string, CodexAppServerPendingInboundRequest>();
   readonly pendingFileChangeSummaries = new Map<string, Array<Record<string, unknown>>>();
 
+  private mcpCallCancelled = deferredPromise<void>();
+
   constructor(private readonly server: Pick<AppServerModules, "connection" | "turns">) {}
+
+  /** Settles once the next Cancel of an MCP tool's call is with Codex: its
+   *  turn goes on without the call (WarmAgentEntry.turnFreed). */
+  nextMcpCallCancelled(): Promise<void> {
+    return this.mcpCallCancelled.promise;
+  }
 
   private inboundRequestKey(id: string | number): string {
     return `${typeof id}:${String(id)}`;
@@ -204,6 +213,10 @@ export class AppServerApprovals {
           // The turn blocks on this request, so an answered request always
           // lands inside the running turn.
           resolveDelivery({ turnActive: true });
+          if (method === CODEX_MCP_REQUEST_METHOD && asRecord(result)?.action === "cancel") {
+            this.mcpCallCancelled.resolve();
+            this.mcpCallCancelled = deferredPromise<void>();
+          }
         } catch (error) {
           const deliveryError = error instanceof Error ? error : new Error(String(error));
           rejectDelivery(deliveryError);

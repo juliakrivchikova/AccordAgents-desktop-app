@@ -75,19 +75,20 @@ export function mcpToolCallCancelled(by: "user" | "interrupted"): unknown {
 /** `name: value`, a line each, as the CLI's prompt lists them; a value's own
  *  further lines are indented, so none of them reads as another argument. */
 function toolArguments(meta: Record<string, unknown>): string | undefined {
-  const shown: Array<[string, unknown]> = Array.isArray(meta.tool_params_display)
-    ? meta.tool_params_display.flatMap((item): Array<[string, unknown]> => {
-        const param = record(item);
-        const name = param?.display_name ?? param?.name;
-        return typeof name === "string" ? [[name, param?.value]] : [];
-      })
-    : Object.entries(record(meta.tool_params) ?? {}).sort(([left], [right]) => left.localeCompare(right));
+  const listed = (Array.isArray(meta.tool_params_display) ? meta.tool_params_display : []).flatMap((item): Array<[string, unknown]> => {
+    const param = record(item);
+    const name = param?.display_name ?? param?.name;
+    return typeof name === "string" && name.trim() ? [[name, param?.value]] : [];
+  });
+  // A list that names nothing is no list, as for the CLI.
+  const shown = listed.length > 0 ? listed : Object.entries(record(meta.tool_params) ?? {}).sort(([left], [right]) => left.localeCompare(right));
   if (shown.length === 0) return undefined;
   const kept = shown.slice(0, MAX_DISPLAY_ITEMS);
   // One long text must not push the others off the card.
   const valueChars = Math.floor(MAX_DISPLAY_TEXT / kept.length);
   const lines = kept.map(([name, value]) => {
-    const text = (typeof value === "string" ? value : JSON.stringify(value) ?? "").slice(0, MAX_ARGUMENT_READ);
+    const safe = maskSecret(name, value);
+    const text = (typeof safe === "string" ? safe : JSON.stringify(safe, maskSecret) ?? "").slice(0, MAX_ARGUMENT_READ);
     return cut(redactApprovalText(`${cut(name.replace(/\s+/g, " ").trim(), MAX_ARGUMENT_NAME)}: ${text}`), valueChars + MAX_ARGUMENT_NAME)
       .replace(/\r\n?|\n/g, "\n  ");
   });
@@ -97,6 +98,14 @@ function toolArguments(meta: Record<string, unknown>): string | undefined {
 const MAX_ARGUMENT_NAME = 80;
 /** How much of a value is looked at: a file's content may be megabytes. */
 const MAX_ARGUMENT_READ = 20_000;
+
+const SECRET_NAME = /(?:^|[\s_-])(?:token|password|passwd|passphrase|secret|(?:api|access|private|secret)[\s_-]?key)$/i;
+
+/** A secret's value is masked whole: redactApprovalText, made for commands,
+ *  knows it only up to its first space and only under some names. */
+function maskSecret(name: string, value: unknown): unknown {
+  return value !== null && value !== undefined && value !== "" && SECRET_NAME.test(name.replace(/([a-z\d])([A-Z])/g, "$1_$2").trim()) ? "••••" : value;
+}
 
 function cut(text: string, maxLength: number): string {
   return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text;

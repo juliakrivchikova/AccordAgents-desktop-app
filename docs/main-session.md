@@ -355,7 +355,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   request's reply, split as Claude's is (`AppServerTurns.steer`, handed over
   as Codex's answer is read); while the turn waits on an approval card it is
   not steered: the card is answered Cancel ("No, and tell Codex what to do
-  differently", which ends its turn) and the request runs right after; when
+  differently", which ends its turn) and the request runs right after (the
+  Cancel of an MCP tool's call leaves the turn running, and the request is
+  steered into it then: `WarmAgentEntry.turnFreed`); when
   Codex cannot take it (it refuses, or the turn runs on a process with other
   settings) its running turn is cut and the request runs at once (the User,
   2026-12-02: Send now always takes effect). A Codex member's messages go to

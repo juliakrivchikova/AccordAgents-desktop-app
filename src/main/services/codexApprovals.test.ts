@@ -453,6 +453,22 @@ test("an MCP call's arguments keep every one of them in sight, a value's lines a
   assert.ok(lines[2].endsWith("x…") && lines[2].length < 1_000);
 });
 
+test("an MCP call whose own list of arguments is empty shows what it is called with, as its CLI does", () => {
+  for (const tool_params_display of [[], [{ value: "no name" }], [{ name: " ", value: 1 }]]) {
+    assert.equal(mcpToolCall({ tool_params_display, tool_params: { to: "a@example.com" } }).request.mcpArguments, "to: a@example.com");
+  }
+});
+
+test("a secret among an MCP call's arguments is masked whole, inside a value too, and nothing else is", () => {
+  const { request } = mcpToolCall({ tool_params_display: undefined, tool_params: {
+    "API key": "abc def", clientSecret: "s3 cret", password: "correct horse", token: ["one", "two"],
+    login: { user: "ann", refresh_token: "r1 r2", note: "" }, max_tokens: 4000, key: "title"
+  } });
+  assert.deepEqual(request.mcpArguments!.split("\n").sort(), [
+    "API key: ••••", "clientSecret: ••••", "key: title", "login: {\"user\":\"ann\",\"refresh_token\":\"••••\",\"note\":\"\"}", "max_tokens: 4000", "password: ••••", "token: ••••"
+  ]);
+});
+
 test("what else an MCP server asks through Codex is not an approval", () => {
   const asks = (params: unknown) => isCodexApprovalServerRequest("mcpServer/elicitation/request", params);
   assert.equal(asks(MCP_TOOL_CALL), true);

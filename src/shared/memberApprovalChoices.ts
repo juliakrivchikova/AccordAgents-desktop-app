@@ -98,9 +98,10 @@ export function memberApprovalChoices(approval: Pick<ChatAppToolApproval, "toolN
 }
 
 /** The choice a request delivered now answers a card with: the CLI's "No,
- *  and tell it what to do differently" (Codex's Cancel ends the turn, for an
- *  MCP tool only its call, so the request is taken at once; Grok's own "No,
- *  and tell Grok what to do differently"; Claude Code's No, keep planning). */
+ *  and tell it what to do differently" (Codex's Cancel ends the turn, so the
+ *  request is taken at once; for an MCP tool it ends only the call, and the
+ *  request joins the turn that goes on; Grok's own "No, and tell Grok what to
+ *  do differently"; Claude Code's No, keep planning). */
 export function memberApprovalDeclineChoice(approval: Pick<ChatAppToolApproval, "toolName" | "request">): MemberApprovalChoice | undefined {
   return memberApprovalChoices(approval)?.find((choice) => choice.declinesForInstead);
 }
