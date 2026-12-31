@@ -216,7 +216,7 @@ function AccordHeading(props: {
   machines: MachineListResult;
 }): JSX.Element {
   useLocale();
-  const { card, progress } = props.launch;
+  const { card, progress, unsure } = props.launch;
   return (
     <>
       <span className="chat-accord-dock-icon" aria-hidden="true">
@@ -231,7 +231,7 @@ function AccordHeading(props: {
           </span>
         )}
       </span>
-      <StatusPill complete={progress.reached}>{t(accordProgressStatus(progress))}</StatusPill>
+      {!unsure && <StatusPill complete={progress.reached}>{t(accordProgressStatus(progress))}</StatusPill>}
     </>
   );
 }
@@ -257,7 +257,7 @@ export function ChatAccordRow(props: { launch: DockedAccord; open?: boolean; pla
       <AccordMergeIcon className="chat-accord-row-glyph" />
       <span className="chat-accord-row-kind">{t("Accord")}</span>
       <span className="chat-accord-row-title">{title}</span>
-      <span className="chat-accord-row-status">{props.plain ? status.replace(/ · /g, ", ") : status}</span>
+      {!props.launch.unsure && <span className="chat-accord-row-status">{props.plain ? status.replace(/ · /g, ", ") : status}</span>}
       <CaretRightIcon className="chat-accord-row-chevron" size={14} aria-hidden="true" />
     </button>
   );

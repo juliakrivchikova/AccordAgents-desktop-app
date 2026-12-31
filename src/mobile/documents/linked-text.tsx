@@ -3,8 +3,8 @@ import { linkedTextPieces, type LinkedTextPiece } from "../../shared/markdownInl
 import { useNav } from "../app/nav";
 import { WebLink } from "../chat/message-text";
 
-/** Plain words in which a document is its name and opens it, and a web address is a link as in a message. */
-export const LinkedText = ({ text, chatId }: { text: string; chatId: string }): JSX.Element => {
+/** Plain words in which a document is its name and opens it, and a web address is a link as in a message. `asWritten`: only the addresses, so nothing is hidden behind a name. */
+export const LinkedText = ({ text, chatId, asWritten }: { text: string; chatId: string; asWritten?: boolean }): JSX.Element => {
   const nav = useNav();
   const drawn = (piece: LinkedTextPiece): ReactNode => {
     switch (piece.type) {
@@ -16,5 +16,5 @@ export const LinkedText = ({ text, chatId }: { text: string; chatId: string }): 
         return <WebLink url={piece.url} label={piece.label} />;
     }
   };
-  return <>{linkedTextPieces(text).map((piece, index) => <Fragment key={index}>{drawn(piece)}</Fragment>)}</>;
+  return <>{linkedTextPieces(text, { asWritten }).map((piece, index) => <Fragment key={index}>{drawn(piece)}</Fragment>)}</>;
 };

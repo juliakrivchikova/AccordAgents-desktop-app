@@ -190,6 +190,10 @@ test("DET-2: a document opens from its link and from its note at its current ver
   await reads(approved, "signed while it is open");
   await act("artifact.rationale", "user", { artifactId, rationale: "Checked again." });
   await reads({ ...approved, details: "Checked again." }, "no note is written of this, the open document follows it all the same");
+  for (const [requiredSigners, stage] of [[["taylor", "user"], "Signed 1/2"], [["taylor"], "Signed 1/1"]]) {
+    await act("artifact.access", "user", { artifactId, requiredSigners });
+    await eventually(async () => assert.equal((await phone.documents.read()).stage, stage), "nor of who has to sign it");
+  }
   const { file } = await act("artifact.file.add", "user", { artifactId, file: { id: "f-1", filename: "logs.pdf", mimeType: "application/pdf", sizeBytes: 9, storageKey: "attachments/f-1.pdf", createdAt: minutesAgo(1) } });
   await eventually(async () => assert.match(await phone.words(), /logs\.pdf/), "nor of a file put into it");
   await act("artifact.file.remove", "user", { artifactId, fileId: file.id });

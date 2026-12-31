@@ -53,7 +53,7 @@
 }
 
 .chat-accord-row-kind::after,
-.chat-accord-row-title::after {
+.chat-accord-row-title:where(:has(+ .chat-accord-row-status))::after {
   content: " ·";
   color: var(--app-muted);
 }

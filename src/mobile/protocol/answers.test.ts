@@ -12,12 +12,16 @@ const assistant = { id: "a1", handle: "assistant", roleConfigId: "administrator"
 const alert = { id: "a1", state: "calling", createdAt: AT, phone: true, callMode: "keypad", calls: [{ attempt: 1, startedAt: AT, status: "ringing" }] };
 const question = { id: "q1", question: "Which store?", options: [{ label: "SQLite" }], multiSelect: false, allowsOther: true };
 const choice = { id: "k1", kind: "choice", conversationId: "c1", title: "Store", summary: "", options: [], allowsCustomAnswer: true, allowsCancel: false, status: "pending", createdAt: AT };
+const unpublished = { launchMessageId: "m0", artifactId: "a1", name: "Store", owner: "taylor", createdAt: AT, draftAuthors: ["taylor", "drew"], submitted: ["taylor"], requiredSigners: ["drew"], signed: [] };
+const accord = { ...unpublished, version: { number: 1, author: "taylor", note: "Ours" } };
 
 const CASES: Array<{ name: string; read: (answer: unknown) => unknown; answer: unknown; expected: unknown }> = [
   // An older server.
   { name: "a chat without the fields that came later", read: readChatList, answer: { chats: [chat] }, expected: [chat] },
   { name: "a page without cards, notes and a place to go on from", read: readPage, answer: { events: [message] }, expected: { events: [message] } },
   { name: "a page that says only that there is more", read: readPage, answer: { events: [message], page: { hasMoreBefore: true } }, expected: { events: [message], before: "m1" } },
+  { name: "where the chat's Accords stand", read: readPage, answer: { events: [], accords: [accord, { ...accord, launchMessageId: "" }, { ...accord, version: { number: 1 }, submitted: undefined }] },
+    expected: { events: [], accords: [accord, { ...unpublished, submitted: [] }] } },
   { name: "a page in the place of one message", read: readMessage, answer: { events: [message] }, expected: { known: false } },
   { name: "one message the chat no longer has", read: readMessage, answer: { message: "m1", events: [] }, expected: { known: true } },
   { name: "a card without the fields that came later", read: readPage, answer: { events: [], cards: [card] }, expected: { events: [], cards: [card] } },

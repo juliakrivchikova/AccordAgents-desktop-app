@@ -6,6 +6,7 @@ import { signInReturnAddress } from "../../shared/connectorSignIn";
 import { TOOL_INPUT_CUT_NOTICE, type ToolPermissionField } from "../../shared/toolPermissionInput";
 import { MessageText } from "../chat/message-text";
 import type { Draft } from "../data/drafts";
+import { LinkedText } from "../documents/linked-text";
 import { Field } from "../kit/field";
 import { Option, Options } from "../kit/option";
 import { StatusLine } from "../kit/status";
@@ -29,8 +30,8 @@ export const RequestBody = ({ card, text, draft, onChange }: RequestBodyProps): 
     {text.note && <p className="text-note whitespace-pre-wrap text-ui-text-2">{text.note}</p>}
     {text.command && <Written {...text.command} copies />}
     {text.fields.map((field, index) => <Written key={index} {...field} />)}
-    {text.after && <p className="text-note whitespace-pre-wrap text-ui-text-2 wrap-anywhere">{text.after}</p>}
-    {text.message && <p className="rounded-ui-8 bg-ui-panel px-3 py-2.5 text-body whitespace-pre-wrap wrap-anywhere">{text.message}</p>}
+    {text.after && <p className="text-note whitespace-pre-wrap text-ui-text-2 wrap-anywhere"><LinkedText text={text.after} chatId={card.conversationId} asWritten /></p>}
+    {text.message && <p className="rounded-ui-8 bg-ui-panel px-3 py-2.5 text-body whitespace-pre-wrap wrap-anywhere"><LinkedText text={text.message} chatId={card.conversationId} asWritten /></p>}
     {card.plan && (
       <>
         {card.plan.isPlan ? <MessageText chatId={card.conversationId} text={visible(card.plan.text)} asWritten /> : <p className="whitespace-pre-wrap wrap-anywhere">{visible(card.plan.text)}</p>}

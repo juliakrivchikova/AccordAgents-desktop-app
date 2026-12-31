@@ -10,7 +10,7 @@ import { ProviderMark } from "../kit/marks";
 import { memberNamed, type LinkedMember } from "../view/sessions";
 import { CodeBlock, TableFrame } from "./message-code";
 
-const INLINE = { emphasis: true, keepsAddresses: true };
+const INLINE = { emphasis: true, keepsFileLinks: true };
 
 interface MessageTextProps {
   chatId: string;

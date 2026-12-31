@@ -99,20 +99,15 @@ export interface ArtifactsState {
 
 const EMPTY_ARTIFACTS: ArtifactSummary[] = [];
 
-export function useArtifacts(conversationId: string | undefined): ArtifactsState {
+/** `openingId`: the chat being opened, whose documents are read with it. */
+export function useArtifacts(conversationId: string | undefined, openingId?: string): ArtifactsState {
   const conversationIdRef = useRef(conversationId);
   conversationIdRef.current = conversationId;
-  const [artifactsState, setArtifactsState] = useState<{
-    conversationId: string | undefined;
-    items: ArtifactSummary[];
-    loaded: boolean;
-  }>({
-    conversationId,
-    items: EMPTY_ARTIFACTS,
-    loaded: !conversationId
-  });
-  const artifacts = artifactsState.conversationId === conversationId ? artifactsState.items : EMPTY_ARTIFACTS;
-  const loading = Boolean(conversationId) && !(artifactsState.conversationId === conversationId && artifactsState.loaded);
+  // Every chat's list as it was last read: a chat she returns to starts with it.
+  const [lists, setLists] = useState<ReadonlyMap<string, { items: ArtifactSummary[]; read: number }>>(new Map());
+  const list = conversationId ? lists.get(conversationId) : undefined;
+  const artifacts = list?.items ?? EMPTY_ARTIFACTS;
+  const loading = Boolean(conversationId) && !list;
   const slot = useSyncExternalStore(
     subscribeChatSlotPanels,
     () => getChatSlotPanel(conversationId)
@@ -152,47 +147,36 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
   const createSeq = useRef(0);
   const focusTaken = useRef(0);
   const openFileSeq = useRef(0);
-  const refreshGeneration = useRef(0);
+  const reads = useRef(0);
 
-  const refresh = useCallback(async () => {
-    const targetConversationId = conversationId;
-    const generation = ++refreshGeneration.current;
-    if (!targetConversationId) {
-      setArtifactsState({ conversationId: undefined, items: EMPTY_ARTIFACTS, loaded: true });
-      return;
-    }
+  const read = useCallback(async (id: string) => {
+    const number = ++reads.current;
+    let items: ArtifactSummary[] | undefined;
     try {
-      const result = await window.consensus.listArtifacts({ conversationId: targetConversationId });
-      if (generation === refreshGeneration.current && conversationIdRef.current === targetConversationId) {
-        setArtifactsState((current) => ({
-          conversationId: targetConversationId,
-          items: result.ok ? result.value : current.conversationId === targetConversationId ? current.items : EMPTY_ARTIFACTS,
-          loaded: true
-        }));
-      }
+      const result = await window.consensus.listArtifacts({ conversationId: id });
+      if (result.ok) items = result.value;
     } catch (error) {
       console.error("Failed to list papers.", error);
-      if (generation === refreshGeneration.current && conversationIdRef.current === targetConversationId) {
-        setArtifactsState((current) => ({
-          conversationId: targetConversationId,
-          items: current.conversationId === targetConversationId ? current.items : EMPTY_ARTIFACTS,
-          loaded: true
-        }));
-      }
     }
-  }, [conversationId]);
-
-  useEffect(() => {
-    void refresh();
-  }, [conversationId, refresh]);
-
-  useEffect(() => {
-    return window.consensus.onArtifactsUpdated((event) => {
-      if (event.conversationId === conversationId) {
-        void refresh();
-      }
+    setLists((current) => {
+      const known = current.get(id);
+      if (known && (!items || known.read > number)) return current;
+      return new Map(current).set(id, { items: items ?? EMPTY_ARTIFACTS, read: items ? number : 0 });
     });
-  }, [conversationId, refresh]);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (conversationId) await read(conversationId);
+  }, [conversationId, read]);
+
+  const wantedId = openingId ?? conversationId;
+  useEffect(() => {
+    if (!wantedId) return;
+    void read(wantedId);
+    return window.consensus.onArtifactsUpdated((event) => {
+      if (event.conversationId === wantedId) void read(wantedId);
+    });
+  }, [wantedId, read]);
 
   const beginFileOpen = useCallback(() => ++openFileSeq.current, []);
 

@@ -2,7 +2,7 @@ import type { HubNotice } from "../../main/services/hubStorage";
 import type { HubArtifactResponse, HubArtifactRevisionResponse, HubArtifactState, HubOpResult } from "../../shared/hubOps";
 import { isHubPhoneScope, type HubMachineStatus, type HubNewChatOptions, type HubPhoneCertificate, type HubPhoneEnrollResponse, type HubPhoneForkSource } from "../../shared/hubProtocol";
 import type { MachineStartRequestView } from "../../shared/machineDiskKey";
-import type { ChatSkillMention, OpenDecisions } from "../../shared/types";
+import type { AccordRecord, ChatSkillMention, OpenDecisions } from "../../shared/types";
 import type { UrgentAlertCallFrom } from "../../shared/urgentAlerts";
 import { readCard, type Card } from "./cards";
 import { readChat, type Chat } from "./chats";
@@ -17,6 +17,8 @@ export interface PageAnswer {
   removedNoteIds?: string[];
   /** Only with the newest page: the documents with questions that wait for her. An older server names none. */
   openDecisions?: OpenDecisions[];
+  /** Only with the newest page: where the chat's Accords stand. An older server names none. */
+  accords?: AccordRecord[];
   archived?: true;
   /** What to ask the page before this one with; absent when the chat begins here. */
   before?: string;
@@ -62,6 +64,12 @@ export interface MachineStarts {
 
 export const readChatList: Reader<Chat[]> = (value) => isRecord(value) ? list(readChat)(value.chats) : undefined;
 
+const handles = or(list(name), []);
+
+const readAccord = shape<AccordRecord>({
+  launchMessageId: name, artifactId: name, name, owner: name, createdAt: moment, draftAuthors: handles, submitted: handles, requiredSigners: handles, signed: handles
+}, { version: shape<NonNullable<AccordRecord["version"]>>({ number: count, author: name }, { note: name }), archived: yes });
+
 export const readPage: Reader<PageAnswer> = (value) => {
   const events = isRecord(value) ? list(readEvent)(value.events) : undefined;
   if (!isRecord(value) || !events) return undefined;
@@ -69,12 +77,14 @@ export const readPage: Reader<PageAnswer> = (value) => {
   const cards = list(readCard)(value.cards);
   const removedNoteIds = list(name)(value.removedNoteIds);
   const openDecisions = list(shape<OpenDecisions>({ artifactId: name, version: count, open: count }, {}))(value.openDecisions);
+  const accords = list(readAccord)(value.accords);
   const before = page.hasMoreBefore === true ? name(page.beforeMessageId) ?? events[0]?.id : undefined;
   return {
     events,
     ...(cards ? { cards } : {}),
     ...(removedNoteIds ? { removedNoteIds } : {}),
     ...(openDecisions?.length ? { openDecisions } : {}),
+    ...(accords?.length ? { accords } : {}),
     ...(value.archived === true ? { archived: true } : {}),
     ...(before ? { before } : {})
   };
