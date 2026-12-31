@@ -2,19 +2,8 @@ import type { ReactNode } from "react";
 import { SparkleIcon, UserPlusIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import type {
-  ChatAppToolApproval,
-  ChatAppToolApprovalScope,
-  ChatParticipantChangeRequest,
-  ChatParticipantConfig,
-  ChatParticipantRequestApprovalRequest,
-  ChatPermissionChangeRequest,
-  ChatRoleChangeRequest,
-  ChatRoleConfig,
-  ChatRoleParticipantChangeRequest,
-  ChatRosterChangeOperation,
-  ChatToolPermissionRequest
-} from "../../../shared/types";
+import { t, useLocale, tMessage, appSentence } from "@/renderer/lib/i18n";
+import type { ChatAppToolApproval, ChatAppToolApprovalScope, ChatParticipantChangeRequest, ChatParticipantConfig, ChatParticipantRequestApprovalRequest, ChatPermissionChangeRequest, ChatRoleChangeRequest, ChatRoleConfig, ChatRoleParticipantChangeRequest, ChatRosterChangeOperation, ChatToolPermissionRequest } from "../../../shared/types";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { chatToolPermissionAllowsChatScope } from "./chat-app-tool-data";
 import { browserPermissionUse, chatToolPermissionScopeOptionLabel } from "../../../shared/toolPermissionScope";
@@ -24,18 +13,14 @@ import { useSessionsViewText } from "./chat-sessions-links";
 import { useChatSessionsPresentation } from "./chat-member-mark";
 
 export function roleReviewChipLabel(request: ChatRoleChangeRequest): string {
-  if (request.operations.length !== 1) {
-    return "Role changes";
-  }
+  if (request.operations.length !== 1) return t("Role changes");
   const opType = request.operations[0].type;
-  return opType === "create_role" ? "New role" : opType === "archive_role" ? "Deleting role" : "Editing role";
+  return t(opType === "create_role" ? "New role" : opType === "archive_role" ? "Deleting role" : "Editing role");
 }
 
 export function participantReviewChipLabel(request: ChatParticipantChangeRequest | undefined): string {
-  if (!request || request.operations.length !== 1) {
-    return "Members";
-  }
-  return request.operations[0].type === "add_existing_participant_to_chat" ? "Saved member" : "New member";
+  if (!request || request.operations.length !== 1) return t("Members");
+  return t(request.operations[0].type === "add_existing_participant_to_chat" ? "Saved member" : "New member");
 }
 
 export function reviewPrimaryLabel(
@@ -43,24 +28,18 @@ export function reviewPrimaryLabel(
   participantChange: ChatParticipantChangeRequest | undefined,
   combinedRequest?: ChatRoleParticipantChangeRequest
 ): string {
-  if (combinedRequest) {
-    return "Approve all";
-  }
+  if (combinedRequest) return t("Approve all");
   if (roleRequest) {
-    if (roleRequest.operations.length !== 1) {
-      return "Apply role changes";
-    }
+    if (roleRequest.operations.length !== 1) return t("Apply role changes");
     const opType = roleRequest.operations[0].type;
-    return opType === "create_role" ? "Create role" : opType === "archive_role" ? "Delete role" : "Save role";
+    return t(opType === "create_role" ? "Create role" : opType === "archive_role" ? "Delete role" : "Save role");
   }
   if (participantChange) {
-    if (participantChange.newChat) return "Start chat";
-    if (participantChange.operations.length !== 1) {
-      return "Approve all";
-    }
-    return participantChange.operations[0].type === "add_existing_participant_to_chat" ? "Add to chat" : "Add member";
+    if (participantChange.newChat) return t("Start chat");
+    if (participantChange.operations.length !== 1) return t("Approve all");
+    return t(participantChange.operations[0].type === "add_existing_participant_to_chat" ? "Add to chat" : "Add member");
   }
-  return "Approve";
+  return t("Approve");
 }
 
 export function temporaryRolesForReview(request: ChatRoleChangeRequest): ChatRoleConfig[] {
@@ -93,8 +72,9 @@ export function approvalReason(
 }
 
 export function ChatAppToolReviewStatus({ approval }: { approval: ChatAppToolApproval }): JSX.Element {
+  useLocale();
   const appText = useSessionsViewText();
-  const label = approval.memberAdditionQueuedAt
+  const label = t(approval.memberAdditionQueuedAt
     ? "Approved, waiting to be applied"
     : approval.status === "approved"
     ? "Approved"
@@ -106,10 +86,10 @@ export function ChatAppToolReviewStatus({ approval }: { approval: ChatAppToolApp
           ? "Expired"
           : approval.status === "auto-applied"
             ? "Applied"
-            : "Pending";
+            : "Pending");
   return (
     <div className={`chat-app-tool-review-status is-${approval.status}`}>
-      {label}{approval.error ? `: ${appText(approval.error)}` : ""}
+      {label}{approval.error ? `: ${appText(tMessage(approval.error))}` : ""}
     </div>
   );
 }
@@ -121,17 +101,18 @@ export function ChatAppToolReviewResult(props: {
   combinedRequest: ChatRoleParticipantChangeRequest | undefined;
   savedParticipants: ChatParticipantConfig[];
 }): JSX.Element {
+  useLocale();
   const sessions = useChatSessionsPresentation();
   const summary = reviewResultSummary(props.approval, props.roleRequest, props.participantChange, props.combinedRequest, props.savedParticipants, sessions);
   return (
     <ChatUsedApprovalLine
       approval={props.approval}
-      kind={props.participantChange || props.combinedRequest ? "Member change" : "Role change"}
+      kind={t(props.participantChange || props.combinedRequest ? "Member change" : "Role change")}
       icon={props.participantChange || props.combinedRequest ? UserPlusIcon : SparkleIcon}
       preview={reviewResultPreview(props.approval, props.roleRequest, props.participantChange, sessions)}
       appPreview
       ended={summary.title}
-      detail={props.approval.error ? `${summary.detail.replace(/\.$/, "")}: ${props.approval.error}` : summary.detail}
+      detail={props.approval.error ? `${summary.detail.replace(/[。.]$/, "")}: ${tMessage(props.approval.error)}` : summary.detail}
     />
   );
 }
@@ -146,22 +127,18 @@ export function reviewResultSummary(
   /** A chat with a main session has no roles and no saved members: none is named. */
   sessions = false
 ): { title: string; detail: string; tone: "done" | "waiting" | "refused" } {
-  const nothing = sessions ? "No member was added." : "No role or member changes were made.";
+  const nothing = t(sessions ? "No member was added." : "No role or member changes were made.");
   if (approval.status === "denied") {
     // Denied with an error: the change was not made though nobody refused it
     // (she approved and making it failed, or its member left the chat).
-    return {
-      title: approval.error ? "Not applied" : "Request cancelled",
-      detail: nothing,
-      tone: "refused"
-    };
+    return { title: t(approval.error ? "Not applied" : "Request cancelled"), detail: nothing, tone: "refused" };
   }
   // A machine member's addition: approved there, applied by this desktop.
   if (approval.memberAdditionQueuedAt) {
-    return { title: "Addition approved", detail: "Waiting to be applied in this chat.", tone: "waiting" };
+    return { title: t("Addition approved"), detail: t("Waiting to be applied in this chat."), tone: "waiting" };
   }
   if (approval.status === "cancelled" || approval.status === "expired") {
-    return { title: "Not applied", detail: nothing, tone: "refused" };
+    return { title: t("Not applied"), detail: nothing, tone: "refused" };
   }
 
   const participantSummary = participantResultSummary(participantChange, savedParticipants, sessions);
@@ -169,25 +146,23 @@ export function reviewResultSummary(
 
   if (combinedRequest && participantSummary && roleSummary) {
     return {
-      title: participantSummary.count === 1 ? "Role and member added" : "Role and members added",
+      title: t(participantSummary.count === 1 ? "Role and member added" : "Role and members added"),
       detail: `${participantSummary.detail} ${roleSummary.detail}`,
       tone: "done"
     };
   }
   if (participantSummary) {
     return {
-      title: participantSummary.count === 1 ? "Member added" : "Members added",
+      title: t(participantSummary.count === 1 ? "Member added" : "Members added"),
       detail: participantSummary.detail,
       tone: "done"
     };
   }
-  if (roleSummary) {
-    return { ...roleSummary, tone: "done" };
-  }
+  if (roleSummary) return { ...roleSummary, tone: "done" };
 
   return {
-    title: approval.status === "auto-applied" ? "Changes applied" : "Changes approved",
-    detail: "The requested change was applied.",
+    title: t(approval.status === "auto-applied" ? "Changes applied" : "Changes approved"),
+    detail: t("The requested change was applied."),
     tone: "done"
   };
 }
@@ -197,64 +172,42 @@ function participantResultSummary(
   savedParticipants: ChatParticipantConfig[],
   sessions: boolean
 ): { count: number; detail: string } | undefined {
-  if (!request || request.operations.length === 0) {
-    return undefined;
-  }
+  if (!request || request.operations.length === 0) return undefined;
   if (request.operations.length > 1) {
-    return {
-      count: request.operations.length,
-      detail: `${request.operations.length} members joined this chat.`
-    };
+    return { count: request.operations.length, detail: t("{count} members joined this chat.", { count: request.operations.length }) };
   }
 
   const operation = request.operations[0];
   if (operation.type === "add_existing_participant_to_chat") {
     const savedParticipant = savedParticipants.find((participant) => participant.id === operation.participantConfigId);
-    const handle = savedParticipant ? chatParticipantReference(savedParticipant.handle) : "The saved member";
-    return {
-      count: 1,
-      detail: `${handle} joined this chat from your saved members.`
-    };
+    const handle = savedParticipant ? chatParticipantReference(savedParticipant.handle) : t("The saved member");
+    return { count: 1, detail: t("{handle} joined this chat from your saved members.", { handle }) };
   }
 
   const handle = chatParticipantReference(operation.participant.handle);
   return {
     count: 1,
-    detail: sessions ? `${handle} joined this chat.` : operation.saveAsPreset === false
-      ? `${handle} joined this chat as a chat-only member.`
-      : `${handle} joined this chat and was saved to your presets.`
+    detail: sessions ? t("{handle} joined this chat.", { handle }) : operation.saveAsPreset === false
+      ? t("{handle} joined this chat as a chat-only member.", { handle })
+      : t("{handle} joined this chat and was saved to your presets.", { handle })
   };
 }
 
 function roleResultSummary(request: ChatRoleChangeRequest | undefined): { title: string; detail: string } | undefined {
-  if (!request || request.operations.length === 0) {
-    return undefined;
-  }
+  if (!request || request.operations.length === 0) return undefined;
   if (request.operations.length > 1) {
-    return {
-      title: "Role changes applied",
-      detail: `${request.operations.length} role changes were applied.`
-    };
+    return { title: t("Role changes applied"), detail: t("{count} role changes were applied.", { count: request.operations.length }) };
   }
 
   const operation = request.operations[0];
   if (operation.type === "archive_role") {
-    return {
-      title: "Role deleted",
-      detail: "The role was deleted. Existing members keep working under it."
-    };
+    return { title: t("Role deleted"), detail: t("The role was deleted. Existing members keep working under it.") };
   }
-  const roleName = operation.role.label.trim() || "Role";
+  const roleName = operation.role.label.trim() || t("Role");
   if (operation.type === "create_role") {
-    return {
-      title: "Role created",
-      detail: `${roleName} was created.`
-    };
+    return { title: t("Role created"), detail: t("{roleName} was created.", { roleName }) };
   }
-  return {
-    title: "Role updated",
-    detail: `${roleName} was updated.`
-  };
+  return { title: t("Role updated"), detail: t("{roleName} was updated.", { roleName }) };
 }
 
 export function ChatAppToolReviewFooter(props: {
@@ -267,24 +220,14 @@ export function ChatAppToolReviewFooter(props: {
   onCancel: () => void;
   onApprove: () => void;
 }): JSX.Element {
+  useLocale();
   return (
     <div className="chat-app-tool-review-footer">
-      <button
-        type="button"
-        className="chat-app-tool-review-cancel"
-        disabled={props.submitting}
-        onClick={props.onCancel}
-      >
-        {props.cancelLabel ?? "Cancel"}
+      <button type="button" className="chat-app-tool-review-cancel" disabled={props.submitting} onClick={props.onCancel}>
+        {props.cancelLabel ?? t("Cancel")}
       </button>
-      <Button
-        type="button"
-        variant="default"
-        size="sm"
-        className="chat-app-tool-review-submit"
-        disabled={props.submitting || props.approveDisabled === true}
-        onClick={props.onApprove}
-      >
+      <Button type="button" variant="default" size="sm" className="chat-app-tool-review-submit"
+        disabled={props.submitting || props.approveDisabled === true} onClick={props.onApprove}>
         {props.primaryLabel}
       </Button>
       {props.extra}
@@ -302,47 +245,50 @@ export function approvalOptions(
   added: ChatRosterChangeOperation[],
   inferredParticipantRequest: boolean
 ): { key: string; label: string; approve: boolean; scope?: ChatAppToolApprovalScope }[] {
+  const requester = chatParticipantReference(approval.requesterHandle);
+  const denyLabel = t("No, tell {requester} what to do differently", { requester });
   if (roleRequest) {
     return [
-      { key: "approve", label: roleRequest.operations.length === 1 ? "Apply role change" : "Apply role changes", approve: true, scope: "chat" },
-      { key: "deny", label: `No, tell ${chatParticipantReference(approval.requesterHandle)} what to do differently`, approve: false }
+      { key: "approve", label: t(roleRequest.operations.length === 1 ? "Apply role change" : "Apply role changes"), approve: true, scope: "chat" },
+      { key: "deny", label: denyLabel, approve: false }
     ];
   }
   if (participantChange) {
     return [
-      { key: "approve", label: participantChange.operations.length === 1 ? "Add member" : "Add members", approve: true, scope: "chat" },
-      { key: "deny", label: `No, tell ${chatParticipantReference(approval.requesterHandle)} what to do differently`, approve: false }
+      { key: "approve", label: t(participantChange.operations.length === 1 ? "Add member" : "Add members"), approve: true, scope: "chat" },
+      { key: "deny", label: denyLabel, approve: false }
     ];
   }
   if (added.length > 0 && !permissionRequest && !participantRequest) {
-    const target = added.length === 1 ? `@${added[0].participant.handle}` : "these members";
     return [
-      { key: "once", label: added.length === 1 ? "Add to this chat" : "Add these members to this chat", approve: true, scope: "once" },
-      { key: "chat", label: "Add and remember for this chat", approve: true, scope: "chat" },
-      { key: "deny", label: added.length === 1 ? `No, don't add ${target}` : "No, don't add these members", approve: false }
+      { key: "once", label: t(added.length === 1 ? "Add to this chat" : "Add these members to this chat"), approve: true, scope: "once" },
+      { key: "chat", label: t("Add and remember for this chat"), approve: true, scope: "chat" },
+      { key: "deny", label: added.length === 1 ? t("No, don't add {target}", { target: `@${added[0].participant.handle}` }) : t("No, don't add these members"), approve: false }
     ];
   }
 
   if (toolPermissionRequest && !chatToolPermissionAllowsChatScope(toolPermissionRequest)) {
     return [
-      { key: "once", label: "Yes, allow once", approve: true, scope: "once" },
-      { key: "deny", label: `No, tell ${chatParticipantReference(approval.requesterHandle)} what to do differently`, approve: false }
+      { key: "once", label: t("Yes, allow once"), approve: true, scope: "once" },
+      { key: "deny", label: denyLabel, approve: false }
     ];
   }
 
   const chatOptionLabel = permissionRequest
-    ? `Yes, allow ${chatParticipantReference(approval.requesterHandle)} in this chat`
+    ? t("Yes, allow {requester} in this chat", { requester })
     : toolPermissionRequest
       ? toolPermissionRequest.chatScope
-        ? chatToolPermissionScopeOptionLabel(toolPermissionRequest.chatScope)
-        : `Yes, allow ${chatParticipantReference(approval.requesterHandle)} to use ${toolPermissionRequest.toolName} in this chat`
+        ? t(chatToolPermissionScopeOptionLabel(toolPermissionRequest.chatScope))
+        : t("Yes, allow {requester} to use {tool} in this chat", { requester, tool: toolPermissionRequest.toolName })
     : participantRequest
-      ? `Yes, allow ${chatParticipantReference(approval.requesterHandle)} to ask ${participantRequest.requests.length === 1 ? chatParticipantReference(participantRequest.requests[0].target) : "these members"}`
-      : "Yes, allow for this chat";
+      ? participantRequest.requests.length === 1
+        ? t("Yes, allow {requester} to ask {target}", { requester, target: chatParticipantReference(participantRequest.requests[0].target) })
+        : t("Yes, allow {requester} to ask these members", { requester })
+      : t("Yes, allow for this chat");
   return [
-    { key: "once", label: "Yes, allow once", approve: true, scope: "once" },
+    { key: "once", label: t("Yes, allow once"), approve: true, scope: "once" },
     ...(inferredParticipantRequest ? [] : [{ key: "chat", label: chatOptionLabel, approve: true, scope: "chat" as ChatAppToolApprovalScope }]),
-    { key: "deny", label: `No, tell ${chatParticipantReference(approval.requesterHandle)} what to do differently`, approve: false }
+    { key: "deny", label: denyLabel, approve: false }
   ];
 }
 
@@ -356,40 +302,54 @@ export function approvalQuestion(
 ): string {
   const requester = chatParticipantReference(approval.requesterHandle);
   if (permissionRequest?.kind === "portable") {
-    return `Do you want to allow ${requester} ${approval.summary.replace(/^Grant @\S+\s+/, "")}?`;
+    const right = approval.summary.replace(/^Grant @\S+\s+/, "");
+    return t(appSentence(`Do you want to allow ${requester} ${right}?`));
   }
   if (permissionRequest?.kind === "shellRules") {
-    const ruleCount = permissionRequest.rules.length;
-    return `Do you want to allow ${requester} to run ${ruleCount === 1 ? "this matching shell command" : "these matching shell commands"}?`;
+    return permissionRequest.rules.length === 1
+      ? t("Do you want to allow {requester} to run this matching shell command?", { requester })
+      : t("Do you want to allow {requester} to run these matching shell commands?", { requester });
   }
   if (permissionRequest?.kind === "providerNative") {
-    return `Do you want to allow ${requester} to use ${permissionRequest.allowedTools.length === 1 ? "this provider-native tool" : "these provider-native tools"}?`;
+    return permissionRequest.allowedTools.length === 1
+      ? t("Do you want to allow {requester} to use this provider-native tool?", { requester })
+      : t("Do you want to allow {requester} to use these provider-native tools?", { requester });
   }
   if (permissionRequest?.kind === "githubApp") {
-    return `Do you want to allow ${requester} GitHub App access to ${permissionRequest.repository_full_name}?`;
+    return t("Do you want to allow {requester} GitHub App access to {repo}?", { requester, repo: permissionRequest.repository_full_name });
   }
   if (toolPermissionRequest) {
-    return `Do you want to allow ${requester} to ${browserPermissionUse(toolPermissionRequest.toolName, toolPermissionRequest.toolInput) ?? `use ${toolPermissionRequest.toolName}`}?`;
+    const browserUse = browserPermissionUse(toolPermissionRequest.toolName, toolPermissionRequest.toolInput);
+    if (browserUse) {
+      const site = browserUse.replace(/^use /, "").replace(/ in the browser$/, "");
+      return site === "a page"
+        ? t("Do you want to allow {requester} to use a page in the browser?", { requester })
+        : t("Do you want to allow {requester} to use {site} in the browser?", { requester, site });
+    }
+    return t("Do you want to allow {requester} to use {tool}?", { requester, tool: toolPermissionRequest.toolName });
   }
   if (participantRequest) {
-    if (participantRequest.requests.length === 1) {
-      return `Do you want to allow ${requester} to ask ${chatParticipantReference(participantRequest.requests[0].target)}?`;
-    }
-    return `Do you want to allow ${requester} to ask these members?`;
+    return participantRequest.requests.length === 1
+      ? t("Do you want to allow {requester} to ask {target}?", { requester, target: chatParticipantReference(participantRequest.requests[0].target) })
+      : t("Do you want to allow {requester} to ask these members?", { requester });
   }
   if (roleRequest) {
     if (roleRequest.operations.length === 1) {
       const opType = roleRequest.operations[0].type;
-      const action = opType === "create_role" ? "create a role" : opType === "archive_role" ? "delete a role" : "edit a role";
-      return `${requester} wants to ${action}`;
+      return opType === "create_role"
+        ? t("{requester} wants to create a role", { requester })
+        : opType === "archive_role"
+          ? t("{requester} wants to delete a role", { requester })
+          : t("{requester} wants to edit a role", { requester });
     }
-    return `${requester} wants to change roles`;
+    return t("{requester} wants to change roles", { requester });
   }
   if (participantChange) {
-    if (participantChange.newChat) return `${requester} wants to start a chat`;
+    if (participantChange.newChat) return t("{requester} wants to start a chat", { requester });
     return participantChange.operations.length === 1
-      ? `${requester} wants to add a member`
-      : `${requester} wants to add members`;
+      ? t("{requester} wants to add a member", { requester })
+      : t("{requester} wants to add members", { requester });
   }
-  return `Do you want to allow ${requester} to ${approval.summary.replace(/^Add\s+/, "add ")}?`;
+  const action = approval.summary.replace(/^Add\s+/, "add ");
+  return t(appSentence(`Do you want to allow ${requester} to ${action}?`));
 }

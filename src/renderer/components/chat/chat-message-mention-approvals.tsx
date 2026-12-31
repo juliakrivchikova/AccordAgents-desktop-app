@@ -1,6 +1,6 @@
 import { CheckCircleIcon, ArrowsClockwiseIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
-import { machineAnswerPendingText } from "../../../shared/machineWaitingText";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
 import type { ChatMessageDerived } from "./chat-message-derived";
@@ -11,6 +11,7 @@ export function ChatMessageMentionApprovals({ props, d, appText, authorName }: {
   appText: (text: string) => string;
   authorName: string;
 }): JSX.Element {
+  useLocale();
   const { message } = props;
   const { author, mentionAnswered } = d;
   const pending = mentionAnswered ? [] : (message.metadata?.pendingMentions ?? []).filter((mention) => mention.status === "pending");
@@ -23,33 +24,39 @@ export function ChatMessageMentionApprovals({ props, d, appText, authorName }: {
     approved.length > 0 &&
     pending.length === 0 &&
     !props.hasContinuationReply;
-  const pendingMentionTargetLabel = pending.length === 1 ? chatParticipantReference(pending[0].targetHandle) : `${pending.length} members`;
+  const pendingMentionTargetLabel = pending.length === 1
+    ? chatParticipantReference(pending[0].targetHandle)
+    : t("{count} members", { count: pending.length });
   const approvePendingLabel = appText(continuationRequested
-    ? `Ask ${pendingMentionTargetLabel}, then return to ${author}`
+    ? (authorName
+      ? t("Ask {target}, then return to {author}", { target: pendingMentionTargetLabel, author })
+      : t("Ask {target}, then return to it", { target: pendingMentionTargetLabel }))
     : pending.length === 1
-      ? `Ask ${pendingMentionTargetLabel}`
-      : "Ask all mentioned members");
+      ? t("Ask {target}", { target: pendingMentionTargetLabel })
+      : t("Ask all mentioned members"));
   const pendingMentionList = pending.map((mention) => chatParticipantReference(mention.targetHandle)).join(", ");
   const mentionApprovalTitle = appText(pending.length === 1
-    ? `Do you want to ask ${pendingMentionTargetLabel}?`
-    : `Do you want to ask ${pending.length} mentioned members?`);
+    ? t("Do you want to ask {target}?", { target: pendingMentionTargetLabel })
+    : t("Do you want to ask {count} mentioned members?", { count: pending.length }));
   const mentionApprovalDescription = appText(continuationRequested
-    ? `${author} will continue after ${pendingMentionTargetLabel} replies.`
-    : `This message mentions ${pendingMentionList}.`);
+    ? (authorName
+      ? t("{author} will continue after {target} replies.", { author, target: pendingMentionTargetLabel })
+      : t("Will continue after {target} replies.", { target: pendingMentionTargetLabel }))
+    : t("This message mentions {members}.", { members: pendingMentionList }));
   return (
         <>
           {approved.length > 0 && (
             <div className="chat-approval-note">
-              <span>{appText(`Approved: ${approved.map((mention) => chatParticipantReference(mention.targetHandle)).join(", ")}`)}</span>
+              <span>{appText(t("Approved: {members}", { members: approved.map((mention) => chatParticipantReference(mention.targetHandle)).join(", ") }))}</span>
               {canContinueRequester && (
                 <Button variant="outline" size="sm" onClick={() => props.onApproveMentions(message.id, [], true)}>
                   <ArrowsClockwiseIcon size={15} />
-                  {authorName ? `Continue ${authorName}` : "Continue"}
+                  {authorName ? t("Continue {author}", { author: authorName }) : t("Continue")}
                 </Button>
               )}
             </div>
           )}
-          {mentionAnswered && <div className="chat-queued-badge"><span>{machineAnswerPendingText(mentionAnswered.machineName)}</span></div>}
+          {mentionAnswered && <div className="chat-queued-badge"><span>{t("Answer saved. Waiting for {machine} to confirm it.", { machine: mentionAnswered.machineName })}</span></div>}
           {pending.length > 0 && (
             <div className="chat-approval-box">
               <div className="chat-approval-title-block">
@@ -63,11 +70,11 @@ export function ChatMessageMentionApprovals({ props, d, appText, authorName }: {
                 </Button>
                 {continuationRequested && (
                   <Button variant="outline" size="sm" onClick={() => props.onApproveMentions(message.id, allPendingIds, false)}>
-                    Approve mentions
+                    {t("Approve mentions")}
                   </Button>
                 )}
                 <Button variant="outline" size="sm" onClick={() => props.onRejectMentions(message.id, allPendingIds)}>
-                  Reject
+                  {t("Reject")}
                 </Button>
                 {pending.map((mention) => (
                   <Button
@@ -75,7 +82,7 @@ export function ChatMessageMentionApprovals({ props, d, appText, authorName }: {
                     onClick={() => props.onApproveMentions(message.id, [mention.targetParticipantId], false)}
                     key={mention.targetParticipantId}
                   >
-                    {appText(`Ask ${chatParticipantReference(mention.targetHandle)}`)}
+                    {appText(t("Ask {target}", { target: chatParticipantReference(mention.targetHandle) }))}
                   </Button>
                 ))}
               </div>

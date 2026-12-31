@@ -4,6 +4,7 @@ import { KeyIcon, PencilSimpleIcon, PlusIcon, TrashIcon, XIcon } from "@phosphor
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { AgentHealth, CliProviderHost, CliProviderHostCli, CliProviderHostUpdate, CliProviderHostVendor, ProviderSettings } from "../../../shared/types";
 import {
   CLI_PROVIDER_HOST_CLIS,
@@ -28,6 +29,7 @@ export function ProviderHostRows(props: {
   onAdd: () => void;
   onEdit: (host: CliProviderHost) => void;
 }): JSX.Element {
+  useLocale();
   return (
     <>
       {props.hosts.map((host) => (
@@ -42,7 +44,7 @@ export function ProviderHostRows(props: {
               <div className="gen-cli-sub">{hostStatusLine(host, props.agents, props.providers)}</div>
             </div>
             <IconButton
-              label={`Edit ${host.label}`}
+              label={t("Edit {name}", { name: host.label })}
               icon={PencilSimpleIcon}
               data-testid={`provider-host-edit-${host.id}`}
               onClick={() => props.onEdit(host)}
@@ -55,9 +57,9 @@ export function ProviderHostRows(props: {
         <Button type="button" variant="outline" size="sm" data-testid="provider-host-add" onClick={props.onAdd}
           className="text-ui-13 font-normal">
           <PlusIcon size={14} aria-hidden />
-          Add provider
+          {t("Add provider")}
         </Button>
-        <span className="gen-host-add-hint">Reach another vendor's models through Claude Code, Codex or Antigravity with your own API key.</span>
+        <span className="gen-host-add-hint">{t("Reach another vendor's models through Claude Code, Codex or Antigravity with your own API key.")}</span>
       </div>
     </>
   );
@@ -65,22 +67,22 @@ export function ProviderHostRows(props: {
 
 function hostStatusLine(host: CliProviderHost, agents: AgentHealth[], providers: ProviderSettings[]): string {
   const cli = CLI_LABELS[host.cli];
-  const via = `via ${cli}`;
+  const via = t("via {cli}", { cli });
   switch (readinessForParticipant({ kind: host.cli, host }, agents, providers)) {
     case "disabled":
-      return `${cli} is turned off`;
+      return t("{cli} is turned off", { cli });
     case "checking":
-      return `Checking ${cli}`;
+      return t("Checking {cli}", { cli });
     case "could-not-verify":
-      return `Could not verify ${cli}`;
+      return t("Could not verify {cli}", { cli });
     case "not-detected":
-      return `${cli} not detected · ${via}`;
+      return t("{cli} not detected · {via}", { cli, via });
     case "failed-to-run":
-      return `${cli} failed to run · ${via}`;
+      return t("{cli} failed to run · {via}", { cli, via });
     case "sign-in-required":
-      return `API key missing · ${via}`;
+      return t("API key missing · {via}", { via });
     case "ready":
-      return `Ready · ${cliProviderHostVendorLabel(host.vendor)} · ${via}`;
+      return `${t("Ready")} · ${cliProviderHostVendorLabel(host.vendor)} · ${via}`;
   }
 }
 
@@ -120,6 +122,7 @@ export function ProviderHostEditorDialog(props: {
   onDelete: (id: string) => Promise<void>;
   onClose: () => void;
 }): JSX.Element {
+  useLocale();
   const open = Boolean(props.editor);
   const host = props.editor?.host;
   const [draft, setDraft] = useState<HostDraft>(() => initialHostDraft(props.editor));
@@ -170,10 +173,11 @@ export function ProviderHostEditorDialog(props: {
     }));
   }
 
-  const validation = cliProviderHostValidationError(draft)
-    ?? (!host && !draft.apiKey?.trim() ? "Paste the provider's API key." : undefined)
+  const rawValidation = cliProviderHostValidationError(draft);
+  const validation = (rawValidation ? t(rawValidation) : undefined)
+    ?? (!host && !draft.apiKey?.trim() ? t("Paste the provider's API key.") : undefined)
     ?? (props.hosts.some((item) => item.id !== host?.id && item.label.trim().toLowerCase() === draft.label.trim().toLowerCase())
-      ? `A provider named "${draft.label.trim()}" already exists.`
+      ? t("A provider named \"{name}\" already exists.", { name: draft.label.trim() })
       : undefined);
   const canSave = !saving;
 
@@ -225,58 +229,58 @@ export function ProviderHostEditorDialog(props: {
           <DialogHeader className="participants-editor-head">
             <div className="participants-editor-profile">
               <span className="participants-editor-title-block">
-                <DialogTitle>{host ? host.label : "Add provider"}</DialogTitle>
+                <DialogTitle>{host ? host.label : t("Add provider")}</DialogTitle>
                 <DialogDescription>
-                  {host ? "Saved provider" : "A vendor endpoint reached through a local CLI with your own API key."}
+                  {t(host ? "Saved provider" : "A vendor endpoint reached through a local CLI with your own API key.")}
                 </DialogDescription>
               </span>
               <DialogClose asChild>
-                <IconButton label="Close provider editor" icon={XIcon} />
+                <IconButton label={t("Close provider editor")} icon={XIcon} />
               </DialogClose>
             </div>
           </DialogHeader>
           <div className="participants-editor-body provider-host-form">
-            <FormRow label="Runs through">
+            <FormRow label={t("Runs through")}>
               <AppSelect
                 value={draft.cli}
-                placeholder="Select CLI"
-                ariaLabel="Provider CLI"
+                placeholder={t("Select CLI")}
+                ariaLabel={t("Provider CLI")}
                 options={CLI_PROVIDER_HOST_CLIS.map((cli) => ({ value: cli, label: CLI_LABELS[cli] }))}
                 onValueChange={(value) => selectCli(value as CliProviderHostCli)}
               />
             </FormRow>
-            <FormRow label="Vendor">
+            <FormRow label={t("Vendor")}>
               <AppSelect
                 value={draft.vendor}
-                placeholder="Select vendor"
-                ariaLabel="Provider vendor"
+                placeholder={t("Select vendor")}
+                ariaLabel={t("Provider vendor")}
                 options={vendors.map((vendor) => ({ value: vendor, label: cliProviderHostVendorLabel(vendor) }))}
                 onValueChange={(value) => selectVendor(value as CliProviderHostVendor)}
               />
             </FormRow>
-            <FormRow label="Name">
+            <FormRow label={t("Name")}>
               <Input
                 value={draft.label}
-                aria-label="Provider name"
+                aria-label={t("Provider name")}
                 placeholder={cliProviderHostDefaultLabel(draft.vendor, draft.cli)}
                 onChange={(event) => setDraft((current) => ({ ...current, label: event.target.value }))}
               />
             </FormRow>
-            <FormRow label="Endpoint URL" hint={draft.vendor === "custom" ? (draft.cli === "codex-cli" ? "Must speak the OpenAI Responses API." : "Must speak the Anthropic Messages API.") : undefined}>
+            <FormRow label={t("Endpoint URL")} hint={draft.vendor === "custom" ? (draft.cli === "codex-cli" ? t("Must speak the OpenAI Responses API.") : t("Must speak the Anthropic Messages API.")) : undefined}>
               <Input
                 value={draft.baseUrl}
-                aria-label="Provider endpoint URL"
+                aria-label={t("Provider endpoint URL")}
                 placeholder={cliProviderHostDefaultBaseUrl(draft.vendor, draft.cli) || "https://"}
                 spellCheck={false}
                 onChange={(event) => setDraft((current) => ({ ...current, baseUrl: event.target.value }))}
               />
             </FormRow>
-            <FormRow label="API key" hint={host?.hasApiKey && draft.apiKey === undefined ? "A key is stored. Paste a new one to replace it." : "Stored encrypted on this computer; never shown again."}>
+            <FormRow label={t("API key")} hint={host?.hasApiKey && draft.apiKey === undefined ? t("A key is stored. Paste a new one to replace it.") : t("Stored encrypted on this computer; never shown again.")}>
               <Input
                 type="password"
                 value={draft.apiKey ?? ""}
-                aria-label="Provider API key"
-                placeholder={host?.hasApiKey ? "••••••••" : "Paste the key"}
+                aria-label={t("Provider API key")}
+                placeholder={host?.hasApiKey ? "••••••••" : t("Paste the key")}
                 autoComplete="off"
                 spellCheck={false}
                 onChange={(event) => setDraft((current) => ({ ...current, apiKey: event.target.value }))}
@@ -294,21 +298,21 @@ export function ProviderHostEditorDialog(props: {
                 size="sm"
                 className="participants-editor-delete"
                 disabled={saving || deleting}
-                title="Remove this provider. Members bound to it stop running until they are bound to another provider."
+                title={t("Remove this provider. Members bound to it stop running until they are bound to another provider.")}
                 data-testid="provider-host-delete"
                 onClick={() => setDeleteConfirmOpen(true)}
               >
                 <TrashIcon size={14} aria-hidden />
-                Remove provider
+                {t("Remove provider")}
               </Button>
             )}
             <DialogClose asChild>
               <Button type="button" variant="outline" size="sm" disabled={saving}>
-                Cancel
+                {t("Cancel")}
               </Button>
             </DialogClose>
             <Button type="button" size="sm" disabled={!canSave} data-testid="provider-host-save" onClick={() => void save()}>
-              {saving ? "Saving..." : host ? "Save" : "Add provider"}
+              {t(saving ? "Saving..." : host ? "Save" : "Add provider")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -316,9 +320,9 @@ export function ProviderHostEditorDialog(props: {
       {host && (
         <DeleteConfirmationDialog
           open={deleteConfirmOpen}
-          title={`Remove ${host.label}?`}
-          description="Members bound to this provider stop running until you bind them to another provider. The stored API key is deleted."
-          confirmLabel="Remove"
+          title={t("Remove {name}?", { name: host.label })}
+          description={t("Members bound to this provider stop running until you bind them to another provider. The stored API key is deleted.")}
+          confirmLabel={t("Remove")}
           pending={deleting}
           onOpenChange={setDeleteConfirmOpen}
           onConfirm={deleteHost}

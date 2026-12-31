@@ -8,6 +8,7 @@ import type {
   OpenLocalFileResult,
   RepoFileOpenAction
 } from "../../../shared/types";
+import { t } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
 import type { FileLinkRef } from "../content/local-file-link";
 import type { ChatAttachmentOpenItem, ViewerPicture } from "../files/file-panel-context";
@@ -72,8 +73,8 @@ export function useChatLocalFileOpen(props: {
         toast.info(result.fallbackMessage);
       }
       if (ref.line && !result.lineNavigationSupported && action !== "reveal") {
-        const targetName = action === "open" ? "The default app" : FILE_EDITOR_LABELS[action];
-        toast.info(`Opened ${result.absolutePath}. ${targetName} cannot jump to line ${ref.line}.`);
+        const app = action === "open" ? t("The default app") : FILE_EDITOR_LABELS[action];
+        toast.info(t("Opened {path}. {app} cannot jump to line {line}.", { path: result.absolutePath, app, line: ref.line }));
       }
       return result;
     } catch (error) {

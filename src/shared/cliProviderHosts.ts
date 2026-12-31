@@ -8,6 +8,7 @@ import type {
   ProviderModelCatalog
 } from "./types";
 import { CLI_PROVIDER_SETUP } from "./cliReadiness";
+import { type AppText, appSentence } from "./i18n/appText";
 
 // An added provider is one of the local CLIs pointed at a vendor's compatible
 // endpoint with the user's own API key — exactly what each vendor documents for
@@ -246,7 +247,7 @@ export function normalizeCliProviderHostLabel(value: unknown): string {
 }
 
 /** Validates what the user typed (or sent over IPC) before it is stored. */
-export function cliProviderHostValidationError(update: Partial<CliProviderHostUpdate>): string | undefined {
+export function cliProviderHostValidationError(update: Partial<CliProviderHostUpdate>): AppText | undefined {
   if (!isCliProviderHostCli(update.cli)) {
     return "Choose which CLI the provider runs through.";
   }
@@ -254,7 +255,7 @@ export function cliProviderHostValidationError(update: Partial<CliProviderHostUp
     return "Choose a provider vendor.";
   }
   if (!VENDOR_PRESETS[update.vendor].clis.includes(update.cli)) {
-    return `${VENDOR_PRESETS[update.vendor].label} is not available through ${cliProviderHostCliLabel(update.cli)}.`;
+    return appSentence(`${VENDOR_PRESETS[update.vendor].label} is not available through ${cliProviderHostCliLabel(update.cli)}.`);
   }
   if (!normalizeCliProviderHostLabel(update.label)) {
     return "Give the provider a name.";

@@ -1,6 +1,7 @@
 import { forwardRef, useState } from "react";
 
 import { Input } from "@/components/ui/input";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { browserAddressLabel } from "../../../shared/browser";
 
 interface BrowserAddressFieldProps {
@@ -12,6 +13,7 @@ interface BrowserAddressFieldProps {
 
 /** The page's address, shortened until it is being edited. */
 export const BrowserAddressField = forwardRef<HTMLInputElement, BrowserAddressFieldProps>(({ tabId, url, onOpen }, ref) => {
+  useLocale();
   const [draft, setDraft] = useState<{ tabId?: string; text: string }>();
   // What was typed for one tab is not another's address.
   const typed = draft && draft.tabId === tabId ? draft.text : undefined;
@@ -29,8 +31,8 @@ export const BrowserAddressField = forwardRef<HTMLInputElement, BrowserAddressFi
       <Input
         ref={ref}
         data-testid="browser-address"
-        aria-label="Address"
-        placeholder="Search or enter an address"
+        aria-label={t("Address")}
+        placeholder={t("Search or enter an address")}
         spellCheck={false}
         autoComplete="off"
         value={typed ?? (url ? browserAddressLabel(url) : "")}

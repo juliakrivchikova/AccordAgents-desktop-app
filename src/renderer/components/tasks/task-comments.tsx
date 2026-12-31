@@ -3,6 +3,7 @@ import { ArrowBendUpLeftIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { taskDayLabel } from "../../../shared/taskView";
 import { TASK_COMMENT_MAX_CHARS, taskFollowLabel, type TaskComment, type TaskRecord, type TaskSubscriber } from "../../../shared/tasks";
 import { MarkdownText } from "../content/markdown-text";
@@ -16,6 +17,7 @@ import { postTaskComment, setTaskSubscriber, useOlderComments, useProjectMembers
  *  and every comment (the User, 2026-12-02: everything by hand and by
  *  asking an agent). */
 export const TaskSubscribers = (props: { task: TaskRecord; onChanged: () => void }): JSX.Element => {
+  useLocale();
   const subscribers = props.task.subscribers ?? [];
   const { members, reload: reloadMembers } = useProjectMembers(props.task.project);
   const [error, setError] = useState<string>();
@@ -23,7 +25,7 @@ export const TaskSubscribers = (props: { task: TaskRecord; onChanged: () => void
   const key = (member: Pick<TaskSubscriber, "conversationId" | "participantId">) => `${member.conversationId}\n${member.participantId}`;
   const taken = new Set(subscribers.map(key));
   const options = members.filter((member) => !taken.has(key(member)))
-    .map((member) => ({ value: key(member), label: `@${member.handle} (${member.chatTitle || "Untitled chat"})` }));
+    .map((member) => ({ value: key(member), label: `@${member.handle} (${member.chatTitle || t("Untitled chat")})` }));
   const change = async (member: Pick<TaskSubscriber, "conversationId" | "participantId">, on: boolean): Promise<void> => {
     setBusy(true);
     const refused = await setTaskSubscriber(props.task.id, member, on);
@@ -34,16 +36,16 @@ export const TaskSubscribers = (props: { task: TaskRecord; onChanged: () => void
   };
   return (
     <div className="task-subscribers" data-testid="task-subscribers">
-      <span className="task-label">Subscribed</span>
+      <span className="task-label">{t("Subscribed")}</span>
       <div className={subscribers.length === 0 ? "task-subscriber-list is-empty" : "task-subscriber-list"}>
-        {subscribers.length === 0 && <span className="task-muted">nobody</span>}
+        {subscribers.length === 0 && <span className="task-muted">{t("nobody")}</span>}
         {subscribers.map((subscriber) => (
           // Who and its chat, under them what wakes it (the User, 2026-12-03).
           <div key={key(subscriber)} className="task-subscriber" data-testid="task-subscriber">
             <span className="task-subscriber-handle">@{subscriber.handle}</span>
             {subscriber.chatTitle && <span className="task-muted task-subscriber-chat" title={subscriber.chatTitle}>{subscriber.chatTitle}</span>}
-            {Array.isArray(subscriber.columns) && <span className="task-muted task-subscriber-wakes" data-testid="task-subscriber-wakes">{taskFollowLabel(subscriber)}</span>}
-            <IconButton icon={XIcon} size="xs" label={`Unsubscribe @${subscriber.handle}`} tooltip="Unsubscribe" disabled={busy}
+            {Array.isArray(subscriber.columns) && <span className="task-muted task-subscriber-wakes" data-testid="task-subscriber-wakes">{taskFollowLabel(subscriber, t)}</span>}
+            <IconButton icon={XIcon} size="xs" label={t("Unsubscribe @{handle}", { handle: subscriber.handle })} tooltip={t("Unsubscribe")} disabled={busy}
               onClick={() => void change(subscriber, false)} />
           </div>
         ))}
@@ -53,8 +55,8 @@ export const TaskSubscribers = (props: { task: TaskRecord; onChanged: () => void
             size="sm"
             value=""
             options={options}
-            placeholder="Add"
-            ariaLabel="Add subscriber"
+            placeholder={t("Add")}
+            ariaLabel={t("Add subscriber")}
             testId="task-add-subscriber"
             disabled={busy}
             onValueChange={(value) => {
@@ -64,7 +66,7 @@ export const TaskSubscribers = (props: { task: TaskRecord; onChanged: () => void
           />
         )}
       </div>
-      {error && <p className="task-error" role="alert">{error}</p>}
+      {error && <p className="task-error" role="alert">{tMessage(error)}</p>}
     </div>
   );
 };
@@ -79,6 +81,7 @@ export const TaskComments = (props: {
   /** Without its heading: under a tab that says it. */
   untitled?: boolean;
 }): JSX.Element => {
+  useLocale();
   const { older, error: olderError, loadBefore } = useOlderComments(props.task.id);
   const comments = shownComments(older, props.task.comments ?? []);
   // A task's comments are numbered from 1 without gaps (none is deleted
@@ -89,14 +92,14 @@ export const TaskComments = (props: {
   return (
     <section className="task-section" data-testid="task-comments">
       {!props.untitled && (
-        <TaskSectionHead title="Comments">
+        <TaskSectionHead title={t("Comments")}>
           {(props.task.commentCount ?? 0) > 0 && <span className="task-section-count">{props.task.commentCount}</span>}
         </TaskSectionHead>
       )}
       {hasOlder && comments.length > 0 && (
-        <button type="button" className="task-add" onClick={() => loadBefore(comments[0]!.seq)} data-testid="task-older-comments">Show older comments</button>
+        <button type="button" className="task-add" onClick={() => loadBefore(comments[0]!.seq)} data-testid="task-older-comments">{t("Show older comments")}</button>
       )}
-      {olderError && <p className="task-error" role="alert">{olderError}</p>}
+      {olderError && <p className="task-error" role="alert">{tMessage(olderError)}</p>}
       {comments.length > 0 && (
         <ol className="task-comments">
           {comments.map((comment) => (
@@ -123,19 +126,22 @@ export function shownComments(older: readonly TaskComment[], latest: readonly Ta
 }
 
 const TaskCommentItem = (props: { comment: TaskComment; answered?: TaskComment; now: number; onReply: () => void }): JSX.Element => {
+  useLocale();
   const { comment } = props;
   const problems = commentProblems(comment);
   return (
     <li className="task-comment" data-testid="task-comment" data-comment-id={comment.id}>
       <div className="task-comment-head">
-        <b>{comment.by}</b>
+        <b>{comment.by === "User" ? t("User") : comment.by}</b>
         {comment.chat?.title && <span className="task-muted">{comment.chat.title}</span>}
         <time dateTime={comment.at} className="task-comment-at">{commentTime(comment.at, props.now)}</time>
         <span className="grow" />
-        <IconButton icon={ArrowBendUpLeftIcon} size="xs" label="Reply" tooltip="Reply" className="task-comment-reply-button" onClick={props.onReply} />
+        <IconButton icon={ArrowBendUpLeftIcon} size="xs" label={t("Reply")} tooltip={t("Reply")} className="task-comment-reply-button" onClick={props.onReply} />
       </div>
       {comment.replyTo && (
-        <p className="task-comment-answers">Reply to {props.answered ? props.answered.by : "an earlier comment"}</p>
+        <p className="task-comment-answers">
+          {t("Reply to {author}", { author: props.answered ? (props.answered.by === "User" ? t("User") : props.answered.by) : t("an earlier comment") })}
+        </p>
       )}
       <div className="task-comment-body"><MarkdownText content={comment.body} /></div>
       {problems.map((problem) => <p key={problem} className="task-comment-problem" data-testid="task-comment-problem">{problem}</p>)}
@@ -149,11 +155,12 @@ export function commentProblems(comment: Pick<TaskComment, "deliveries" | "quiet
   // The hourly limit is said once, for the comment, not again per member.
   const limited = (reason: string | undefined) => Boolean(comment.quiet) && reason?.startsWith("the task already woke") === true;
   const problems = comment.deliveries.filter((item) => item.outcome !== "delivered" && !limited(item.reason))
-    .map((item) => `Did not reach @${item.handle}: ${item.reason ?? "not delivered"}.`);
-  return comment.quiet ? [comment.quiet, ...problems] : problems;
+    .map((item) => t("Did not reach @{handle}: {reason}.", { handle: item.handle, reason: item.reason ? tMessage(item.reason) : t("not delivered") }));
+  return comment.quiet ? [tMessage(comment.quiet), ...problems] : problems;
 }
 
 const TaskCommentForm = (props: { taskId: string; replyTo?: TaskComment; onCancelReply: () => void; onSent: () => void }): JSX.Element => {
+  useLocale();
   const [text, setText] = useState("");
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
@@ -180,16 +187,16 @@ const TaskCommentForm = (props: { taskId: string; replyTo?: TaskComment; onCance
     <form className="task-comment-form" onSubmit={(event) => void send(event)} data-testid="task-comment-form">
       {props.replyTo && (
         <div className="task-comment-replying">
-          <span>Replying to {props.replyTo.by}</span>
-          <IconButton icon={XIcon} size="xs" label="Cancel reply" tooltip="Cancel reply" onClick={props.onCancelReply} />
+          <span>{t("Replying to {author}", { author: props.replyTo.by === "User" ? t("User") : props.replyTo.by })}</span>
+          <IconButton icon={XIcon} size="xs" label={t("Cancel reply")} tooltip={t("Cancel reply")} onClick={props.onCancelReply} />
         </div>
       )}
-      <Textarea aria-label="Comment" value={text} rows={3} maxLength={TASK_COMMENT_MAX_CHARS} placeholder="Comment for whoever works on or follows this task"
+      <Textarea aria-label={t("Comment")} value={text} rows={3} maxLength={TASK_COMMENT_MAX_CHARS} placeholder={t("Comment for whoever works on or follows this task")}
         data-unsaved={Boolean(text.trim()) || undefined}
         onChange={(event) => { setText(event.target.value); setError(undefined); }} onKeyDown={onKeyDown} />
-      {error && <p className="task-error" role="alert">{error}</p>}
+      {error && <p className="task-error" role="alert">{tMessage(error)}</p>}
       <div className="task-form-actions">
-        <Button type="submit" size="sm" disabled={!text.trim() || sending} data-testid="task-comment-send">Comment</Button>
+        <Button type="submit" size="sm" disabled={!text.trim() || sending} data-testid="task-comment-send">{t("Comment")}</Button>
       </div>
     </form>
   );
@@ -198,5 +205,5 @@ const TaskCommentForm = (props: { taskId: string; replyTo?: TaskComment; onCance
 function commentTime(iso: string, now: number): string {
   const day = taskDayLabel(iso, now);
   const time = new Date(iso).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
-  return day === "Today" ? time : `${day}, ${time}`;
+  return day === "Today" ? time : `${t(day)}, ${time}`;
 }

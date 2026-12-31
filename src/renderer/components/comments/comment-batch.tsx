@@ -5,14 +5,16 @@ import { Button } from "@/components/ui/button";
 import { Fold } from "@/components/ui/fold";
 import { useArrivalClass } from "@/components/ui/use-arrival";
 import { cn } from "@/lib/utils";
-import { commentPlaceLabel, isDecisionComment } from "../../../shared/chatComments";
+import { isDecisionComment } from "../../../shared/chatComments";
 import type { ChatComment } from "../../../shared/types";
+import { t, tMessage, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { ChatProviderMark } from "../chat/chat-member-mark";
 import { IconButton } from "../primitives";
 import { ChatCommentsContext, type CommentMember } from "./chat-comments-context";
 import { CommentBox } from "./comment-box";
 import { useCommentRemoval } from "./comment-card";
+import { commentWords, placeLabel } from "./comment-words";
 import { draftedComment, useCommentDrafts } from "./use-comment-drafts";
 
 interface CommentBatchProps {
@@ -23,6 +25,7 @@ interface CommentBatchProps {
 
 /** What waits to be sent in this chat, above the composer: each member gets its own as one message. */
 export const CommentBatch = ({ arrives, onSent }: CommentBatchProps): JSX.Element | null => {
+  useLocale();
   const chat = useContext(ChatCommentsContext);
   const { drafts, open: openDraft, change, close } = useCommentDrafts(chat?.conversationId);
   const [open, setOpen] = useState(false);
@@ -50,14 +53,14 @@ export const CommentBatch = ({ arrives, onSent }: CommentBatchProps): JSX.Elemen
   };
   return (
     <div className="comment-batch-dock">
-    <section className={cn("comment-batch", arrival)} aria-label="Comments to send" data-testid="comment-batch">
+    <section className={cn("comment-batch", arrival)} aria-label={t("Comments to send")} data-testid="comment-batch">
       <div className="comment-batch-head">
         <ChatTextIcon size={16} aria-hidden />
         <strong>{batchLabel(waiting)}</strong>
-        <Button type="button" size="sm" disabled={sending} onClick={() => void sendAll()}>Send all</Button>
-        <IconButton size="xs" icon={open ? CaretDownIcon : CaretUpIcon} label={open ? "Hide the comments" : "Show the comments"} aria-expanded={open} onClick={() => setOpen(!open)} />
+        <Button type="button" size="sm" disabled={sending} onClick={() => void sendAll()}>{t("Send all")}</Button>
+        <IconButton size="xs" icon={open ? CaretDownIcon : CaretUpIcon} label={t(open ? "Hide the comments" : "Show the comments")} aria-expanded={open} onClick={() => setOpen(!open)} />
       </div>
-      {problem && <p className="comment-batch-problem" role="alert">{problem}</p>}
+      {problem && <p className="comment-batch-problem" role="alert">{tMessage(problem)}</p>}
       <Fold open={open} motion="fade" className="comment-batch-list">
         {commentsByMember(waiting, chat.recipient).map(({ to, comments }) => (
           <div key={to.id}>
@@ -76,12 +79,13 @@ export const CommentBatch = ({ arrives, onSent }: CommentBatchProps): JSX.Elemen
   );
 };
 
-const counted = (count: number, one: string, many: string): string[] => (count ? [`${count} ${count === 1 ? one : many}`] : []);
-
 /** "4 comments, 2 answers" */
 function batchLabel(waiting: readonly ChatComment[]): string {
-  const answers = waiting.filter(isDecisionComment).length;
-  return [...counted(waiting.length - answers, "comment", "comments"), ...counted(answers, "answer", "answers")].join(", ");
+  const answerCount = waiting.filter(isDecisionComment).length;
+  const commentCount = waiting.length - answerCount;
+  const answers = t(answerCount === 1 ? "{count} answer" : "{count} answers", { count: answerCount });
+  const comments = t(commentCount === 1 ? "{count} comment" : "{count} comments", { count: commentCount });
+  return !answerCount ? comments : !commentCount ? answers : t("{comments}, {answers}", { comments, answers });
 }
 
 /** The batch as its members will get it, in the order they were first written to. */
@@ -98,16 +102,17 @@ function commentsByMember(waiting: readonly ChatComment[], recipient: (to: strin
 }
 
 const WaitingComment = ({ comment, onEdit }: { comment: ChatComment; onEdit: () => void }): JSX.Element => {
+  useLocale();
   const { remove, removing, problem } = useCommentRemoval(comment.id);
   const Icon = isDecisionComment(comment) ? QuestionIcon : ChatTextIcon;
   return (
     <div className="comment-batch-item" data-testid="comment-batch-item">
       <Icon size={14} aria-hidden />
-      <span className="comment-batch-place">{commentPlaceLabel(comment.place)}</span>
-      <span className="comment-batch-text">{problem ?? comment.text}</span>
+      <span className="comment-batch-place">{placeLabel(comment.place)}</span>
+      <span className="comment-batch-text">{problem ? tMessage(problem) : commentWords(comment)}</span>
       <span className="comment-batch-tools">
-        <IconButton size="xs" label="Edit" tooltip="Edit" icon={PencilSimpleIcon} disabled={removing} onClick={onEdit} />
-        <IconButton size="xs" label="Delete" tooltip="Delete" icon={TrashIcon} disabled={removing} onClick={remove} />
+        <IconButton size="xs" label={t("Edit")} tooltip={t("Edit")} icon={PencilSimpleIcon} disabled={removing} onClick={onEdit} />
+        <IconButton size="xs" label={t("Delete")} tooltip={t("Delete")} icon={TrashIcon} disabled={removing} onClick={remove} />
       </span>
     </div>
   );

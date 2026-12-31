@@ -14,6 +14,7 @@ import { subagentMemberRuntime } from "../../../shared/subagentProviders";
 import type { ChatParticipant, ChatProviderKind } from "../../../shared/types";
 
 import { IconButton } from "../primitives";
+import { t, tc, useLocale } from "@/renderer/lib/i18n";
 import { SidePanelSection, SidePanelSubfold } from "../side-panel/side-panel-section";
 import { ChatSubagentSettings } from "./chat-subagent-settings";
 import { ProviderIcon } from "./provider-icon";
@@ -23,6 +24,7 @@ import { chipModelLabel, useMemberModelCatalog } from "./chat-member-model-name"
 
 import { defaultModelOf } from "./chat-model-access-picker";
 import { MemberPlanUsageRing } from "./plan-usage/plan-usage-ring";
+import { labelOf } from "./use-model-effort-choices";
 
 export type SubagentMainSession = Pick<ChatParticipant, "kind" | "model" | "reasoningEffort" | "hostId" | "homeMachineId" | "cloudRun">;
 
@@ -53,6 +55,7 @@ export function ChatSubagentsSection(props: {
   /** Earlier and removed agent sessions folded inside Agents. */
   history?: { count: number; open: boolean; onToggle: () => void; content: ReactNode };
 }): JSX.Element {
+  useLocale();
   const actions = useSubagentProvidersActions();
   const [open, setOpen] = useState<ReadonlySet<ChatProviderKind>>(new Set());
   // The Accord's request to add an agent, once Add was opened for it: Add does
@@ -90,19 +93,19 @@ export function ChatSubagentsSection(props: {
     <>
       {running > 0 && (
         <span className="chat-side-status is-info" data-testid="chat-subagents-running">
-          {running} running
+          {t("{count} running", { count: running })}
         </span>
       )}
       {waiting > 0 && (
         <span className="chat-side-status is-warning" data-testid="chat-subagents-waiting">
-          {waiting} waiting
+          {t("{count} waiting", { count: waiting })}
         </span>
       )}
     </>
   ) : undefined;
   return (
     <SidePanelSection
-      title="Agents"
+      title={tc("chat", "Agents")}
       count={props.providers.length}
       fold={effectiveFold}
       status={headerStatus}
@@ -113,7 +116,7 @@ export function ChatSubagentsSection(props: {
           key={props.add?.key}
           addable={props.addable}
           openAtStart={Boolean(props.add?.forAccord) && props.add?.key !== answered}
-          note={props.add?.forAccord ? ACCORD_NEEDS_AGENT_LINE : undefined}
+          note={props.add?.forAccord ? t(ACCORD_NEEDS_AGENT_LINE) : undefined}
           onClosed={() => setAnswered(props.add?.key)}
         />
       ) : undefined}
@@ -121,9 +124,9 @@ export function ChatSubagentsSection(props: {
       {(empty || accordSetup) && (
         <div className="chat-subagents-empty" data-testid="chat-subagents-empty">
           <p className={accordSetup ? "is-note" : undefined} data-testid={accordSetup ? "chat-subagents-note" : undefined}>
-            {accordSetup ? ACCORD_NEEDS_AGENT_SETUP_LINE : canAdd ? "This thread has no agents. Add one back with +." : "No CLI is ready. Set one up in Settings."}
+            {t(accordSetup ? ACCORD_NEEDS_AGENT_SETUP_LINE : canAdd ? "This thread has no agents. Add one back with +." : "No CLI is ready. Set one up in Settings.")}
           </p>
-          {!canAdd && actions && <Button size="xs" variant="ghost" onClick={actions.openSetup} data-testid="chat-subagents-setup">Set up</Button>}
+          {!canAdd && actions && <Button size="xs" variant="ghost" onClick={actions.openSetup} data-testid="chat-subagents-setup">{t("Set up")}</Button>}
         </div>
       )}
       {props.providers.map((provider) => (
@@ -133,7 +136,7 @@ export function ChatSubagentsSection(props: {
       ))}
       {props.history && (
         <SidePanelSubfold
-          title="History"
+          title={t("History")}
           count={props.history.count}
           open={props.history.open}
           onToggle={props.history.onToggle}
@@ -157,6 +160,7 @@ function SubagentRow(props: {
   machines: MachineListResult;
   renderRow: (row: SessionsMemberRow) => JSX.Element;
 }): JSX.Element {
+  useLocale();
   const { provider } = props;
   return (
     <div className={`chat-subagent${props.open ? " is-open" : ""}${provider.offList ? " is-off-list" : ""}`} data-testid="chat-subagent" data-provider-kind={provider.kind}>
@@ -169,7 +173,7 @@ function SubagentRow(props: {
         </button>
         {provider.needsSignIn
           // In the values' place: no member runs on them until then; its settings show them.
-          ? <span className="chat-side-status is-warning chat-subagent-needs-sign-in" data-testid="chat-subagent-needs-sign-in">Needs sign-in</span>
+          ? <span className="chat-side-status is-warning chat-subagent-needs-sign-in" data-testid="chat-subagent-needs-sign-in">{t("Needs sign-in")}</span>
           : <SubagentValues provider={provider} main={props.main} machines={props.machines} />}
         {!provider.offList && !provider.needsSignIn && <SubagentAddMember provider={provider} onAdded={props.onMemberAdded} />}
         {!provider.offList && <ChatSubagentSettings provider={provider} />}
@@ -177,7 +181,7 @@ function SubagentRow(props: {
       <Fold open={props.open} className="chat-side-fold-body">
         {() => provider.rows.length > 0
           ? <ul className="chat-agent-list chat-subagent-sessions">{provider.rows.map(props.renderRow)}</ul>
-          : <p className="chat-subagent-none">{provider.offList ? "Not in this thread's agents any more." : "No tasks yet."}</p>}
+          : <p className="chat-subagent-none">{t(provider.offList ? "Not in this thread's agents any more." : "No tasks yet.")}</p>}
       </Fold>
     </div>
   );
@@ -186,6 +190,7 @@ function SubagentRow(props: {
 /** + on a CLI's row (the User, 2026-12-18): a new member on that CLI, on the
  *  row's model and effort, that waits until she writes to it. */
 function SubagentAddMember(props: { provider: SubagentPanelProvider; onAdded: () => void }): JSX.Element | null {
+  useLocale();
   const actions = useSubagentProvidersActions();
   const [busy, setBusy] = useState(false);
   if (!actions) {
@@ -197,7 +202,7 @@ function SubagentAddMember(props: { provider: SubagentPanelProvider; onAdded: ()
     setBusy(false);
     if (ok) props.onAdded();
   };
-  const label = `New ${props.provider.label} member`;
+  const label = t("New {provider} member", { provider: props.provider.label });
   return (
     <IconButton icon={busy ? AddingMemberSpinner : PlusIcon} label={label} tooltip={label} disabled={busy}
       onClick={() => void add()} data-testid="chat-subagent-add-member" data-busy={busy ? "true" : undefined} />
@@ -226,6 +231,7 @@ function SubagentCount(props: { provider: SubagentPanelProvider }): JSX.Element 
  *  nothing set, what its members will run on: the main session's own model and
  *  effort for the same CLI, else the CLI's default. */
 function SubagentValues(props: { provider: SubagentPanelProvider; main?: SubagentMainSession; machines: MachineListResult }): JSX.Element {
+  useLocale();
   const { provider } = props;
   const { catalog } = useMemberModelCatalog({ kind: provider.kind });
   // As delegation.ts gives them: the main session's model only when nothing
@@ -240,14 +246,14 @@ function SubagentValues(props: { provider: SubagentPanelProvider; main?: Subagen
     cloudRun: props.main?.cloudRun
   };
   const found = modelId ? catalog?.models.find((item) => item.id === modelId) : undefined;
-  const model = found ? chipModelLabel(found) : modelId ?? "Default";
+  const model = found ? chipModelLabel(found) : modelId ?? t("Default");
   const effortId = runtime.reasoningEffort;
-  const effort = effortId ? reasoningEffortOptionsForProvider(provider.kind).find((item) => item.id === effortId)?.label ?? effortId : undefined;
+  const effort = effortId ? labelOf(reasoningEffortOptionsForProvider(provider.kind), effortId) : undefined;
   return (
     <>
       <MemberPlanUsageRing participant={account} hoverSide="left" machines={props.machines} defaultModel={defaultModelOf(catalog, catalog?.startDefaults?.model)?.id} />
       <span className="chat-subagent-values" data-testid="chat-subagent-values">
-        {hasThreadOverride(provider) && <PushPinIcon size={12} aria-label="Set for this thread" />}
+        {hasThreadOverride(provider) && <PushPinIcon size={12} aria-label={t("Set for this thread")} />}
         <span className={provider.model ? "is-set" : undefined}>{model}</span>
         {effort && <span className={provider.reasoningEffort ? "is-set" : undefined}>{effort}</span>}
       </span>
@@ -261,6 +267,7 @@ function ChatSubagentAdd(props: {
   note?: string;
   onClosed: () => void;
 }): JSX.Element {
+  useLocale();
   const [open, setOpen] = useState(props.openAtStart);
   const change = (next: boolean): void => {
     setOpen(next);
@@ -269,7 +276,7 @@ function ChatSubagentAdd(props: {
   return (
     <Popover open={open} onOpenChange={change}>
       <PopoverTrigger asChild>
-        <IconButton size="xs" icon={PlusIcon} label="Add agent" tooltip="Add agent" data-testid="chat-subagent-add" />
+        <IconButton size="xs" icon={PlusIcon} label={t("Add agent")} tooltip={t("Add agent")} data-testid="chat-subagent-add" />
       </PopoverTrigger>
       <PopoverContent align="end" className="chat-subagent-pop w-[300px] gap-0 p-0">
         {props.note && <p className="chat-subagent-pick-note" data-testid="chat-subagents-note">{props.note}</p>}
@@ -281,6 +288,7 @@ function ChatSubagentAdd(props: {
 
 /** The CLIs this chat took out that are ready here, to bring back. */
 function SubagentPickList(props: { addable: readonly ChatProviderKind[]; onAdded: () => void }): JSX.Element | null {
+  useLocale();
   const actions = useSubagentProvidersActions();
   const [busy, setBusy] = useState(false);
   if (!actions) {
@@ -301,7 +309,7 @@ function SubagentPickList(props: { addable: readonly ChatProviderKind[]; onAdded
             <ProviderIcon kind={kind} label={label} className="chat-provider-icon" bare />
             <span className="chat-subagent-pick-name">{label}</span>
             <span className="grow" />
-            <Button size="xs" variant="ghost" disabled={busy} data-testid="chat-subagent-pick-add" onClick={() => void add(kind)}>Add</Button>
+            <Button size="xs" variant="ghost" disabled={busy} data-testid="chat-subagent-pick-add" onClick={() => void add(kind)}>{t("Add")}</Button>
           </div>
         );
       })}

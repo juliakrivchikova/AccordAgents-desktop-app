@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { AwsWorkerAutoStop, AwsWorkerAutoStopProblem, AwsWorkerStatus } from "../../../shared/types";
 import { AwsCommandBox, AwsDialog } from "./aws-dialog";
-import { ADMIN_COMMAND_TEXT, AwsPasteField, cleanError } from "./aws-shared";
+import { adminCommandShell, AwsPasteField, cleanError } from "./aws-shared";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
 
@@ -56,14 +57,18 @@ export function AwsAutoStopRow(props: {
   error?: string;
   fix?: { label: string; busy: boolean; onClick: () => void };
 }): JSX.Element {
+  useLocale();
+  const keptCount = props.autoStop.keptOnByScripts ?? 0;
   return (
     <div className="gen-row gen-aws-auto-stop" data-testid="aws-worker-auto-stop">
       <div className="gen-row-text">
-        <div className="gen-row-title">Automatic stop</div>
-        <div className="gen-row-desc">Stops the instance after three hours without working agents.</div>
-        {props.autoStop.enabled && props.autoStop.keptOnByScripts ? (
+        <div className="gen-row-title">{t("Automatic stop")}</div>
+        <div className="gen-row-desc">{t("Stops the instance after three hours without working agents.")}</div>
+        {props.autoStop.enabled && keptCount ? (
           <div className="gen-row-desc" data-testid="aws-auto-stop-kept-on">
-            Kept on by {props.autoStop.keptOnByScripts} scheduled {props.autoStop.keptOnByScripts === 1 ? "task" : "tasks"}: switch {props.autoStop.keptOnByScripts === 1 ? "it" : "them"} off in Settings → Scheduled Tasks to let it stop.
+            {keptCount === 1
+              ? t("Kept on by 1 scheduled task: switch it off in Settings → Scheduled Tasks to let it stop.")
+              : t("Kept on by {count} scheduled tasks: switch them off in Settings → Scheduled Tasks to let it stop.", { count: keptCount })}
           </div>
         ) : null}
         {props.error ? <div className="gen-row-error" data-testid="aws-auto-stop-problem">{props.error}</div> : null}
@@ -71,13 +76,13 @@ export function AwsAutoStopRow(props: {
       {props.fix ? (
         <div className="gen-actions">
           <button type="button" className="gen-pill" data-testid="aws-auto-stop-problem-action" disabled={props.fix.busy} onClick={props.fix.onClick}>
-            <span className="gen-pill-label">{props.fix.busy ? "Working…" : props.fix.label}</span>
+            <span className="gen-pill-label">{props.fix.busy ? t("Working…") : props.fix.label}</span>
           </button>
         </div>
       ) : null}
       <Switch
         data-testid="aws-worker-auto-stop-toggle"
-        aria-label="Automatic stop"
+        aria-label={t("Automatic stop")}
         checked={props.autoStop.enabled}
         disabled={props.busy}
         onChange={(event) => props.onToggle(event.target.checked)}
@@ -97,6 +102,7 @@ export function AwsAutoStopSetupDialog(props: {
   onClose: () => void;
   onEnabled: (status: AwsWorkerStatus) => void;
 }): JSX.Element {
+  useLocale();
   const open = Boolean(props.mode);
   const [command, setCommand] = useState("");
   const [commandError, setCommandError] = useState<string>();
@@ -138,24 +144,24 @@ export function AwsAutoStopSetupDialog(props: {
   return (
     <AwsDialog
       open={open}
-      title={props.mode === "set-up-again" ? "Set up automatic stop again" : "Turn on automatic stop"}
+      title={props.mode === "set-up-again" ? t("Set up automatic stop again") : t("Turn on automatic stop")}
       testId="aws-worker-auto-stop-dialog"
       busy={applying}
       onClose={props.onClose}
       description={props.mode === "set-up-again"
-        ? `AWS no longer accepts the key the instance stops itself with. ${ADMIN_COMMAND_TEXT} to make a new one, then paste its result here.`
-        : `The instance will stop by itself after three hours without working agents, even when this app is closed. ${ADMIN_COMMAND_TEXT}, then paste its result here.`}
+        ? t("AWS no longer accepts the key the instance stops itself with. Run this command once in {shell} with an AWS administrator account to make a new one, then paste its result here.", { shell: adminCommandShell() })
+        : t("The instance will stop by itself after three hours without working agents, even when this app is closed. Run this command once in {shell} with an AWS administrator account, then paste its result here.", { shell: adminCommandShell() })}
       actions={<>
-        <Button type="button" variant="outline" size="sm" disabled={applying} onClick={props.onClose}>Cancel</Button>
+        <Button type="button" variant="outline" size="sm" disabled={applying} onClick={props.onClose}>{t("Cancel")}</Button>
         <Button type="button" size="sm" data-testid="aws-worker-auto-stop-apply" disabled={applying || !blob.trim()} onClick={() => void apply()}>
           {applying ? <Delayed><Spinner size={14} /></Delayed> : null}
-          {applying ? "Applying…" : props.mode === "set-up-again" ? "Apply" : "Turn on"}
+          {applying ? t("Applying…") : props.mode === "set-up-again" ? t("Apply") : t("Turn on")}
         </Button>
       </>}
     >
-      <AwsCommandBox command={command} error={commandError} label="Copy AWS setup command" testId="aws-worker-auto-stop-command" />
+      <AwsCommandBox command={command} error={commandError} label={t("Copy AWS setup command")} testId="aws-worker-auto-stop-command" />
       <AwsPasteField value={blob} disabled={applying} onChange={setBlob} />
-      {error ? <div className="gen-row-error" role="alert" data-testid="aws-worker-auto-stop-error">{error}</div> : null}
+      {error ? <div className="gen-row-error" role="alert" data-testid="aws-worker-auto-stop-error">{tMessage(error)}</div> : null}
     </AwsDialog>
   );
 }

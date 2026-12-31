@@ -5,11 +5,14 @@ import type { ChatAwaitingItem } from "../../../shared/awaitingItems";
 import { taskAge } from "../../../shared/taskView";
 import type { ChatParticipant } from "../../../shared/types";
 import { usedApprovalLine } from "../../../shared/usedCardView";
-import { chatUserQuestionSet } from "../../../shared/userQuestions";
+import { chatUserQuestionSet, userQuestionSummary } from "../../../shared/userQuestions";
 import { useMinuteNow } from "../../lib/use-minute-now";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { IconButton } from "../primitives";
+import { t, useLocale } from "@/renderer/lib/i18n";
+import { approvalPreviewText } from "./chat-approval-texts";
 import { ChatCardRow } from "./chat-card-row";
+import { shownQuestionSet } from "./question-words";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
 
 type FoldingItem = Exclude<ChatAwaitingItem, { kind: "alert" }>;
@@ -26,6 +29,7 @@ interface ChatAwaitingFoldProps {
  *  User, 2026-12-26): the caret at its corner folds it, the line opens it.
  *  Folded, it keeps what was picked and typed in it. */
 export const ChatAwaitingFold = ({ item, participants, open, onToggle, children }: ChatAwaitingFoldProps): JSX.Element => {
+  useLocale();
   const place = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
   const toggle = (): void => {
@@ -42,7 +46,7 @@ export const ChatAwaitingFold = ({ item, participants, open, onToggle, children 
     <div className="chat-awaiting-fold" ref={place} data-open={open || undefined}>
       {!open && <ChatAwaitingLine item={item} participants={participants} onOpen={toggle} />}
       <div hidden={!open}>{children}</div>
-      {open && <IconButton icon={CaretUpIcon} size="xs" label="Collapse" className="chat-awaiting-fold-caret" onClick={toggle} />}
+      {open && <IconButton icon={CaretUpIcon} size="xs" label={t("Collapse")} className="chat-awaiting-fold-caret" onClick={toggle} />}
     </div>
   );
 };
@@ -51,13 +55,16 @@ const WaitingIcon = (props: IconProps): JSX.Element => <ChatCircleDotsIcon {...p
 
 /** What it asks, who asked and how long it waits. */
 const ChatAwaitingLine = ({ item, participants, onOpen }: { item: FoldingItem; participants: readonly ChatParticipant[]; onOpen: () => void }): JSX.Element => {
+  useLocale();
   const now = useMinuteNow();
   const appText = useSessionsViewText();
   const handle = item.kind === "approval" ? item.approval.requesterHandle : participants.find((member) => member.id === item.message.participantId)?.handle;
   const who = useSessionsViewLabel()(handle ? chatParticipantReference(handle) : "");
-  const asks = item.kind === "choice" ? item.choice.question : usedApprovalLine(item.approval).preview;
+  const set = item.kind === "approval" ? chatUserQuestionSet(item.approval.request) : undefined;
   // A question is a member's own words; the rest are the app's about members.
-  const preview = item.kind === "choice" || chatUserQuestionSet(item.approval.request) ? asks : appText(asks);
-  const waits = `waits ${taskAge(Math.max(0, now - Date.parse(item.askedAt)))}`;
+  const preview = item.kind === "choice" ? item.choice.question
+    : set ? userQuestionSummary(shownQuestionSet(item.approval, set))
+      : approvalPreviewText(item.approval, usedApprovalLine(item.approval).preview, appText);
+  const waits = t("waits {age}", { age: t(taskAge(Math.max(0, now - Date.parse(item.askedAt)))) });
   return <ChatCardRow icon={WaitingIcon as typeof ChatCircleDotsIcon} preview={preview} outcome={who} outcomeEnd={who ? ` · ${waits}` : waits} open={false} onToggle={onOpen} />;
 };

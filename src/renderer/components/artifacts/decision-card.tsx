@@ -7,6 +7,7 @@ import { Fold } from "@/components/ui/fold";
 import { Textarea } from "@/components/ui/textarea";
 import { DOCUMENT_INLINE } from "../../../shared/documentText";
 import type { DecisionAnswer, DecisionCard } from "../../../shared/types";
+import { appSentence, t, tMessage, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { ChatTime } from "../chat/chat-time";
 import { useMarkdownParts } from "../content/markdown-text";
@@ -31,6 +32,7 @@ function chosenOf({ draft, waiting, made }: CardAnswer): Pick<DecisionAnswer, "o
  * asked, where the question alone does not say it.
  */
 export const DecisionCardView = ({ card, children }: { card: DecisionCard; children?: ReactNode }): JSX.Element => {
+  useLocale();
   const decisions = useContext(ArtifactDecisionsContext);
   const answering = decisions?.answering;
   const answer = decisions?.answerOf(card) ?? {};
@@ -43,6 +45,8 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string>();
   const name = useId();
+  // To let locked text change the app itself asks: in the User's language. The rest is its author's words.
+  const say = (text: string): string => (card.lock ? t(appSentence(text)) : text);
   const field = useRef<HTMLTextAreaElement>(null);
 
   const chosen = pressed === undefined ? chosenOf(answer) : { option: pressed };
@@ -89,7 +93,7 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
   return (
     <section
       className="chat-choice-card decision-card"
-      aria-label={card.question}
+      aria-label={say(card.question)}
       data-testid="decision-card"
       data-state={made ? "decided" : isOpen && !chosen ? "open" : undefined}
       data-mark={isOpen ? `${STOP_ID}card ${card.id}` : undefined}
@@ -98,31 +102,31 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
         <button type="button" className="decision-card-made" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)}>
           <CheckIcon size={16} aria-hidden data-sent={!notSent || undefined} />
           <span>
-            <small>{card.question}</small>
-            <strong>{said.option ?? said.words}</strong>
+            <small>{say(card.question)}</small>
+            <strong>{said.option === undefined ? said.words : say(said.option)}</strong>
           </span>
-          {notSent ? <small>Not sent</small> : <ChatTime at={made.at} />}
+          {notSent ? <small>{t("Not sent")}</small> : <ChatTime at={made.at} />}
           <CaretDownIcon size={14} aria-hidden className="decision-card-caret" />
         </button>
       ) : (
         <div className="decision-card-head">
-          <h5>{card.question}</h5>
-          {notSent && <small>Not sent</small>}
+          <h5>{say(card.question)}</h5>
+          {notSent && <small>{t("Not sent")}</small>}
         </div>
       )}
       <Fold open={!made || unfolded} className="decision-card-body">
         {children}
-        <div className="chat-choice-options" role="radiogroup" aria-label={card.question}>
+        <div className="chat-choice-options" role="radiogroup" aria-label={say(card.question)}>
           {card.options.map((option, index) => (
             <label key={option.label} className={`chat-choice-option ${chosen?.option === option.label ? "selected" : ""}`}>
               <input type="radio" name={name} checked={chosen?.option === option.label} disabled={!answering || sending} onChange={() => void pick(option)} />
               <span className="chat-choice-num" aria-hidden="true">{index + 1}.</span>
               <span className="chat-choice-option-body">
                 <span className="chat-choice-option-title">
-                  <strong>{option.label}</strong>
-                  {card.recommended === index && <small className="chat-choice-recommended-chip">Recommended</small>}
+                  <strong>{say(option.label)}</strong>
+                  {card.recommended === index && <small className="chat-choice-recommended-chip">{t("Recommended")}</small>}
                 </span>
-                {option.description && <span className="chat-choice-option-description">{option.description}</span>}
+                {option.description && <span className="chat-choice-option-description">{say(option.description)}</span>}
               </span>
             </label>
           ))}
@@ -130,7 +134,7 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
             <label className={`chat-choice-option custom-answer-option ${ownWords !== undefined ? "selected" : ""}`}>
               <input type="radio" name={name} checked={ownWords !== undefined} disabled={sending} onChange={() => { setStarts(true); void act(() => answering.own(card)); }} />
               <span className="chat-choice-num chat-choice-custom-icon" aria-hidden="true"><PencilLineIcon size={14} /></span>
-              <span className="chat-choice-option-body"><span className="chat-choice-option-title"><strong>Write your own answer</strong></span></span>
+              <span className="chat-choice-option-body"><span className="chat-choice-option-title"><strong>{t("Write your own answer")}</strong></span></span>
             </label>
           )}
         </div>
@@ -138,8 +142,8 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
           <Textarea
             ref={field}
             className="min-h-14"
-            aria-label="Your answer"
-            placeholder="Your answer"
+            aria-label={t("Your answer")}
+            placeholder={t("Your answer")}
             rows={2}
             value={ownWords}
             readOnly={sending}
@@ -150,10 +154,10 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
             onBlur={() => void act(() => answering.keep(card))}
           />
         )}
-        {problem && <p className="comment-box-error" role="alert">{problem}</p>}
+        {problem && <p className="comment-box-error" role="alert">{tMessage(problem)}</p>}
         {answering && (
           <div className="chat-choice-actions">
-            <Button type="button" variant="outline" size="sm" disabled={!notSent || sending} onClick={() => void send()}>Send now</Button>
+            <Button type="button" variant="outline" size="sm" disabled={!notSent || sending} onClick={() => void send()}>{t("Send now")}</Button>
           </div>
         )}
       </Fold>

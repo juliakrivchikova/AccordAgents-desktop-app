@@ -2,8 +2,9 @@ import { memo, useState, type ReactNode } from "react";
 import { ArrowBendUpLeftIcon, CaretRightIcon, HammerIcon } from "@phosphor-icons/react";
 
 import { Fold, FoldCaret } from "@/components/ui/fold";
+import { appSentence, t, tMessage, useLocale } from "@/renderer/lib/i18n";
 import {
-  SESSIONS_REPLIED_SUMMARY, SESSIONS_WORK_STATUS_LABELS, sessionsDelegationSummary, type SessionsReplyEntry, type SessionsTaskEntry, type SessionsWorkStatus
+  SESSIONS_FOLLOW_UP_PREFIX, SESSIONS_REPLIED_SUMMARY, SESSIONS_WORK_STATUS_LABELS, type SessionsReplyEntry, type SessionsTaskEntry, type SessionsWorkStatus
 } from "../../../shared/mainSessionView";
 import type { ChatParticipant, ChatProviderKind } from "../../../shared/types";
 import { ChatProviderMark, ChatProviderMarkSlot } from "./chat-member-mark";
@@ -33,8 +34,11 @@ export const ChatWorkedFold = memo(function ChatWorkedFold(props: {
    *  shown under the label; the label only says how long it worked. */
   turn?: ReactNode;
 }): JSX.Element {
+  useLocale();
   const [tasksOpen, setTasksOpen] = useState(false);
-  const label = props.workedMs !== undefined ? `Worked for ${formatWorkedDuration(props.workedMs)}` : "Worked";
+  const label = props.workedMs !== undefined
+    ? t("Worked for {duration}", { duration: t(formatWorkedDuration(props.workedMs)) })
+    : t("Worked");
   const hasTasks = props.entries.length > 0;
   const open = hasTasks ? tasksOpen : Boolean(props.stream?.open);
   const toggle = hasTasks ? () => setTasksOpen((current) => !current) : props.stream?.toggle;
@@ -64,12 +68,13 @@ export const ChatDelegationRows = memo(function ChatDelegationRows(props: {
   /** Without its summary line (a task shown on its own). */
   bare?: boolean;
 }): JSX.Element {
+  useLocale();
   return (
     <div className="chat-delegations" data-testid="chat-delegations">
       {!props.bare && (
         <div className="chat-delegations-summary">
           <HammerIcon size={13} aria-hidden />
-          <span>{sessionsDelegationSummary(props.entries.length)}</span>
+          <span>{props.entries.length === 1 ? t("Delegated 1 task") : t("Delegated {count} tasks", { count: props.entries.length })}</span>
         </div>
       )}
       {props.entries.map((entry) => (
@@ -110,11 +115,12 @@ export const ChatRepliedRows = memo(function ChatRepliedRows(props: {
   participants?: readonly ChatParticipant[];
   onOpen?: (entry: SessionsReplyEntry) => void;
 }): JSX.Element {
+  useLocale();
   return (
     <div className="chat-delegations chat-replies" data-testid="chat-replies">
       <div className="chat-delegations-summary">
         <ArrowBendUpLeftIcon size={13} aria-hidden />
-        <span>{SESSIONS_REPLIED_SUMMARY}</span>
+        <span>{t(SESSIONS_REPLIED_SUMMARY)}</span>
       </div>
       {props.entries.map((entry) => (
         <ChatWorkRow
@@ -141,7 +147,11 @@ function ChatWorkRow(props: {
   row: { title: string; status: Exclude<SessionsWorkStatus, "idle">; line?: string; lineMuted?: true; followUpLine?: string; since?: string; durationMs?: number };
   onClick: () => void;
 }): JSX.Element {
+  useLocale();
   const { row, participant } = props;
+  // A state is the app's own words; a line of a member's reply stays as it wrote it.
+  const lineText = row.line && (row.lineMuted || row.status === "waiting" ? t(appSentence(row.line)) : row.status === "failed" ? tMessage(row.line) : row.line);
+  const followUpText = row.followUpLine && t("Follow-up: {text}", { text: row.followUpLine.slice(SESSIONS_FOLLOW_UP_PREFIX.length) });
   return (
     <button
       type="button"
@@ -149,7 +159,7 @@ function ChatWorkRow(props: {
       data-testid={props.testId}
       data-participant-id={props.participantId}
       data-task-status={row.status}
-      aria-label={`${row.title}: ${SESSIONS_WORK_STATUS_LABELS[row.status]}`}
+      aria-label={t("{title}: {status}", { title: row.title, status: t(SESSIONS_WORK_STATUS_LABELS[row.status]) })}
       onClick={props.onClick}
     >
       <span className="chat-delegation-mark">
@@ -160,13 +170,13 @@ function ChatWorkRow(props: {
       </span>
       <span className="chat-delegation-text">
         <strong className="chat-delegation-title">{row.title}</strong>
-        {row.line && <span className={row.lineMuted ? "chat-delegation-line is-muted" : "chat-delegation-line"}>{row.line}</span>}
-        {row.followUpLine && <span className="chat-delegation-line" data-testid="chat-delegation-follow-up">{row.followUpLine}</span>}
+        {lineText && <span className={row.lineMuted ? "chat-delegation-line is-muted" : "chat-delegation-line"}>{lineText}</span>}
+        {followUpText && <span className="chat-delegation-line" data-testid="chat-delegation-follow-up">{followUpText}</span>}
       </span>
       <span className="chat-delegation-time">
         {row.since
           ? <ChatElapsed className="chat-delegation-elapsed" since={row.since} />
-          : row.durationMs !== undefined ? formatWorkedDuration(row.durationMs) : null}
+          : row.durationMs !== undefined ? t(formatWorkedDuration(row.durationMs)) : null}
       </span>
       <CaretRightIcon className="chat-delegation-chevron" size={15} aria-hidden />
     </button>

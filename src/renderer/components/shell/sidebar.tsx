@@ -28,6 +28,7 @@ import { chatSearchShortcutAria, chatSearchShortcutLabel } from "../../app/chat-
 import { formatCompactRelativeTime } from "../../../shared/timeWords";
 import { chatActivityIso } from "../../../shared/chatLastMessage";
 import { isMacPlatform } from "../../lib/platform";
+import { t, useLocale, appSentence } from "../../lib/i18n";
 import { useMinuteNow } from "../../lib/use-minute-now";
 
 const INITIAL_PROJECT_SESSION_LIMIT = 5;
@@ -102,6 +103,7 @@ export const Sidebar = memo(function Sidebar({
   onToggleSidebar,
   footerActions
 }: SidebarProps): JSX.Element {
+  useLocale();
   const { collapsedProjectKeys, expandedProjectKeys, pinnedCollapsed, recentsCollapsed, archivedCollapsed } = useSidebarSections();
   const now = useMinuteNow();
   const [deleteTarget, setDeleteTarget] = useState<ConversationSummary>();
@@ -149,7 +151,7 @@ export const Sidebar = memo(function Sidebar({
         pinned={summary.pinned === true}
         waiting={summary.waitingChoice === true || summary.waitsForUser === true}
         urgentAlert={summary.openUrgentAlert === true}
-        relativeTime={formatCompactRelativeTime(chatActivityIso(summary), now)}
+        relativeTime={t(formatCompactRelativeTime(chatActivityIso(summary), now))}
         selected={selected}
         pending={pending}
         working={working}
@@ -174,7 +176,7 @@ export const Sidebar = memo(function Sidebar({
           id="chat-search-trigger"
           type="button"
           onClick={onOpenSearch}
-          aria-label="Search chats"
+          aria-label={t("Search chats")}
           aria-haspopup="dialog"
           aria-keyshortcuts={chatSearchShortcutAria(macShortcuts)}
           data-testid="chat-search-trigger"
@@ -185,7 +187,7 @@ export const Sidebar = memo(function Sidebar({
           )}
         >
           <MagnifyingGlassIcon className="size-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1 truncate">Search chats</span>
+          <span className="min-w-0 flex-1 truncate">{t("Search chats")}</span>
           <kbd
             className="inline-flex h-[18px] shrink-0 items-center rounded-ui-4 border border-ui-border-subtle bg-ui-bg px-1.5 font-sans text-ui-11 text-ui-text-3"
             data-testid="chat-search-shortcut"
@@ -195,8 +197,8 @@ export const Sidebar = memo(function Sidebar({
         </button>
       </div>
 
-      <nav className="flex flex-col gap-px px-2 pt-1.5 pb-1" aria-label="Primary">
-        <SidebarNavItem icon={NotePencilIcon} label="New chat" onClick={onNewSession} disabled={busy} testId="new-chat" />
+      <nav className="flex flex-col gap-px px-2 pt-1.5 pb-1" aria-label={t("Primary")}>
+        <SidebarNavItem icon={NotePencilIcon} label={t("New chat")} onClick={onNewSession} disabled={busy} testId="new-chat" />
         <SidebarTasksItem />
       </nav>
 
@@ -212,22 +214,22 @@ export const Sidebar = memo(function Sidebar({
           chatFork={chatFork}
         >
           {pinnedSessions.length > 0 && (
-            <SidebarSection label="Pinned" testId="pinned-group" open={!pinnedCollapsed} onOpenChange={(open) => updateSidebarSections(() => ({ pinnedCollapsed: !open }))}>
+            <SidebarSection label={t("Pinned")} testId="pinned-group" open={!pinnedCollapsed} onOpenChange={(open) => updateSidebarSections(() => ({ pinnedCollapsed: !open }))}>
               {pinnedSessions.map((summary) => renderSessionRow(summary, "pinned"))}
             </SidebarSection>
           )}
           {recentSessions.length > 0 && (
-            <SidebarSection label="Recents" testId="recents-group" open={!recentsCollapsed} onOpenChange={(open) => updateSidebarSections(() => ({ recentsCollapsed: !open }))}>
+            <SidebarSection label={t("Recents")} testId="recents-group" open={!recentsCollapsed} onOpenChange={(open) => updateSidebarSections(() => ({ recentsCollapsed: !open }))}>
               {recentSessions.map((summary) => renderSessionRow(summary, "recent"))}
             </SidebarSection>
           )}
           <div className={cn(SECTION_LABEL, "justify-between pr-0.5")} data-testid="projects-heading">
-            Projects
+            {t("Projects")}
             <IconButton
               size="xs"
               icon={ArrowSquareInIcon}
-              label="Import threads"
-              tooltip="Import threads from Claude Code, Codex and Antigravity"
+              label={t("Import threads")}
+              tooltip={t("Import threads from Claude Code, Codex and Antigravity")}
               onClick={() => openCliImport()}
               data-testid="cli-import-open"
             />
@@ -238,7 +240,7 @@ export const Sidebar = memo(function Sidebar({
             <HistoryLoadingState />
           ) : projectGroups.length === 0 ? (
             <EmptyState size="sm">
-              <EmptyState.Body>No conversations yet</EmptyState.Body>
+              <EmptyState.Body>{t("No conversations yet")}</EmptyState.Body>
             </EmptyState>
           ) : (
             projectGroups.map((group) => {
@@ -249,7 +251,7 @@ export const Sidebar = memo(function Sidebar({
               return (
                 <section key={group.key} className="min-w-0" data-testid="project-group" data-project-key={group.key}>
                   <SidebarProjectRow
-                    label={group.label}
+                    label={group.isNoProject ? t("No project") : group.label}
                     repoPath={group.isNoProject ? undefined : group.repoPath}
                     collapsed={collapsed}
                     busy={busy}
@@ -271,7 +273,7 @@ export const Sidebar = memo(function Sidebar({
                             data-testid={expanded ? "project-show-less" : "project-show-more"}
                             className={cn(ROW, "pl-7 text-ui-12 text-ui-text-3 hover:text-ui-text-2")}
                           >
-                            {expanded ? "Show less" : `Show ${extraCount} more`}
+                            {expanded ? t("Show less") : t(appSentence(`Show ${extraCount} more`))}
                           </button>
                         )}
                       </>
@@ -285,7 +287,7 @@ export const Sidebar = memo(function Sidebar({
           {archivedSessions.length > 0 && (
             <section className="mt-1 min-w-0" data-testid="archived-group">
               <button type="button" onClick={() => updateSidebarSections((sections) => ({ archivedCollapsed: !sections.archivedCollapsed }))} aria-expanded={!archivedCollapsed} data-testid="archived-toggle" className={SECTION_TOGGLE}>
-                <span className="min-w-0 flex-1 truncate">Archived</span>
+                <span className="min-w-0 flex-1 truncate">{t("Archived")}</span>
                 <FoldCaret />
                 <span className="tabular-nums text-ui-11 font-normal">{archivedSessions.length}</span>
               </button>
@@ -299,7 +301,7 @@ export const Sidebar = memo(function Sidebar({
 
       <div className="flex h-11 shrink-0 items-center gap-0.5 border-t border-ui-border-subtle px-2">
         <div className="min-w-0 flex-1">
-          <SidebarNavItem icon={GearSixIcon} label="Settings" onClick={() => onOpenSettings()} testId="sidebar-settings" />
+          <SidebarNavItem icon={GearSixIcon} label={t("Settings")} onClick={() => onOpenSettings()} testId="sidebar-settings" />
         </div>
         <MachinesMark onOpen={() => onOpenSettings("machines")} />
         {footerActions}
@@ -307,11 +309,11 @@ export const Sidebar = memo(function Sidebar({
 
       <DeleteConfirmationDialog
         open={Boolean(deleteTarget)}
-        title="Delete chat permanently?"
+        title={t("Delete chat permanently?")}
         description={deleteTarget
-          ? `“${deleteTarget.title}” and its saved messages will be permanently deleted. This cannot be undone.`
-          : "This chat and its saved messages will be permanently deleted."}
-        confirmLabel="Delete permanently"
+          ? t("“{title}” and its saved messages will be permanently deleted. This cannot be undone.", { title: deleteTarget.title })
+          : t("This chat and its saved messages will be permanently deleted.")}
+        confirmLabel={t("Delete permanently")}
         pending={deletePending}
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(undefined);

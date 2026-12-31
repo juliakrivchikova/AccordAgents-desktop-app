@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { CaretDownIcon, CaretRightIcon, FileIcon, FolderSimpleIcon, FolderOpenIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
+import { t, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import type { AwsDiskEntry, AwsDiskEntryRole, AwsDiskWorkReason } from "../../../shared/types";
 import { AwsConfirmDialog, AwsDialog, AwsWaiting } from "./aws-dialog";
 import { cleanError } from "./aws-shared";
@@ -8,15 +9,17 @@ import { formatBytes, keptText, LOCK_TEXT, WORK_TEXT, type AwsDiskControl } from
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
 import { useMachineFiles } from "./machine-files-api";
+import type { MachinePlace } from "./machine-sign-in-dialog";
 
 export type AwsDiskBrowseStart = "" | "@runs";
 
-const title = (start: AwsDiskBrowseStart, place: string): string => start === "@runs" ? "Cloud run working files" : `Files on the ${place}`;
+const title = (start: AwsDiskBrowseStart, place: MachinePlace): string =>
+  start === "@runs" ? t("Cloud run working files") : t("Files on the {place}", { place: t(place) });
 /** Project copies are added and deleted in Projects, nowhere else. */
 const MANAGED_IN_PROJECTS = "added and deleted in Projects above";
 
 /** What a folder is to the User, when its name alone does not say. */
-const ROLE_TEXT: Record<AwsDiskEntryRole, string> = {
+const ROLE_TEXT: Record<AwsDiskEntryRole, AppText> = {
   "program": "This computer's program",
   "other-program": "Another computer's program",
   "idle-program": "Older install of the program",
@@ -40,19 +43,25 @@ interface Chosen { name: string; bytes: number; work: AwsDiskWorkReason[] }
 const NAMED_IN_QUESTION = 3;
 
 /** The delete question: what goes, how much, and whose work goes with it. */
-export function deleteQuestion(chosen: Chosen[], total: number, place = "instance"): { title: string; description: string } {
+export function deleteQuestion(chosen: Chosen[], total: number, place: MachinePlace = "instance"): { title: string; description: string } {
   const names = chosen.map((item) => item.name);
   const listed = names.length > NAMED_IN_QUESTION
-    ? `${names.slice(0, NAMED_IN_QUESTION).join(", ")} and ${names.length - NAMED_IN_QUESTION} more`
+    ? t("{names} and {more} more", { names: names.slice(0, NAMED_IN_QUESTION).join(", "), more: names.length - NAMED_IN_QUESTION })
     : names.join(", ");
   const withWork = chosen.filter((item) => item.work.length);
-  const kinds = [...new Set(withWork.flatMap((item) => item.work))].map((kind) => WORK_TEXT[kind]).join(", ");
-  const work = !withWork.length ? ""
-    : chosen.length === 1 ? ` Its members' work goes with it: ${kinds}.`
-    : ` ${withWork.length === 1 ? "1 of them holds" : `${withWork.length} of them hold`} members' work, which goes with them: ${kinds}.`;
+  const kinds = [...new Set(withWork.flatMap((item) => item.work))].map((kind) => t(WORK_TEXT[kind])).join(", ");
+  const size = formatBytes(total);
+  const placeName = t(place);
+  const description = !withWork.length
+    ? t("{listed} ({size}) will be deleted from the {place}. The {place} has no trash, so this cannot be undone.", { listed, size, place: placeName })
+    : chosen.length === 1
+      ? t("{listed} ({size}) will be deleted from the {place}. Its members' work goes with it: {kinds}. The {place} has no trash, so this cannot be undone.", { listed, size, place: placeName, kinds })
+      : withWork.length === 1
+        ? t("{listed} ({size}) will be deleted from the {place}. 1 of them holds members' work, which goes with them: {kinds}. The {place} has no trash, so this cannot be undone.", { listed, size, place: placeName, kinds })
+        : t("{listed} ({size}) will be deleted from the {place}. {count} of them hold members' work, which goes with them: {kinds}. The {place} has no trash, so this cannot be undone.", { listed, size, place: placeName, count: withWork.length, kinds });
   return {
-    title: chosen.length === 1 ? `Delete ${names[0]}?` : `Delete ${chosen.length} items?`,
-    description: `${listed} (${formatBytes(total)}) will be deleted from the ${place}.${work} The ${place} has no trash, so this cannot be undone.`
+    title: chosen.length === 1 ? t("Delete {name}?", { name: names[0] ?? "" }) : t("Delete {count} items?", { count: chosen.length }),
+    description
   };
 }
 
@@ -66,6 +75,7 @@ const indent = (depth: number): { paddingLeft: number } => ({ paddingLeft: 12 + 
  * work nobody chose to delete, stays.
  */
 export function AwsDiskBrowser(props: { open: boolean; start: AwsDiskBrowseStart; disk: AwsDiskControl; onClose: () => void }): JSX.Element {
+  const locale = useLocale();
   const api = useMachineFiles();
   const [folders, setFolders] = useState<Record<string, FolderState>>({});
   const [root, setRoot] = useState<string>();
@@ -129,7 +139,7 @@ export function AwsDiskBrowser(props: { open: boolean; start: AwsDiskBrowseStart
   const withWork = useMemo(() => Object.fromEntries([...selected].flatMap(([path, chosen]) => chosen.work.length ? [[path, chosen.work]] : [])), [selected]);
   const workCount = Object.keys(withWork).length;
   const tooMany = selected.size > MAX_SELECTED;
-  const question = useMemo(() => deleteQuestion([...selected.values()], total, api.place), [selected, total, api.place]);
+  const question = useMemo(() => deleteQuestion([...selected.values()], total, api.place), [selected, total, api.place, locale]);
   const remove = async (): Promise<void> => {
     if (tooMany || removing.current) return;
     removing.current = true;
@@ -152,32 +162,33 @@ export function AwsDiskBrowser(props: { open: boolean; start: AwsDiskBrowseStart
   const rows = (path: string, depth: number): JSX.Element[] => {
     const folder = folders[path];
     if (!folder) return [];
-    if (folder.loading) return [<div key={`${path}:loading`} className="gen-aws-tree-row is-note" style={indent(depth)}><AwsWaiting>Measuring…</AwsWaiting></div>];
-    if (folder.error) return [<div key={`${path}:error`} className="gen-aws-tree-row is-note" style={indent(depth)}><span className="gen-row-error">{folder.error}</span></div>];
+    if (folder.loading) return [<div key={`${path}:loading`} className="gen-aws-tree-row is-note" style={indent(depth)}><AwsWaiting>{t("Measuring…")}</AwsWaiting></div>];
+    if (folder.error) return [<div key={`${path}:error`} className="gen-aws-tree-row is-note" style={indent(depth)}><span className="gen-row-error">{tMessage(folder.error)}</span></div>];
     const list = (folder.entries ?? []).map((entry) => {
       const open = expanded.has(entry.path);
       const Chevron = entry.dir ? (open ? CaretDownIcon : CaretRightIcon) : null;
       const Icon = entry.dir ? (open ? FolderOpenIcon : FolderSimpleIcon) : FileIcon;
       const inherited = covered(entry.path);
-      const role = entry.role ? ROLE_TEXT[entry.role] : undefined;
+      const role = entry.role ? t(ROLE_TEXT[entry.role]) : undefined;
       const managed = inProjects(entry.path);
       const locked = Boolean(entry.lock) || managed;
       // A folder's role already says why it is locked when it is the program's.
-      const reason = managed ? MANAGED_IN_PROJECTS
+      const rawReason = managed ? MANAGED_IN_PROJECTS
         : entry.lock && !(role && (entry.lock === "program" || entry.lock === "other-program" || entry.lock === "sign-ins"))
           ? LOCK_TEXT[entry.lock] : undefined;
-      const work = !locked && entry.work?.length ? entry.work.map((kind) => WORK_TEXT[kind]).join(" · ") : undefined;
+      const reason = rawReason ? t(rawReason) : undefined;
+      const work = !locked && entry.work?.length ? entry.work.map((kind) => t(WORK_TEXT[kind])).join(" · ") : undefined;
       return (
         <Fragment key={entry.path}>
           <div className={`gen-aws-tree-row${locked ? " is-locked" : ""}`} style={indent(depth)} data-path={entry.path}>
             {entry.dir ? (
-              <button type="button" className="gen-aws-tree-chev" aria-label={open ? `Collapse ${entry.name}` : `Expand ${entry.name}`} aria-expanded={open} onClick={() => void toggleFolder(entry)}>
+              <button type="button" className="gen-aws-tree-chev" aria-label={open ? t("Collapse {name}", { name: entry.name }) : t("Expand {name}", { name: entry.name })} aria-expanded={open} onClick={() => void toggleFolder(entry)}>
                 {Chevron ? <Chevron size={14} /> : null}
               </button>
             ) : <span className="gen-aws-tree-chev" />}
             <span className="gen-aws-tree-check">
-              {locked ? <input type="checkbox" aria-label={`${entry.name} cannot be deleted here${reason ? `: ${reason}` : ""}`} checked={inherited} disabled readOnly />
-                : <input type="checkbox" aria-label={`Select ${entry.name}`} checked={inherited || selected.has(entry.path)} disabled={inherited || deleting}
+              {locked ? <input type="checkbox" aria-label={reason ? t("{name} cannot be deleted here: {reason}", { name: entry.name, reason }) : t("{name} cannot be deleted here", { name: entry.name })} checked={inherited} disabled readOnly />
+                : <input type="checkbox" aria-label={t("Select {name}", { name: entry.name })} checked={inherited || selected.has(entry.path)} disabled={inherited || deleting}
                   onChange={() => toggleSelect(entry)} />}
             </span>
             <Icon size={15} className="gen-aws-tree-icon" aria-hidden />
@@ -186,7 +197,7 @@ export function AwsDiskBrowser(props: { open: boolean; start: AwsDiskBrowseStart
               {role ? <span> · {role}</span> : null}
               {reason ? <em> · {reason}</em> : null}
             </span>
-            {work ? <span className="gen-aws-tree-work" title="Deleted together with this project copy">{work}</span> : null}
+            {work ? <span className="gen-aws-tree-work" title={t("Deleted together with this project copy")}>{work}</span> : null}
             <span className="gen-aws-tree-size">{formatBytes(entry.bytes)}</span>
           </div>
           {open ? rows(entry.path, depth + 1) : null}
@@ -194,10 +205,15 @@ export function AwsDiskBrowser(props: { open: boolean; start: AwsDiskBrowseStart
       );
     });
     if (folder.truncated) {
-      list.push(<div key={`${path}:more`} className="gen-aws-tree-row is-note" style={indent(depth)}><span className="gen-row-desc">{folder.truncated} smaller items not shown</span></div>);
+      list.push(<div key={`${path}:more`} className="gen-aws-tree-row is-note" style={indent(depth)}><span className="gen-row-desc">{t("{count} smaller items not shown", { count: folder.truncated })}</span></div>);
     }
     return list;
   };
+
+  const note = !selected.size ? undefined
+    : !workCount ? t("{selected} selected · {size}", { selected: selected.size, size: formatBytes(total) })
+      : workCount === 1 ? t("{selected} selected · {size} · 1 holds members' work", { selected: selected.size, size: formatBytes(total) })
+        : t("{selected} selected · {size} · {workCount} hold members' work", { selected: selected.size, size: formatBytes(total), workCount });
 
   return (
     <AwsDialog
@@ -207,28 +223,30 @@ export function AwsDiskBrowser(props: { open: boolean; start: AwsDiskBrowseStart
       testId="aws-disk-browser"
       busy={deleting}
       onClose={props.onClose}
-      description={`${root ?? "Reading the folder…"}, largest first. Project copies are added and deleted in Projects above. Items in use or the program's own cannot be selected. Deleted files cannot be restored.`}
-      note={selected.size ? `${selected.size} selected · ${formatBytes(total)}${workCount ? ` · ${workCount === 1 ? "1 holds" : `${workCount} hold`} members' work` : ""}` : undefined}
+      description={t("{root}, largest first. Project copies are added and deleted in Projects above. Items in use or the program's own cannot be selected. Deleted files cannot be restored.", {
+        root: root ?? t("Reading the folder…")
+      })}
+      note={note}
       actions={<>
-        <Button type="button" variant="outline" size="sm" disabled={deleting} onClick={props.onClose}>{selected.size ? "Cancel" : "Close"}</Button>
+        <Button type="button" variant="outline" size="sm" disabled={deleting} onClick={props.onClose}>{selected.size ? t("Cancel") : t("Close")}</Button>
         <Button ref={deleteButton} type="button" size="sm" data-testid="aws-disk-delete" disabled={!selected.size || deleting || tooMany} onClick={() => setConfirming(true)}>
           {deleting ? <Delayed><Spinner size={14} /></Delayed> : null}
-          {deleting ? "Deleting…" : selected.size ? `Delete ${formatBytes(total)}` : "Delete"}
+          {deleting ? t("Deleting…") : selected.size ? t("Delete {size}", { size: formatBytes(total) }) : t("Delete")}
         </Button>
       </>}
     >
       <div className="gen-aws-tree" data-testid="aws-disk-tree">
-        {root ? rows(root, 0) : rootError ? <div className="gen-aws-tree-row is-note"><span className="gen-row-error">{rootError}</span></div>
-          : <div className="gen-aws-tree-row is-note"><AwsWaiting>Measuring the folders… On a small {api.place} this takes up to a minute.</AwsWaiting></div>}
+        {root ? rows(root, 0) : rootError ? <div className="gen-aws-tree-row is-note"><span className="gen-row-error">{tMessage(rootError)}</span></div>
+          : <div className="gen-aws-tree-row is-note"><AwsWaiting>{t("Measuring the folders… On a small {place} this takes up to a minute.", { place: t(api.place) })}</AwsWaiting></div>}
       </div>
-      {tooMany ? <div className="gen-row-error" role="alert">Choose at most {MAX_SELECTED} items at once, or the folder that holds them.</div> : null}
+      {tooMany ? <div className="gen-row-error" role="alert">{t("Choose at most {max} items at once, or the folder that holds them.", { max: MAX_SELECTED })}</div> : null}
       {outcome?.kept ? <div className="gen-row-error" role="alert" data-testid="aws-disk-kept">{outcome.kept}</div> : null}
-      {outcome?.error ? <div className="gen-row-error" role="alert">{outcome.error}</div> : null}
+      {outcome?.error ? <div className="gen-row-error" role="alert">{tMessage(outcome.error)}</div> : null}
       <AwsConfirmDialog
         open={confirming && selected.size > 0}
         title={question.title}
         description={question.description}
-        confirmLabel={`Delete ${formatBytes(total)}`}
+        confirmLabel={t("Delete {size}", { size: formatBytes(total) })}
         testId="aws-disk-delete-dialog"
         // Delete opened the question without being its trigger, so focus is
         // handed back by hand once the question has gone.

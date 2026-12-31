@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ArrowsInIcon, ArrowsOutIcon } from "@phosphor-icons/react";
 import { LoadingBar } from "@/components/ui/loading-bar";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { IconButton } from "../primitives";
 import { ROW_RESIZED } from "../chat/chat-timeline-row-resize";
 import { visualizationDocument, visualizationTheme } from "./visualization-document";
@@ -37,13 +38,14 @@ const useVisualization = (path: string) => {
 };
 
 export const InlineVisualization = ({ path, messageId }: VisualizationProps): JSX.Element => {
+  useLocale();
   const html = useVisualization(path);
-  const name = path.split(/[\\/]/).pop();
+  const name = path.split(/[\\/]/).pop() ?? path;
   const stateKey = JSON.stringify([messageId, path]);
   if (html === undefined) {
-    return <div className="relative" style={{ height: remembered.get(stateKey)?.height }}><LoadingBar label="Loading visualization" /></div>;
+    return <div className="relative" style={{ height: remembered.get(stateKey)?.height }}><LoadingBar label={t("Loading visualization")} /></div>;
   }
-  if (!html) return <p className="text-ui-13 text-ui-text-3">Visualization unavailable on this computer ({name})</p>;
+  if (!html) return <p className="text-ui-13 text-ui-text-3">{t("Visualization unavailable on this computer ({name})", { name })}</p>;
   return <VisualizationFrame html={html} stateKey={stateKey} />;
 };
 
@@ -53,6 +55,7 @@ interface FrameProps {
 }
 
 const VisualizationFrame = ({ html, stateKey }: FrameProps): JSX.Element => {
+  const locale = useLocale();
   const [source] = useState(() => visualizationDocument(html, remembered.get(stateKey)?.selection ?? null));
   const frame = useRef<HTMLIFrameElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -93,6 +96,9 @@ const VisualizationFrame = ({ html, stateKey }: FrameProps): JSX.Element => {
     };
   }, [stateKey]);
 
+  // The frame is not drawn again in another language: that would lose what the reader did in it.
+  useEffect(sendTheme, [locale]);
+
   // Use the browser's top layer. Moving the iframe to a portal would
   // reload it and lose the selection the user wanted to inspect.
   const toggle = () => {
@@ -113,13 +119,13 @@ const VisualizationFrame = ({ html, stateKey }: FrameProps): JSX.Element => {
     });
     node.showPopover();
   };
-  const label = expanded ? "Collapse visualization" : "Expand visualization";
+  const label = t(expanded ? "Collapse visualization" : "Expand visualization");
   return (
     <div style={{ height: inlineHeight }}>
       <div ref={panel} className="chat-visualization">
         <IconButton floating icon={expanded ? ArrowsInIcon : ArrowsOutIcon} label={label} tooltip={label}
           className="absolute right-2 top-2" onClick={toggle} />
-        <iframe ref={frame} title="Interactive visualization" sandbox="allow-scripts" referrerPolicy="no-referrer"
+        <iframe ref={frame} title={t("Interactive visualization")} sandbox="allow-scripts" referrerPolicy="no-referrer"
           srcDoc={source} onLoad={sendTheme} className="block w-full border-0" style={{ height }} />
       </div>
     </div>

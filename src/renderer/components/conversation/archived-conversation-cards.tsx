@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { CaretRightIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { MarkdownText } from "../content/markdown-text";
 import { SeverityBadge, StatusBadge } from "../primitives";
 import {
@@ -69,49 +70,56 @@ export const ArchivedNotes = ({ notes }: ArchivedNotesProps): JSX.Element => (
   </>
 );
 
-export const ArchivedDecisionCard = ({ item }: ArchivedDecisionCardProps): JSX.Element => (
-  <ArchivedDisclosure
-    title={item.title}
-    badges={<StatusBadge tone={item.answered ? "success" : "neutral"}>{item.answered ? "answered" : "not answered"}</StatusBadge>}
-    author={item.author}
-    createdAt={item.createdAt}
-  >
-    {item.question && <ArchivedText content={item.question} markdown />}
-    {item.impact && <ArchivedText content={item.impact} markdown />}
-    {item.options.length > 0 && (
-      <ul className="flex flex-col gap-1">
-        {item.options.map((option) => (
-          <li key={option.id} className="rounded-ui-8 border border-ui-border-subtle px-3 py-2 text-ui-13 text-ui-text">
-            <span className="font-medium">{option.label}</span>
-            {item.recommendedOptionId === option.id && <span className="ml-2 text-ui-12 text-ui-text-3">Recommended</span>}
-            {item.selectedOptionId === option.id && <span className="ml-2 text-ui-12 text-ui-text-3">Chosen</span>}
-            {option.description && <div className="mt-1 text-ui-12 text-ui-text-2">{option.description}</div>}
-          </li>
-        ))}
-      </ul>
-    )}
-    <ArchivedNotes notes={item.notes} />
-  </ArchivedDisclosure>
-);
+export const ArchivedDecisionCard = ({ item }: ArchivedDecisionCardProps): JSX.Element => {
+  useLocale();
+  return (
+    <ArchivedDisclosure
+      title={item.title}
+      badges={<StatusBadge tone={item.answered ? "success" : "neutral"}>{t(item.answered ? "answered" : "not answered")}</StatusBadge>}
+      author={item.author}
+      createdAt={item.createdAt}
+    >
+      {item.question && <ArchivedText content={item.question} markdown />}
+      {item.impact && <ArchivedText content={item.impact} markdown />}
+      {item.options.length > 0 && (
+        <ul className="flex flex-col gap-1">
+          {item.options.map((option) => (
+            <li key={option.id} className="rounded-ui-8 border border-ui-border-subtle px-3 py-2 text-ui-13 text-ui-text">
+              <span className="font-medium">{option.label}</span>
+              {item.recommendedOptionId === option.id && <span className="ml-2 text-ui-12 text-ui-text-3">{t("Recommended")}</span>}
+              {item.selectedOptionId === option.id && <span className="ml-2 text-ui-12 text-ui-text-3">{t("Chosen")}</span>}
+              {option.description && <div className="mt-1 text-ui-12 text-ui-text-2">{option.description}</div>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <ArchivedNotes notes={item.notes} />
+    </ArchivedDisclosure>
+  );
+};
 
-export const ArchivedFindingCard = ({ item }: ArchivedFindingCardProps): JSX.Element => (
-  <ArchivedDisclosure
-    title={item.title}
-    badges={(
-      <>
-        {item.severity && <SeverityBadge severity={item.severity} />}
-        <StatusBadge tone="neutral">{item.statusLabel}</StatusBadge>
-      </>
-    )}
-    author={item.author}
-    createdAt={item.createdAt}
-  >
-    {item.content && <ArchivedText content={item.content} markdown />}
-    <ArchivedNotes notes={item.notes} />
-  </ArchivedDisclosure>
-);
+export const ArchivedFindingCard = ({ item }: ArchivedFindingCardProps): JSX.Element => {
+  useLocale();
+  return (
+    <ArchivedDisclosure
+      title={item.title}
+      badges={(
+        <>
+          {item.severity && <SeverityBadge severity={item.severity} />}
+          <StatusBadge tone="neutral">{item.statusLabel}</StatusBadge>
+        </>
+      )}
+      author={item.author}
+      createdAt={item.createdAt}
+    >
+      {item.content && <ArchivedText content={item.content} markdown />}
+      <ArchivedNotes notes={item.notes} />
+    </ArchivedDisclosure>
+  );
+};
 
 export const ArchivedMeta = ({ author, meta, createdAt, badges }: ArchivedMetaProps): JSX.Element => {
+  useLocale();
   const time = formatArchivedTime(createdAt);
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-ui-12 text-ui-text-3">

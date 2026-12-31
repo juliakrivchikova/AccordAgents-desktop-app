@@ -1,4 +1,5 @@
 import type { ChatChoiceOption, ChatPendingChoice, ChatUserQuestionAnswers, ChatUserQuestionSet } from "./types";
+import type { AppText } from "./i18n/appText";
 
 // A used card is one line (the User, 2026-11-16): what was asked, then who
 // asked and how it ended. The desktop and the phone say the same words.
@@ -6,6 +7,8 @@ import type { ChatChoiceOption, ChatPendingChoice, ChatUserQuestionAnswers, Chat
 export interface ChoiceOutcome {
   /** The option she picked, her own answer, or that nothing was sent. */
   text: string;
+  /** The app's word for it, when nothing of hers says it. */
+  own?: AppText;
   /** When it ended, for the clock beside the words. */
   at?: string;
 }
@@ -16,13 +19,15 @@ export function choiceOutcome(
 ): ChoiceOutcome | undefined {
   if (choice.status === "cancelled") {
     // Closed by the app (she went on, or its member left) reads as expired.
-    if (choice.expiredAt) return { text: "Expired", at: choice.expiredAt };
-    return { text: "Cancelled", ...(choice.cancelledAt ? { at: choice.cancelledAt } : {}) };
+    const own = choice.expiredAt ? "Expired" : "Cancelled";
+    const at = choice.expiredAt ?? choice.cancelledAt;
+    return { text: own, own, ...(at ? { at } : {}) };
   }
   if (choice.status !== "selected") return undefined;
   const option = choice.options?.find((item) => item.id === choice.selectedOptionId);
   const custom = typeof choice.customAnswer === "string" ? choice.customAnswer.replace(/\s+/g, " ").trim() : "";
-  return { text: option?.label ?? (custom || "Answered"), ...(choice.selectedAt ? { at: choice.selectedAt } : {}) };
+  const hers = option?.label ?? custom;
+  return { text: hers || "Answered", ...(hers ? {} : { own: "Answered" }), ...(choice.selectedAt ? { at: choice.selectedAt } : {}) };
 }
 
 /**
@@ -65,7 +70,7 @@ export interface UsedCardView {
   /** The answers it offered, the one given marked. */
   options?: UsedCardOption[];
   /** Her words beside the pick: her own answer, a note, what to do instead. */
-  words?: Array<{ label: string; text: string }>;
+  words?: Array<{ label: AppText; text: string }>;
   /** Answered by the chat's main session, not by her; absent when nobody
    *  answered (it expired, its turn closed it). */
   by?: "you" | "main";
@@ -73,7 +78,7 @@ export interface UsedCardView {
   at?: string;
   /** How it ended, said under the opened card where its line names the
    *  answer picked instead (a plan's "No, keep planning"): "Answered". */
-  ended?: string;
+  ended?: AppText;
 }
 
 /** How much of an answered plan is kept with its card (the User via @main,
@@ -120,8 +125,8 @@ export function usedChoiceView(choice: Pick<ChatPendingChoice,
       ...(answered && option.id === choice.selectedOptionId ? { picked: true as const } : {})
     })),
     words: [
-      ...(answered && custom ? [{ label: "Your answer", text: custom }] : []),
-      ...(answered && note ? [{ label: "Note", text: note }] : [])
+      ...(answered && custom ? [{ label: "Your answer" as const, text: custom }] : []),
+      ...(answered && note ? [{ label: "Note" as const, text: note }] : [])
     ],
     // A choice is the User's to answer; one the app closed has no answerer.
     ...(answered || (choice.status === "cancelled" && !choice.expiredAt) ? { by: "you" as const } : {}),

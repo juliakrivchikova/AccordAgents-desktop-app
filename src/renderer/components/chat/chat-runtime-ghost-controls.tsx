@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { modelDetectionFailureText, useProviderModelCatalog, type ProviderModelCatalogHost } from "./use-provider-model-catalog";
 import { savedModelId } from "../../../shared/geminiModels";
 import type { ChatProviderKind } from "../../../shared/types";
@@ -14,9 +15,10 @@ export function PopoverSwitch(props: {
   disabled: boolean;
   paused?: boolean;
   ariaLabel: string;
-  tooltip: string;
+  tooltip: AppText;
   onChange: (checked: boolean) => void;
 }): JSX.Element {
+  useLocale();
   const button = (
     <button
       type="button"
@@ -33,7 +35,7 @@ export function PopoverSwitch(props: {
   return (
     <Tooltip>
       <TooltipTrigger asChild>{button}</TooltipTrigger>
-      <TooltipContent side="top">{props.tooltip}</TooltipContent>
+      <TooltipContent side="top">{t(props.tooltip)}</TooltipContent>
     </Tooltip>
   );
 }
@@ -49,7 +51,9 @@ export function GhostSelect(props: {
   prefix?: string;
   tooltip?: string;
 }): JSX.Element {
+  useLocale();
   const selected = props.options.find((option) => option.value === props.value);
+  const localizedLabel = props.ariaLabel;
   // The kit select in its inline (ghost) form: the same list as every other
   // choice of a value, not the system menu.
   const control = (
@@ -59,8 +63,8 @@ export function GhostSelect(props: {
         className={props.muted ? "text-ui-text-3" : undefined}
         value={props.value}
         options={props.options}
-        placeholder={props.ariaLabel}
-        ariaLabel={props.ariaLabel}
+        placeholder={localizedLabel}
+        ariaLabel={localizedLabel}
         disabled={props.disabled}
         prefix={props.prefix}
         valueLabel={props.displayLabel ?? (selected ? undefined : props.options[0]?.label)}
@@ -86,35 +90,38 @@ export function GhostModelSelect(props: {
   disabled: boolean;
   onChange: (model: string) => void;
 }): JSX.Element {
+  useLocale();
   const [manual, setManual] = useState(false);
   const model = savedModelId(props.kind, props.model);
   const { catalog } = useProviderModelCatalog(props.kind, props.host);
+  const { defaultLabel } = props;
 
   const models = catalog?.models ?? [];
   const known = model ? models.find((item) => item.id === model) : undefined;
   const manualActive = manual || Boolean(model && !known);
   const value = manualActive ? MODEL_MANUAL_VALUE : model ?? MODEL_DEFAULT_VALUE;
   const displayLabel = !model
-    ? props.defaultLabel
+    ? defaultLabel
     : known
     ? known.label
     : model;
   const options = [
-    { value: MODEL_DEFAULT_VALUE, label: props.defaultLabel },
+    { value: MODEL_DEFAULT_VALUE, label: defaultLabel },
     ...models.map((item) => ({ value: item.id, label: item.label })),
-    { value: MODEL_MANUAL_VALUE, label: manualActive && model ? `Manual: ${model}` : "Manual…" }
+    { value: MODEL_MANUAL_VALUE, label: manualActive && model ? t("Manual: {model}", { model }) : t("Manual…") }
   ];
+  const failure = modelDetectionFailureText(catalog);
 
   return (
     <>
       <GhostSelect
-        ariaLabel="Model"
+        ariaLabel={t("Model")}
         value={value}
         displayLabel={displayLabel}
         muted={!model}
         disabled={props.disabled}
         options={options}
-        tooltip={modelDetectionFailureText(catalog)}
+        tooltip={failure ? t(failure) : undefined}
         onChange={(next) => {
           if (next === MODEL_DEFAULT_VALUE) {
             setManual(false);
@@ -134,7 +141,7 @@ export function GhostModelSelect(props: {
           className="chat-rt-manual"
           defaultValue={model ?? ""}
           disabled={props.disabled}
-          placeholder={props.defaultLabel}
+          placeholder={defaultLabel}
           onBlur={(event) => {
             const next = event.currentTarget.value.trim();
             if (next !== (model ?? "")) {

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { CaretDownIcon, CheckIcon } from "@phosphor-icons/react";
 
 import { Delayed } from "@/components/ui/delayed";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel,
   DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger
@@ -50,6 +51,7 @@ interface ModelEntryRowProps {
 }
 
 const ModelEntryRow = ({ entry, disabled, onSelectEntry, onQuickSelectRow }: ModelEntryRowProps): JSX.Element => {
+  useLocale();
   if (entry.options.length === 0) {
     return (
       <DropdownMenuItem
@@ -137,32 +139,36 @@ const ProviderRows = (props: {
   checkedKey: string;
   disabled?: boolean;
   onPick: (option: MainSessionProviderOption, event: Event) => void;
-}): JSX.Element => (
-  <>
-    <DropdownMenuLabel>Provider</DropdownMenuLabel>
-    <DropdownMenuGroup>
-      {props.options.map((option) => {
-        const key = mainSessionProviderKey(option);
-        const selected = key === props.checkedKey;
-        return (
-          <DropdownMenuItem
-            key={key} data-testid="chat-model-provider" data-value={key} role="menuitemradio" aria-checked={selected} disabled={props.disabled}
-            className={cn("min-h-7 gap-2 px-2 py-1", selected && "bg-ui-row-active text-ui-select-fg font-medium")}
-            onSelect={(event) => props.onPick(option, event)}
-          >
-            <ChatProviderMark member={{ kind: option.kind, hostLabel: option.hostLabel }} className="is-mini" />
-            <span className="truncate">{option.label}</span>
-            {selected && <CheckIcon className="ml-auto size-3.5 text-ui-select-fg" aria-hidden />}
-          </DropdownMenuItem>
-        );
-      })}
-    </DropdownMenuGroup>
-    <DropdownMenuSeparator />
-  </>
-);
+}): JSX.Element => {
+  useLocale();
+  return (
+    <>
+      <DropdownMenuLabel>{t("Provider")}</DropdownMenuLabel>
+      <DropdownMenuGroup>
+        {props.options.map((option) => {
+          const key = mainSessionProviderKey(option);
+          const selected = key === props.checkedKey;
+          return (
+            <DropdownMenuItem
+              key={key} data-testid="chat-model-provider" data-value={key} role="menuitemradio" aria-checked={selected} disabled={props.disabled}
+              className={cn("min-h-7 gap-2 px-2 py-1", selected && "bg-ui-row-active text-ui-select-fg font-medium")}
+              onSelect={(event) => props.onPick(option, event)}
+            >
+              <ChatProviderMark member={{ kind: option.kind, hostLabel: option.hostLabel }} className="is-mini" />
+              <span className="truncate">{option.label}</span>
+              {selected && <CheckIcon className="ml-auto size-3.5 text-ui-select-fg" aria-hidden />}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+    </>
+  );
+};
 
 /** Unified model + effort popover built on UI kit DropdownMenu with cascading effort/variant and More models submenus. */
 export const ChatModelDropdown = (props: ChatModelDropdownProps): JSX.Element => {
+  useLocale();
   const [open, setOpen] = useState(false);
   const [browsing, setBrowsing] = useState<MainSessionProviderOption>();
   const itemsDisabled = Boolean(props.disabled || props.triggerDisabled);
@@ -197,8 +203,8 @@ export const ChatModelDropdown = (props: ChatModelDropdownProps): JSX.Element =>
         {browsing && props.providerSwitch ? (
           <ProviderSwitchModels provider={browsing} switcher={props.providerSwitch} disabled={itemsDisabled} onChoose={(choice) => props.onSwitchChoice?.(choice)} />
         ) : <>
-        <DropdownMenuLabel>Model</DropdownMenuLabel>
-        {props.disabled && <p className="px-2 py-1 text-ui-12 leading-snug text-ui-text-3" data-testid="chat-model-busy">{TURN_RUNNING_NOTE}</p>}
+        <DropdownMenuLabel>{t("Model")}</DropdownMenuLabel>
+        {props.disabled && <p className="px-2 py-1 text-ui-12 leading-snug text-ui-text-3" data-testid="chat-model-busy">{t(TURN_RUNNING_NOTE)}</p>}
         <DropdownMenuGroup>
           {built.latest.map((entry) => <ModelEntryRow key={entry.key} entry={entry} disabled={itemsDisabled} onSelectEntry={props.onSelect} onQuickSelectRow={handleQuickSelectRow} />)}
           {built.unlisted && <ModelEntryRow key={built.unlisted.key} entry={built.unlisted} disabled={itemsDisabled} onSelectEntry={props.onSelect} onQuickSelectRow={handleQuickSelectRow} />}
@@ -211,17 +217,17 @@ export const ChatModelDropdown = (props: ChatModelDropdownProps): JSX.Element =>
                 data-testid="chat-model-more"
                 className={cn("min-h-7 gap-2 px-2 py-1 text-ui-text-2", itemsDisabled && "opacity-50", activeOlder && "bg-ui-row-active text-ui-select-fg data-[state=open]:bg-ui-row-active")}
               >
-                <span className="shrink-0">More models</span>
+                <span className="shrink-0">{t("More models")}</span>
                 {activeOlder && <span className="truncate text-ui-12 font-normal text-ui-text-3">{activeOlder.label}</span>}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent data-testid="chat-model-more-submenu" className="w-[240px]" onEscapeKeyDown={(event) => event.stopPropagation()}>
-                <DropdownMenuLabel>Older models</DropdownMenuLabel>
+                <DropdownMenuLabel>{t("Older models")}</DropdownMenuLabel>
                 {built.older.map((entry) => <ModelEntryRow key={entry.key} entry={entry} disabled={itemsDisabled} onSelectEntry={props.onSelect} onQuickSelectRow={handleQuickSelectRow} />)}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
           </>
         )}
-        {props.loading && <Delayed><p className="px-2 py-1 text-ui-12 leading-snug text-ui-text-3">Reading the models…</p></Delayed>}
+        {props.loading && <Delayed><p className="px-2 py-1 text-ui-12 leading-snug text-ui-text-3">{t("Reading the models…")}</p></Delayed>}
         </>}
       </DropdownMenuContent>
     </DropdownMenu>

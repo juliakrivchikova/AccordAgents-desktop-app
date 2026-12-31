@@ -1,5 +1,6 @@
 import type { ChatCommentsRequest, ChatCommentsResult } from "./chatComments";
 import type { WindowAppearanceSync } from "../appearance";
+import type { AppLanguage } from "../language";
 import type { AgentsAfterRestart, CutMember } from "../cutMembers";
 import type { CreateTerminalRequest, TerminalHostStateEvent, TerminalListResult, TerminalSummary } from "../terminal";
 import type { BrowserChatState, BrowserCommand, BrowserDevServers, BrowserEvent, BrowserPreferences, BrowserPreferencesUpdate, BrowserServerCommand, BrowserShow, BrowserSlot, BrowserStill } from "../browser";
@@ -138,6 +139,8 @@ export interface AppBridge {
   /** The close, quit or update the window saved for (onFlushFileEdits) did not happen. */
   onFileEditsFlushCancelled(callback: (requestId: string) => void): () => void;
   setBetaUpdates(enabled: boolean): Promise<AppSettings>;
+  setLanguage(language: AppLanguage): Promise<AppSettings>;
+  onLanguageChanged(callback: (language: AppLanguage) => void): () => void;
   setAgentsAfterRestart(choice: AgentsAfterRestart): Promise<AppSettings>;
   /** The members whose work the app's last end cut and the User has not
    *  decided on: once the app runs (CutMembers). */

@@ -10,6 +10,7 @@
  */
 
 import { markdownInlinePlainText } from "./markdownInline";
+import { type AppText, appSentence } from "./i18n/appText";
 
 /** Items a task keeps at most, and an item's length: what it shows, a
  *  markdown link `[text](url)` counted by its text (the User, 2026-12-04),
@@ -111,13 +112,13 @@ export function movesIntoDone(fromKind: string | undefined, toKind: string | und
 }
 
 /** Why Done cannot be picked, as the column list says it (mockup v7, 11). */
-export function openChecklistLabel(open: number): string {
-  return open === 1 ? "1 checklist item is open" : `${open} checklist items are open`;
+export function openChecklistLabel(open: number): AppText {
+  return appSentence(open === 1 ? "1 checklist item is open" : `${open} checklist items are open`);
 }
 
 /** Why a task cannot move between columns of these kinds now, if it cannot:
  *  its open items hold it out of a done one. */
-export function checklistHold(progress: TaskChecklistProgress | undefined, fromKind: string | undefined, toKind: string | undefined): string | undefined {
+export function checklistHold(progress: TaskChecklistProgress | undefined, fromKind: string | undefined, toKind: string | undefined): AppText | undefined {
   const open = openChecklistCount(progress);
   return open > 0 && movesIntoDone(fromKind, toKind) ? openChecklistLabel(open) : undefined;
 }
@@ -128,12 +129,12 @@ export function checklistText(value: string): string {
 }
 
 /** Why an item's text, one line already (checklistText), is refused, if it is. */
-export function checklistTextRefusal(text: string): string | undefined {
+export function checklistTextRefusal(text: string): AppText | undefined {
   const shown = markdownInlinePlainText(text);
   if (!shown.trim()) return "A checklist item has text.";
   if (text.length > TASK_CHECKLIST_ITEM_MAX_SOURCE_CHARS || shown.length > TASK_CHECKLIST_ITEM_MAX_CHARS) {
-    return `A checklist item shows at most ${TASK_CHECKLIST_ITEM_MAX_CHARS} characters (a link [text](url) counts by its text) ` +
-      `and is at most ${TASK_CHECKLIST_ITEM_MAX_SOURCE_CHARS} with the links' addresses.`;
+    return appSentence(`A checklist item shows at most ${TASK_CHECKLIST_ITEM_MAX_CHARS} characters (a link [text](url) counts by its text) ` +
+      `and is at most ${TASK_CHECKLIST_ITEM_MAX_SOURCE_CHARS} with the links' addresses.`);
   }
   return undefined;
 }

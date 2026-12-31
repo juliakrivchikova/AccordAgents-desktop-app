@@ -5,6 +5,7 @@
 // permission mode defaults live in the Agents section right below so every CLI
 // (not only the default one) keeps its own settings.
 import { Fragment, type ReactNode } from "react";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 
 import type {
   AgentHealth,
@@ -42,12 +43,13 @@ export function providerDisplayLabel(provider: Pick<ProviderSettings, "kind" | "
   return isChatProviderKind(provider.kind) ? cliProviderMetadata(provider.kind).label : provider.label;
 }
 
-function Row(props: { title: string; description?: string; children: ReactNode }): JSX.Element {
+function Row(props: { title: AppText; description?: AppText; children: ReactNode }): JSX.Element {
+  useLocale();
   return (
     <div className="gen-row">
       <div className="gen-row-text">
-        <div className="gen-row-title">{props.title}</div>
-        {props.description && <div className="gen-row-desc">{props.description}</div>}
+        <div className="gen-row-title">{t(props.title)}</div>
+        {props.description && <div className="gen-row-desc">{t(props.description)}</div>}
       </div>
       {props.children}
     </div>
@@ -62,6 +64,7 @@ export function NewChatDefaultsRows(props: {
   setAssistantProviderKind: (kind: ChatProviderKind) => Promise<void>;
   setNewChatDefaults: (update: NewChatDefaultsUpdate) => Promise<void>;
 }): JSX.Element {
+  useLocale();
   const kind = props.assistantProviderKind ?? resolveAssistantProviderKind({ agents: props.agents, providers: props.providers });
   const defaults = normalizeNewChatDefaults(props.newChatDefaults);
   const machineList = useMachineList();
@@ -79,13 +82,13 @@ export function NewChatDefaultsRows(props: {
         const displayLabel = providerDisplayLabel(provider);
         return {
           value: provider.kind,
-          label: readiness === "ready" ? displayLabel : `${displayLabel} (not ready)`,
+          label: readiness === "ready" ? displayLabel : t("{provider} (not ready)", { provider: displayLabel }),
           icon: isChatProviderKind(provider.kind) ? <ChatProviderMark member={{ kind: provider.kind }} className="is-mini" /> : undefined,
           disabled: readiness !== "ready"
         };
       })}
-      placeholder="Choose provider"
-      ariaLabel="Provider"
+      placeholder={t("Choose provider")}
+      ariaLabel={t("Provider")}
       testId="assistant-provider-select"
       size="sm"
       className={SELECT_CLASS_NAME}
@@ -113,7 +116,7 @@ export function NewChatDefaultsRows(props: {
     );
   }
 
-  const thisComputer = isMacPlatform() ? "This Mac" : "This computer";
+  const thisComputer = t(isMacPlatform() ? "This Mac" : "This computer");
 
   return (
     <Fragment>
@@ -126,8 +129,8 @@ export function NewChatDefaultsRows(props: {
             { value: THIS_COMPUTER, label: thisComputer },
             ...machines.map((machine) => ({ value: machine.id, label: machine.name }))
           ]}
-          placeholder="Choose where it runs"
-          ariaLabel="Runs on"
+          placeholder={t("Choose where it runs")}
+          ariaLabel={t("Runs on")}
           testId="new-chat-runs-on-select"
           size="sm"
           className={SELECT_CLASS_NAME}
@@ -151,12 +154,13 @@ export function NewChatDefaultsRows(props: {
 }
 
 function CompactRow(props: { defaults: NewChatDefaults; setNewChatDefaults: (update: NewChatDefaultsUpdate) => Promise<void> }): JSX.Element {
+  useLocale();
   return (
     <Row title="Compact without asking" description={COMPACT_WITHOUT_ASKING_DESCRIPTION}>
       <label className="toggle">
         <input
           type="checkbox"
-          aria-label="Compact without asking"
+          aria-label={t("Compact without asking")}
           data-testid="new-chat-compact-toggle"
           checked={props.defaults.compactWithoutAsking}
           onChange={(event) => void props.setNewChatDefaults({ compactWithoutAsking: event.target.checked })}
@@ -168,12 +172,13 @@ function CompactRow(props: { defaults: NewChatDefaults; setNewChatDefaults: (upd
 }
 
 function ScheduleRow(props: { defaults: NewChatDefaults; setNewChatDefaults: (update: NewChatDefaultsUpdate) => Promise<void> }): JSX.Element {
+  useLocale();
   return (
     <Row title="Manage scheduled tasks without asking" description={SCHEDULE_WITHOUT_ASKING_DESCRIPTION}>
       <label className="toggle">
         <input
           type="checkbox"
-          aria-label="Manage scheduled tasks without asking"
+          aria-label={t("Manage scheduled tasks without asking")}
           data-testid="new-chat-schedule-toggle"
           checked={props.defaults.scheduleWithoutAsking === true}
           onChange={(event) => void props.setNewChatDefaults({ scheduleWithoutAsking: event.target.checked })}
@@ -185,12 +190,13 @@ function ScheduleRow(props: { defaults: NewChatDefaults; setNewChatDefaults: (up
 }
 
 function SaveEnvironmentRow(props: { defaults: NewChatDefaults; setNewChatDefaults: (update: NewChatDefaultsUpdate) => Promise<void> }): JSX.Element {
+  useLocale();
   return (
     <Row title="Save environment variables without asking" description={SAVE_ENVIRONMENT_WITHOUT_ASKING_DESCRIPTION}>
       <label className="toggle">
         <input
           type="checkbox"
-          aria-label="Save environment variables without asking"
+          aria-label={t("Save environment variables without asking")}
           data-testid="new-chat-save-environment-toggle"
           checked={props.defaults.saveEnvironmentWithoutAsking === true}
           onChange={(event) => void props.setNewChatDefaults({ saveEnvironmentWithoutAsking: event.target.checked })}
@@ -202,12 +208,13 @@ function SaveEnvironmentRow(props: { defaults: NewChatDefaults; setNewChatDefaul
 }
 
 function AccordRow(props: { defaults: NewChatDefaults; setNewChatDefaults: (update: NewChatDefaultsUpdate) => Promise<void> }): JSX.Element {
+  useLocale();
   return (
     <Row title="Any agent can start an Accord" description={ACCORD_FROM_ANY_SESSION_DESCRIPTION}>
       <label className="toggle">
         <input
           type="checkbox"
-          aria-label="Any agent can start an Accord"
+          aria-label={t("Any agent can start an Accord")}
           data-testid="new-chat-accord-toggle"
           checked={props.defaults.accordFromAnySession === true}
           onChange={(event) => void props.setNewChatDefaults({ accordFromAnySession: event.target.checked })}

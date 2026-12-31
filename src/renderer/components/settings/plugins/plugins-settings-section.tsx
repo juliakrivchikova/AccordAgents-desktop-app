@@ -9,6 +9,7 @@ import type {
 } from "../../../../shared/types";
 import { Delayed } from "@/components/ui/delayed";
 import { useTabSlide } from "@/components/ui/use-tab-slide";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { matchesPlugin, matchesSkill, type ProviderFilter } from "./plugin-catalog-filters";
 import { PluginCatalog } from "./plugin-catalog";
 import { SkillCatalog } from "./skill-catalog";
@@ -27,6 +28,7 @@ export function PluginsSettingsSection(props: {
   onTryPluginInChat: (plugin: PluginCatalogItem) => void;
   onHeaderActionChange?: (action: ReactNode | undefined) => void;
 }): JSX.Element {
+  useLocale();
   const [activeTab, setActiveTab] = useState<CatalogTab>("plugins");
   const catalogTabs = useTabSlide<HTMLDivElement>(activeTab);
   const [search, setSearch] = useState("");
@@ -77,8 +79,8 @@ export function PluginsSettingsSection(props: {
       <IconButton
         size="sm"
         icon={ArrowsClockwiseIcon}
-        label="Refresh plugins and skills"
-        tooltip="Refresh"
+        label={t("Refresh plugins and skills")}
+        tooltip={t("Refresh")}
         disabled={state.loading}
         data-testid="plugins-refresh"
         onClick={() => void load(true)}
@@ -102,10 +104,10 @@ export function PluginsSettingsSection(props: {
   async function copyText(label: string, text: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(text);
-      setCopyStatus(`${label} copied`);
+      setCopyStatus(t("{label} copied", { label }));
       window.setTimeout(() => setCopyStatus(undefined), 1600);
     } catch {
-      setCopyStatus("Copy failed");
+      setCopyStatus(t("Copy failed"));
       window.setTimeout(() => setCopyStatus(undefined), 1600);
     }
   }
@@ -114,7 +116,7 @@ export function PluginsSettingsSection(props: {
   return (
     <section className="plugins-settings-screen" data-testid="plugins-settings-section">
       <div className="plugins-settings-toolbar">
-        <div ref={catalogTabs} className="plugins-tabs" role="tablist" aria-label="Plugin and skill catalog">
+        <div ref={catalogTabs} className="plugins-tabs" role="tablist" aria-label={t("Plugin and skill catalog")}>
           <button
             type="button"
             role="tab"
@@ -122,7 +124,7 @@ export function PluginsSettingsSection(props: {
             onClick={() => setActiveTab("plugins")}
           >
             <PlugIcon size={15} aria-hidden />
-            Plugins
+            {t("Plugins")}
           </button>
           <button
             type="button"
@@ -131,30 +133,30 @@ export function PluginsSettingsSection(props: {
             onClick={() => setActiveTab("skills")}
           >
             <ListChecksIcon size={15} aria-hidden />
-            Skills
+            {t("Skills")}
           </button>
         </div>
-        <label className="plugins-search" aria-label="Search plugins and skills">
+        <label className="plugins-search" aria-label={t("Search plugins and skills")}>
           <MagnifyingGlassIcon size={16} aria-hidden />
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search"
+            placeholder={t("Search")}
             data-testid="plugins-search"
           />
         </label>
         <ProviderFilterSwitch value={providerFilter} onChange={setProviderFilter} />
-        <span className="plugins-count">{activeCount} shown</span>
+        <span className="plugins-count">{t("{count} shown", { count: activeCount })}</span>
       </div>
 
       <div className="plugins-status-row">
         {state.loading ? (
-          <Delayed><span>Loading local catalog...</span></Delayed>
+          <Delayed><span>{t("Loading local catalog...")}</span></Delayed>
         ) : state.error ? (
           <span className="plugins-error">{state.error}</span>
         ) : (
           <span>
-            Start a new chat after adding skills on disk.
+            {t("Start a new chat after adding skills on disk.")}
           </span>
         )}
         {copyStatus && <span className="plugins-copy-status">{copyStatus}</span>}
@@ -185,14 +187,15 @@ function ProviderFilterSwitch(props: {
   value: ProviderFilter;
   onChange: (value: ProviderFilter) => void;
 }): JSX.Element {
+  useLocale();
   const options: Array<{ value: ProviderFilter; label: string }> = [
-    { value: "all", label: "All" },
+    { value: "all", label: t("All") },
     { value: "codex-cli", label: "Codex" },
     { value: "claude-code", label: "Claude" },
     { value: "gemini-cli", label: "Gemini" }
   ];
   return (
-    <div className="plugins-provider-switch" aria-label="Provider filter">
+    <div className="plugins-provider-switch" aria-label={t("Provider filter")}>
       {options.map((option) => (
         <button
           type="button"

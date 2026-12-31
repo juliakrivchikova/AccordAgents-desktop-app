@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { FilesIcon, FileTextIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type {
   ArtifactSummary,
   ChatParticipant,
@@ -42,42 +43,46 @@ export const ChatComposerMenus = (props: ChatComposerMenusProps) => {
   );
 };
 
-const MembersMenu = (props: ChatComposerMenusProps) => (
-  <ComposerPopup>
-    <ComposerPopupList
-      label="Members"
-      activeIndex={props.mentionIndex}
-      count={props.mentionOptions.length}
-      onHover={props.onMentionIndexChange}
-    >
-      {(onHover) => (
-        <>
-          <ComposerPopupGroup title="Members" count={props.mentionOptions.length} />
-          {props.mentionOptions.map((participant, index) => (
-            <ComposerPopupItem
-              key={participant.id}
-              index={index}
-              active={index === props.mentionIndex}
-              onHover={onHover}
-              onActivate={() => props.insertMention(participant)}
-              icon={props.renderParticipantAvatar(participant)}
-              name={chatParticipantDisplayName(participant)}
-              nameText={chatParticipantDisplayName(participant)}
-              description={props.participantRoleLabel(participant)}
-              descriptionText={props.participantRoleLabel(participant)}
-            />
-          ))}
-        </>
-      )}
-    </ComposerPopupList>
-    <ComposerPopupFooter canInsert />
-  </ComposerPopup>
-);
+const MembersMenu = (props: ChatComposerMenusProps) => {
+  useLocale();
+  return (
+    <ComposerPopup>
+      <ComposerPopupList
+        label={t("Members")}
+        activeIndex={props.mentionIndex}
+        count={props.mentionOptions.length}
+        onHover={props.onMentionIndexChange}
+      >
+        {(onHover) => (
+          <>
+            <ComposerPopupGroup title={t("Members")} count={props.mentionOptions.length} />
+            {props.mentionOptions.map((participant, index) => (
+              <ComposerPopupItem
+                key={participant.id}
+                index={index}
+                active={index === props.mentionIndex}
+                onHover={onHover}
+                onActivate={() => props.insertMention(participant)}
+                icon={props.renderParticipantAvatar(participant)}
+                name={chatParticipantDisplayName(participant)}
+                nameText={chatParticipantDisplayName(participant)}
+                description={props.participantRoleLabel(participant)}
+                descriptionText={props.participantRoleLabel(participant)}
+              />
+            ))}
+          </>
+        )}
+      </ComposerPopupList>
+      <ComposerPopupFooter canInsert />
+    </ComposerPopup>
+  );
+};
 
 /** Artifacts and project files share the "#" popup and one index space. */
 const HashMenu = (props: ChatComposerMenusProps & { artifacts: ArtifactSummary[] }) => {
+  useLocale();
   const { artifacts, visibleFileOptions: files } = props;
-  const label = artifacts.length === 0 ? "Project files" : files.length === 0 ? "Papers" : "Papers and project files";
+  const label = artifacts.length === 0 ? t("Project files") : files.length === 0 ? t("Papers") : t("Papers and project files");
   return (
     <ComposerPopup>
       <ComposerPopupList
@@ -89,22 +94,25 @@ const HashMenu = (props: ChatComposerMenusProps & { artifacts: ArtifactSummary[]
         {(onHover) => (
           <>
             {/* No counts: both lists hold only the best matches, not all of them. */}
-            {artifacts.length > 0 && <ComposerPopupGroup title="Papers" />}
-            {artifacts.map((artifact, index) => (
-              <ComposerPopupItem
-                key={artifact.id}
-                index={index}
-                active={index === props.fileIndex}
-                onHover={onHover}
-                onActivate={() => props.insertArtifactMention?.(artifact)}
-                icon={<FilesIcon size={14} />}
-                name={artifact.name}
-                nameText={artifact.name}
-                description={artifactSummaryStatusLabel(artifact)}
-                descriptionText={artifactSummaryStatusLabel(artifact)}
-              />
-            ))}
-            {files.length > 0 && <ComposerPopupGroup title="Project files" />}
+            {artifacts.length > 0 && <ComposerPopupGroup title={t("Papers")} />}
+            {artifacts.map((artifact, index) => {
+              const statusLabel = t(artifactSummaryStatusLabel(artifact));
+              return (
+                <ComposerPopupItem
+                  key={artifact.id}
+                  index={index}
+                  active={index === props.fileIndex}
+                  onHover={onHover}
+                  onActivate={() => props.insertArtifactMention?.(artifact)}
+                  icon={<FilesIcon size={14} />}
+                  name={artifact.name}
+                  nameText={artifact.name}
+                  description={statusLabel}
+                  descriptionText={statusLabel}
+                />
+              );
+            })}
+            {files.length > 0 && <ComposerPopupGroup title={t("Project files")} />}
             {files.map((file, fileIndex) => {
               const index = artifacts.length + fileIndex;
               return (

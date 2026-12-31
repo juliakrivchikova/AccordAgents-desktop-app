@@ -7,6 +7,7 @@
 import { claudeStepBlocks, claudeStepSummary } from "./claudeStepFold";
 import { chatActivityStandsAlone } from "./processingTranscript";
 import type { ChatAgentActivityEvent } from "./types";
+import { type AppText, appSentence } from "./i18n/appText";
 
 /** What a row is about: its icon. */
 export type SessionsActivityKind = "thinking" | "web" | "shell" | "read" | "edit" | "tool" | "status" | "warning";
@@ -30,6 +31,14 @@ export const PHONE_ACTIVITY_ROW_CHARS = 120;
 const THINKING_LABEL = /^(thinking|reasoning)\b/i;
 /** A thought its CLI folds ("Thought for 6s"): the row says so and opens to what it thought. */
 export const THOUGHT_LABEL = /^thought for\b/i;
+/** The app's own words among steps' rows: what it calls a thought, and a CLI
+ *  it starts (`startingRow`). Any other row is a CLI's or an agent's text and
+ *  is shown as it came. */
+export function ownStepText({ kind, text }: SessionsActivityRow): AppText | undefined {
+  if (kind === "status") return text === "Starting Claude Code" || text === "Starting Codex" ? text : undefined;
+  if (kind !== "thinking") return undefined;
+  return text === "Thinking" ? text : /^Thought for \d+[hms]( \d+[ms])*$/.test(text) ? appSentence(text) : undefined;
+}
 /** A finished thought with nothing to open: its time is in its fold's line, so the fold's opened rows leave it out. */
 export function isEmptyThought(event: Pick<ChatAgentActivityEvent, "label" | "detail">): boolean {
   return THOUGHT_LABEL.test(oneLine(event.label)) && !event.detail?.trim();
@@ -160,15 +169,22 @@ export function phoneSessionsActivity(
  * shell command") when they are all one fold, the step's own row when it is
  * one step, else "N steps".
  */
-export function stepRunLabel(events: readonly Pick<ChatAgentActivityEvent, "kind" | "label" | "detail">[], claude: boolean | undefined): string {
+export function stepRun(events: readonly Pick<ChatAgentActivityEvent, "kind" | "label" | "detail">[], claude: boolean | undefined): AppText | SessionsActivityRow {
   const count = events.length;
-  const many = `${count} ${count === 1 ? "step" : "steps"}`;
+  const many = appSentence(`${count} ${count === 1 ? "step" : "steps"}`);
   if (count === 0) return many;
   if (claude) {
     const blocks = claudeStepBlocks(events);
     if (blocks.length === 1 && blocks[0]!.fold) return claudeStepSummary(blocks[0]!.events) || many;
   }
-  return count === 1 ? sessionsActivityRow(events[0]!).text || many : many;
+  const only = count === 1 ? sessionsActivityRow(events[0]!) : undefined;
+  return only?.text ? only : many;
+}
+
+/** That line's words. */
+export function stepRunLabel(...run: Parameters<typeof stepRun>): string {
+  const line = stepRun(...run);
+  return typeof line === "string" ? line : line.text;
 }
 
 /** Whether a reply's member runs on Claude Code (its steps are folded). */

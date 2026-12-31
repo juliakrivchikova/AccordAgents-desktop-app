@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { documentWords } from "./documentWords";
+import { askedWordings } from "./lockedChange";
 import { lockablePlace, lockedTextChange, lockedTextIn, lockedTextKept, lockedTextOf, locksIn, wordingChange } from "./lockedText";
 
 const DOCUMENT = `# Export
@@ -122,4 +123,11 @@ test("a change of locked text that is allowed goes through as it was worded, and
 test("a wording against the text it would replace", () => {
   assert.deepEqual(wordingChange(DOCUMENT, lock("must open without the app"), "must open without the app and the network"),
     [{ text: "must open without the app" }, { kind: "added", text: " and the network" }]);
+});
+
+test("a change asked for as two texts: each reads as it would alone", () => {
+  const content = "The chat is saved to the computer.";
+  const asked = (to: string) => askedWordings(content, { id: "l1", setAt: "", passage: { from: 0, to: content.length, quote: content, before: "", after: "" }, asked: { id: "a1", by: "drew", at: "", to } });
+  assert.deepEqual(asked("The chat is saved to the computer as one file."), { now: content, next: "The chat is saved to the computer as one file." });
+  assert.deepEqual(asked("The chat is saved."), { now: content, next: "The chat is saved." });
 });

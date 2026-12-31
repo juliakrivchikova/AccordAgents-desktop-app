@@ -174,8 +174,10 @@ function withMemberTitles(text: string): string {
  * session by no name at all); handles of nobody in the chat, and anything in
  * quotes or backticks (a command, a path, a chat's title), stay as written.
  * Without names (the classic view) the text is returned as it is.
+ * `mainName` is for a sentence already in another language, which the rules
+ * about a left-out subject do not fit: the main session is named there.
  */
-export function sessionsViewText(text: string, names: SessionsViewNames | undefined): string {
+export function sessionsViewText(text: string, names: SessionsViewNames | undefined, mainName?: string): string {
   if (!names || typeof text !== "string" || !text.includes("@")) return text;
   let named = false;
   const mark = (part: string): string => part.replace(HANDLE, (match, before: string, handle: string) => {
@@ -191,6 +193,7 @@ export function sessionsViewText(text: string, names: SessionsViewNames | undefi
   });
   const marked = text.replace(MARKS, "").split(QUOTED).map((part, index) => (index % 2 === 1 ? part : mark(part))).join("");
   if (!named) return text;
+  if (mainName !== undefined) return withMemberTitles(marked.split(MAIN).join(mainName));
   return withMemberTitles(withoutMainSession(forkNotices(marked)));
 }
 
@@ -199,15 +202,16 @@ export function sessionsViewText(text: string, names: SessionsViewNames | undefi
  * sessions view shows it: only the app's own paragraphs (those that start with
  * the member's handle, as every failure and stop line does, or say a Stop was
  * not confirmed for it) name nobody by handle; what the member wrote before
- * it failed stays its own words.
+ * it failed stays its own words. `say` words the app's paragraphs in the
+ * app's language.
  */
-export function sessionsViewReplyText(content: string, authorHandle: string | undefined, names: SessionsViewNames | undefined): string {
+export function sessionsViewReplyText(content: string, authorHandle: string | undefined, names: SessionsViewNames | undefined, say = (text: string) => text): string {
   if (!names || typeof content !== "string" || !content.includes("@")) return content;
   const own = cleanHandle(authorHandle);
   if (!own) return content;
   const escaped = own.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const appMade = new RegExp(`^\\s*(?:@${escaped}(?![A-Za-z0-9_-])|Stop not confirmed for @${escaped}(?![A-Za-z0-9_-]))`, "i");
-  return content.split(/(\n{2,})/).map((part) => (appMade.test(part) ? sessionsViewText(part, names) : part)).join("");
+  return content.split(/(\n{2,})/).map((part) => (appMade.test(part) ? say(sessionsViewText(part, names)) : part)).join("");
 }
 
 /** A tool's own request, worded by its CLI's ask: a Claude tool ("Use Bash:
@@ -221,9 +225,9 @@ const TOOL_REQUEST_SUMMARY = /^(?:Use [^\s:]+(?::|$)|Codex )/;
  * this chat") without handles; a tool's request ("Use Bash: <the command or
  * the member's reason>", "Codex wants to run: <command>") exactly as written.
  */
-export function sessionsViewSummaryText(summary: string, names: SessionsViewNames | undefined): string {
+export function sessionsViewSummaryText(summary: string, names: SessionsViewNames | undefined, mainName?: string): string {
   if (typeof summary !== "string" || TOOL_REQUEST_SUMMARY.test(summary)) return summary;
-  return sessionsViewText(summary, names);
+  return sessionsViewText(summary, names, mainName);
 }
 
 /**

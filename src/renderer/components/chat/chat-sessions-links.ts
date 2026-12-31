@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, useRef } from "react";
 
 import { sessionsViewLabel, sessionsViewNames, sessionsViewText, type SessionsViewNames } from "../../../shared/sessionsViewText";
 import type { ChatProviderKind } from "../../../shared/types";
+import { t, useLocale } from "../../lib/i18n";
 
 /**
  * How the sessions view names and reaches members (docs/main-session.md):
@@ -66,11 +67,17 @@ export function useSessionsViewNames(): SessionsViewNames | undefined {
 
 const asWritten = (text: string): string => text;
 
+/** The main session's name for a sentence in Chinese; one still in English
+ *  keeps the English rules (sessionsViewText). */
+export const mainSessionNameIn = (text: string): string | undefined => (/\p{Script=Han}/u.test(text) ? t("main session") : undefined);
+
 /** Text the app wrote, as this chat's view shows it: in the sessions view
- *  without handles (sessionsViewText), elsewhere as written. */
+ *  without handles (sessionsViewText), elsewhere as written. Translate first:
+ *  the dictionaries know the sentence as it was written, with its handles. */
 export function useSessionsViewText(): (text: string) => string {
   const names = useSessionsViewNames();
-  return useMemo(() => (names ? (text: string) => sessionsViewText(text, names) : asWritten), [names]);
+  const locale = useLocale();
+  return useMemo(() => (names ? (text: string) => sessionsViewText(text, names, locale === "en" ? undefined : mainSessionNameIn(text)) : asWritten), [names, locale]);
 }
 
 /** Who a label names, as this chat's view shows it: in the sessions view the

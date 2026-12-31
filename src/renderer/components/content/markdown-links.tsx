@@ -1,5 +1,6 @@
 import { Fragment, createContext, useContext, type ReactNode } from "react";
 import { FilesIcon } from "@phosphor-icons/react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
 import { ExternalLinkContext } from "../browser/external-link-context";
 import { FileLinkAuthorContext } from "../files/file-panel-context";
@@ -82,9 +83,10 @@ export function MessageLink({ messageId, label }: { messageId: string; label: st
 // label if the artifact is unknown), while approval stays in the hover text. It
 // never embeds the artifact body. Activating it opens the artifact in the panel.
 export function ArtifactLink({ artifactId, label, inert }: { artifactId: string; label?: string; inert?: boolean }): JSX.Element {
+  useLocale();
   const artifacts = useContext(ArtifactsContext);
   const summary = artifacts?.byId.get(artifactId);
-  const name = summary?.name ?? label ?? "paper";
+  const name = summary?.name ?? label ?? t("paper");
   // Opening another document would drop an edit in progress: the name only.
   if (inert) {
     return (
@@ -94,8 +96,8 @@ export function ArtifactLink({ artifactId, label, inert }: { artifactId: string;
     );
   }
   const title = summary
-    ? `Open paper "${summary.name}" · ${artifactSummaryStatusLabel(summary)}`
-    : "Paper reference";
+    ? t('Open paper "{name}" · {status}', { name: summary.name, status: t(artifactSummaryStatusLabel(summary)) })
+    : t("Paper reference");
   const activate = (): void => {
     artifacts?.openArtifact(artifactId);
   };

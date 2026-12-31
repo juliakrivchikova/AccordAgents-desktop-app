@@ -1,5 +1,6 @@
 import runtime from "../../../../assets/codex-visualize/visualize.html?raw";
 import stylesheet from "../../../../assets/codex-visualize/visualize.css?raw";
+import { t } from "@/renderer/lib/i18n";
 
 // Codex writes fragments, including scripts, that expect its own frame: its
 // styles and controls, and the libraries it lets a visualization load. Only
@@ -28,7 +29,17 @@ const scriptString = (value: string) => JSON.stringify(value).replace(/</g, "\\u
 
 const host = (saved: string | null) => `
   (() => {
+  const notice = document.createElement("div");
+  notice.setAttribute("role", "status");
+  let words, said;
+  const report = name => {
+    said = name;
+    notice.textContent = words[name];
+    document.body.append(notice);
+  };
   const theme = data => {
+    words = data.notices;
+    if (said) notice.textContent = words[said];
     const root = document.documentElement;
     root.dataset.theme = data.scheme;
     root.classList.toggle("dark", data.scheme === "dark");
@@ -40,23 +51,17 @@ const host = (saved: string | null) => `
   });
   let widgetState = null;
   try { widgetState = JSON.parse(${scriptString(saved ?? "null")}); } catch {}
-  const notice = document.createElement("div");
-  notice.setAttribute("role", "status");
-  const report = text => {
-    notice.textContent = text;
-    document.body.append(notice);
-  };
-  addEventListener("securitypolicyviolation", () => report("This visualization uses external content that is blocked here."));
+  addEventListener("securitypolicyviolation", () => report("blocked"));
   // A library that did not load leaves the place empty. Codex's own helpers
   // (tooltips, icons) are not worth a word: the rest reads without them.
   addEventListener("error", event => {
     if (event.target.localName !== "script" || /\\/(@floating-ui\\/|lucide@)/.test(event.target.src)) return;
-    if (!notice.textContent) report("This visualization could not load its library. Check your internet connection, then reopen the chat.");
+    if (!said) report("library");
   }, true);
   window.openai = {
     get widgetState() { return widgetState; },
     async sendFollowUpMessage() {
-      report("This visualization cannot send messages. Ask your question in the chat composer.");
+      report("messages");
     },
     async setWidgetState(state) {
       widgetState = state;
@@ -99,9 +104,17 @@ const tokens = {
   "border-primary": "border-strong", "border-secondary": "border"
 };
 
+/** What the frame says itself, in the app's language: nothing in it can call t(). */
+const notices = () => ({
+  blocked: t("This visualization uses external content that is blocked here."),
+  library: t("This visualization could not load its library. Check your internet connection, then reopen the chat."),
+  messages: t("This visualization cannot send messages. Ask your question in the chat composer.")
+});
+
+/** What the frame takes from the app around it: colors and words. */
 export const visualizationTheme = () => {
   const root = document.documentElement;
   const style = getComputedStyle(root);
   const colors = Object.fromEntries(Object.entries(tokens).map(([name, token]) => [name, style.getPropertyValue("--ui-" + token)]));
-  return { type: "visualization-theme", scheme: root.dataset.theme, colors };
+  return { type: "visualization-theme", scheme: root.dataset.theme, colors, notices: notices() };
 };

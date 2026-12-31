@@ -3,6 +3,7 @@ import { PlugChargingIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type {
   ChatAppToolApproval, ChatConnectorSignInRequest, ChatParticipant
 } from "../../../shared/types";
@@ -50,6 +51,7 @@ export function ChatConnectorSignInCard(props: {
   footerAction?: ReactNode;
   onRespond: RespondToChatAppToolApproval;
 }): JSX.Element {
+  useLocale();
   const { approval, request } = props;
   const requester = props.participants.find((participant) => participant.id === approval.requesterParticipantId);
   const requesterLabel = requester ? chatParticipantDisplayName(requester) : chatParticipantReference(approval.requesterHandle);
@@ -81,7 +83,7 @@ export function ChatConnectorSignInCard(props: {
   const [openError, setOpenError] = useState<string | undefined>();
   const adding = request.action === "add";
   const requesterReference = chatParticipantReference(approval.requesterHandle);
-  const title = appText(connectorCardTitle(requesterReference, request));
+  const title = appText(t(connectorCardTitle(requesterReference, request)));
   const queuedDecision = approval.machineDecisionPending;
 
   async function openSignIn(): Promise<void> {
@@ -113,8 +115,8 @@ export function ChatConnectorSignInCard(props: {
         data-app-tool-approval-id={approval.id} tabIndex={-1}>
         <ChatMemberMark className="message-avatar chat-app-tool-approval-avatar" markClassName="is-large" avatar={requesterAvatar} member={requester} />
         <div className="chat-app-tool-approval-body">
-          <strong>{queuedDecision.approve ? (adding ? "Connect" : request.action === "sign-in" ? "Done" : "Reconnect") : "Not now"}</strong>
-          <p>Waiting for {queuedDecision.machineName} to confirm.</p>
+          <strong>{t(queuedDecision.approve ? (adding ? "Connect" : request.action === "sign-in" ? "Done" : "Reconnect") : "Not now")}</strong>
+          <p>{t("Waiting for {machine} to confirm.", { machine: queuedDecision.machineName })}</p>
         </div>
       </section>
     );
@@ -123,9 +125,12 @@ export function ChatConnectorSignInCard(props: {
   // Used: one line, like a folded urgent alert (the User, 2026-11-18); its
   // full outcome on hover.
   if (!pending) {
-    return <ChatUsedApprovalLine approval={approval} kind="Connector sign-in" icon={PlugChargingIcon} preview={request.connector} {...connectorSignInEnding(approval, request)} />;
+    const ending = connectorSignInEnding(approval, request);
+    return <ChatUsedApprovalLine approval={approval} kind={t("Connector sign-in")} icon={PlugChargingIcon} preview={request.connector}
+      ended={t(ending.ended)} detail={"error" in ending ? tMessage(ending.error) : t(ending.detail)} />;
   }
 
+  const targetHost = host ?? t("the sign-in page");
   return (
     <section
       className={`chat-app-tool-approval-card is-review-change chat-connector-sign-in-card ${props.embedded ? "is-embedded" : ""} is-${approval.status}`}
@@ -137,7 +142,7 @@ export function ChatConnectorSignInCard(props: {
       <div className="chat-app-tool-approval-body">
         <div className="chat-app-tool-approval-meta">
           {requesterName && <strong>{requesterName}</strong>}
-          <span className="message-provider">Needs a connector</span>
+          <span className="message-provider">{t("Needs a connector")}</span>
           <ChatTime className="message-when" at={approval.createdAt} />
         </div>
         <div className="chat-app-tool-approval-panel is-review-change">
@@ -150,30 +155,30 @@ export function ChatConnectorSignInCard(props: {
           <div className="chat-connector-sign-in-content">
             <h3 className="chat-connector-sign-in-title">{title}</h3>
             {approval.cardRefusals?.length ? (
-              <p className="chat-connector-sign-in-error">Your earlier answer was not applied: {appText(approval.cardRefusals[approval.cardRefusals.length - 1].reason)}</p>
+              <p className="chat-connector-sign-in-error">{t("Your earlier answer was not applied:")} {appText(tMessage(approval.cardRefusals[approval.cardRefusals.length - 1].reason))}</p>
             ) : null}
             {adding && <p className="chat-connector-sign-in-address">{request.serverUrl}</p>}
             {request.reason && <p className="chat-connector-sign-in-reason">{request.reason}</p>}
             <p className="chat-connector-sign-in-hint">
               {adding
-                ? appText(newServerCardHint(requesterReference, request, Boolean(approval.homeMachineId)))
+                ? appText(t(newServerCardHint(requesterReference, request, Boolean(approval.homeMachineId))))
                 : unreachable
-                ? appText(`Signing in to ${request.connector} finishes in a browser on the computer ${chatParticipantReference(approval.requesterHandle)} runs on, so it cannot be done from here.`)
+                ? appText(t("Signing in to {connector} finishes in a browser on the computer {requester} runs on, so it cannot be done from here.", { connector: request.connector, requester: requesterReference }))
                 : elsewhere
                 ? appText(opened
-                  ? "After signing in, the browser opens a page that does not load. Copy its whole address and paste it here, then press Done."
-                  : `Sign in opens ${host ?? "the sign-in page"} in your browser. ${request.connector} then sends the browser back to ${chatParticipantReference(approval.requesterHandle)}'s machine, to a page that does not load here: copy its address into this card.`)
+                  ? t("After signing in, the browser opens a page that does not load. Copy its whole address and paste it here, then press Done.")
+                  : t("Sign in opens {host} in your browser. {connector} then sends the browser back to {requester}'s machine, to a page that does not load here: copy its address into this card.", { host: targetHost, connector: request.connector, requester: requesterReference }))
                 : signIn
                 ? opened
-                  ? "Finish signing in in your browser, then press Done."
-                  : `Sign in opens ${host ?? "the sign-in page"} in your browser. When you have finished, press Done.`
-                : "It failed to connect. Fix it (start its program, or correct its settings), then press Reconnect."}
+                  ? t("Finish signing in in your browser, then press Done.")
+                  : t("Sign in opens {host} in your browser. When you have finished, press Done.", { host: targetHost })
+                : t("It failed to connect. Fix it (start its program, or correct its settings), then press Reconnect.")}
             </p>
             {elsewhere && opened && (
               <Input
                 value={returnText}
                 placeholder="http://localhost:…/callback?code=…"
-                aria-label="Address the browser opened after signing in"
+                aria-label={t("Address the browser opened after signing in")}
                 aria-invalid={returnWrong || undefined}
                 spellCheck={false}
                 autoComplete="off"
@@ -181,7 +186,7 @@ export function ChatConnectorSignInCard(props: {
                 onChange={(event) => setReturnText(event.target.value)}
               />
             )}
-            {returnWrong && <p className="chat-connector-sign-in-error">This is not the address the sign-in returned to.</p>}
+            {returnWrong && <p className="chat-connector-sign-in-error">{t("This is not the address the sign-in returned to.")}</p>}
             {openError && <p className="chat-connector-sign-in-error">{openError}</p>}
           </div>
           <div className="chat-app-tool-review-footer">
@@ -191,11 +196,11 @@ export function ChatConnectorSignInCard(props: {
               disabled={props.submitting}
               onClick={() => void props.onRespond(approval.id, false)}
             >
-              Not now
+              {t("Not now")}
             </button>
             {signIn && opened && !unreachable && (
               <button type="button" className="chat-app-tool-review-cancel" disabled={props.submitting} onClick={() => void openSignIn()}>
-                Open again
+                {t("Open again")}
               </button>
             )}
             <Button
@@ -208,7 +213,7 @@ export function ChatConnectorSignInCard(props: {
                 ? void openSignIn()
                 : void props.onRespond(approval.id, true, undefined, undefined, undefined, undefined, undefined, returnAddress)}
             >
-              {adding ? "Connect" : signIn ? (opened || unreachable ? "Done" : "Sign in") : "Reconnect"}
+              {t(adding ? "Connect" : signIn ? (opened || unreachable ? "Done" : "Sign in") : "Reconnect")}
             </Button>
             {props.footerAction}
           </div>

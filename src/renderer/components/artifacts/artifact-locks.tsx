@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { askedChange, type AskedLock } from "../../../shared/lockedChange";
 import type { ChangedPiece, RestoredLockedText } from "../../../shared/types";
+import { t, useLocale, type AppText } from "../../lib/i18n";
 import { isWindowsPlatform } from "../../lib/platform";
 import { ChatTime } from "../chat/chat-time";
 
@@ -20,9 +21,10 @@ export interface ArtifactLocking {
 
 /** The lock on a locked text: a press takes it off. */
 export const TextLock = ({ onUnlock }: { onUnlock?: () => Promise<void> }): JSX.Element => {
+  useLocale();
   const [asking, setAsking] = useState(false);
   const lock = <LockIcon size={12} weight="fill" aria-hidden />;
-  if (!onUnlock) return <span className="text-lock"><span role="img" aria-label="Locked">{lock}</span></span>;
+  if (!onUnlock) return <span className="text-lock"><span role="img" aria-label={t("Locked")}>{lock}</span></span>;
   const unlock = (): void => {
     setAsking(true);
     void onUnlock().finally(() => setAsking(false));
@@ -31,9 +33,9 @@ export const TextLock = ({ onUnlock }: { onUnlock?: () => Promise<void> }): JSX.
     <span className="text-lock">
       <Tooltip>
         <TooltipTrigger asChild>
-          <button type="button" aria-label="Unlock" aria-busy={asking || undefined} disabled={asking} onClick={unlock}>{lock}</button>
+          <button type="button" aria-label={t("Unlock")} aria-busy={asking || undefined} disabled={asking} onClick={unlock}>{lock}</button>
         </TooltipTrigger>
-        <TooltipContent>Unlock</TooltipContent>
+        <TooltipContent>{t("Unlock")}</TooltipContent>
       </Tooltip>
     </span>
   );
@@ -65,8 +67,9 @@ export const LockedChange = ({ content, lock }: { content: string; lock: AskedLo
 
 /** Locked text, or its lock, was changed around the app: it is back, and this is what stood there. */
 export const RestoredText = ({ restored: { at, changes }, onSeen }: { restored: RestoredLockedText; onSeen: () => void }): JSX.Element => {
+  useLocale();
   const reworded = changes.filter(({ pieces }) => pieces.length > 0);
-  const [title, back] = reworded.length ? ["Locked text was changed outside the app", "The text you locked is back. AccordAgents can't tell which program changed it."]
+  const [title, back]: [AppText, AppText] = reworded.length ? ["Locked text was changed outside the app", "The text you locked is back. AccordAgents can't tell which program changed it."]
     : changes.length === 1 ? ["A lock was removed outside the app", "The lock is back. AccordAgents can't tell which program removed it."]
       : ["Locks were removed outside the app", "The locks are back. AccordAgents can't tell which program removed them."];
   return (
@@ -74,16 +77,16 @@ export const RestoredText = ({ restored: { at, changes }, onSeen }: { restored: 
       <ShieldWarningIcon size={18} aria-hidden />
       <div>
         <div className="restored-text-head">
-          <strong>{title}</strong>
+          <strong>{t(title)}</strong>
           <ChatTime at={at} />
         </div>
-        <p>{back}</p>
-        {reworded.length > 0 && <small>{reworded.length === 1 ? "Undone change" : "Undone changes"}</small>}
+        <p>{t(back)}</p>
+        {reworded.length > 0 && <small>{t(reworded.length === 1 ? "Undone change" : "Undone changes")}</small>}
         {reworded.map(({ lockId, pieces }, index) => (
           <p key={`${lockId}-${index}`} className="restored-text-change"><Pieces pieces={pieces} /></p>
         ))}
       </div>
-      <Button type="button" variant="outline" size="xs" onClick={onSeen}>OK</Button>
+      <Button type="button" variant="outline" size="xs" onClick={onSeen}>{t("OK")}</Button>
     </div>
   );
 };

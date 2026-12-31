@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { cn } from "@/lib/utils";
+import { useLocale } from "../../lib/i18n";
 
 export function SidebarNavItem({
   icon: Icon,
@@ -19,6 +20,7 @@ export function SidebarNavItem({
   trailing?: ReactNode;
   onClick: () => void;
 }): JSX.Element {
+  useLocale();
   return (
     <button
       type="button"

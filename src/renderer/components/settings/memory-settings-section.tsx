@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react";
+import { type AppText, t, useLocale, tMessage } from "@/renderer/lib/i18n";
 
 import type { MemoryNoteSummary, MemoryScope, MemorySettingsListRequest, MemorySettingsListResult, MemoryWrittenKind } from "../../../shared/memory";
 import { errorText } from "../../app/conversation-helpers";
@@ -11,13 +12,13 @@ import { Delayed } from "@/components/ui/delayed";
 type KindFilter = "all" | MemoryWrittenKind;
 type ScopeFilter = "all" | MemoryScope;
 
-const KIND_TABS: Array<{ key: KindFilter; label: string }> = [
+const KIND_TABS: Array<{ key: KindFilter; label: AppText }> = [
   { key: "all", label: "All" },
   { key: "runbook", label: "Runbooks" },
   { key: "article", label: "Articles" }
 ];
 
-const SCOPE_TABS: Array<{ key: ScopeFilter; label: string }> = [
+const SCOPE_TABS: Array<{ key: ScopeFilter; label: AppText }> = [
   { key: "all", label: "Everywhere" },
   { key: "global", label: "Global" },
   { key: "project", label: "Project" },
@@ -33,6 +34,7 @@ const SEARCH_DEBOUNCE_MS = 250;
  *  at and delete, laid out like Roles. Members write and tidy them on their
  *  own; nothing here is needed for memory to work (the User, 2026-11-04). */
 export function MemorySettingsSection(): JSX.Element {
+  useLocale();
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<KindFilter>("all");
   const [scope, setScope] = useState<ScopeFilter>("all");
@@ -72,7 +74,10 @@ export function MemorySettingsSection(): JSX.Element {
 
   const notes = result?.notes ?? [];
   const filtered = Boolean(query.trim() || kind !== "all" || scope !== "all" || archived);
-  const count = result ? `${notes.length}${result.truncated ? "+" : ""} ${notes.length === 1 ? "note" : "notes"}` : error ? "" : <Delayed>Loading</Delayed>;
+  const countText = result ? `${notes.length}${result.truncated ? "+" : ""}` : "";
+  const count = result
+    ? (notes.length === 1 ? t("{count} note", { count: countText }) : t("{count} notes", { count: countText }))
+    : error ? "" : <Delayed>{t("Loading")}</Delayed>;
   return (
     <section className="roles-settings-screen" data-testid="memory-settings">
       <div className="roles-toolbar">
@@ -82,20 +87,20 @@ export function MemorySettingsSection(): JSX.Element {
             data-testid="memory-settings-search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search notes"
-            aria-label="Search notes"
+            placeholder={t("Search notes")}
+            aria-label={t("Search notes")}
           />
         </label>
         <span className="roles-count" data-testid="memory-settings-count">{count}</span>
         <div className="roles-toolbar-spacer" />
-        <SettingsFilterTabs label="Note kinds" tabs={KIND_TABS} selected={kind} onSelect={setKind} testId="memory-settings-kind" />
+        <SettingsFilterTabs label={t("Note kinds")} tabs={KIND_TABS.map(({ key, label }) => ({ key, label: t(label) }))} selected={kind} onSelect={setKind} testId="memory-settings-kind" />
       </div>
       <div className="roles-toolbar memory-settings-filters">
-        <SettingsFilterTabs label="Where notes are kept" tabs={SCOPE_TABS} selected={scope} onSelect={setScope} testId="memory-settings-scope" />
+        <SettingsFilterTabs label={t("Where notes are kept")} tabs={SCOPE_TABS.map(({ key, label }) => ({ key, label: t(label) }))} selected={scope} onSelect={setScope} testId="memory-settings-scope" />
         <div className="roles-toolbar-spacer" />
         <SettingsFilterTabs
-          label="Archived notes"
-          tabs={[{ key: "active", label: "Active" }, { key: "archived", label: "Archived" }]}
+          label={t("Archived notes")}
+          tabs={[{ key: "active", label: t("Active") }, { key: "archived", label: t("Archived") }]}
           selected={archived ? "archived" : "active"}
           onSelect={(key) => setArchived(key === "archived")}
           testId="memory-settings-state"
@@ -104,11 +109,11 @@ export function MemorySettingsSection(): JSX.Element {
       {error && <div className="inline-error memory-settings-error">{error}</div>}
       {result?.status === "unavailable" ? (
         <div className="roles-empty-state" data-testid="memory-settings-unavailable">
-          {result.message ?? "Your server cannot be reached right now."}
+          {result.message ? tMessage(result.message) : t("Your server cannot be reached right now.")}
         </div>
       ) : result && notes.length === 0 ? (
         <div className="roles-empty-state" data-testid="memory-settings-empty">
-          {filtered ? "No notes match." : "No notes yet. Members add them as they work."}
+          {t(filtered ? "No notes match." : "No notes yet. Members add them as they work.")}
         </div>
       ) : (
         <div className="roles-card-grid">

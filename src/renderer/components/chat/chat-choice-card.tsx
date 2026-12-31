@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ListChecksIcon, PencilLineIcon } from "@phosphor-icons/react";
 
 import { Fold } from "@/components/ui/fold";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { CHAT_CUSTOM_CHOICE_OPTION_ID, type ChatPendingChoice } from "../../../shared/types";
 import { choiceOutcome, usedChoiceView } from "../../../shared/usedCards";
 import { useCardSettleClass } from "./chat-answered-cards";
@@ -16,6 +17,7 @@ export function ChatChoiceCard(props: {
   submitting: boolean;
   onConfirm: (response: { cancel?: boolean; selectedOptionId?: string; customAnswer?: string; note?: string }) => void;
 }): JSX.Element {
+  useLocale();
   const { choice, submitting, onConfirm } = props;
   // The sessions view names the main session by nothing and a member by its
   // task: the "who" and every sentence about it follow.
@@ -31,7 +33,11 @@ export function ChatChoiceCard(props: {
   const selectedOptionId = draftSelection;
   const isCustomSelected = selectedOptionId === CHAT_CUSTOM_CHOICE_OPTION_ID;
   const selectedOption = choice.options.find((option) => option.id === selectedOptionId);
-  const requesterMention = props.requesterLabel.startsWith("@") ? props.requesterLabel : props.requesterLabel === "You" ? "User" : props.requesterLabel;
+  const requesterMention = props.requesterLabel.startsWith("@")
+    ? props.requesterLabel
+    : props.requesterLabel === "You" || props.requesterLabel === t("You")
+      ? t("User")
+      : props.requesterLabel;
   const canCancel = !submitting;
   const canConfirm = !submitting && (isCustomSelected ? Boolean(customAnswer.trim()) : Boolean(selectedOption));
 
@@ -46,11 +52,12 @@ export function ChatChoiceCard(props: {
   // ended; a click opens the card as it asked, read-only, with the answer.
   const outcome = choiceOutcome(choice);
   if (outcome) {
+    const outcomeText = outcome.own ? t(outcome.own) : outcome.text;
     return (
-      <section className={`chat-choice-card is-folded${open ? " is-open" : ""}${settleClass}`} aria-label={`${choice.title}: ${outcome.text}`}>
+      <section className={`chat-choice-card is-folded${open ? " is-open" : ""}${settleClass}`} aria-label={t("{title}: {outcome}", { title: choice.title, outcome: outcomeText })}>
         <ChatCardRow icon={ListChecksIcon} preview={choice.title} open={open} onToggle={() => setOpen((current) => !current)}
-          outcome={`${requesterLabel ? `${requesterLabel} · ` : ""}${outcome.text}`} at={outcome.at} />
-        <Fold open={open} motion="fade">{() => <ChatUsedCardBody view={usedChoiceView(choice)} ended={choice.status === "selected" ? "Answered" : outcome.text} />}</Fold>
+          outcome={`${requesterLabel ? `${requesterLabel} · ` : ""}${outcomeText}`} at={outcome.at} />
+        <Fold open={open} motion="fade">{() => <ChatUsedCardBody view={usedChoiceView(choice)} ended={choice.status === "selected" ? t("Answered") : outcomeText} />}</Fold>
       </section>
     );
   }
@@ -83,7 +90,7 @@ export function ChatChoiceCard(props: {
 
   const cancelButton = (
     <button type="button" className="chat-choice-cancel" disabled={submitting} onClick={cancelChoice}>
-      Cancel
+      {t("Cancel")}
     </button>
   );
 
@@ -111,7 +118,7 @@ export function ChatChoiceCard(props: {
               <span className="chat-choice-option-body">
                 <span className="chat-choice-option-title">
                   <strong>{option.label}</strong>
-                  {choice.recommendedOptionId === option.id && <small className="chat-choice-recommended-chip">Recommended</small>}
+                  {choice.recommendedOptionId === option.id && <small className="chat-choice-recommended-chip">{t("Recommended")}</small>}
                 </span>
                 {option.description && <span className="chat-choice-option-description">{option.description}</span>}
               </span>
@@ -131,9 +138,9 @@ export function ChatChoiceCard(props: {
           </span>
           <span className="chat-choice-option-body">
             <span className="chat-choice-option-title">
-              <strong>Write your own answer</strong>
+              <strong>{t("Write your own answer")}</strong>
             </span>
-            <span className="chat-choice-option-description">{appText(`None of the suggestions fit — type your own direction for ${requesterMention}.`)}</span>
+            <span className="chat-choice-option-description">{appText(t("None of the suggestions fit — type your own direction for {requester}.", { requester: requesterMention }))}</span>
           </span>
         </label>
       </div>
@@ -142,8 +149,8 @@ export function ChatChoiceCard(props: {
           key={isCustomSelected ? "answer" : "note"}
           value={isCustomSelected ? customAnswer : note}
           onChange={isCustomSelected ? setCustomAnswer : setNote}
-          label={isCustomSelected ? "Your answer" : "Add a note"}
-          placeholder={isCustomSelected ? "Your answer" : "Add a note (optional)"}
+          label={t(isCustomSelected ? "Your answer" : "Add a note")}
+          placeholder={t(isCustomSelected ? "Your answer" : "Add a note (optional)")}
           submitting={submitting}
           canSend={canConfirm}
           onSend={confirmChoice}

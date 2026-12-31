@@ -1,5 +1,6 @@
 import { memo, useMemo, type ReactNode } from "react";
 import { Markdown, type MarkdownParts, type MarkdownPiece } from "@/components/content/markdown";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { sessionsMentionPieces } from "../../../shared/mainSessionView";
 import { parseInlineCodeFileLinkTarget } from "../../../shared/markdownInline";
 import { FileLink } from "./local-file-link";
@@ -19,18 +20,20 @@ interface MarkdownTextProps {
   visualizationMessageId?: string;
 }
 
-export const MarkdownText = memo(({ content, recognizedCommand, visualizationMessageId }: MarkdownTextProps): JSX.Element => (
-  <Markdown content={content} parts={useMarkdownParts(recognizedCommand, visualizationMessageId)} />
-));
+export const MarkdownText = memo(({ content, recognizedCommand, visualizationMessageId }: MarkdownTextProps): JSX.Element => {
+  useLocale();
+  return <Markdown content={content} parts={useMarkdownParts(recognizedCommand, visualizationMessageId)} />;
+});
 MarkdownText.displayName = "MarkdownText";
 
 /** How the desktop draws a message's code, links and members; in the sessions view members' handles go by the shared rule. */
 export const useMarkdownParts = (recognizedCommand?: "goal", messageId?: string): MarkdownParts => {
+  const locale = useLocale();
   const links = useChatSessionsLinks();
   return useMemo(() => ({
     code: drawCode, piece: drawPiece, inline: { recognizedCommand }, mentions: links && mentionsOf(links),
     visualization: messageId ? (path: string) => <InlineVisualization key={messageId + path} messageId={messageId} path={path} /> : undefined
-  }), [links, recognizedCommand, messageId]);
+  }), [links, locale, recognizedCommand, messageId]);
 };
 
 const mentionsOf = ({ byHandle, mainHandle }: ChatSessionsLinks): MarkdownParts["mentions"] =>
@@ -43,7 +46,7 @@ const drawCode = (content: string, _language?: string, words?: ReactNode): React
     <pre className="markdown-code">
       <code>{words ?? content}</code>
     </pre>
-    <CopyButton text={content} label="Copy code" size="xs" floating className="markdown-code-copy" data-testid="markdown-code-copy" />
+    <CopyButton text={content} label={t("Copy code")} size="xs" floating className="markdown-code-copy" data-testid="markdown-code-copy" />
   </div>
 );
 
@@ -58,7 +61,7 @@ const drawPiece = (piece: MarkdownPiece): ReactNode => {
     case "mention":
       return <Mention handle={piece.handle} />;
     case "messageLink":
-      return <MessageLink messageId={piece.messageId} label={piece.label ?? "↳ message"} />;
+      return <MessageLink messageId={piece.messageId} label={piece.label ?? t("↳ message")} />;
     case "artifactLink":
       return <ArtifactLink artifactId={piece.artifactId} label={piece.label} />;
     case "chatLink":

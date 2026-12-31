@@ -1,6 +1,7 @@
 import { useContext, useState, type MouseEvent } from "react";
 import { TerminalIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { CLI_PROVIDER_SETUP } from "../../../shared/cliReadiness";
 import { sessionsCompactDuration } from "../../../shared/mainSessionView";
 import type { ChatBackgroundTask, ChatParticipant } from "../../../shared/types";
@@ -29,8 +30,9 @@ interface BackgroundTaskEntry {
 }
 
 const CompactRunningDuration = ({ since }: { since: string }): JSX.Element => {
+  useLocale();
   const seconds = useStreamingElapsedSeconds(since);
-  return <>{sessionsCompactDuration(seconds * 1000)}</>;
+  return <>{t(sessionsCompactDuration(seconds * 1000))}</>;
 };
 
 export const SideBackgroundTasksSection = ({
@@ -41,6 +43,7 @@ export const SideBackgroundTasksSection = ({
   onFocusMainMessage,
   fold
 }: SideBackgroundTasksSectionProps): JSX.Element | null => {
+  useLocale();
   const tasksByParticipant = useContext(ChatBackgroundTasksContext);
   const [showAll, setShowAll] = useState(false);
 
@@ -82,7 +85,7 @@ export const SideBackgroundTasksSection = ({
 
   return (
     <SidePanelSection
-      title="Background tasks"
+      title={t("Background tasks")}
       count={entries.length}
       fold={fold}
       testId="chat-side-background"
@@ -109,7 +112,7 @@ export const SideBackgroundTasksSection = ({
                   <ChatProviderMark member={entry.participant} />
                 </span>
                 <span className="chat-side-status is-info">
-                  {entry.task.startedAt ? <CompactRunningDuration since={entry.task.startedAt} /> : "Running"}
+                  {entry.task.startedAt ? <CompactRunningDuration since={entry.task.startedAt} /> : t("Running")}
                 </span>
               </span>
             </>
@@ -119,8 +122,8 @@ export const SideBackgroundTasksSection = ({
               <SidePanelHoverCard
                 testId="chat-side-background-card"
                 icon={TerminalIcon}
-                category="Background tasks"
-                status={{ label: "In progress", tone: "info" }}
+                category={t("Background tasks")}
+                status={{ label: t("In progress"), tone: "info" }}
                 title={entry.task.label}
                 fields={{
                   Owner: entry.ownerLabel,

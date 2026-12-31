@@ -1,9 +1,12 @@
 import { checklistHold } from "../../../../shared/taskChecklist";
 import { TASK_TONE_ORDER, taskStatus, type TaskStatusView } from "../../../../shared/taskView";
-import { taskProjectName, type TaskBoard, type TaskColumn, type TaskField, type TaskLive, type TaskSummary } from "../../../../shared/tasks";
+import type { TaskBoard, TaskColumn, TaskField, TaskLive, TaskSummary } from "../../../../shared/tasks";
 import type { ConversationSummary } from "../../../../shared/types";
-import { nameKey, type JoinedBoard } from "./board-projects";
+import { boardProjectLabel, nameKey, type JoinedBoard } from "./board-projects";
 import type { BoardOrder, BoardView } from "./board-view";
+import { t } from "@/renderer/lib/i18n";
+import { sayTask } from "../task-status-parts";
+import { boardName } from "./board-icons";
 import { boardTaskLive } from "./use-board";
 
 /** A task as its card shows it. */
@@ -92,10 +95,10 @@ export function boardLanes({ joined, tasks, columns, summaries, view, doneLimit,
     const chat = task.conversationId ? summaries.get(task.conversationId) : undefined;
     const live = boardTaskLive(task, chat);
     return {
-      task, live, chat, status: taskStatus(task, live, now, "board"),
+      task, live, chat, status: taskStatus(task, live, now, "board", sayTask),
       priorityRank: (task.priority === undefined ? undefined : ranks.get(task.priority)) ?? ranks.size,
       fields: fields.get(task.project) ?? [],
-      ...(joined.boards.size > 1 ? { projectName: taskProjectName(task.project) } : {})
+      ...(joined.boards.size > 1 ? { projectName: boardProjectLabel(task.project) } : {})
     };
   });
   return columns.map((column): BoardLane => {
@@ -109,7 +112,7 @@ export function boardLanes({ joined, tasks, columns, summaries, view, doneLimit,
 export interface BoardMove {
   /** The column in its own project's board: what the server is asked for. */
   target?: TaskColumn;
-  /** Why the task cannot go there. */
+  /** Why the task cannot go there, as it is shown. */
   refusal?: string;
 }
 
@@ -118,11 +121,12 @@ export function boardMove(joined: JoinedBoard, task: TaskSummary, columnId: stri
   const ids = joined.ids.columns.get(task.project);
   const target = joined.boards.get(task.project)?.columns.find((column) => (ids?.get(column.id) ?? column.id) === columnId);
   if (!target) {
-    const name = joined.board.columns.find((column) => column.id === columnId)?.name ?? "such";
-    return { refusal: `${taskProjectName(task.project)} has no ${name} column` };
+    const column = joined.board.columns.find((entry) => entry.id === columnId);
+    const project = boardProjectLabel(task.project);
+    return { refusal: column ? t("{project} has no {column} column", { project, column: boardName(column.name) }) : t("{project} has no such column", { project }) };
   }
   const held = checklistHold(task.checklistProgress, task.labels.columnKind, target.kind);
-  return { target, ...(held ? { refusal: `Cannot move to ${target.name}: ${held}` } : {}) };
+  return { target, ...(held ? { refusal: t("Cannot move to {column}: {reason}", { column: boardName(target.name), reason: t(held) }) } : {}) };
 }
 
 /** A card dropped on another column, shown there until the server's list has it. */

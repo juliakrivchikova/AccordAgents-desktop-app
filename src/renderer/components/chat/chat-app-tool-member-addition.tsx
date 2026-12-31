@@ -1,6 +1,7 @@
 import type { MachineListResult } from "../../../shared/machineLink";
 import type { ChatParticipant, ChatParticipantChangeRequest, ChatRosterChangeParticipantInput, CliProviderHost } from "../../../shared/types";
 import { cliProviderHostForParticipant } from "../../../shared/cliProviderHosts";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { MarkdownText } from "../content/markdown-text";
 import { ChatAppToolNewChatBrief } from "./chat-app-tool-new-chat";
 import { ChatMemberComposerControls, type ChatModelAccessPatch, type ChatModelAccessValue } from "./chat-model-access-picker";
@@ -50,6 +51,7 @@ export const ChatAppToolMemberAddition = (props: {
  *  main session runs, said from the card's own Runs on choice, then the
  *  main session's own reason. */
 export const ChatAppToolMemberAdditionReason = (props: { request: ChatParticipantChangeRequest; mainSession?: ChatParticipant }): JSX.Element | null => {
+  useLocale();
   const machines = useMachineList();
   const text = memberAdditionReason(props.request, props.mainSession, machines);
   return text ? <div className="chat-app-tool-approval-reason"><MarkdownText content={text} /></div> : null;
@@ -64,7 +66,9 @@ export function memberAdditionReason(request: ChatParticipantChangeRequest, main
   const first = request.operations[0];
   const member = first?.type === "add_new_participant_to_chat" ? first.participant : undefined;
   // A delegation's card and a new chat's are the main session's own (Delegation.askForMember, CrossChat.askForChat).
-  const place = (request.delegation || request.newChat) && member && mainSession && !samePlace(member, mainSession) ? `Runs on ${placeName(member, machines)}, not where the main session runs.` : undefined;
+  const place = (request.delegation || request.newChat) && member && mainSession && !samePlace(member, mainSession)
+    ? t("Runs on {place}, not where the main session runs.", { place: placeName(member, machines) })
+    : undefined;
   const own = request.reason?.replace(RAISED_PLACE_SENTENCE, "").trim();
   return [place, own].filter(Boolean).join(" ") || undefined;
 }
@@ -76,8 +80,8 @@ function samePlace(a: Place, b: Place): boolean {
 
 function placeName(place: Place, machines: MachineListResult): string {
   const name = machineOf(machines, machineIdOf(place, machines))?.name;
-  if (place.cloudRun) return name ?? "Cloud run";
-  return place.homeMachineId ? name ?? "another machine" : "this computer";
+  if (place.cloudRun) return name ?? t("Cloud run");
+  return place.homeMachineId ? name ?? t("another machine") : t("this computer");
 }
 
 function accessValueOf(participant: ChatRosterChangeParticipantInput, hosts: CliProviderHost[]): ChatModelAccessValue {

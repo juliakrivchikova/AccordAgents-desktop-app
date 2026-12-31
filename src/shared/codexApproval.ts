@@ -1,4 +1,5 @@
 import type { ChatCodexApprovalMethod, ChatCodexApprovalRequest } from "./types";
+import type { AppText } from "./i18n/appText";
 
 /** How much of one text of a CLI's request its approval keeps. */
 export const APPROVAL_TEXT_CHARS = 2_000;
@@ -39,9 +40,9 @@ export function acpApprovalCli(method: ChatCodexApprovalMethod | string | undefi
 /** What a Codex, Grok or Antigravity approval card says about its action, in
  *  the desktop card's labels (its working directory, reason, the access it
  *  asks for): every device's card shows the same facts. */
-export function codexApprovalFacts(request: ChatCodexApprovalRequest): Array<{ label: string; value: string }> {
+export function codexApprovalFacts(request: ChatCodexApprovalRequest): Array<{ label: AppText; value: string }> {
   const permissions = request.permissions;
-  const facts: Array<[string, string | undefined]> = [
+  const facts: Array<[AppText, string | undefined]> = [
     ["Working directory", request.cwd],
     ["Requested write root", request.grantRoot !== request.cwd ? request.grantRoot : undefined],
     ["Reason", request.reason],

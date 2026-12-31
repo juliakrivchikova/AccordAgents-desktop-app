@@ -1,4 +1,4 @@
-import { askedCards, askedChange, askedLockOf, isLockedChange } from "./lockedChange";
+import { askedCards, askedWordings, askedLockOf, isLockedChange } from "./lockedChange";
 import { TASK_CARD_QUESTION_ID } from "./taskCards";
 import type { ArtifactLock, ChatTaskBlock, ChatUserQuestionAnswer, ChatUserQuestionAnswers, ChatUserQuestionSet, DecisionAnswer, DecisionCard, DecisionComment, DecisionPlace } from "./types";
 
@@ -39,7 +39,8 @@ export const PAPERS_ASK_NOTE = "The open questions of its papers are the task's 
 /** What a member does once it wrote a paper with questions: on a task they are its cards. Conditional and last in the answer, it was passed over (Haiku, 2026-12-31). */
 export const PAPER_NEXT_STEP = "Before you reply, put this paper on the task of the work it is about: addPapers in app_tasks_update, or, when that work has no task on the board yet, papers in app_tasks_create (assignee self when you will do it). There its questions block the task and User is asked them; until then the paper is on no task. Skip this only when it is about no work to be done.";
 
-const RECOMMENDED = " (Recommended)";
+/** What a paper's question adds to the option its author advises, where a task asks it. */
+export const RECOMMENDED = " (Recommended)";
 
 /** An option as question cards show the one that is recommended. */
 const shownLabel = ({ options, recommended }: DecisionCard, index: number): string => {
@@ -53,12 +54,11 @@ const lockedChangeQuestion = (name: string, now: string, next: string, why: stri
 
 /** What a paper asks, as the card of a task asks it. `content`: the paper's text, for a question about locked text. */
 export function paperQuestionSet(card: DecisionCard, name: string, content: string): ChatUserQuestionSet {
-  const pieces = card.lock ? askedChange(content, card.lock) : [];
-  const side = (without: "added" | "removed", whole: string): string => pieces.filter(({ kind }) => kind !== without).map(({ text }) => text).join("").trim() || whole;
+  const change = card.lock && askedWordings(content, card.lock);
   return {
     questions: [{
       id: TASK_CARD_QUESTION_ID,
-      question: card.lock ? lockedChangeQuestion(name, side("added", card.lock.passage.quote), side("removed", card.lock.asked.to), card.lock.asked.why) : card.question,
+      question: change ? lockedChangeQuestion(name, change.now, change.next, card.lock?.asked.why) : card.question,
       options: card.options.map(({ description }, index) => ({ label: shownLabel(card, index), ...(description ? { description } : {}) })),
       multiSelect: false, allowsOther: true
     }]

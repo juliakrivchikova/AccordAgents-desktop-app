@@ -3,6 +3,7 @@ import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, CrosshairSimpleIcon,
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { BrowserDevServers, BrowserTabState } from "../../../shared/browser";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { isMacPlatform } from "../../lib/platform";
 import { IconButton } from "../primitives";
 import { BrowserAddressField } from "./browser-address-field";
@@ -21,12 +22,13 @@ interface BrowserToolbarProps {
 }
 
 const DevServersMenu = ({ conversationId, machineId, servers }: { conversationId: string; machineId?: string; servers: BrowserDevServers }): JSX.Element => {
+  useLocale();
   const [open, setOpen] = useState(false);
   const running = servers.servers.some((server) => server.status === "running");
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <IconButton label="Dev servers" tooltip="Dev servers" tooltipSide="top" icon={HardDrivesIcon} iconWeight={running ? "fill" : "regular"} data-testid="browser-dev-servers" />
+        <IconButton label={t("Dev servers")} tooltip={t("Dev servers")} tooltipSide="top" icon={HardDrivesIcon} iconWeight={running ? "fill" : "regular"} data-testid="browser-dev-servers" />
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 p-1">
         <DevServerList conversationId={conversationId} machineId={machineId} servers={servers} onOpened={() => setOpen(false)} />
@@ -37,14 +39,15 @@ const DevServersMenu = ({ conversationId, machineId, servers }: { conversationId
 
 /** Its hints open upwards: below is the page, which gives way to a picture under anything HTML. */
 export const BrowserToolbar = ({ conversationId, tab, servers, picking, addressRef, pageSize }: BrowserToolbarProps): JSX.Element => {
+  useLocale();
   const act = (type: "back" | "forward" | "reload" | "stop" | "pick-element" | "cancel-pick") => (): void => void browserCommand(conversationId, { type });
   return (
     <div className="flex shrink-0 items-center gap-0.5 px-2 py-1.5">
-      <IconButton label="Back" tooltip="Back" tooltipSide="top" icon={ArrowLeftIcon} disabled={!tab?.canGoBack} onClick={act("back")} />
-      <IconButton label="Forward" tooltip="Forward" tooltipSide="top" icon={ArrowRightIcon} disabled={!tab?.canGoForward} onClick={act("forward")} />
+      <IconButton label={t("Back")} tooltip={t("Back")} tooltipSide="top" icon={ArrowLeftIcon} disabled={!tab?.canGoBack} onClick={act("back")} />
+      <IconButton label={t("Forward")} tooltip={t("Forward")} tooltipSide="top" icon={ArrowRightIcon} disabled={!tab?.canGoForward} onClick={act("forward")} />
       {tab?.loading
-        ? <IconButton label="Stop loading" icon={XIcon} onClick={act("stop")} />
-        : <IconButton label="Reload" tooltip="Reload" tooltipSide="top" icon={ArrowClockwiseIcon} disabled={!tab?.url} onClick={act("reload")} />}
+        ? <IconButton label={t("Stop loading")} icon={XIcon} onClick={act("stop")} />
+        : <IconButton label={t("Reload")} tooltip={t("Reload")} tooltipSide="top" icon={ArrowClockwiseIcon} disabled={!tab?.url} onClick={act("reload")} />}
       <div className="mx-1 flex min-w-0 flex-1">
         {tab?.machine && <span className="mr-2 flex shrink-0 items-center text-ui-13 text-ui-text-2" data-testid="browser-machine">{tab.machine.name}</span>}
         <BrowserAddressField ref={addressRef} tabId={tab?.id} url={tab?.url ?? ""} onOpen={(address) => void browserCommand(conversationId, { type: "open", address })} />
@@ -52,8 +55,8 @@ export const BrowserToolbar = ({ conversationId, tab, servers, picking, addressR
       {servers && <DevServersMenu conversationId={conversationId} machineId={tab?.machine?.id} servers={servers} />}
       <ViewportMenu conversationId={conversationId} tab={tab} pageSize={pageSize} />
       <IconButton
-        label="Select an element for the message"
-        tooltip={`Select an element for the message (${isMacPlatform() ? "⇧⌘S" : "Ctrl+Shift+S"})`}
+        label={t("Select an element for the message")}
+        tooltip={t("Select an element for the message ({shortcut})", { shortcut: isMacPlatform() ? "⇧⌘S" : "Ctrl+Shift+S" })}
         tooltipSide="top"
         icon={CrosshairSimpleIcon}
         pressed={picking}

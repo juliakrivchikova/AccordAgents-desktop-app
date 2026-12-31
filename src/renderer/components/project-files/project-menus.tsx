@@ -2,6 +2,7 @@ import { AtIcon, CodeIcon, CopyIcon, FolderOpenIcon, PlusIcon, TerminalWindowIco
 
 import { FILE_EDITOR_LABELS } from "../../../shared/fileEditors";
 import type { LocalFileOpenAction, RepoFileOpenAction } from "../../../shared/types";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { isMacPlatform } from "../../lib/platform";
 import { CONTEXT_MENU_PARTS, FileOpenItems, type MenuParts } from "../files/file-open-menu";
 import { useFileOpenTargets } from "../files/use-file-open-targets";
@@ -14,13 +15,14 @@ export function projectFilesShortcut(): string {
 }
 
 function EditorItems(props: { parts: MenuParts; editors: readonly (keyof typeof FILE_EDITOR_LABELS)[]; disabled?: boolean; onOpen: (action: LocalFileOpenAction) => void }): JSX.Element {
+  useLocale();
   const { Item } = props.parts;
   return (
     <>
       {props.editors.map((editor) => (
         <Item key={editor} disabled={props.disabled} onSelect={() => props.onOpen(editor)}>
           <CodeIcon size={14} aria-hidden />
-          <span>Open in {FILE_EDITOR_LABELS[editor]}</span>
+          <span>{t("Open in {app}", { app: FILE_EDITOR_LABELS[editor] })}</span>
         </Item>
       ))}
     </>
@@ -41,22 +43,23 @@ export interface ProjectMenuItemsProps {
 
 /** A project's folder menu: the sidebar's project row, and Open in… over its tree. */
 export const ProjectMenuItems = (props: ProjectMenuItemsProps): JSX.Element => {
+  useLocale();
   const targets = useFileOpenTargets(true);
   const { Item, Separator, Label, Shortcut } = props.parts;
   return (
     <>
-      {props.missing && <Label>Folder not found on this computer</Label>}
+      {props.missing && <Label>{t("Folder not found on this computer")}</Label>}
       {props.onOpenInPanel && (
         <Item disabled={props.missing} onSelect={props.onOpenInPanel} data-testid="project-menu-open-in-panel">
           <SidePanelIcon size={14} />
-          <span>Open in side panel</span>
+          <span>{t("Open in side panel")}</span>
           <Shortcut>{projectFilesShortcut()}</Shortcut>
         </Item>
       )}
       <EditorItems parts={props.parts} editors={targets.editors} disabled={props.missing} onOpen={props.onOpen} />
       <Item disabled={props.missing} onSelect={props.onOpenTerminal} data-testid="project-menu-open-terminal">
         <TerminalWindowIcon size={14} aria-hidden />
-        <span>Open in Terminal</span>
+        <span>{t("Open in Terminal")}</span>
       </Item>
       <Item disabled={props.missing} onSelect={() => props.onOpen("open")}>
         <FolderOpenIcon size={14} aria-hidden />
@@ -65,14 +68,14 @@ export const ProjectMenuItems = (props: ProjectMenuItemsProps): JSX.Element => {
       <Separator />
       <Item onSelect={props.onCopyPath}>
         <CopyIcon size={14} aria-hidden />
-        <span>Copy path</span>
+        <span>{t("Copy path")}</span>
       </Item>
       {props.onNewChat && (
         <>
           <Separator />
           <Item onSelect={props.onNewChat}>
             <PlusIcon size={14} aria-hidden />
-            <span>New chat</span>
+            <span>{t("New chat")}</span>
           </Item>
         </>
       )}
@@ -82,6 +85,7 @@ export const ProjectMenuItems = (props: ProjectMenuItemsProps): JSX.Element => {
 
 /** A folder row's ways to open it: its editors, a terminal in it, the system's file manager. */
 const FolderOpenItems = (props: { onOpen: (action: LocalFileOpenAction) => void; onOpenTerminal: () => void }): JSX.Element => {
+  useLocale();
   const targets = useFileOpenTargets(true);
   const { Item, Separator } = CONTEXT_MENU_PARTS;
   return (
@@ -89,11 +93,11 @@ const FolderOpenItems = (props: { onOpen: (action: LocalFileOpenAction) => void;
       <EditorItems parts={CONTEXT_MENU_PARTS} editors={targets.editors} onOpen={props.onOpen} />
       <Item onSelect={props.onOpenTerminal}>
         <TerminalWindowIcon size={14} aria-hidden />
-        <span>Open in Terminal</span>
+        <span>{t("Open in Terminal")}</span>
       </Item>
       <Item onSelect={() => props.onOpen("reveal")}>
         <FolderOpenIcon size={14} aria-hidden />
-        <span>{targets.revealLabel}</span>
+        <span>{t(targets.revealLabel)}</span>
       </Item>
       <Separator />
     </>
@@ -112,6 +116,7 @@ export interface TreeRowMenuItemsProps {
 
 /** One menu for every row of the tree: a file's (the chat's own Open in… items), or a folder's (no Add to chat: mentions take files only). */
 export const TreeRowMenuItems = (props: TreeRowMenuItemsProps): JSX.Element => {
+  useLocale();
   const { Item, Separator } = CONTEXT_MENU_PARTS;
   return (
     <>
@@ -120,18 +125,18 @@ export const TreeRowMenuItems = (props: TreeRowMenuItemsProps): JSX.Element => {
         : <FileOpenItems parts={CONTEXT_MENU_PARTS} inApp="panel" onSelect={props.onOpen} />}
       <Item onSelect={props.onCopyPath}>
         <CopyIcon size={14} aria-hidden />
-        <span>Copy path</span>
+        <span>{t("Copy path")}</span>
       </Item>
       <Item onSelect={props.onCopyRelativePath}>
         <CopyIcon size={14} aria-hidden />
-        <span>Copy relative path</span>
+        <span>{t("Copy relative path")}</span>
       </Item>
       {!props.folder && (
         <>
           <Separator />
           <Item onSelect={props.onAddToChat} data-testid="project-tree-add-to-chat">
             <AtIcon size={14} aria-hidden />
-            <span>Add to chat</span>
+            <span>{t("Add to chat")}</span>
           </Item>
         </>
       )}

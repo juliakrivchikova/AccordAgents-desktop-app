@@ -4,6 +4,7 @@ import type { IconWeight } from "@phosphor-icons/react";
 import { usePopupsDeferred } from "@/components/ui/deferred-popups";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { useLocale } from "../../lib/i18n";
 
 // "xs" is the compact size for rows and toolbars (24px); "sm" and "md" are the
 // header and panel size (28px). Both names stay so existing call sites keep
@@ -57,7 +58,10 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(f
   },
   ref
 ) {
+  useLocale();
   const tooltipDeferred = usePopupsDeferred();
+  const localizedLabel = label;
+  const localizedTooltip = typeof tooltip === "string" ? tooltip : tooltip;
   const button = (
     <button
       ref={ref}
@@ -66,7 +70,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(f
       data-size={size === "xs" ? "xs" : "md"}
       data-tone={tone === "default" ? undefined : tone}
       data-floating={floating ? "true" : undefined}
-      aria-label={label}
+      aria-label={localizedLabel}
       aria-pressed={pressed}
       className={cn("aa-icon-button", className)}
       {...rest}
@@ -77,14 +81,14 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(f
 
   // Hints come only from the app's own delayed tooltip, never a system title.
   // In a row nobody has pointed at or focused yet it waits (DeferredPopups).
-  if (!tooltip || tooltipDeferred) {
+  if (!localizedTooltip || tooltipDeferred) {
     return button;
   }
 
   return (
     <Tooltip>
       <TooltipTrigger asChild>{button}</TooltipTrigger>
-      <TooltipContent side={tooltipSide}>{tooltip}</TooltipContent>
+      <TooltipContent side={tooltipSide}>{localizedTooltip}</TooltipContent>
     </Tooltip>
   );
 });

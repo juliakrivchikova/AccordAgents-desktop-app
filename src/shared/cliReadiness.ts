@@ -8,6 +8,7 @@ import type {
   ProviderSettings
 } from "./types";
 import { CHAT_PROVIDER_PREFERENCE } from "./chatProviders";
+import { type AppText, appSentence } from "./i18n/appText";
 
 export const CLI_READINESS_STALE_MS = 30_000;
 
@@ -238,7 +239,7 @@ export function assistantSubstituteNote(options: {
   /** The added provider the chat runs on when no CLI is ready, by name: it
    *  spends the User's own key, so New chat says so. */
   addedProvider?: string;
-}): string | undefined {
+}): AppText | undefined {
   const saved = options.explicitKind;
   const usedKind = resolveAssistantProviderKind(options);
   const used = usedKind ? CLI_PROVIDER_SETUP[usedKind].label : options.addedProvider;
@@ -247,9 +248,9 @@ export function assistantSubstituteNote(options: {
   }
   const state = readinessForProvider(saved, options.agents, options.providers);
   const why = state === "ready" ? "is not ready" : SUBSTITUTE_REASON[state];
-  return options.subject
+  return appSentence(options.subject
     ? `${options.subject} uses ${used} in this chat: ${CLI_PROVIDER_SETUP[saved].label}, your saved choice, ${why}.`
-    : `${used} runs this chat: ${CLI_PROVIDER_SETUP[saved].label}, your saved choice, ${why}.`;
+    : `${used} runs this chat: ${CLI_PROVIDER_SETUP[saved].label}, your saved choice, ${why}.`);
 }
 
 export function isAgentSnapshotStale(agents: AgentHealth[], now = Date.now()): boolean {
@@ -262,20 +263,20 @@ export function isAgentSnapshotStale(agents: AgentHealth[], now = Date.now()): b
   });
 }
 
-export function agentReadinessReason(state: AgentReadinessState, label: string): string | undefined {
+export function agentReadinessReason(state: AgentReadinessState, label: string): AppText | undefined {
   switch (state) {
     case "disabled":
-      return `${label} is disabled. Enable it in Settings.`;
+      return appSentence(`${label} is disabled. Enable it in Settings.`);
     case "not-detected":
-      return `${label} was not detected. Set it up to continue.`;
+      return appSentence(`${label} was not detected. Set it up to continue.`);
     case "failed-to-run":
-      return `${label} was detected but failed to run.`;
+      return appSentence(`${label} was detected but failed to run.`);
     case "sign-in-required":
-      return `${label} requires sign-in.`;
+      return appSentence(`${label} requires sign-in.`);
     case "could-not-verify":
-      return `${label} readiness could not be verified.`;
+      return appSentence(`${label} readiness could not be verified.`);
     case "checking":
-      return `${label} readiness is being checked.`;
+      return appSentence(`${label} readiness is being checked.`);
     case "ready":
     default:
       return undefined;

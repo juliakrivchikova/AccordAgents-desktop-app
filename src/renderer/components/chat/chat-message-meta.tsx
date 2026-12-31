@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { SESSIONS_WORK_STATUS_LABELS } from "../../../shared/mainSessionView";
 import { memberProviderAt } from "../../../shared/providerSwitch";
 import type { ChatMessage, ChatParticipant } from "../../../shared/types";
@@ -36,6 +37,7 @@ export function ChatMessageMeta(props: {
   authorMark?: ReactNode;
   inThread?: boolean;
 }): JSX.Element | null {
+  useLocale();
   const { message, participant, sessions } = props;
   if (sessions) {
     return props.authorLabel || props.authorMark
@@ -50,16 +52,16 @@ export function ChatMessageMeta(props: {
       )}
       {message.role === "participant" && (
         props.queued ? (
-          <span className="chat-rt-status is-queued" title="Status: Queued">
+          <span className="chat-rt-status is-queued" title={t("Status: Queued")}>
             <span className="chat-rt-status-dot" />
-            Queued
+            {t("Queued")}
           </span>
         ) : (
           <RosterStatusIndicator
             status={props.waitingForUser ? "pending" : props.participantStatus}
             runningRemotely={participant?.remoteExecution === "remote"}
             participantId={message.participantId}
-            statusLabel={props.waitingForUser ? SESSIONS_WORK_STATUS_LABELS.waiting : undefined}
+            statusLabel={props.waitingForUser ? t(SESSIONS_WORK_STATUS_LABELS.waiting) : undefined}
           />
         )
       )}
@@ -67,7 +69,7 @@ export function ChatMessageMeta(props: {
           phone: the turn's one clock is the running reply's. */}
       <ChatMessageWhen createdAt={message.createdAt} runningSince={props.isStreaming && !props.queued && !props.waitingForUser ? props.streamingStartedAt : undefined} />
       {!props.inThread && message.metadata?.parentMessageId && message.role === "user" && (
-        <StatusBadge tone="neutral">reply</StatusBadge>
+        <StatusBadge tone="neutral">{t("reply")}</StatusBadge>
       )}
     </div>
   );

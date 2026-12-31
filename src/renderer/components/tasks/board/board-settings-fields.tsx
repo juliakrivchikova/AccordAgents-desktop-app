@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Fold, FoldCaret } from "@/components/ui/fold";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { TASK_FIELD_KINDS, type TaskBoardChange, type TaskFieldKind } from "../../../../shared/tasks";
 import { AppSelect } from "../../primitives";
 import { PriorityIcon } from "./board-icons";
@@ -14,7 +15,7 @@ type Draft = Required<TaskBoardChange>;
 type FieldDraft = Draft["fields"][number];
 type PriorityDraft = Draft["priorities"][number];
 
-const FIELD_KIND_LABELS: Record<TaskFieldKind, string> = { list: "List of values", number: "Number", text: "Text" };
+const FIELD_KIND_LABELS: Record<TaskFieldKind, AppText> = { list: "List of values", number: "Number", text: "Text" };
 const FIELD_KINDS = TASK_FIELD_KINDS.map((kind) => ({ value: kind, label: FIELD_KIND_LABELS[kind] }));
 
 // A quote after a comma and a space opens the next value: it does not close this one.
@@ -58,24 +59,25 @@ export const BoardFieldsTab = (props: {
   adding: NewFieldDraft;
   onAdding: (adding: NewFieldDraft) => void;
 }): JSX.Element => {
+  useLocale();
   const [openPriorities, setOpenPriorities] = useState(false);
   return (
     <Entries<FieldDraft> items={props.fields} onChange={props.onFields} table testId="tasks-settings-fields" rowTestId="tasks-settings-field-row"
       head={
         <>
           <div className="tasks-settings-row tasks-settings-table-head" aria-hidden="true">
-            <span /><span>Field</span><span>Kind</span><span>Values</span><span>On cards</span><span />
+            <span /><span>{t("Field")}</span><span>{t("Kind")}</span><span>{t("Values")}</span><span>{t("On cards")}</span><span />
           </div>
           <div className="tasks-settings-row" data-testid="tasks-settings-priority-row">
             <span />
-            <span className="tasks-settings-fixed">Priority</span>
-            <span className="tasks-settings-fixed">{FIELD_KIND_LABELS.list}</span>
-            <Button size="sm" variant="ghost" className="tasks-settings-values min-w-0 justify-start font-normal" aria-label="Edit priorities" aria-expanded={openPriorities}
+            <span className="tasks-settings-fixed">{t("Priority")}</span>
+            <span className="tasks-settings-fixed">{t(FIELD_KIND_LABELS.list)}</span>
+            <Button size="sm" variant="ghost" className="tasks-settings-values min-w-0 justify-start font-normal" aria-label={t("Edit priorities")} aria-expanded={openPriorities}
               onClick={() => setOpenPriorities((open) => !open)}>
               <span>{props.priorities.map((priority) => priority.name).join(", ")}</span><FoldCaret />
             </Button>
-            <Switch checked disabled aria-label="Priority on cards" />
-            <span className="tasks-settings-note">Built in</span>
+            <Switch checked disabled aria-label={t("Priority on cards")} />
+            <span className="tasks-settings-note">{t("Built in")}</span>
           </div>
           <Fold open={openPriorities} className="tasks-settings-nested">
             <PriorityEditor priorities={props.priorities} onChange={props.onPriorities} />
@@ -84,13 +86,13 @@ export const BoardFieldsTab = (props: {
       }
       row={(field, change) => (
         <>
-          <Input variant="ghost" aria-label="Field name" placeholder="Field name" value={field.name}
+          <Input variant="ghost" aria-label={t("Field name")} placeholder={t("Field name")} value={field.name}
             onChange={(event) => change({ ...field, name: event.target.value })} />
-          <KindSelect label="Field kind" kind={field.kind} onChange={(kind) => change({ ...field, kind })} />
+          <KindSelect label={t("Field kind")} kind={field.kind} onChange={(kind) => change({ ...field, kind })} />
           {field.kind === "list"
             ? <ValuesInput values={field.values ?? []} onChange={(values) => change({ ...field, values })} />
             : <span />}
-          <Switch checked={field.onCards === true} aria-label={`${field.name} on cards`}
+          <Switch checked={field.onCards === true} aria-label={t("{name} on cards", { name: field.name })}
             onChange={(event) => change({ ...field, onCards: event.target.checked })} />
         </>
       )}
@@ -101,24 +103,31 @@ export const BoardFieldsTab = (props: {
   );
 };
 
-const KindSelect = (props: { label: string; kind: TaskFieldKind; onChange: (kind: TaskFieldKind) => void }): JSX.Element => (
-  <AppSelect size="sm" variant="ghost" value={props.kind} ariaLabel={props.label} placeholder="Kind" options={FIELD_KINDS}
-    onValueChange={(kind) => props.onChange(kind as TaskFieldKind)} />
-);
+const KindSelect = (props: { label: string; kind: TaskFieldKind; onChange: (kind: TaskFieldKind) => void }): JSX.Element => {
+  useLocale();
+  return (
+    <AppSelect size="sm" variant="ghost" value={props.kind} ariaLabel={props.label} placeholder={t("Kind")}
+      options={FIELD_KINDS.map((option) => ({ ...option, label: t(option.label) }))}
+      onValueChange={(kind) => props.onChange(kind as TaskFieldKind)} />
+  );
+};
 
 /** The priorities: names in order, the most urgent first, and which show in red. */
-const PriorityEditor = (props: { priorities: PriorityDraft[]; onChange: (priorities: PriorityDraft[]) => void }): JSX.Element => (
-  <Entries<PriorityDraft> items={props.priorities} onChange={props.onChange} testId="tasks-settings-priorities" add={{ label: "Add priority", item: { name: "", red: false } }}
-    row={(priority, change, rank) => (
-      <>
-        <PriorityIcon rank={rank} red={priority.red} />
-        <Input variant="ghost" aria-label="Priority name" placeholder="Priority name" value={priority.name}
-          onChange={(event) => change({ ...priority, name: event.target.value })} />
-        <span className="tasks-settings-note">Red</span>
-        <Switch checked={priority.red === true} aria-label={`${priority.name} in red`} onChange={(event) => change({ ...priority, red: event.target.checked })} />
-      </>
-    )} />
-);
+const PriorityEditor = (props: { priorities: PriorityDraft[]; onChange: (priorities: PriorityDraft[]) => void }): JSX.Element => {
+  useLocale();
+  return (
+    <Entries<PriorityDraft> items={props.priorities} onChange={props.onChange} testId="tasks-settings-priorities" add={{ label: t("Add priority"), item: { name: "", red: false } }}
+      row={(priority, change, rank) => (
+        <>
+          <PriorityIcon rank={rank} red={priority.red} />
+          <Input variant="ghost" aria-label={t("Priority name")} placeholder={t("Priority name")} value={priority.name}
+            onChange={(event) => change({ ...priority, name: event.target.value })} />
+          <span className="tasks-settings-note">{t("Red")}</span>
+          <Switch checked={priority.red === true} aria-label={t("{name} in red", { name: priority.name })} onChange={(event) => change({ ...priority, red: event.target.checked })} />
+        </>
+      )} />
+  );
+};
 
 interface NewFieldProps {
   draft: NewFieldDraft;
@@ -128,30 +137,32 @@ interface NewFieldProps {
 
 /** The table's last row: a new field's name, kind, values and whether cards show it. */
 const NewField = ({ draft, onChange, onAdd }: NewFieldProps): JSX.Element => {
+  useLocale();
   const { name, kind, values, onCards } = draft;
   const field = addedField(draft);
   return (
     <form className="tasks-settings-row tasks-settings-new" data-testid="tasks-settings-new-field"
       onSubmit={(event) => { event.preventDefault(); if (field) onAdd(field); }}>
       <PlusIcon size={14} aria-hidden="true" />
-      <Input variant="ghost" aria-label="New field name" placeholder="New field" value={name} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
-      <KindSelect label="New field kind" kind={kind} onChange={(next) => onChange({ ...draft, kind: next })} />
+      <Input variant="ghost" aria-label={t("New field name")} placeholder={t("New field")} value={name} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
+      <KindSelect label={t("New field kind")} kind={kind} onChange={(next) => onChange({ ...draft, kind: next })} />
       {kind === "list"
-        ? <Input variant="ghost" aria-label="New field values" placeholder="Low, Medium, High" value={values} onChange={(event) => onChange({ ...draft, values: event.target.value })} />
+        ? <Input variant="ghost" aria-label={t("New field values")} placeholder={t("Low, Medium, High")} value={values} onChange={(event) => onChange({ ...draft, values: event.target.value })} />
         : <span />}
-      <Switch checked={onCards} aria-label="New field on cards" onChange={(event) => onChange({ ...draft, onCards: event.target.checked })} />
-      <Button type="submit" size="xs" variant="outline" disabled={!field} data-testid="tasks-settings-add-field">Add</Button>
+      <Switch checked={onCards} aria-label={t("New field on cards")} onChange={(event) => onChange({ ...draft, onCards: event.target.checked })} />
+      <Button type="submit" size="xs" variant="outline" disabled={!field} data-testid="tasks-settings-add-field">{t("Add")}</Button>
     </form>
   );
 };
 
 /** A list field's values as one line. */
 const ValuesInput = (props: { values: string[]; onChange: (values: string[]) => void }): JSX.Element => {
+  useLocale();
   const [typed, setTyped] = useState("");
   // As typed while it says these values; a field moved into this row shows its own.
   const text = splitValues(typed).join("\n") === props.values.join("\n") ? typed : valuesLine(props.values);
   return (
-    <Input variant="ghost" aria-label="Values" placeholder="Low, Medium, High" value={text}
+    <Input variant="ghost" aria-label={t("Values")} placeholder={t("Low, Medium, High")} value={text}
       onChange={(event) => {
         setTyped(event.target.value);
         props.onChange(splitValues(event.target.value));

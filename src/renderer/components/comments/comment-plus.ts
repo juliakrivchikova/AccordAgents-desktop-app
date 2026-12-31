@@ -1,3 +1,5 @@
+import { t } from "../../lib/i18n";
+
 /** A row a comment can be made on, and where it is drawn in the window. */
 export interface PlusRow<Row> {
   row: Row;
@@ -31,7 +33,6 @@ export function attachCommentPlus<Row>(area: HTMLElement, rows: CommentPlusRows<
   button.className = "comment-plus";
   button.tabIndex = -1;
   button.hidden = true;
-  button.setAttribute("aria-label", "Comment on this line");
   button.innerHTML = PLUS;
   area.append(button);
 
@@ -45,6 +46,7 @@ export function attachCommentPlus<Row>(area: HTMLElement, rows: CommentPlusRows<
     button.hidden = !at;
     hovered = at?.row;
     if (!at) return;
+    button.setAttribute("aria-label", t("Comment on this line"));
     const box = area.getBoundingClientRect();
     button.style.top = `${at.top - box.top + area.scrollTop}px`;
     button.style.left = `${at.left - box.left + area.scrollLeft}px`;

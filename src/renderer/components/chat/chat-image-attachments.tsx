@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { ImageIcon } from "@phosphor-icons/react";
 
 import { pairElementPictures, type PickedElement } from "../../../shared/pickedElements";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { ChatImageAttachment } from "../../../shared/types";
 import { AttachmentPanelContext, FilePanelOriginContext, pictureFeedOf } from "../files/file-panel-context";
 import { formatBytes } from "./chat-format";
@@ -15,6 +16,7 @@ export function ChatImageAttachmentStrip(props: {
   /** The page elements some of them are pictures of: drawn as chips, those without a picture too. */
   elements?: readonly PickedElement[];
 }): JSX.Element {
+  useLocale();
   const [dataById, setDataById] = useState<Record<string, { dataUrl?: string; error?: string }>>({});
   const signature = useMemo(
     () => props.attachments.map((attachment) => `${attachment.id}:${attachment.sizeBytes}`).join("|"),
@@ -72,7 +74,7 @@ export function ChatImageAttachmentStrip(props: {
   return (
     <>
       {pairs.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Elements from the browser">
+        <div className="mt-2 flex flex-wrap gap-1.5" aria-label={t("Elements from the browser")}>
           {pairs.map(({ element, picture: attachment }, index) => {
             const picture = attachment && dataById[attachment.id]?.dataUrl;
             return <PickedElementChip key={index} element={element} picture={picture}
@@ -80,7 +82,7 @@ export function ChatImageAttachmentStrip(props: {
           })}
         </div>
       )}
-      {pictures.length > 0 && <div className="chat-image-attachments" aria-label="Attached images">
+      {pictures.length > 0 && <div className="chat-image-attachments" aria-label={t("Attached images")}>
         {pictures.map((attachment) => {
           const imageData = dataById[attachment.id];
           return (
@@ -89,7 +91,7 @@ export function ChatImageAttachmentStrip(props: {
               className={`chat-image-attachment ${imageData?.error ? "error" : ""}`}
               disabled={!imageData?.dataUrl}
               onClick={() => open(attachment)}
-              title={imageData?.error ?? attachment.filename}
+              title={imageData?.error ? tMessage(imageData.error) : attachment.filename}
               key={attachment.id}
             >
               {imageData?.dataUrl ? (
@@ -100,7 +102,7 @@ export function ChatImageAttachmentStrip(props: {
               <span>{attachment.filename}</span>
               <small>
                 {imageData?.error
-                  ? "Unavailable"
+                  ? t("Unavailable")
                   : `${attachment.width}x${attachment.height}, ${formatBytes(attachment.sizeBytes)}`}
               </small>
             </button>

@@ -7,6 +7,7 @@ import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
 import { browserSite, isLocalHost, type BrowserDevServers, type BrowserTabState } from "../../../shared/browser";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { IconButton } from "../primitives";
 import { browserCommand, clearBrowserData, devServerCommand, updateBrowserPreferences } from "./browser-commands";
 import { useBrowserPreferences } from "./use-browser-data";
@@ -18,6 +19,7 @@ interface BrowserMoreMenuProps {
 }
 
 export const BrowserMoreMenu = ({ conversationId, tab, servers }: BrowserMoreMenuProps): JSX.Element => {
+  useLocale();
   const preferences = useBrowserPreferences();
   const [clearing, setClearing] = useState(false);
   const site = tab?.url ? browserSite(tab.url) : undefined;
@@ -30,17 +32,17 @@ export const BrowserMoreMenu = ({ conversationId, tab, servers }: BrowserMoreMen
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <IconButton label="More browser actions" tooltip="More" tooltipSide="top" icon={DotsThreeIcon} data-testid="browser-more" />
+          <IconButton label={t("More browser actions")} tooltip={t("More")} tooltipSide="top" icon={DotsThreeIcon} data-testid="browser-more" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-60">
           <DropdownMenuItem disabled={!opensOutside} onSelect={() => void browserCommand(conversationId, { type: "open-outside" })}>
             <ArrowSquareOutIcon aria-hidden />
-            <span>Open in default browser</span>
+            <span>{t("Open in default browser")}</span>
           </DropdownMenuItem>
           {!machine && (
             <DropdownMenuItem disabled={!tab?.url} onSelect={() => void browserCommand(conversationId, { type: "dev-tools" })}>
               <CodeIcon aria-hidden />
-              <span>Open DevTools</span>
+              <span>{t("Open DevTools")}</span>
             </DropdownMenuItem>
           )}
           {preferences && (
@@ -51,42 +53,46 @@ export const BrowserMoreMenu = ({ conversationId, tab, servers }: BrowserMoreMen
                   checked={preferences.allowedSites.includes(askedSite)}
                   onCheckedChange={(allowed) => void updateBrowserPreferences(allowed ? { allowSite: askedSite } : { forgetSite: askedSite })}
                 >
-                  <span className="truncate">Always allow members on {askedSite}</span>
+                  <span className="truncate">{t("Always allow members on {site}", { site: askedSite })}</span>
                 </DropdownMenuCheckboxItem>
               )}
               {autoVerify !== undefined && (
                 <DropdownMenuCheckboxItem checked={autoVerify} onCheckedChange={(enabled) => void devServerCommand(conversationId, { type: "auto-verify", enabled }, machine?.id)}>
-                  Members check their changes here
+                  {t("Members check their changes here")}
                 </DropdownMenuCheckboxItem>
               )}
               <DropdownMenuCheckboxItem
                 checked={preferences.linkTarget === "pane"}
                 onCheckedChange={(here) => void updateBrowserPreferences({ linkTarget: here ? "pane" : "browser" })}
               >
-                Open chat links here
+                {t("Open chat links here")}
               </DropdownMenuCheckboxItem>
               <DropdownMenuCheckboxItem checked={preferences.keepCookies} onCheckedChange={(keepCookies) => void updateBrowserPreferences({ keepCookies })}>
-                <span>Keep cookies after quitting</span>
-                <DropdownMenuShortcut className="tracking-normal">Reloads pages</DropdownMenuShortcut>
+                <span>{t("Keep cookies after quitting")}</span>
+                <DropdownMenuShortcut className="tracking-normal">{t("Reloads pages")}</DropdownMenuShortcut>
               </DropdownMenuCheckboxItem>
             </>
           )}
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => setClearing(true)}>
             <BroomIcon aria-hidden />
-            <span>Clear browsing data</span>
+            <span>{t("Clear browsing data")}</span>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <Dialog open={clearing} onOpenChange={setClearing}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Clear browsing data?</DialogTitle>
-            <DialogDescription>This removes the cookies, sign-ins, site data and cache of the built-in browser{machine ? ` on ${machine.name}` : ""}. Your default browser{machine ? " and the built-in browser on this computer are" : " is"} not touched.</DialogDescription>
+            <DialogTitle>{t("Clear browsing data?")}</DialogTitle>
+            <DialogDescription>
+              {machine
+                ? t("This removes the cookies, sign-ins, site data and cache of the built-in browser on {machine}. Your default browser and the built-in browser on this computer are not touched.", { machine: machine.name })
+                : t("This removes the cookies, sign-ins, site data and cache of the built-in browser. Your default browser is not touched.")}
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setClearing(false)}>Cancel</Button>
-            <Button onClick={() => { setClearing(false); void clearBrowserData(machine?.id); }}>Clear data</Button>
+            <Button variant="outline" onClick={() => setClearing(false)}>{t("Cancel")}</Button>
+            <Button onClick={() => { setClearing(false); void clearBrowserData(machine?.id); }}>{t("Clear data")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

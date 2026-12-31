@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { joinProjectPath, projectPathStatus, sortsAsFolder } from "../../../shared/projectTree";
 import type { ProjectTreeEntry, ProjectTreeGitStatus } from "../../../shared/types";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { FileTypeIcon } from "../files/file-type-icon";
 import { CopyButton } from "../primitives";
 
@@ -63,21 +64,24 @@ function useFoldedCrumbs(nav: RefObject<HTMLElement>): { folded: number; measuri
 }
 
 /** The folders folded away at the start: each shows its place in the tree. */
-const FoldedCrumbs = (props: { folders: readonly PathFolder[]; onShowInTree: (path: string) => void }): JSX.Element => (
-  <DropdownMenu>
-    <DropdownMenuTrigger asChild>
-      <button type="button" className="pt-crumb" aria-label={`Folders above: ${props.folders.map((folder) => folder.name).join(", ")}`}>…</button>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="start" className="pt-crumb-menu">
-      {props.folders.map((folder) => (
-        <DropdownMenuItem key={folder.dir || "\u0000root"} onSelect={() => props.onShowInTree(folder.dir)}>
-          <FolderSimpleIcon size={14} aria-hidden />
-          <span className="truncate">{folder.name}</span>
-        </DropdownMenuItem>
-      ))}
-    </DropdownMenuContent>
-  </DropdownMenu>
-);
+const FoldedCrumbs = (props: { folders: readonly PathFolder[]; onShowInTree: (path: string) => void }): JSX.Element => {
+  useLocale();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="pt-crumb" aria-label={t("Folders above: {folders}", { folders: props.folders.map((folder) => folder.name).join(", ") })}>…</button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="pt-crumb-menu">
+        {props.folders.map((folder) => (
+          <DropdownMenuItem key={folder.dir || "\u0000root"} onSelect={() => props.onShowInTree(folder.dir)}>
+            <FolderSimpleIcon size={14} aria-hidden />
+            <span className="truncate">{folder.name}</span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
 
 interface CrumbProps {
   conversationId: string;
@@ -91,6 +95,7 @@ interface CrumbProps {
 
 /** One folder of the path: its list opens under it, with the file shown marked. */
 const FolderCrumb = (props: CrumbProps): JSX.Element => {
+  useLocale();
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<{ entries: ProjectTreeEntry[]; total: number }>();
   const onOpenChange = (next: boolean): void => {
@@ -126,16 +131,16 @@ const FolderCrumb = (props: CrumbProps): JSX.Element => {
               <span className="truncate">{entry.name}</span>
               <span className="pt-crumb-end">
                 {status && <span className="pt-status">{status}</span>}
-                {path === props.filePath && <CheckIcon size={12} aria-label="Shown" />}
+                {path === props.filePath && <CheckIcon size={12} aria-label={t("Shown")} />}
               </span>
             </DropdownMenuItem>
           );
         })}
-        {left > 0 && <DropdownMenuLabel className="font-normal">{left.toLocaleString("en-US")} more in project files</DropdownMenuLabel>}
+        {left > 0 && <DropdownMenuLabel className="font-normal">{t("{count} more in project files", { count: left.toLocaleString("en-US") })}</DropdownMenuLabel>}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => props.onShowInTree(props.filePath)}>
           <FolderSimpleIcon size={14} aria-hidden />
-          <span>Show in project files</span>
+          <span>{t("Show in project files")}</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -160,6 +165,7 @@ export interface ProjectPathBarProps {
  * fold into one "…" when the panel is too narrow for all of them.
  */
 export const ProjectPathBar = (props: ProjectPathBarProps): JSX.Element => {
+  useLocale();
   const parts = props.filePath.split("/");
   const folders: PathFolder[] = [
     { name: props.projectName, dir: "" },
@@ -180,7 +186,7 @@ export const ProjectPathBar = (props: ProjectPathBarProps): JSX.Element => {
   );
   return (
     <div className="file-panel-subtitle pt-path-bar" data-testid="project-path-bar">
-      <nav ref={nav} className="pt-crumbs" aria-label="File path" data-measuring={measuring || undefined}>
+      <nav ref={nav} className="pt-crumbs" aria-label={t("File path")} data-measuring={measuring || undefined}>
         {measuring && <span className="pt-crumb-step pt-crumb-measure" data-crumb-ellipsis aria-hidden><span className="pt-crumb">…</span></span>}
         {folded > 0 && <span className="pt-crumb-step"><FoldedCrumbs folders={folders.slice(0, folded)} onShowInTree={props.onShowInTree} /></span>}
         {folders.slice(folded).map((folder, index) => (
@@ -194,7 +200,7 @@ export const ProjectPathBar = (props: ProjectPathBarProps): JSX.Element => {
           <span className="pt-crumb is-current" aria-current="page">{parts[parts.length - 1]}</span>
         </span>
       </nav>
-      <CopyButton text={props.absolutePath} label="Copy path" size="xs" />
+      <CopyButton text={props.absolutePath} label={t("Copy path")} size="xs" />
     </div>
   );
 };

@@ -3,6 +3,7 @@ import { MicrophoneIcon, SquareIcon } from "@phosphor-icons/react";
 
 import { IconButton } from "@/renderer/components/primitives";
 import { Spinner } from "@/components/ui/spinner";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { formatSpeechElapsed, insertDictatedText } from "../../../shared/speechToText";
 import { useSpeechToTextState } from "../../app/use-speech-to-text";
 import {
@@ -150,6 +151,7 @@ export function useComposerDictation(options: UseComposerDictationOptions): Comp
  * where the caret is; nothing is sent.
  */
 export function SpeechToTextButton(props: { dictation: ComposerDictation }): JSX.Element | null {
+  useLocale();
   const { dictation } = props;
   const state = useSpeechToTextState();
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -184,14 +186,15 @@ export function SpeechToTextButton(props: { dictation: ComposerDictation }): JSX
       type="button"
       className={`composer-dictation-notice${dictation.notice.kind === "error" ? " is-error" : ""}`}
       role="status"
-      title="Dismiss"
+      title={t("Dismiss")}
       data-testid="composer-dictation-notice"
       onClick={dictation.dismissNotice}
     >
-      {dictation.notice.text}
+      {tMessage(dictation.notice.text)}
     </button>
   ) : null;
   if (dictation.phase === "recording") {
+    const stopDictationLabel = t("Stop dictation and insert text");
     return (
       <>
         {notice}
@@ -199,8 +202,8 @@ export function SpeechToTextButton(props: { dictation: ComposerDictation }): JSX
           ref={buttonRef}
           type="button"
           className="composer-dictation-recording"
-          aria-label="Stop dictation and insert text"
-          title="Stop dictation and insert text"
+          aria-label={stopDictationLabel}
+          title={stopDictationLabel}
           data-testid="composer-dictation-stop"
           onMouseDown={(event) => event.preventDefault()}
           onClick={(event) => {
@@ -221,7 +224,7 @@ export function SpeechToTextButton(props: { dictation: ComposerDictation }): JSX
       {notice}
       <IconButton
         ref={buttonRef}
-        label={dictation.phase === "recognizing" || dictation.sending ? "Recognizing speech…" : "Dictate"}
+        label={t(dictation.phase === "recognizing" || dictation.sending ? "Recognizing speech…" : "Dictate")}
         icon={busy ? Spinner : MicrophoneIcon}
         aria-disabled={busy || undefined}
         data-testid="composer-dictation-start"

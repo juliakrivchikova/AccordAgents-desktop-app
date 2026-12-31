@@ -1,4 +1,5 @@
 import type { ChatAppToolApproval, ChatConnectorSignInRequest } from "./types";
+import { type AppText, appSentence } from "./i18n/appText";
 
 /**
  * A member asking the User to sign in to an MCP server (a claude.ai connector
@@ -229,39 +230,40 @@ export function connectorSignInHost(url: string | undefined): string | undefined
 }
 
 /** What the card says is asked, by whom (`who`: how its place names the member). */
-export function connectorCardTitle(who: string, request: Pick<ChatConnectorSignInRequest, "connector" | "action">): string {
+export function connectorCardTitle(who: string, request: Pick<ChatConnectorSignInRequest, "connector" | "action">): AppText {
   switch (request.action) {
-    case "add": return `${who} wants to connect ${request.connector}`;
-    case "sign-in": return `${who} needs you to sign in to ${request.connector}`;
-    case "reconnect": return `${who} can't reach ${request.connector}`;
+    case "add": return appSentence(`${who} wants to connect ${request.connector}`);
+    case "sign-in": return appSentence(`${who} needs you to sign in to ${request.connector}`);
+    case "reconnect": return appSentence(`${who} can't reach ${request.connector}`);
   }
 }
 
 /** What Connect does, on a new server's card. */
-export function newServerCardHint(who: string, request: Pick<ChatConnectorSignInRequest, "cli">, onMachine: boolean): string {
-  return `Connect adds this server to ${request.cli ?? "the CLI"}${onMachine ? ` on ${who}'s machine` : ""} for all projects. ` +
-    "If it needs a sign-in, that comes next. Connect only a server you trust.";
+export function newServerCardHint(who: string, request: Pick<ChatConnectorSignInRequest, "cli">, onMachine: boolean): AppText {
+  return appSentence(`Connect adds this server to ${request.cli ?? "the CLI"}${onMachine ? ` on ${who}'s machine` : ""} for all projects. ` +
+    "If it needs a sign-in, that comes next. Connect only a server you trust.");
 }
 
 /** What came of an answered card: a word or two for its line, and the whole
- *  of it for its tooltip. */
-export function connectorSignInEnding(approval: Pick<ChatAppToolApproval, "status" | "consumedAt" | "error">, request: ChatConnectorSignInRequest): { ended: string; detail: string } {
+ *  of it for its tooltip (or the error itself, as it came). */
+export function connectorSignInEnding(approval: Pick<ChatAppToolApproval, "status" | "consumedAt" | "error">, request: ChatConnectorSignInRequest):
+  { ended: AppText; detail: AppText } | { ended: AppText; error: string } {
   const adding = request.action === "add";
   if (approval.status === "approved") {
     if (!approval.consumedAt) {
       return adding
-        ? { ended: "Connecting", detail: `Connecting ${request.connector}…` }
-        : { ended: "Reconnecting", detail: `Reconnecting ${request.connector}…` };
+        ? { ended: "Connecting", detail: appSentence(`Connecting ${request.connector}…`) }
+        : { ended: "Reconnecting", detail: appSentence(`Reconnecting ${request.connector}…`) };
     }
-    if (approval.error) return { ended: "Not connected", detail: approval.error };
+    if (approval.error) return { ended: "Not connected", error: approval.error };
     return adding
-      ? { ended: "Added", detail: `Added ${request.connector} (${request.serverUrl}).` }
-      : { ended: "Connected", detail: `Connected to ${request.connector}.` };
+      ? { ended: "Added", detail: appSentence(`Added ${request.connector} (${request.serverUrl}).`) }
+      : { ended: "Connected", detail: appSentence(`Connected to ${request.connector}.`) };
   }
   if (approval.status === "denied") {
-    return { ended: "Not now", detail: adding ? `Not now. ${request.connector} was not added.` : `Not now. ${request.connector} stays as it was.` };
+    return { ended: "Not now", detail: appSentence(adding ? `Not now. ${request.connector} was not added.` : `Not now. ${request.connector} stays as it was.`) };
   }
-  return { ended: "Closed", detail: approval.error ? `Closed: ${approval.error}` : "Closed without an answer." };
+  return { ended: "Closed", detail: approval.error ? appSentence(`Closed: ${approval.error}`) : "Closed without an answer." };
 }
 
 export function connectorSignInSummary(handle: string, request: Pick<ChatConnectorSignInRequest, "connector" | "action" | "serverUrl">): string {

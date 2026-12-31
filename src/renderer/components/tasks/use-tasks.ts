@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { t } from "@/renderer/lib/i18n";
 import { checklistOrderNotKept } from "../../../shared/taskChecklist";
 import type {
   HubTasksRequest, TaskBoard, TaskListQuery, TaskListValue, TaskRecord, TaskResult, TaskUpdateRequest, TasksUpdatedEvent
@@ -40,7 +41,7 @@ function useTasksUpdates(on: boolean, reload: () => void): void {
 
 export function tasksRequest<T>(request: HubTasksRequest): Promise<TaskResult<T>> {
   const ask = window.consensus?.tasksRequest;
-  if (!ask) return Promise.resolve({ ok: false, error: { code: "server_unavailable", message: "This window cannot reach tasks." } });
+  if (!ask) return Promise.resolve({ ok: false, error: { code: "server_unavailable", message: t("This window cannot reach tasks.") } });
   return ask<T>(request).catch((error: unknown) => ({
     ok: false as const,
     error: { code: "server_unavailable" as const, message: error instanceof Error ? error.message : String(error) }
@@ -112,8 +113,9 @@ export type TaskChange = Omit<TaskUpdateRequest, "requestId" | "taskId">;
  *  as it is by now when someone else changed that very text. */
 export type TaskTextRefusal = { why: string } | { now: string };
 
-export const textChangedMeanwhile = (label: string): string =>
-  `The ${label.toLowerCase()} was changed while you were writing. Save again to replace it with yours.`;
+export const textChangedMeanwhile = (label: "Title" | "Description"): string => t(label === "Title"
+  ? "The title was changed while you were writing. Save again to replace it with yours."
+  : "The description was changed while you were writing. Save again to replace it with yours.");
 
 export interface TaskRecordState extends Loaded<TaskRecord> {
   /** Sends a change; the task as the server keeps it comes back. A refused
@@ -143,15 +145,17 @@ export function useTaskRecord(taskId: string | undefined): TaskRecordState {
     return result;
   }, [set]);
   const update = useCallback(async (change: TaskChange): Promise<string | undefined> => {
-    if (!taskId) return "No task is open.";
+    if (!taskId) return t("No task is open.");
     const result = await send(taskId, change);
     if (!result.ok) return result.error.message;
-    if (change.addPapers?.length && !result.value.papers) return "Your server is older than papers on tasks; it keeps them once it updates.";
+    if (change.addPapers?.length && !result.value.papers) return t("Your server is older than papers on tasks; it keeps them once it updates.");
     // A server from before places for items took the change and left them out.
-    return checklistOrderNotKept(change.checklist, result.value.checklist) ? "Your server is older than moving checklist items; it keeps them once it updates." : undefined;
+    return checklistOrderNotKept(change.checklist, result.value.checklist)
+      ? t("Your server is older than moving checklist items; it keeps them once it updates.")
+      : undefined;
   }, [send, taskId]);
   const rewrite: TaskRecordState["rewrite"] = async (field, seen, text) => {
-    if (!loaded.value) return { why: "No task is open." };
+    if (!loaded.value) return { why: t("No task is open.") };
     const last = taskOf(loaded.value.id, answered.current);
     let task: TaskRecord = last && last.version > loaded.value.version ? last : loaded.value;
     while (task[field] === seen) {

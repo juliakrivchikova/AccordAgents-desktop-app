@@ -3,6 +3,7 @@ import test from "node:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { setActiveLocale } from "../../../shared/i18n";
 import { ROW_RESIZED } from "../chat/chat-timeline-row-resize";
 import { InlineVisualization } from "./inline-visualization";
 
@@ -55,4 +56,16 @@ test("a visualization scrolled away and back starts at the height it had, and te
   const second = await mount("height");
   t.after(second.unmount);
   assert.equal(second.frame.style.height, "410px");
+});
+
+test("a new language reaches an open frame without drawing it again, which would lose what the reader did in it", async (t) => {
+  const { frame, unmount } = await mount("language");
+  t.after(() => { unmount(); setActiveLocale("en"); });
+  const drawn = frame.getAttribute("srcdoc");
+  const sent: { notices: Record<string, string> }[] = [];
+  frame.contentWindow!.postMessage = (data: (typeof sent)[number]) => { sent.push(data); };
+  act(() => setActiveLocale("zh-TW"));
+  assert.equal(frame.getAttribute("srcdoc"), drawn);
+  assert.equal(sent.length, 1);
+  for (const words of Object.values(sent[0]!.notices)) assert.match(words, /\p{Script=Han}/u);
 });

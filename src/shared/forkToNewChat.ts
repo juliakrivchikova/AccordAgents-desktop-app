@@ -45,6 +45,7 @@ import type {
   ConversationMetadata,
   ProviderSettings
 } from "./types";
+import { type AppText, appSentence } from "./i18n/appText";
 
 export const FORK_TO_NEW_CHAT_LABEL = "Fork to new chat";
 
@@ -76,7 +77,7 @@ export type ForkToNewChatMachineSupport = "supported" | "outdated" | "unknown";
  *  here, `forkOrigin.exactCut`), which a program from before ignores. */
 export type ForkMachineFeature = "copy" | "exactCut";
 
-export interface ForkToNewChatCheck {
+export interface ForkToNewChatCheck<Reason extends string = AppText> {
   participant: Pick<ChatParticipant, "kind" | "hostId" | "homeMachineId" | "cloudRun" | "remoteExecution">;
   /** It has a CLI session to copy (it ran at least once). */
   hasSession: boolean;
@@ -85,7 +86,7 @@ export interface ForkToNewChatCheck {
   hostMissing?: boolean;
   /** Why its CLI on this computer cannot run it now (only for a member that
    *  runs here; a machine's member runs on that machine's CLI). */
-  providerUnavailable?: string;
+  providerUnavailable?: Reason;
   /** For a member on a machine: what that machine's program can do. */
   machineSupport?: ForkToNewChatMachineSupport;
 }
@@ -121,7 +122,7 @@ export function isForkableSessionParticipant(participant: Pick<ChatParticipant, 
  *   cannot be on an added provider, which runs on this computer only;
  * - a member on this computer needs its CLI ready here.
  */
-export function forkToNewChatUnavailableReason(check: ForkToNewChatCheck): string | undefined {
+export function forkToNewChatUnavailableReason<Reason extends string = AppText>(check: ForkToNewChatCheck<Reason>): AppText | Reason | undefined {
   const { participant } = check;
   if (participant.kind === "grok-cli") {
     return "Grok sessions cannot be forked from the app yet.";
@@ -143,7 +144,7 @@ export function forkToNewChatUnavailableReason(check: ForkToNewChatCheck): strin
     return FORK_TO_NEW_CHAT_PROVIDER_GONE;
   }
   if (home.kind === "machine") {
-    if (runsOnThisComputerOnly(participant)) return `${THIS_COMPUTER_ONLY_REASON}.`;
+    if (runsOnThisComputerOnly(participant)) return appSentence(`${THIS_COMPUTER_ONLY_REASON}.`);
     if (check.machineSupport === "outdated") {
       return "Its machine runs an older program. Upgrade its runtime in Settings → Machines.";
     }
@@ -309,7 +310,7 @@ export function forkFromMessageRefusal(
   point: ForkFromMessagePoint,
   member: Pick<ChatParticipant, "kind" | "homeMachineId" | "cloudRun" | "remoteExecution">,
   exactCutSupport: (machineId: string) => ForkToNewChatMachineSupport
-): string | undefined {
+): AppText | undefined {
   const home = chatParticipantHome(member);
   if (home.kind === "machine" && exactCutSupport(home.machineId) === "outdated") return FORK_FROM_HERE_OUTDATED_MACHINE;
   return point.seen && !point.latest && point.compactedAfter && member.kind === "claude-code" ? FORK_FROM_HERE_COMPACTED : undefined;
@@ -406,7 +407,7 @@ export function forkToNewChatReasonInChat(input: {
   /** Fork from here before the member's first turn: a clean session, so
    *  none to copy is needed. */
   clean?: boolean;
-}): string | undefined {
+}): AppText | undefined {
   const { participant } = input;
   const home = chatParticipantHome(participant);
   return forkToNewChatUnavailableReason({
@@ -428,15 +429,15 @@ export function localProviderUnavailableReason(
   agents: AgentHealth[],
   providers: Array<Pick<ProviderSettings, "kind" | "enabled">> = [],
   hosts: ReadonlyArray<CliProviderHost> = []
-): string | undefined {
+): AppText | undefined {
   if (agents.length === 0) return undefined;
   const host = cliProviderHostForParticipant(participant.kind, participant.hostId, hosts);
   if (participant.hostId && !host) return FORK_TO_NEW_CHAT_PROVIDER_GONE;
   const readiness = readinessForParticipant({ kind: participant.kind, host }, agents, providers);
-  if (readiness === "sign-in-required" && host) return `${host.label} has no API key. Add one under Local CLI setup in Settings.`;
+  if (readiness === "sign-in-required" && host) return appSentence(`${host.label} has no API key. Add one under Local CLI setup in Settings.`);
   if (readiness === "ready") return undefined;
   const label = cliProviderMetadata(participant.kind).label;
-  return agentReadinessReason(readiness, label) ?? `${label} is not ready.`;
+  return agentReadinessReason(readiness, label) ?? appSentence(`${label} is not ready.`);
 }
 
 /**
@@ -602,7 +603,7 @@ export function forkToNewChatReasonFromOffer(input: {
   const home = chatParticipantHome(running);
   const olderDesktopAntigravity = home.kind === "this-machine" && running.kind === "gemini-cli" && !isAntigravityApiKeyParticipant(running) &&
     offer.antigravityMachines === undefined && !offer.localProviders.some((item) => item.kind === "gemini-cli" && !item.hostId);
-  return forkToNewChatUnavailableReason({
+  return forkToNewChatUnavailableReason<string>({
     participant: running,
     hasSession: input.answered,
     hostMissing: Boolean(running.hostId) && !offer.localProviders.some((item) => item.hostId === running.hostId && item.kind === running.kind),

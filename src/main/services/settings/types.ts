@@ -1,3 +1,4 @@
+import type { AppLanguage } from "../../../shared/language";
 import type { MachineRecord } from "../../../shared/machineLink";
 import type { TrustedDeviceRecord } from "../../../shared/machineTrust";
 import type { MachineInstallRecord } from "../../../shared/machineInstall";
@@ -53,6 +54,7 @@ interface StoredAgentEnvironmentSettings {
 
 export interface StoredSettings {
   settingsVersion?: number;
+  language?: AppLanguage;
   roundLimitDefault: number;
   betaUpdates?: boolean;
   /** Settings → General → Agents after a restart; absent: ask. */

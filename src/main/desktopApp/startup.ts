@@ -4,7 +4,9 @@ import { ipcMain } from "electron";
 import { ChatImagePreviews } from "../services/chatImagePreviews";
 import path from "node:path";
 import { app, BrowserWindow, dialog, powerMonitor, protocol } from "electron";
+import { t, tMessage } from "../../shared/i18n";
 import { createBackgroundTray } from "../backgroundTray";
+import { applyMainProcessLanguage } from "./i18nMain";
 import { HubClient } from "../services/hubClient";
 import { HubTunnelClient } from "../services/hubTunnelClient";
 import { MachineLinkService } from "../services/machineLink";
@@ -56,6 +58,8 @@ import { machineThroughServer } from "../../shared/machineLink";
 /** Starts everything once Electron is ready, then opens the window. */
 export function startWhenReady(desktopApp: DesktopApp): void {
   void app.whenReady().then(async () => {
+    const savedLanguage = await desktopApp.settingsService.getLanguage().catch(() => "system" as const);
+    applyMainProcessLanguage(desktopApp, savedLanguage);
     await validateSqliteExecutable({ executable: desktopApp.sqliteExecutable });
     const { usageMilestones } = desktopApp;
     void usageMilestones?.start().catch((error: unknown) => {
@@ -528,7 +532,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     }
     if (serverUpdate && serverUpdateLoader) {
       const offProgress = desktopApp.hubInstaller.onProgress((state) => {
-        if (state.status === "installing" && state.message) serverUpdateLoader.status(state.message);
+        if (state.status === "installing" && state.message) serverUpdateLoader.status(tMessage(state.message));
       });
       try {
         let installing: Promise<{ status: string; message?: string }> | undefined;
@@ -624,7 +628,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       ? DAMAGED_SQLITE_INSTALLATION_MESSAGE
       : error instanceof Error ? error.message : String(error);
     console.error("Failed to start AccordAgents:", error);
-    dialog.showErrorBox(damagedSqlite ? "AccordAgents installation is damaged" : "AccordAgents failed to start", message);
+    dialog.showErrorBox(t(damagedSqlite ? "AccordAgents installation is damaged" : "AccordAgents failed to start"), message);
     app.quit();
   });
 }

@@ -4,14 +4,15 @@ import { CaretDownIcon, XIcon } from "@phosphor-icons/react";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { selectTriggerVariants } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { t, useLocale, appSentence } from "../../lib/i18n";
 import type { AppSelectOption } from "./app-select";
 
 /** What the closed control says of the values chosen: "All" for none, their
  *  names for one or two, how many for more. */
-export function multiSelectLabel(values: readonly string[], options: readonly AppSelectOption[], allLabel = "All"): string {
-  if (values.length === 0) return allLabel;
+export function multiSelectLabel(values: readonly string[], options: readonly AppSelectOption[], allLabel?: string): string {
+  if (values.length === 0) return allLabel ?? t("All");
   const names = values.map((value) => options.find((option) => option.value === value)?.label ?? value);
-  return names.length <= 2 ? names.join(", ") : `${names.length} selected`;
+  return names.length <= 2 ? names.join(", ") : t(appSentence(`${names.length} selected`));
 }
 
 /** The values chosen once one is checked or unchecked: in the options'
@@ -45,6 +46,7 @@ export function AppMultiSelect(props: {
   /** Asked before the list opens and takes the focus. */
   mayOpen?: () => boolean;
 }): JSX.Element {
+  useLocale();
   const [open, setOpen] = React.useState(false);
   const changeOpen = (next: boolean): void => {
     if (next && props.mayOpen?.() === false) return;
@@ -72,7 +74,7 @@ export function AppMultiSelect(props: {
         </DropdownMenuTrigger>
         <DropdownMenuContent>
           <DropdownMenuCheckboxItem checked={!active} onSelect={stayOpen} onCheckedChange={() => { if (active) props.onValuesChange([]); }}>
-            <span className="min-w-0 truncate">{props.allLabel ?? "All"}</span>
+            <span className="min-w-0 truncate">{props.allLabel ?? t("All")}</span>
           </DropdownMenuCheckboxItem>
           {props.options.length > 0 && <DropdownMenuSeparator />}
           {props.options.map((option) => (
@@ -85,7 +87,7 @@ export function AppMultiSelect(props: {
         </DropdownMenuContent>
       </DropdownMenu>
       {active && (
-        <button type="button" aria-label={props.clearLabel ?? `Clear ${props.ariaLabel}`} onClick={() => props.onValuesChange([])}
+        <button type="button" aria-label={props.clearLabel ?? t("Clear {label}", { label: props.ariaLabel })} onClick={() => props.onValuesChange([])}
           className="grid size-[18px] shrink-0 place-items-center rounded-full text-ui-text-3 transition-colors duration-120 ease-ui-out hover:bg-ui-row-hover hover:text-ui-text focus-visible:ring-2 focus-visible:ring-ui-focus-ring focus-visible:outline-none"
           data-testid={props.testId ? `${props.testId}-clear` : undefined}>
           <XIcon size={12} aria-hidden="true" />

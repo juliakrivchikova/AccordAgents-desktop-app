@@ -23,6 +23,7 @@
  */
 
 import { browserSite } from "./browser";
+import { type AppText, appSentence } from "./i18n/appText";
 
 export type ChatToolPermissionScope =
   | { kind: "commands"; prefixes: string[] }
@@ -165,28 +166,28 @@ function prefixCovers(prefix: string, words: string[]): boolean {
 }
 
 /** The card's "for this chat" option, in Claude Code's words. */
-export function chatToolPermissionScopeOptionLabel(scope: ChatToolPermissionScope): string {
+export function chatToolPermissionScopeOptionLabel(scope: ChatToolPermissionScope): AppText {
   if (scope.kind === "commands") {
-    return `Yes, and don't ask again for ${listed(scope.prefixes)} commands in this chat`;
+    return appSentence(`Yes, and don't ask again for ${listed(scope.prefixes)} commands in this chat`);
   }
   if (scope.kind === "domain") {
-    return `Yes, and don't ask again for ${scope.domain} in this chat`;
+    return appSentence(`Yes, and don't ask again for ${scope.domain} in this chat`);
   }
-  return `Yes, and don't ask again for edits in ${scope.path} in this chat`;
+  return appSentence(`Yes, and don't ask again for edits in ${scope.path} in this chat`);
 }
 
 /** What a saved rule covers, for the chat's system line ("Allowed @x to run
  *  mkdir commands for this chat."). */
-export function chatToolPermissionScopeSummary(toolName: string, scope: ChatToolPermissionScope): string {
-  if (scope.kind === "commands") return `run ${listed(scope.prefixes)} commands`;
-  if (scope.kind === "domain") return toolName === BROWSER_PERMISSION_TOOL ? browserUse(scope.domain) : `fetch from ${scope.domain}`;
-  return `edit files in ${scope.path}`;
+export function chatToolPermissionScopeSummary(toolName: string, scope: ChatToolPermissionScope): AppText {
+  if (scope.kind === "commands") return appSentence(`run ${listed(scope.prefixes)} commands`);
+  if (scope.kind === "domain") return toolName === BROWSER_PERMISSION_TOOL ? browserUse(scope.domain) : appSentence(`fetch from ${scope.domain}`);
+  return appSentence(`edit files in ${scope.path}`);
 }
 
 /** What a request to use the chat's browser asks for ("use example.com in
  *  the browser"); undefined for any other tool. Allowed once, it holds until
  *  the member's reply ends: a page is used in many calls. */
-export function browserPermissionUse(toolName: string, toolInput: unknown): string | undefined {
+export function browserPermissionUse(toolName: string, toolInput: unknown): AppText | undefined {
   if (toolName !== BROWSER_PERMISSION_TOOL) return undefined;
   const page = browserPermissionPage(toolName, toolInput);
   return browserUse((page && browserSite(page)) ?? "a page");
@@ -408,8 +409,8 @@ function listed(items: string[]): string {
 
 // --- domains and folders --------------------------------------------------------
 
-function browserUse(site: string): string {
-  return `use ${site} in the browser`;
+function browserUse(site: string): AppText {
+  return appSentence(`use ${site} in the browser`);
 }
 
 function requestDomain(toolName: string, input: Record<string, unknown>): string | undefined {

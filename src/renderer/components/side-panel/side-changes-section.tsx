@@ -1,6 +1,7 @@
 import { useContext } from "react";
 import { GitDiffIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { fileChangeTotals } from "../../../shared/fileChanges";
 import type { ChatMessage, ChatParticipant } from "../../../shared/types";
 import { formatChatTime } from "../chat/chat-format";
@@ -24,6 +25,7 @@ export const SideChangesSection = ({
   participants,
   fold
 }: SideChangesSectionProps): JSX.Element | null => {
+  useLocale();
   const changesContext = useContext(FileChangesPanelContext);
   const viewLabel = useSessionsViewLabel();
   const changes = message?.metadata?.fileChanges;
@@ -40,7 +42,7 @@ export const SideChangesSection = ({
 
   return (
     <SidePanelSection
-      title="Changes"
+      title={t("Changes")}
       fold={fold}
       testId="chat-side-changes"
       foldTestId="chat-changes-fold"
@@ -48,8 +50,8 @@ export const SideChangesSection = ({
       <SidePanelHoverCard
         testId="chat-side-changes-card"
         icon={GitDiffIcon}
-        category="Changes"
-        status={{ label: "Latest", tone: "muted" }}
+        category={t("Changes")}
+        status={{ label: t("Latest"), tone: "muted" }}
         title={label}
         fields={{ By: author, Time: when, Diff: diff }}
       >

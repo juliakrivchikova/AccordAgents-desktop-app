@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { selectedText } from "@/components/content/markdown-notes";
+import { t, useLocale } from "../../lib/i18n";
 
 /** A selected piece of a document's text, and where it is drawn in `area`. */
 export interface TextSelection {
@@ -57,6 +58,7 @@ export function useTextSelection(area: RefObject<HTMLElement | null>, text: stri
 /** What can be done with the selected text, over its first line; under its
  *  last one where the first is too close to the top of what is on screen. */
 export const TextSelectionMenu = ({ selection, children }: { selection: TextSelection; children: ReactNode }): JSX.Element => {
+  useLocale();
   const menu = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number; side: "top" | "bottom" }>();
   useLayoutEffect(() => {
@@ -74,7 +76,7 @@ export const TextSelectionMenu = ({ selection, children }: { selection: TextSele
       ref={menu}
       className="text-selection-menu ui-motion-popup"
       role="toolbar"
-      aria-label="Selected text"
+      aria-label={t("Selected text")}
       data-text-menu=""
       data-side={place?.side}
       style={place ? { left: place.left, top: place.top } : { visibility: "hidden" }}

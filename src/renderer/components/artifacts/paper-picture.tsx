@@ -3,6 +3,7 @@ import { ImageBrokenIcon, ImageIcon } from "@phosphor-icons/react";
 
 import { isPicture, paperFileNamed } from "../../../shared/paperFiles";
 import type { ArtifactFile } from "../../../shared/types";
+import { t, useLocale } from "../../lib/i18n";
 import { AttachmentPanelContext } from "../files/file-panel-context";
 
 /** The files of the paper on screen, for the pictures its text names. */
@@ -21,15 +22,17 @@ const isSameShape = (one: Size, other: Size): boolean => Math.abs(one.width / on
 
 /** A picture in its place in the text, by the name the text gives. */
 export const PaperPicture = ({ name, label }: { name: string; label: string }): JSX.Element => {
+  useLocale();
   const paper = useContext(PaperFilesContext);
   const file = paperFileNamed(paper?.files, name);
   if (!paper || !file || !isPicture(file)) {
-    return <span className="paper-picture-missing"><ImageIcon size={16} aria-hidden /> {name} <small>not in this paper</small></span>;
+    return <span className="paper-picture-missing"><ImageIcon size={16} aria-hidden /> {name} <small>{t("not in this paper")}</small></span>;
   }
   return <LoadedPicture key={file.id} conversationId={paper.conversationId} file={file} beside={paper.files} alt={label || file.filename} />;
 };
 
 const LoadedPicture = ({ conversationId, file, beside, alt }: { conversationId: string; file: ArtifactFile; beside: readonly ArtifactFile[]; alt: string }): JSX.Element => {
+  useLocale();
   const { requestOpenAttachment } = useContext(AttachmentPanelContext);
   const [src, setSrc] = useState<string>();
   const [failed, setFailed] = useState(false);
@@ -62,12 +65,12 @@ const LoadedPicture = ({ conversationId, file, beside, alt }: { conversationId: 
     <button
       type="button"
       className="paper-picture"
-      aria-label={failed ? `Load ${alt} again` : `Open ${alt}`}
+      aria-label={failed ? t("Load {name} again", { name: alt }) : t("Open {name}", { name: alt })}
       style={size && { width: Math.min(size.width, (MAX_HEIGHT * size.width) / size.height), aspectRatio: `${size.width} / ${size.height}` }}
       onClick={open}
     >
       {failed
-        ? <span className="paper-picture-failed"><ImageBrokenIcon size={16} aria-hidden /> Could not load {alt}</span>
+        ? <span className="paper-picture-failed"><ImageBrokenIcon size={16} aria-hidden /> {t("Could not load {name}", { name: alt })}</span>
         : src && <img key={tries} src={src} alt={alt} draggable={false} onLoad={(event) => settle(event.currentTarget)} onError={() => setFailed(true)} />}
     </button>
   );

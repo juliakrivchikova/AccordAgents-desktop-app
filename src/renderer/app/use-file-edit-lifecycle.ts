@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { fileBasename as basename } from "../../shared/filePreview";
 import type { ArtifactsState } from "../components/artifacts/use-artifacts";
 import { fileEditBuffers, type FileEditBuffer } from "../components/files/file-edit-buffers";
+import { t } from "../lib/i18n";
 import { flushComposerDrafts } from "./composer-draft-store";
 import { sealComposerDrafts, unsealComposerDrafts } from "./composer-draft-seal";
 
@@ -43,9 +44,9 @@ export function useFileEditLifecycle(props: {
     };
 
     fileEditBuffers.onBackgroundConflict((buffer) => {
-      toast.warning(`Your edits to ${basename(buffer.realPath)} are not saved: the file changed on disk.`, {
+      toast.warning(t("Your edits to {file} are not saved: the file changed on disk.", { file: basename(buffer.realPath) }), {
         duration: Infinity,
-        action: { label: "Open", onClick: () => open(buffer) }
+        action: { label: t("Open"), onClick: () => open(buffer) }
       });
     });
 
@@ -54,10 +55,10 @@ export function useFileEditLifecycle(props: {
       if (cancelled) return;
       for (const edit of edits) {
         fileEditBuffers.restore(edit);
-        toast.info(`Unsaved edits in ${basename(edit.realPath)} from your last session.`, {
+        toast.info(t("Unsaved edits in {file} from your last session.", { file: basename(edit.realPath) }), {
           duration: Infinity,
-          action: { label: "Open", onClick: () => open(edit) },
-          cancel: { label: "Discard", onClick: () => { void fileEditBuffers.discard(edit.realPath); } }
+          action: { label: t("Open"), onClick: () => open(edit) },
+          cancel: { label: t("Discard"), onClick: () => { void fileEditBuffers.discard(edit.realPath); } }
         });
       }
     }).catch(() => undefined);

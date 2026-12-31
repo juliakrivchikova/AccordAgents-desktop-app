@@ -2,9 +2,10 @@ import type { ReactNode } from "react";
 import { ArrowElbowDownLeftIcon, KeyIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { ChatAppToolApproval, ChatAppToolApprovalScope, ChatParticipant } from "../../../shared/types";
 import {
-  ENVIRONMENT_SAVE_CARD_TITLE, environmentSaveReplaces, environmentSaveSummary, type ChatEnvironmentSaveRequest
+  ENVIRONMENT_SAVE_CARD_TITLE, environmentSaveReplaces, type ChatEnvironmentSaveRequest
 } from "../../../shared/environmentSave";
 import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
@@ -22,6 +23,20 @@ import { ChatUsedApprovalLine } from "./chat-used-card-row";
  * value (the User, 2026-12-01). It is laid out as the compaction card, the
  * other card a member raises about itself; answered, it folds to one line.
  */
+function environmentSaveDescription(request: Pick<ChatEnvironmentSaveRequest, "name" | "state" | "changesHowProgramsStart">): string {
+  const { name, state, changesHowProgramsStart } = request;
+  if (changesHowProgramsStart) {
+    if (state === "listed") return t("Replace {name} in Settings → Environment with a new value. {name} changes how programs start or which account they use, so it is asked first; the value is not shown.", { name });
+    if (state === "switched-off") return t("Replace {name} in Settings → Environment with a new value; it is off now, and the new value switches it on. {name} changes how programs start or which account they use, so it is asked first; the value is not shown.", { name });
+    if (state === "deleted") return t("Save {name} to Settings → Environment again; it was deleted there. {name} changes how programs start or which account they use, so it is asked first; the value is not shown.", { name });
+    return t("Save {name} to Settings → Environment. {name} changes how programs start or which account they use, so it is asked first; the value is not shown.", { name });
+  }
+  if (state === "listed") return t("Replace {name} in Settings → Environment with a new value; the value is not shown.", { name });
+  if (state === "switched-off") return t("Replace {name} in Settings → Environment with a new value; it is off now, and the new value switches it on; the value is not shown.", { name });
+  if (state === "deleted") return t("Save {name} to Settings → Environment again; it was deleted there; the value is not shown.", { name });
+  return t("Save {name} to Settings → Environment; the value is not shown.", { name });
+}
+
 export function ChatEnvironmentApprovalCard(props: {
   approval: ChatAppToolApproval;
   request: ChatEnvironmentSaveRequest;
@@ -32,6 +47,7 @@ export function ChatEnvironmentApprovalCard(props: {
   footerAction?: ReactNode;
   onRespond: (approvalId: string, approve: boolean, scope?: ChatAppToolApprovalScope) => Promise<void>;
 }): JSX.Element {
+  useLocale();
   const { approval, request } = props;
   const sessions = useChatSessionsPresentation();
   const appText = useSessionsViewText();
@@ -43,16 +59,18 @@ export function ChatEnvironmentApprovalCard(props: {
     : avatarForParticipant(requesterLabel, approval.requesterParticipantId);
   const queuedDecision = approval.machineDecisionPending;
   const replaces = environmentSaveReplaces(request);
-  const saveLabel = replaces ? "Replace" : "Save";
+  const cardTitle = t(ENVIRONMENT_SAVE_CARD_TITLE);
+  const saveLabel = t(replaces ? "Replace" : "Save");
+  const dontLabel = t(replaces ? "Don't replace" : "Don't save");
 
   if (queuedDecision) {
     return (
-      <section className="chat-app-tool-approval-card is-compact-result" aria-label={ENVIRONMENT_SAVE_CARD_TITLE}
+      <section className="chat-app-tool-approval-card is-compact-result" aria-label={cardTitle}
         data-app-tool-approval-id={approval.id} tabIndex={-1}>
         <ChatMemberMark className="message-avatar chat-app-tool-approval-avatar" markClassName="is-large" avatar={requesterAvatar} member={requester} />
         <div className="chat-app-tool-approval-body">
-          <strong>{queuedDecision.approve ? "Approval saved" : "Refusal saved"}</strong>
-          <p>Waiting for {queuedDecision.machineName} to confirm the decision.</p>
+          <strong>{t(queuedDecision.approve ? "Approval saved" : "Refusal saved")}</strong>
+          <p>{t("Waiting for {machine} to confirm the decision.", { machine: queuedDecision.machineName })}</p>
         </div>
       </section>
     );
@@ -60,12 +78,12 @@ export function ChatEnvironmentApprovalCard(props: {
 
   if (approval.status !== "pending") {
     const detail = approval.error?.trim() || undefined;
-    const ended = approval.status === "approved" ? (replaces ? "Replaced" : "Saved")
+    const ended = t(approval.status === "approved" ? (replaces ? "Replaced" : "Saved")
       : approval.status === "denied" ? "Not saved"
-        : approval.status === "expired" ? "Expired" : "Cancelled";
+        : approval.status === "expired" ? "Expired" : "Cancelled");
     return (
-      <ChatUsedApprovalLine approval={approval} kind={ENVIRONMENT_SAVE_CARD_TITLE} icon={KeyIcon} preview={request.name} ended={ended}
-        {...(detail ? { detail } : {})} />
+      <ChatUsedApprovalLine approval={approval} kind={cardTitle} icon={KeyIcon} preview={request.name} ended={ended}
+        {...(detail ? { detail: tMessage(detail) } : {})} />
     );
   }
 
@@ -73,7 +91,7 @@ export function ChatEnvironmentApprovalCard(props: {
   return (
     <section
       className={`chat-compaction-card ${props.embedded ? "is-embedded" : ""} ${sessions ? "is-sessions" : ""}`}
-      aria-label={ENVIRONMENT_SAVE_CARD_TITLE}
+      aria-label={cardTitle}
       data-app-tool-approval-id={approval.id}
       data-testid="environment-save-card"
       tabIndex={-1}
@@ -88,17 +106,17 @@ export function ChatEnvironmentApprovalCard(props: {
         <div className="chat-compaction-card-top">
           <span className="chat-compaction-card-icon" aria-hidden="true"><KeyIcon size={16} /></span>
           <div className="chat-compaction-card-text">
-            <h3 className="chat-compaction-card-title">{ENVIRONMENT_SAVE_CARD_TITLE}</h3>
-            <p className="chat-compaction-card-desc">{environmentSaveSummary(request)}.</p>
+            <h3 className="chat-compaction-card-title">{cardTitle}</h3>
+            <p className="chat-compaction-card-desc">{environmentSaveDescription(request)}</p>
             {request.reason && <p className="chat-compaction-card-desc">{request.reason}</p>}
-            <p className="chat-compaction-card-keeps" title={request.fromFile}><b>From</b> {request.fromFile}</p>
-            {lastRefusal && <p className="chat-compaction-card-refusal">Your earlier answer was not applied: {appText(lastRefusal.reason)}</p>}
+            <p className="chat-compaction-card-keeps" title={request.fromFile}><b>{t("From")}</b> {request.fromFile}</p>
+            {lastRefusal && <p className="chat-compaction-card-refusal">{t("Your earlier answer was not applied:")} {appText(tMessage(lastRefusal.reason))}</p>}
           </div>
         </div>
         <div className="chat-compaction-card-foot">
           <button type="button" className="chat-compaction-card-not-now" disabled={props.submitting}
             onClick={() => void props.onRespond(approval.id, false)}>
-            Don&apos;t {saveLabel.toLowerCase()}
+            {dontLabel}
           </button>
           <Button type="button" variant="default" size="sm" className="chat-compaction-card-compact" disabled={props.submitting}
             onClick={() => void props.onRespond(approval.id, true, "once")}>

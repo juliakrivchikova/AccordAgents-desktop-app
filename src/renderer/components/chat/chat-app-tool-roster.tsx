@@ -1,5 +1,6 @@
 import { ShieldCheckIcon } from "@phosphor-icons/react";
 import type { ChatAppToolApproval, ChatRoleConfig, ChatRosterChangeOperation, ChatRosterChangeParticipantInput } from "../../../shared/types";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
 import { chatReasoningEffortLabel } from "../../../shared/reasoningEffort";
 import { avatarForChatParticipant } from "./chat-avatars";
@@ -11,13 +12,16 @@ import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links
 
 export function rosterApprovalQuestion(approval: ChatAppToolApproval, added: ChatRosterChangeOperation[]): string {
   const requester = chatParticipantReference(approval.requesterHandle);
-  return `${requester} wants to add ${added.length === 1 ? "a member" : "members"} to this chat`;
+  return added.length === 1
+    ? t("{requester} wants to add a member to this chat", { requester })
+    : t("{requester} wants to add members to this chat", { requester });
 }
 
 export function RosterApprovalTitle({ requesterHandle, added }: { requesterHandle: string; added: ChatRosterChangeOperation[] }): JSX.Element {
+  useLocale();
   const appText = useSessionsViewText();
   const requester = useSessionsViewLabel()(chatParticipantReference(requesterHandle));
-  const rest = `wants to add ${added.length === 1 ? "a member" : "members"} to this chat`;
+  const rest = added.length === 1 ? t("wants to add a member to this chat") : t("wants to add members to this chat");
   // The sessions view names the main session by nothing: the sentence has
   // no subject then.
   if (!requester) return <>{appText(`@${requesterHandle.replace(/^@/, "")} ${rest}`)}</>;
@@ -30,6 +34,7 @@ export function RosterApprovalTitle({ requesterHandle, added }: { requesterHandl
 }
 
 export function ChatAppToolRosterOperation({ operation, roles }: { operation: ChatRosterChangeOperation; roles: ChatRoleConfig[] }): JSX.Element {
+  useLocale();
   const participant = operation.participant;
   const label = chatParticipantDisplayName(participant);
   // The sessions view names no handles: a member being added (it has no task
@@ -39,7 +44,7 @@ export function ChatAppToolRosterOperation({ operation, roles }: { operation: Ch
   const details = [
     participantProviderLabel(participant.kind),
     participant.model,
-    participant.reasoningEffort ? `reasoning ${chatReasoningEffortLabel(participant.reasoningEffort)}` : "",
+    participant.reasoningEffort ? t("reasoning {effort}", { effort: t(chatReasoningEffortLabel(participant.reasoningEffort)) }) : "",
     roleLabelForRosterParticipant(participant, roles)
   ].filter(Boolean);
   const avatar = avatarForChatParticipant(
@@ -64,13 +69,14 @@ export function ChatAppToolRosterOperation({ operation, roles }: { operation: Ch
 }
 
 export function ChatAppToolRosterPermissionEnvelope({ operations }: { operations: ChatRosterChangeOperation[] }): JSX.Element | null {
+  useLocale();
   const labels = uniqueLabels(operations.flatMap((operation) => rosterPermissionGrantLabels(operation.participant)));
   if (labels.length === 0) {
     return null;
   }
   return (
     <div className="chat-app-tool-roster-envelope">
-      <span className="chat-app-tool-roster-envelope-label">Permission envelope on join</span>
+      <span className="chat-app-tool-roster-envelope-label">{t("Permission envelope on join")}</span>
       <div className="chat-app-tool-roster-grants">
         {labels.map((label) => (
           <span className="chat-app-tool-roster-grant" key={label}>
@@ -90,7 +96,7 @@ export function roleLabelForRosterParticipant(participant: ChatRosterChangeParti
   );
 }
 
-export function uniqueLabels(labels: string[]): string[] {
+export function uniqueLabels<Label extends string>(labels: Label[]): Label[] {
   const seen = new Set<string>();
   return labels.filter((label) => {
     if (seen.has(label)) {

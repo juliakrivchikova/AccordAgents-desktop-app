@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { WarningIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
+import { t, useLocale } from "../../lib/i18n";
 import { requestServerSetup } from "../../app/server-setup-request";
 
 /** The address of this network while the server does not let it in. */
@@ -28,6 +29,7 @@ interface ServerRefusalProps {
  * server answers.
  */
 export const ServerRefusal = ({ onOpen }: ServerRefusalProps): JSX.Element | null => {
+  useLocale();
   const address = useRefusedAddress();
   if (!address) return null;
   return (
@@ -36,12 +38,12 @@ export const ServerRefusal = ({ onOpen }: ServerRefusalProps): JSX.Element | nul
         <div className="flex items-start gap-2">
           <WarningIcon className="mt-0.5 size-4 shrink-0 text-ui-warning" aria-hidden />
           <div className="min-w-0">
-            <div className="font-medium text-ui-text">Server does not let you in</div>
-            <div className="text-ui-12 text-ui-text-2">{address} is not an allowed address</div>
+            <div className="font-medium text-ui-text">{t("Server does not let you in")}</div>
+            <div className="text-ui-12 text-ui-text-2">{t("{address} is not an allowed address", { address })}</div>
           </div>
         </div>
         <Button variant="outline" size="sm" data-testid="sidebar-allow-address" onClick={() => { requestServerSetup(); onOpen(); }}>
-          Allow this address…
+          {t("Allow this address…")}
         </Button>
       </div>
     </div>

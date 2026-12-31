@@ -2,12 +2,13 @@ import { useMemo, useState } from "react";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { Fold } from "@/components/ui/fold";
+import { t, useLocale, appSentence } from "@/renderer/lib/i18n";
 import type { ChatAppToolApproval } from "../../../shared/types";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { formatChatTime } from "./chat-format";
-import { useSessionsViewLabel, useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
+import { mainSessionNameIn, useSessionsViewLabel, useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import { sessionsViewSummaryText } from "../../../shared/sessionsViewText";
-import { usedApprovalView } from "../../../shared/usedCardView";
+import { usedApprovalShown } from "./chat-approval-texts";
 import { useCardSettleClass } from "./chat-answered-cards";
 import { ChatUsedCardBody } from "./chat-used-card-body";
 import { ChatCardRow } from "./chat-card-row";
@@ -23,7 +24,7 @@ import { ChatCardRow } from "./chat-card-row";
  */
 export function ChatUsedApprovalLine(props: {
   approval: ChatAppToolApproval;
-  /** What kind of card it was, for its accessible name (its icon says it). */
+  /** What kind of card it was, for its accessible name (its icon says it). Every text here comes as it is shown. */
   kind: string;
   icon: PhosphorIcon;
   /** What the card was about. */
@@ -41,23 +42,30 @@ export function ChatUsedApprovalLine(props: {
    *  command, a task's name) it is shown exactly as written. */
   appPreview?: boolean;
 }): JSX.Element {
+  const locale = useLocale();
   // The sessions view names who asked by its task, the main session by
   // nothing, and what the card was about without handles.
   const appText = useSessionsViewText();
   const names = useSessionsViewNames();
   const requester = useSessionsViewLabel()(chatParticipantReference(props.approval.requesterHandle));
-  const preview = props.appPreview ? sessionsViewSummaryText(props.preview, names) : props.preview;
+  const said = props.appPreview ? t(appSentence(props.preview)) : props.preview;
+  const preview = props.appPreview ? sessionsViewSummaryText(said, names, locale === "en" ? undefined : mainSessionNameIn(said)) : said;
   const detail = props.detail ? appText(props.detail) : undefined;
   const at = props.withoutTime ? undefined : props.approval.updatedAt;
   // Answered by the chat's main session, not by her (app_chat_answer_approval),
   // or declined so a request of its could be taken at once.
   const by = props.approval.answeredBy;
+  const baseEnded = props.ended;
   // "the main session", not its handle, which the sessions view leaves out.
-  const ended = by ? `${props.ended} by the main session${by.forRequestMessageId ? " for its request" : ""}` : props.ended;
+  const ended = by
+    ? by.forRequestMessageId
+      ? t("{ended} by the main session for its request", { ended: baseEnded })
+      : t("{ended} by the main session", { ended: baseEnded })
+    : baseEnded;
   const outcome = props.outcome ?? `${requester ? `${requester} · ` : ""}${appText(ended)}`;
   const [open, setOpen] = useState(false);
   const settleClass = useCardSettleClass(props.approval.id);
-  const view = useMemo(() => (open ? usedApprovalView(props.approval) : undefined), [open, props.approval]);
+  const view = useMemo(() => (open ? usedApprovalShown(props.approval, appText) : undefined), [open, props.approval, appText, locale]);
   return (
     <section
       className={`chat-used-approval is-${props.approval.status}${open ? " is-open" : ""}${settleClass}`}
@@ -70,7 +78,7 @@ export function ChatUsedApprovalLine(props: {
         {view && (
           <ChatUsedCardBody
             view={view}
-            ended={props.ended}
+            ended={baseEnded}
             // A question card's answers are shown above: not said again.
             reason={view.questions && props.approval.status === "approved" && !props.approval.error ? undefined : props.detail}
           />

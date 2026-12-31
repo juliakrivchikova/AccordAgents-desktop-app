@@ -1,6 +1,7 @@
 import { memo, useMemo } from "react";
 import { HardDrivesIcon } from "@phosphor-icons/react";
 
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { MarkdownText } from "../content/markdown-text";
 import { ChatImageAttachmentStrip } from "./chat-image-attachments";
 import { StreamingMessageContent } from "./chat-streaming";
@@ -94,7 +95,7 @@ export const StreamingContentWithInterimPosts = memo(function StreamingContentWi
   activityEvents?: ChatAgentActivityEvent[];
   statusLabel?: string;
   /** Its machine has not taken its turn yet (machineWaitOf): the live line. */
-  machineWait?: string;
+  machineWait?: AppText;
   conversationId: string;
   posts: ChatInterimPost[];
   attachments: ChatImageAttachment[];
@@ -102,6 +103,7 @@ export const StreamingContentWithInterimPosts = memo(function StreamingContentWi
   foldSteps?: boolean;
   plan?: readonly TaskPlanStep[];
 }): JSX.Element {
+  useLocale();
   const { content, posts } = props;
   const events = props.activityEvents ?? NO_EVENTS;
   const pieces = useMemo(() => chatLiveReplyPieces(content ?? "", events, posts), [content, events, posts]);
@@ -129,7 +131,7 @@ export const StreamingContentWithInterimPosts = memo(function StreamingContentWi
       )}
       {!placed && (
         <>
-          <ChatLiveSteps events={NO_EVENTS} fallback={props.machineWait ?? activity} fallbackIcon={props.machineWait ? HardDrivesIcon : undefined} />
+          <ChatLiveSteps events={NO_EVENTS} fallback={props.machineWait ? t(props.machineWait) : activity} fallbackIcon={props.machineWait ? HardDrivesIcon : undefined} />
           <StreamingMessageContent activityDisclosure={props.activityDisclosure} statusLabel={props.statusLabel} stepShown={Boolean(props.machineWait || activity)} />
         </>
       )}

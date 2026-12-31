@@ -1,6 +1,7 @@
 import { accordLaunchCardForMessage, accordLaunchTitleAndBody, type AccordLaunchCard } from "./accordLaunchCard";
 import { parseArtifactNoteCard, type ArtifactNoteCard } from "./artifactNoteCard";
 import { ARTIFACT_NOTE_MESSAGE_SOURCE } from "./artifacts";
+import { type AppText, appSentence } from "./i18n/appText";
 import { linkedTextWords } from "./markdownInline";
 
 // One card per Accord (the User, 2026-11-08): the launch card shows where the
@@ -234,11 +235,11 @@ function progressOf(card: AccordLaunchCard, artifactId: string | undefined, note
 }
 
 /** The short state the card shows by its title: "Drafts 1/2", "v2 · 1/2 signed", "Signed 2/2". */
-export function accordProgressStatus(progress: AccordProgress): string {
+export function accordProgressStatus(progress: AccordProgress): AppText {
   const { total } = progress.signatures;
-  if (progress.reached) return `Signed ${total}/${total}`;
-  if (progress.version) return `v${progress.version.number} · ${progress.signatures.given}/${total} signed`;
-  return `Drafts ${progress.drafts.submitted.length}/${progress.drafts.authors.length}`;
+  if (progress.reached) return appSentence(`Signed ${total}/${total}`);
+  if (progress.version) return appSentence(`v${progress.version.number} · ${progress.signatures.given}/${total} signed`);
+  return appSentence(`Drafts ${progress.drafts.submitted.length}/${progress.drafts.authors.length}`);
 }
 
 export interface AccordStageMember {
@@ -250,8 +251,8 @@ export interface AccordStageMember {
 export interface AccordStage {
   key: "drafts" | "publish" | "signatures" | "reached";
   state: AccordStepState;
-  label: string;
-  detail?: string;
+  label: AppText;
+  detail?: AppText;
   members: AccordStageMember[];
 }
 
@@ -270,8 +271,8 @@ export function accordProgressStages(progress: AccordProgress): AccordStage[] {
     {
       key: "publish",
       state: progress.publishState,
-      label: version ? `v${version.number} published` : "Publish",
-      ...(version ? { detail: `by @${version.author}` } : {}),
+      label: version ? appSentence(`v${version.number} published`) : "Publish",
+      ...(version ? { detail: appSentence(`by @${version.author}`) } : {}),
       members: []
     },
     {
@@ -288,8 +289,8 @@ export function accordProgressStages(progress: AccordProgress): AccordStage[] {
 
 /** The line over the version's note: "v2 · note by @fable"; a version
  *  published without a note just names itself ("v2 by @fable"). */
-export function accordProgressNoteHead(version: NonNullable<AccordProgress["version"]>): string {
-  return version.note ? `v${version.number} · note by @${version.author}` : `v${version.number} by @${version.author}`;
+export function accordProgressNoteHead(version: NonNullable<AccordProgress["version"]>): AppText {
+  return appSentence(version.note ? `v${version.number} · note by @${version.author}` : `v${version.number} by @${version.author}`);
 }
 
 export interface AccordFoldInput extends AccordNoteInput {
@@ -457,8 +458,8 @@ export function isRepeatedAccordClosedLine(messages: readonly FoldMessage[], mes
 
 /** What the line of a closed Accord says after its title: "Accord reached ·
  *  v3" once reached, otherwise where it stands, as the card's head says it. */
-export function accordLineOutcome(progress: AccordProgress): string {
-  return progress.reached && progress.version ? `Accord reached · v${progress.version.number}` : accordProgressStatus(progress);
+export function accordLineOutcome(progress: AccordProgress): AppText {
+  return progress.reached && progress.version ? appSentence(`Accord reached · v${progress.version.number}`) : accordProgressStatus(progress);
 }
 
 // Worked out once per message list, not once per message asked about.

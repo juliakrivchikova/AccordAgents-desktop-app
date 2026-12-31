@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { CaretDownIcon, CaretUpIcon, MinusIcon, PlusIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 
 import { IconButton } from "../primitives";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { ZOOM_MAX, ZOOM_MIN, ZOOM_STEP } from "./zoom";
 import { Delayed } from "@/components/ui/delayed";
 
@@ -33,6 +34,7 @@ function ensurePdfWorker(): Promise<void> {
  * to width and text search.
  */
 export function PdfView(props: { data: Uint8Array; revision: number }): JSX.Element {
+  useLocale();
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<PdfViewer | null>(null);
   const linkServiceRef = useRef<PdfLinkService | null>(null);
@@ -150,23 +152,23 @@ export function PdfView(props: { data: Uint8Array; revision: number }): JSX.Elem
   return (
     <div className="file-pdf-view">
       <div className="file-viewer-toolbar" role="toolbar" aria-label="PDF">
-        <IconButton label="Zoom out" icon={MinusIcon} onClick={() => zoom(1 / ZOOM_STEP)} />
+        <IconButton label={t("Zoom out")} icon={MinusIcon} onClick={() => zoom(1 / ZOOM_STEP)} />
         <span className="file-viewer-zoom-value">{scale ? `${Math.round(scale * 100)}%` : "…"}</span>
-        <IconButton label="Zoom in" icon={PlusIcon} onClick={() => zoom(ZOOM_STEP)} />
+        <IconButton label={t("Zoom in")} icon={PlusIcon} onClick={() => zoom(ZOOM_STEP)} />
         <button
           type="button"
           className="file-viewer-text-button"
           onClick={() => { if (viewerRef.current) viewerRef.current.currentScaleValue = "page-width"; }}
         >
-          Fit width
+          {t("Fit width")}
         </button>
         <form className="file-viewer-search" role="search" onSubmit={(event) => { event.preventDefault(); find(); }}>
           <MagnifyingGlassIcon size={13} aria-hidden />
           <input
             data-kept=""
             value={query}
-            placeholder="Find in PDF"
-            aria-label="Find in PDF"
+            placeholder={t("Find in PDF")}
+            aria-label={t("Find in PDF")}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && event.shiftKey) {
@@ -177,16 +179,20 @@ export function PdfView(props: { data: Uint8Array; revision: number }): JSX.Elem
           />
           {matches && query && <span className="file-viewer-meta">{matches.total ? `${matches.current}/${matches.total}` : "0"}</span>}
         </form>
-        <IconButton label="Previous match" icon={CaretUpIcon} disabled={!query} onClick={() => find(true)} />
-        <IconButton label="Next match" icon={CaretDownIcon} disabled={!query} onClick={() => find(false)} />
-        {state.pages ? <span className="file-viewer-meta">{state.pages} pages</span> : null}
+        <IconButton label={t("Previous match")} icon={CaretUpIcon} disabled={!query} onClick={() => find(true)} />
+        <IconButton label={t("Next match")} icon={CaretDownIcon} disabled={!query} onClick={() => find(false)} />
+        {state.pages ? <span className="file-viewer-meta">{t("{count} pages", { count: state.pages })}</span> : null}
       </div>
       <div className="file-pdf-stage">
         <div ref={containerRef} className="file-pdf-container" data-testid="file-pdf">
           <div className="pdfViewer" />
         </div>
-        {state.status === "loading" && <Delayed><p className="file-panel-message file-pdf-overlay">Loading PDF…</p></Delayed>}
-        {state.status === "error" && <p className="file-panel-message file-pdf-overlay">This PDF could not be shown: {state.error}</p>}
+        {state.status === "loading" && <Delayed><p className="file-panel-message file-pdf-overlay">{t("Loading PDF…")}</p></Delayed>}
+        {state.status === "error" && (
+          <p className="file-panel-message file-pdf-overlay">
+            {t("This PDF could not be shown: {error}", { error: state.error ?? "" })}
+          </p>
+        )}
       </div>
     </div>
   );

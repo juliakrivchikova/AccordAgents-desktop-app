@@ -2,6 +2,7 @@ import { useContext, useState } from "react";
 import type React from "react";
 import { AtIcon, CaretDownIcon, GitForkIcon, ArrowsInSimpleIcon, ArrowCounterClockwiseIcon, TrashIcon } from "@phosphor-icons/react";
 
+import { t, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import { canCompactParticipant, canRestartParticipant, memberProcessRestartable } from "../../../shared/chatParticipantStatus";
 import { FORK_TO_NEW_CHAT_DETAIL, FORK_TO_NEW_CHAT_LABEL } from "../../../shared/forkToNewChat";
 import type {
@@ -21,11 +22,11 @@ import { Spinner } from "@/components/ui/spinner";
 
 export function ChatParticipantRosterRow(props: {
   participant: ChatParticipant;
-  removeDisabledReason: string | undefined;
+  removeDisabledReason: AppText | undefined;
   /** Its own turn or compaction runs: its settings wait for it to end. */
   busy: boolean;
   status: ChatParticipantRosterStatus;
-  autoWatchDisabledReason?: string;
+  autoWatchDisabledReason?: AppText;
   autoWatchPausedReason?: ChatParticipantWatcherPausedReason;
   roleParticipantDefaults?: ChatRoleParticipantDefaults;
   runLocationLocked: boolean;
@@ -51,10 +52,11 @@ export function ChatParticipantRosterRow(props: {
   /** Makes a new chat whose main session is a copy of it (Fork to new chat). */
   onForkToNewChat?: (participantId: string) => void;
   /** Why it cannot be forked to a new chat now. */
-  forkToNewChatDisabledReason?: string;
+  forkToNewChatDisabledReason?: AppText;
   /** Opened at its settings (one member's settings, the sessions view). */
   defaultExpanded?: boolean;
 }): JSX.Element {
+  useLocale();
   // The sessions view names no handles and no label for the main session: a
   // member by its task's title, the main session by its CLI ("Claude Code").
   const sessionsLinks = useChatSessionsLinks();
@@ -124,7 +126,7 @@ export function ChatParticipantRosterRow(props: {
             </span>
             <span className="chat-participant-role-line">
               <span className="chat-participant-role-label">{roleLabel}</span>
-              {roleArchived && <span className="chat-participant-role-archived">Archived role</span>}
+              {roleArchived && <span className="chat-participant-role-archived">{t("Archived role")}</span>}
             </span>
           </button>
           <div className="chat-participant-row-actions">
@@ -132,16 +134,16 @@ export function ChatParticipantRosterRow(props: {
               size="xs"
               icon={CaretDownIcon}
               iconClassName={expanded ? undefined : "-rotate-90"}
-              label={expanded ? `Collapse ${displayName} settings` : `Expand ${displayName} settings`}
-              tooltip={expanded ? "Collapse" : "Expand"}
+              label={expanded ? t("Collapse {name} settings", { name: displayName }) : t("Expand {name} settings", { name: displayName })}
+              tooltip={t(expanded ? "Collapse" : "Expand")}
               aria-expanded={expanded}
               onClick={() => setExpanded((value) => !value)}
             />
             <IconButton
               size="xs"
               icon={ArrowsInSimpleIcon}
-              label={`Compact ${displayName} context`}
-              tooltip={compactDisabled ? "This member is busy." : "Compact this member's underlying session to free context."}
+              label={t("Compact {name} context", { name: displayName })}
+              tooltip={t(compactDisabled ? "This member is busy." : "Compact this member's underlying session to free context.")}
               disabled={compactDisabled}
               onClick={() => props.onCompactParticipant(props.participant.id)}
             />
@@ -149,14 +151,14 @@ export function ChatParticipantRosterRow(props: {
               <IconButton
                 size="xs"
                 icon={restarting ? Spinner : ArrowCounterClockwiseIcon}
-                label={restartWait ? `Stop restarting ${displayName}` : `Restart ${displayName}`}
-                tooltip={restartWait
+                label={restartWait ? t("Stop restarting {name}", { name: displayName }) : t("Restart {name}", { name: displayName })}
+                tooltip={t(restartWait
                   ? "Stop waiting for the machine to restart this member."
                   : restarting
                     ? "Restarting…"
                     : restartDisabled
                       ? "This member is busy."
-                      : "Restart this member's process so its next reply picks up changed connectors and settings."}
+                      : "Restart this member's process so its next reply picks up changed connectors and settings.")}
                 disabled={restartDisabled}
                 aria-expanded={confirmingRestart || undefined}
                 onClick={onRestartButton}
@@ -166,8 +168,11 @@ export function ChatParticipantRosterRow(props: {
               <IconButton
                 size="xs"
                 icon={GitForkIcon}
-                label={`${FORK_TO_NEW_CHAT_LABEL}: ${displayName}`}
-                tooltip={`${FORK_TO_NEW_CHAT_LABEL}. ${props.forkToNewChatDisabledReason ?? `${FORK_TO_NEW_CHAT_DETAIL}.`}`}
+                label={t("{label}: {name}", { label: t(FORK_TO_NEW_CHAT_LABEL), name: displayName })}
+                tooltip={t("{label}. {detail}", {
+                  label: t(FORK_TO_NEW_CHAT_LABEL),
+                  detail: props.forkToNewChatDisabledReason ? t(props.forkToNewChatDisabledReason) : t("{detail}.", { detail: t(FORK_TO_NEW_CHAT_DETAIL) })
+                })}
                 disabled={Boolean(props.forkToNewChatDisabledReason)}
                 data-testid="chat-participant-fork"
                 onClick={() => props.onForkToNewChat?.(props.participant.id)}
@@ -176,35 +181,37 @@ export function ChatParticipantRosterRow(props: {
             <IconButton
               size="xs"
               icon={AtIcon}
-              label={`Mention ${displayName}`}
-              tooltip="Add this member mention to your message."
+              label={t("Mention {name}", { name: displayName })}
+              tooltip={t("Add this member mention to your message.")}
               onClick={() => props.onInsertMention(props.participant)}
             />
             <IconButton
               size="xs"
               tone="danger"
               icon={TrashIcon}
-              label={`Remove ${displayName} from chat`}
-              tooltip={props.removeDisabledReason ?? "Remove from chat"}
+              label={t("Remove {name} from chat", { name: displayName })}
+              tooltip={t(props.removeDisabledReason ?? "Remove from chat")}
               disabled={Boolean(props.removeDisabledReason)}
               onClick={() => props.onRemoveParticipant(props.participant.id)}
             />
           </div>
         </div>
         {restartWait && (
-          <div className="chat-participant-restart-note" role="status">{restartWait.message}</div>
+          <div className="chat-participant-restart-note" role="status">{tMessage(restartWait.message)}</div>
         )}
         {/* Work that ended while asking needs no question any more. */}
         {confirmingRestart && backgroundTasks.length > 0 && (
-          <div className="chat-participant-restart-confirm" role="group" aria-label={`Restart ${displayName}`}>
+          <div className="chat-participant-restart-confirm" role="group" aria-label={t("Restart {name}", { name: displayName })}>
             <span className="chat-participant-restart-confirm-text">
-              {`Restarting stops ${displayName}'s ${backgroundTasks.length === 1 ? "background task" : backgroundTasksStatusLabel(backgroundTasks.length)}.`}
+              {backgroundTasks.length === 1
+                ? t("Restarting stops {name}'s background task.", { name: displayName })
+                : t("Restarting stops {name}'s {tasks}.", { name: displayName, tasks: backgroundTasksStatusLabel(backgroundTasks.length) })}
             </span>
             <button type="button" className="chat-participant-restart-confirm-cancel" onClick={() => setConfirmingRestart(false)}>
-              Cancel
+              {t("Cancel")}
             </button>
             <button type="button" className="chat-participant-restart-confirm-ok" onClick={() => void restart(true)}>
-              Stop and restart
+              {t("Stop and restart")}
             </button>
           </div>
         )}

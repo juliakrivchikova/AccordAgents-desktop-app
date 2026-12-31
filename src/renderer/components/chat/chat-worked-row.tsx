@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { SparkleIcon } from "@phosphor-icons/react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { formatWorkedDuration } from "../../../shared/timeWords";
 
 export function WorkedRow({ workedMs }: { workedMs: number }): JSX.Element {
+  useLocale();
   return (
     <div className="chat-worked-wrap">
       <div className="chat-worked">
         <SparkleIcon size={13} aria-hidden />
-        <span>Worked for {formatWorkedDuration(workedMs)}</span>
+        <span>{t("Worked for {duration}", { duration: t(formatWorkedDuration(workedMs)) })}</span>
       </div>
     </div>
   );

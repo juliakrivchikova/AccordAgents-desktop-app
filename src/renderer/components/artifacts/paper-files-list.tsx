@@ -6,6 +6,7 @@ import { Delayed } from "@/components/ui/delayed";
 import { Spinner } from "@/components/ui/spinner";
 import { isPicture, listedFiles } from "../../../shared/paperFiles";
 import type { ArtifactFile } from "../../../shared/types";
+import { t, tMessage, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { formatBytes } from "../chat/chat-format";
 import { AttachmentPanelContext } from "../files/file-panel-context";
@@ -34,6 +35,7 @@ export const FilePicker = ({ accept, onPick, children }: {
 };
 
 const FileRow = ({ file, onRemove }: { file: ArtifactFile; onRemove?: (fileId: string) => void }): JSX.Element => {
+  useLocale();
   const { requestOpenAttachment } = useContext(AttachmentPanelContext);
   const paper = useContext(PaperFilesContext);
   const [saving, setSaving] = useState(false);
@@ -47,7 +49,7 @@ const FileRow = ({ file, onRemove }: { file: ArtifactFile; onRemove?: (fileId: s
     try {
       await window.consensus.saveArtifactFile({ conversationId: paper?.conversationId ?? "", attachmentId: id });
     } catch (cause) {
-      toast.error(cleanIpcError(cause) || "Could not save the file.");
+      toast.error(tMessage(cleanIpcError(cause)) || t("Could not save the file."));
     }
     setSaving(false);
   };
@@ -58,8 +60,8 @@ const FileRow = ({ file, onRemove }: { file: ArtifactFile; onRemove?: (fileId: s
       {onRemove ? <span className="paper-file-name">{name}</span> : <button type="button" className="paper-file-name" onClick={open}>{name}</button>}
       <small>{formatBytes(sizeBytes)}</small>
       {onRemove
-        ? <IconButton size="xs" icon={XIcon} label={`Remove ${filename}`} tooltip="Remove" onClick={() => onRemove(id)} />
-        : <IconButton size="xs" icon={DownloadSimpleIcon} label={`Download ${filename}`} tooltip="Download" disabled={saving} onClick={() => void save()} />}
+        ? <IconButton size="xs" icon={XIcon} label={t("Remove {name}", { name: filename })} tooltip={t("Remove")} onClick={() => onRemove(id)} />
+        : <IconButton size="xs" icon={DownloadSimpleIcon} label={t("Download {name}", { name: filename })} tooltip={t("Download")} disabled={saving} onClick={() => void save()} />}
     </li>
   );
 };
@@ -73,23 +75,24 @@ export const PaperFilesList = ({ content, files, adding, onAdd, onRemove }: {
   /** While the paper is edited: its files are taken out here, not opened. */
   onRemove?: (fileId: string) => void;
 }): JSX.Element | null => {
+  useLocale();
   const listed = listedFiles(content, files);
   if (!listed.length && !onAdd) return null;
   return (
-    <section className="paper-files" aria-label="Attachments">
-      {listed.length > 0 && <h5>Attachments</h5>}
+    <section className="paper-files" aria-label={t("Attachments")}>
+      {listed.length > 0 && <h5>{t("Attachments")}</h5>}
       <ul>
         {listed.map((file) => <FileRow key={file.id} file={file} onRemove={onRemove} />)}
         {adding.map(({ id, filename }) => (
           <Delayed key={id}>
             <li className="paper-file">
               <span className="paper-file-name"><FileTypeIcon name={filename} size={16} /><span>{filename}</span></span>
-              <Spinner size={12} label="Adding" />
+              <Spinner size={12} label={t("Adding")} />
             </li>
           </Delayed>
         ))}
       </ul>
-      {onAdd && <FilePicker onPick={onAdd}>{(open) => <button type="button" className="task-add" onClick={open}><PlusIcon size={12} aria-hidden /> Add files</button>}</FilePicker>}
+      {onAdd && <FilePicker onPick={onAdd}>{(open) => <button type="button" className="task-add" onClick={open}><PlusIcon size={12} aria-hidden /> {t("Add files")}</button>}</FilePicker>}
     </section>
   );
 };

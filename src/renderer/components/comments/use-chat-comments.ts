@@ -3,6 +3,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { presentRecipient, waitingCommentsOf } from "../../../shared/chatComments";
 import type { ChatComment, ChatCommentsRequest, ChatParticipant, Conversation, SentComment } from "../../../shared/types";
 import { sessionsViewLabel, type SessionsViewNames } from "../../../shared/sessionsViewText";
+import { t, useLocale } from "../../lib/i18n";
 import type { ChatCommentsView } from "./chat-comments-context";
 
 const NONE: readonly SentComment[] = [];
@@ -17,6 +18,7 @@ export function useChatComments(props: {
   onWarnings?: (warnings: string[]) => void;
 }): ChatCommentsView {
   const { conversation, participants, names, onWarnings } = props;
+  const locale = useLocale();
   const conversationId = conversation.id;
   const { waitingComments, sentComments } = conversation.metadata;
   const shown = useRef(conversation.metadata);
@@ -27,10 +29,10 @@ export function useChatComments(props: {
   const members = useMemo(() => participants.map((participant) => ({
     id: participant.id,
     handle: participant.handle,
-    name: names ? sessionsViewLabel(participant.handle, names) || "Main session" : `@${participant.handle}`,
+    name: names ? sessionsViewLabel(participant.handle, names) || t("Main session") : `@${participant.handle}`,
     roleConfigId: participant.roleConfigId,
     provider: participant
-  })), [participants, names]);
+  })), [participants, names, locale]);
 
   const change = useCallback(async (request: ChatCommentsRequest) => {
     const { waiting, sent, warnings } = await window.consensus.chatComments(request);

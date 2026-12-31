@@ -6,6 +6,7 @@ import { SPEECH_HOLD_KEYS, SPEECH_HOLD_KEY_LABELS, formatSpeechBytes, isSpeechHo
 import type { SpeechModelId } from "../../../shared/speechToText";
 import type { SpeechToTextState } from "../../../shared/types";
 import { useSpeechToTextState } from "../../app/use-speech-to-text";
+import { t, tMessage, useLocale, type AppText } from "../../lib/i18n";
 import { isWindowsPlatform } from "../../lib/platform";
 import { AppSelect } from "../primitives";
 import { AwsDialog } from "./aws-dialog";
@@ -24,6 +25,7 @@ type Dialog = "download" | "turn-off" | undefined;
  * whether to keep what was downloaded for next time.
  */
 export function SpeechToTextRow(): JSX.Element | null {
+  useLocale();
   const state = useSpeechToTextState();
   const [dialog, setDialog] = useState<Dialog>();
   const { pending, error, act: run } = useSpeechActions();
@@ -56,7 +58,7 @@ export function SpeechToTextRow(): JSX.Element | null {
       <div className="gen-card-divider" />
       <div className="gen-row" data-testid="speech-to-text-row">
         <div className="gen-row-text">
-          <div className="gen-row-title">Speech to text</div>
+          <div className="gen-row-title">{t("Speech to text")}</div>
           <div className="gen-row-desc" data-testid="speech-to-text-status">{describe(state, size)}</div>
           {state.status === "downloading" || state.status === "verifying" || state.status === "interrupted" ? (
             <SpeechDownload
@@ -70,11 +72,11 @@ export function SpeechToTextRow(): JSX.Element | null {
               onCancel={stopDownload}
             />
           ) : null}
-          {error ? <div className="gen-row-error" role="alert">{error}</div> : null}
+          {error ? <div className="gen-row-error" role="alert">{tMessage(error)}</div> : null}
         </div>
         <Switch
           data-testid="speech-to-text-toggle"
-          aria-label="Speech to text"
+          aria-label={t("Speech to text")}
           checked={on}
           disabled={pending || state.status === "unavailable" || state.status === "verifying"}
           onChange={(event) => toggle(event.target.checked)}
@@ -86,16 +88,16 @@ export function SpeechToTextRow(): JSX.Element | null {
           <div className="gen-card-divider" />
           <div className="gen-row" data-testid="speech-to-text-hold-key-row">
             <div className="gen-row-text">
-              <div className="gen-row-title">Hold to dictate</div>
+              <div className="gen-row-title">{t("Hold to dictate")}</div>
               <div className="gen-row-desc">
-                While AccordAgents is in front, hold this key and speak; release it to put the text where the cursor is.
+                {t("While AccordAgents is in front, hold this key and speak; release it to put the text where the cursor is.")}
               </div>
             </div>
             <AppSelect
               value={state.holdKey}
-              options={HOLD_KEY_OPTIONS}
-              placeholder="Key"
-              ariaLabel="Key to hold to dictate"
+              options={HOLD_KEY_OPTIONS.map((option) => ({ ...option, label: t(option.label) }))}
+              placeholder={t("Key")}
+              ariaLabel={t("Key to hold to dictate")}
               testId="speech-to-text-hold-key"
               size="sm"
               disabled={pending}
@@ -108,38 +110,38 @@ export function SpeechToTextRow(): JSX.Element | null {
       ) : null}
       <AwsDialog
         open={dialog === "download"}
-        title="Download the speech model?"
+        title={t("Download the speech model?")}
         testId="speech-to-text-download-dialog"
         busy={pending}
         onClose={() => setDialog(undefined)}
-        description={`Speech to text recognizes speech on this Mac with ${MODEL_INTRO[state.model]}. The model is a one-time ${size} download; after that, your recordings never leave this Mac.`}
+        description={t(MODEL_INTRO[state.model], { size })}
         actions={<>
-          <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => setDialog(undefined)}>Cancel</Button>
+          <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => setDialog(undefined)}>{t("Cancel")}</Button>
           <Button type="button" size="sm" disabled={pending} data-testid="speech-to-text-download-confirm"
             onClick={() => void act(() => window.consensus.enableSpeechToText())}>
             {pending ? <Delayed><Spinner size={14} /></Delayed> : null}
-            Download and install
+            {t("Download and install")}
           </Button>
         </>}
       />
       <AwsDialog
         open={dialog === "turn-off"}
-        title="Turn off speech to text?"
+        title={t("Turn off speech to text?")}
         testId="speech-to-text-off-dialog"
         busy={pending}
         onClose={() => setDialog(undefined)}
         description={kept.length > 1
-          ? `The speech models take ${onDisk} on this Mac. Keep them to turn speech to text back on without downloading them again, or delete them to free the space.`
-          : `The speech model takes ${onDisk} on this Mac. Keep it to turn speech to text back on without downloading it again, or delete it to free the space.`}
+          ? t("The speech models take {size} on this Mac. Keep them to turn speech to text back on without downloading them again, or delete them to free the space.", { size: onDisk })
+          : t("The speech model takes {size} on this Mac. Keep it to turn speech to text back on without downloading it again, or delete it to free the space.", { size: onDisk })}
         actions={<>
-          <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => setDialog(undefined)}>Cancel</Button>
+          <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => setDialog(undefined)}>{t("Cancel")}</Button>
           <Button type="button" variant="outline" size="sm" disabled={pending} data-testid="speech-to-text-off-keep"
             onClick={() => void act(() => window.consensus.disableSpeechToText({ deleteModel: false }))}>
-            {kept.length > 1 ? "Turn off, keep models" : "Turn off, keep model"}
+            {t(kept.length > 1 ? "Turn off, keep models" : "Turn off, keep model")}
           </Button>
           <Button type="button" variant="destructive" size="sm" disabled={pending} data-testid="speech-to-text-off-delete"
             onClick={() => void act(() => window.consensus.disableSpeechToText({ deleteModel: true }))}>
-            {kept.length > 1 ? "Turn off and delete models" : "Turn off and delete model"}
+            {t(kept.length > 1 ? "Turn off and delete models" : "Turn off and delete model")}
           </Button>
         </>}
       />
@@ -147,26 +149,26 @@ export function SpeechToTextRow(): JSX.Element | null {
   );
 }
 
-const MODEL_INTRO: Record<SpeechModelId, string> = {
-  whisper: "Whisper, OpenAI's open speech model, in English, Russian and many other languages",
-  tinyasr: "TinyASR, Telegram's open speech model, in the languages this Mac is set to"
+const MODEL_INTRO: Record<SpeechModelId, AppText> = {
+  whisper: "Speech to text recognizes speech on this Mac with Whisper, OpenAI's open speech model, in English, Russian and many other languages. The model is a one-time {size} download; after that, your recordings never leave this Mac.",
+  tinyasr: "Speech to text recognizes speech on this Mac with TinyASR, Telegram's open speech model, in the languages this Mac is set to. The model is a one-time {size} download; after that, your recordings never leave this Mac."
 };
 
 function describe(state: SpeechToTextState, size: string): string {
   switch (state.status) {
     case "unavailable":
-      return state.error ?? "Speech to text is not available on this computer.";
+      return state.error ? tMessage(state.error) : t("Speech to text is not available on this computer.");
     case "downloading":
-      return `Downloading the speech model: ${formatSpeechBytes(state.downloadedBytes)} of ${size}.`;
+      return t("Downloading the speech model: {downloaded} of {total}.", { downloaded: formatSpeechBytes(state.downloadedBytes), total: size });
     case "verifying":
-      return "Checking the downloaded model…";
+      return t("Checking the downloaded model…");
     case "interrupted":
-      return `The speech model is not fully downloaded (${formatSpeechBytes(state.downloadedBytes)} of ${size}).`;
+      return t("The speech model is not fully downloaded ({downloaded} of {total}).", { downloaded: formatSpeechBytes(state.downloadedBytes), total: size });
     case "ready":
-      return "On. Press the microphone in the message field to dictate; speech is recognized on this Mac.";
+      return t("On. Press the microphone in the message field to dictate; speech is recognized on this Mac.");
     case "off":
       return state.modelInstalled
-        ? "Dictate messages with the microphone. The speech model is already on this Mac."
-        : `Dictate messages with the microphone. Recognized on this Mac; needs a one-time ${size} download.`;
+        ? t("Dictate messages with the microphone. The speech model is already on this Mac.")
+        : t("Dictate messages with the microphone. Recognized on this Mac; needs a one-time {size} download.", { size });
   }
 }

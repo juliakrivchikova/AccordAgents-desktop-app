@@ -24,7 +24,9 @@ import { useArtifactMutations, type PanelMode } from "./use-artifact-mutations";
 import { usePaperFiles } from "./use-paper-files";
 import { useArtifactViewActions } from "./use-artifact-view-actions";
 import { Delayed } from "@/components/ui/delayed";
+import { t, useLocale } from "@/renderer/lib/i18n";
 export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
+  useLocale();
   const selectedSummary = props.artifacts.find((artifact) => artifact.id === props.selectedId);
   const ownResize = useArtifactsPanelResize();
   const panelWidth = props.sharedResize?.width ?? ownResize.panelWidth;
@@ -243,12 +245,12 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
         className="artifacts-panel-resizer"
         role="separator"
         tabIndex={0}
-        aria-label="Resize papers panel"
+        aria-label={t("Resize papers panel")}
         aria-orientation="vertical"
         aria-valuemin={resizeLimits.min}
         aria-valuemax={resizeLimits.max}
         aria-valuenow={panelWidth}
-        title="Resize papers panel"
+        title={t("Resize papers panel")}
         onPointerDown={startResize}
         onKeyDown={resizeWithKeyboard}
         onDoubleClick={resetWidth}
@@ -345,18 +347,18 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
         />
       ) : !props.selectedId ? (
         props.loading && props.artifacts.length === 0 ? (
-          <div className="artifacts-panel-body artifacts-empty"><Delayed>Loading papers…</Delayed></div>
+          <div className="artifacts-panel-body artifacts-empty"><Delayed>{t("Loading papers…")}</Delayed></div>
         ) : (
           <div className="artifacts-panel-body">
             <ArtifactsList
               artifacts={visibleArtifacts}
               onSelect={props.onSelect}
-              emptyMessage={listStatus === "archived" ? "No archived papers." : undefined}
+              emptyMessage={listStatus === "archived" ? t("No archived papers.") : undefined}
             />
           </div>
         )
       ) : !detail ? (
-        <div className="artifacts-panel-body artifacts-empty"><Delayed>Loading paper…</Delayed></div>
+        <div className="artifacts-panel-body artifacts-empty"><Delayed>{t("Loading paper…")}</Delayed></div>
       ) : detail.lifecycle === "collecting_drafts" ? (
         <ArtifactDraftInbox detail={detail} selectedDraftId={selectedDraft?.id} />
       ) : (

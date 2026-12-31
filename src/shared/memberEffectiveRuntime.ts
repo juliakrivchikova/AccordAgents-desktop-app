@@ -1,6 +1,7 @@
 import { codexPlanModeOn, inCliOwnMode, memberAccessModeLabel } from "./chatAccessModes";
 import type { CliStartDefaults } from "./cliStartDefaults";
 import { cliProviderHostDefaultModel, cliProviderHostModels } from "./cliProviderHosts";
+import type { AppText } from "./i18n/appText";
 import type { NewChatProviderOffer } from "./newChat";
 import { chatReasoningEffortLabel, normalizeChatReasoningEffort, reasoningEffortOptionsForProvider } from "./reasoningEffort";
 import type { ChatParticipant, ChatReasoningEffort } from "./types";
@@ -48,7 +49,7 @@ export function memberEffectiveModel(member: Pick<ChatParticipant, "model" | "ho
 
 /** The effort part of a member's line when its CLI picks the effort: the
  *  CLI's own (desktop and phone alike). */
-export const MEMBER_DEFAULT_EFFORT_LABEL = "Default effort";
+export const MEMBER_DEFAULT_EFFORT_LABEL: AppText = "Default effort";
 
 /** A member's model, effort and mode as its line in the sessions view names
  *  them (sessionsMemberDetail), without the CLI's model list at hand: from

@@ -6,6 +6,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { SPEECH_MODELS, SPEECH_MODEL_NAMES, formatSpeechBytes, isSpeechModel } from "../../../shared/speechToText";
 import type { SpeechModelId } from "../../../shared/speechToText";
 import type { SpeechModelState, SpeechModelSwitch, SpeechToTextState } from "../../../shared/types";
+import { t, tMessage, useLocale, type AppText } from "../../lib/i18n";
 import { AppSelect, type AppSelectOption } from "../primitives";
 import { AwsDialog } from "./aws-dialog";
 import { SpeechDownload, useSpeechActions } from "./speech-download";
@@ -16,6 +17,7 @@ import { SpeechDownload, useSpeechActions } from "./speech-download";
  * and she chooses whether to keep it after that.
  */
 export function SpeechModelRow({ state }: { state: SpeechToTextState }): JSX.Element {
+  useLocale();
   // Kept while the dialog closes, so its text does not change under it.
   const [picked, setPicked] = useState<SpeechModelId>(state.model);
   const [asking, setAsking] = useState(false);
@@ -43,7 +45,7 @@ export function SpeechModelRow({ state }: { state: SpeechToTextState }): JSX.Ele
       <div className="gen-card-divider" />
       <div className="gen-row" data-testid="speech-model-row">
         <div className="gen-row-text">
-          <div className="gen-row-title">Speech model</div>
+          <div className="gen-row-title">{t("Speech model")}</div>
           <div className="gen-row-desc" data-testid="speech-model-status">
             {switching ? describeSwitch(switching, model) : describeModel(model, models[model])}
           </div>
@@ -56,13 +58,13 @@ export function SpeechModelRow({ state }: { state: SpeechToTextState }): JSX.Ele
               onCancel={() => void act(() => window.consensus.cancelSpeechToTextDownload())}
             />
           ) : null}
-          {error && !asking ? <div className="gen-row-error" role="alert">{error}</div> : null}
+          {error && !asking ? <div className="gen-row-error" role="alert">{tMessage(error)}</div> : null}
         </div>
         <AppSelect
           value={model}
           options={SPEECH_MODELS.map((id) => modelOption(id, models[id]))}
-          placeholder="Model"
-          ariaLabel="Speech model"
+          placeholder={t("Model")}
+          ariaLabel={t("Speech model")}
           testId="speech-model"
           size="sm"
           disabled={pending || downloading}
@@ -93,38 +95,41 @@ interface SwitchDialogProps {
 }
 
 function SwitchDialog({ open, picked, state, pending, error, onClose, onConfirm }: SwitchDialogProps): JSX.Element {
+  useLocale();
   const currentName = SPEECH_MODEL_NAMES[state.model];
   const name = SPEECH_MODEL_NAMES[picked];
   const works = state.status === "ready";
-  const download = `${name} is a one-time ${formatSpeechBytes(state.models[picked].downloadBytes)} download.`;
-  const keep = `${currentName} works until it is ready. After that, keep ${currentName} (${formatSpeechBytes(state.models[state.model].diskBytes)}) to switch back without downloading it again, or delete it to free the space.`;
+  const download = t("{name} is a one-time {size} download.", { name, size: formatSpeechBytes(state.models[picked].downloadBytes) });
+  const keep = t("{current} works until it is ready. After that, keep {current} ({size}) to switch back without downloading it again, or delete it to free the space.", {
+    current: currentName, size: formatSpeechBytes(state.models[state.model].diskBytes)
+  });
   return (
     <AwsDialog
       open={open}
-      title={`Switch to ${name}?`}
+      title={t("Switch to {target}?", { target: name })}
       testId="speech-model-dialog"
       busy={pending}
       onClose={onClose}
       description={works ? `${download} ${keep}` : download}
       actions={<>
-        <Button type="button" variant="outline" size="sm" disabled={pending} onClick={onClose}>Cancel</Button>
+        <Button type="button" variant="outline" size="sm" disabled={pending} onClick={onClose}>{t("Cancel")}</Button>
         {works ? (
           <Button type="button" variant="destructive" size="sm" disabled={pending} data-testid="speech-model-switch-delete" onClick={() => onConfirm(true)}>
-            Switch and delete {currentName}
+            {t("Switch and delete {name}", { name: currentName })}
           </Button>
         ) : null}
         <Button type="button" size="sm" disabled={pending} data-testid="speech-model-switch-keep" onClick={() => onConfirm(false)}>
           {pending ? <Delayed><Spinner size={14} /></Delayed> : null}
-          {works ? `Switch, keep ${currentName}` : "Download and switch"}
+          {works ? t("Switch, keep {name}", { name: currentName }) : t("Download and switch")}
         </Button>
       </>}
     >
-      {error ? <div className="gen-row-error" role="alert">{error}</div> : null}
+      {error ? <div className="gen-row-error" role="alert">{tMessage(error)}</div> : null}
     </AwsDialog>
   );
 }
 
-const MODEL_SUMMARY: Record<SpeechModelId, string> = {
+const MODEL_SUMMARY: Record<SpeechModelId, AppText> = {
   whisper: "The most accurate, in any language.",
   tinyasr: "Light and almost instant, but less accurate."
 };
@@ -133,33 +138,35 @@ function modelOption(id: SpeechModelId, model: SpeechModelState): AppSelectOptio
   return {
     value: id,
     label: SPEECH_MODEL_NAMES[id],
-    description: `${MODEL_SUMMARY[id]}${model.downloadBytes > 0 ? ` ${formatSpeechBytes(model.downloadBytes)}.` : ""}`,
+    description: model.downloadBytes > 0
+      ? t("{summary} {size}.", { summary: t(MODEL_SUMMARY[id]), size: formatSpeechBytes(model.downloadBytes) })
+      : t(MODEL_SUMMARY[id]),
     disabled: Boolean(model.unavailable),
-    hint: model.unavailable
+    hint: model.unavailable && tMessage(model.unavailable)
   };
 }
 
 function describeModel(id: SpeechModelId, model: SpeechModelState): string {
   return model.languages?.length
-    ? `${MODEL_SUMMARY[id]} It knows this Mac's languages: ${model.languages.join(", ")}.`
-    : MODEL_SUMMARY[id];
+    ? t("{summary} It knows this Mac's languages: {languages}.", { summary: t(MODEL_SUMMARY[id]), languages: model.languages.join(", ") })
+    : t(MODEL_SUMMARY[id]);
 }
 
 function describeSwitch(switching: SpeechModelSwitch, current: SpeechModelId): string {
   const name = SPEECH_MODEL_NAMES[switching.model];
-  const size = `${formatSpeechBytes(switching.downloadedBytes)} of ${formatSpeechBytes(switching.totalBytes)}`;
+  const sizes = { name, downloaded: formatSpeechBytes(switching.downloadedBytes), total: formatSpeechBytes(switching.totalBytes) };
   const meanwhile = switching.model === current
-    ? "Until then, some of this Mac's languages are not recognized."
-    : `${SPEECH_MODEL_NAMES[current]} works until it is ready.`;
+    ? t("Until then, some of this Mac's languages are not recognized.")
+    : t("{name} works until it is ready.", { name: SPEECH_MODEL_NAMES[current] });
   switch (switching.status) {
     case "downloading":
-      return `Downloading ${name}: ${size}. ${meanwhile}`;
+      return `${t("Downloading {name}: {downloaded} of {total}.", sizes)} ${meanwhile}`;
     case "verifying":
-      return `Checking the downloaded ${name}. ${meanwhile}`;
+      return `${t("Checking the downloaded {name}.", { name })} ${meanwhile}`;
     case "interrupted":
     case "declined":
       return switching.downloadedBytes < switching.totalBytes
-        ? `${name} is not fully downloaded (${size}). ${meanwhile}`
-        : `${name} is downloaded. ${meanwhile}`;
+        ? `${t("{name} is not fully downloaded ({downloaded} of {total}).", sizes)} ${meanwhile}`
+        : `${t("{name} is downloaded.", { name })} ${meanwhile}`;
   }
 }

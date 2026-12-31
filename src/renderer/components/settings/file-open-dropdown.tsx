@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import { ArrowSquareOutIcon, CodeIcon, FolderOpenIcon, QuestionIcon, type IconProps } from "@phosphor-icons/react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 
 import { FILE_EDITOR_LABELS, isFileEditorId } from "../../../shared/fileEditors";
 import type { FileOpenTargets, RepoFileOpenAction } from "../../../shared/types";
@@ -18,16 +19,16 @@ export const buildFileOpenOptions = (
   savedAction: RepoFileOpenAction | null
 ): FileOpenOption[] => {
   const options: FileOpenOption[] = [
-    { key: "panel", value: "panel", label: "Open in side panel", icon: SidePanelIcon },
-    { key: "open", value: "open", label: "Open with default app", icon: ArrowSquareOutIcon },
-    { key: "reveal", value: "reveal", label: targets.revealLabel, icon: FolderOpenIcon }
+    { key: "panel", value: "panel", label: t("Open in side panel"), icon: SidePanelIcon },
+    { key: "open", value: "open", label: t("Open with default app"), icon: ArrowSquareOutIcon },
+    { key: "reveal", value: "reveal", label: t(targets.revealLabel), icon: FolderOpenIcon }
   ];
 
   for (const editorId of targets.editors) {
     options.push({
       key: editorId,
       value: editorId,
-      label: `Open in ${FILE_EDITOR_LABELS[editorId]}`,
+      label: t("Open in {editor}", { editor: FILE_EDITOR_LABELS[editorId] }),
       icon: CodeIcon
     });
   }
@@ -37,12 +38,12 @@ export const buildFileOpenOptions = (
     options.push({
       key: savedAction,
       value: savedAction,
-      label: `Open in ${FILE_EDITOR_LABELS[savedAction]} (not found)`,
+      label: t("Open in {editor} (not found)", { editor: FILE_EDITOR_LABELS[savedAction] }),
       icon: CodeIcon
     });
   }
 
-  options.push({ key: "ask", value: null, label: "Ask every time", icon: QuestionIcon });
+  options.push({ key: "ask", value: null, label: t("Ask every time"), icon: QuestionIcon });
   return options;
 };
 
@@ -54,6 +55,7 @@ interface FileOpenDropdownProps {
 
 /** The same select as every other settings row, populated with detected local editors. */
 export const FileOpenDropdown = ({ action, ariaLabel, onChange }: FileOpenDropdownProps): JSX.Element => {
+  useLocale();
   const targets = useFileOpenTargets(true);
   const options = buildFileOpenOptions(targets, action);
   const current = options.find((option) => option.value === action)

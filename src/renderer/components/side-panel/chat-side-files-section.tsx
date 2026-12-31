@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { ImageIcon } from "@phosphor-icons/react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { formatFileExtensionLabel } from "../../../shared/chatAttachments";
 import { filePreviewKindForPath } from "../../../shared/filePreview";
 import type { RepoFileOpenAction } from "../../../shared/types";
@@ -43,6 +44,7 @@ export const ChatSideFilesSection = ({
   listError,
   fold
 }: ChatSideFilesSectionProps): JSX.Element | null => {
+  useLocale();
   const { defaultFileOpenAction, requestOpenAttachment } = useContext(AttachmentPanelContext);
   const [busyKey, setBusyKey] = useState<string | undefined>();
   const [showAll, setShowAll] = useState(false);
@@ -80,7 +82,7 @@ export const ChatSideFilesSection = ({
 
   return (
     <SidePanelSection
-      title="Attachments"
+      title={t("Attachments")}
       count={!listError ? items.length : undefined}
       fold={fold}
       testId="chat-side-files"
@@ -106,7 +108,7 @@ export const ChatSideFilesSection = ({
                       className="chat-side-file-main"
                       disabled={busyKey === `default:${item.id}`}
                       onClick={() => void openItem(item)}
-                      aria-label={`Open ${item.filename}`}
+                      aria-label={t("Open {filename}", { filename: item.filename })}
                     >
                       <span className="chat-side-row-icon" aria-hidden>
                         {item.kind === "image" ? (
@@ -124,7 +126,7 @@ export const ChatSideFilesSection = ({
                 <div className="chat-side-file-actions">
                   <FileOpenMenu
                     size="xs"
-                    label={`Open ${item.filename} in…`}
+                    label={t("Open {filename} in…", { filename: item.filename })}
                     inApp={defaultFileOpenAction !== "panel" ? inApp : undefined}
                     testId="chat-side-file-open-in"
                     onSelect={(action) => void openItem(item, action)}
@@ -143,7 +145,7 @@ export const ChatSideFilesSection = ({
       />
       {listError && (
         <p className="chat-side-empty" role="status" data-testid="chat-side-files-error">
-          Could not load all attachments
+          {t("Could not load all attachments")}
         </p>
       )}
     </SidePanelSection>

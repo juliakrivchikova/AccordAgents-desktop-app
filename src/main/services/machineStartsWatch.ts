@@ -3,6 +3,7 @@ import path from "node:path";
 import type { HubClient } from "./hubClient";
 import type { MachineStartsResponse, MachineStartsView } from "../../shared/machineDiskKey";
 import { machineStartNotice } from "../../shared/machineStartTexts";
+import type { AppText } from "../../shared/i18n/appText";
 
 /** Read again this often, besides the server's live word about a change. */
 const POLL_MS = 60_000;
@@ -32,7 +33,7 @@ export class MachineStartsWatch {
     client: () => HubClient | undefined;
     /** This computer's machines, with the device each joined the server as. */
     machines: () => Promise<Array<{ id: string; deviceId?: string; online?: boolean }>>;
-    notify: (notice: { title: string; body: string }) => void;
+    notify: (notice: { title: AppText; body: AppText }) => void;
     /** Takes the machine off this computer's machines and the roster. */
     finishRemoval: (machineId: string) => Promise<void>;
     log: (event: string, payload: Record<string, unknown>) => void;

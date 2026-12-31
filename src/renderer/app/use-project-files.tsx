@@ -13,6 +13,7 @@ import type { ProjectSessionGroup } from "../components/shell";
 import type { SidebarProjectActions } from "../components/shell/sidebar-project-row";
 import type { TerminalPanelState } from "../components/terminal/use-terminal-panel";
 import { isMacPlatform } from "../lib/platform";
+import { t } from "../lib/i18n";
 
 function mostRecentChat(sessions: readonly ConversationSummary[]): ConversationSummary | undefined {
   let latest: ConversationSummary | undefined;
@@ -121,13 +122,13 @@ export function useProjectFiles(args: {
   const shortcut = projectFilesShortcut();
   const toggle = args.activeChat ? (
     <IconButton
-      label="Project files"
+      label={t("Project files")}
       icon={FolderSimpleIcon}
       data-testid="project-files-toggle"
       pressed={open}
       disabled={!repoPath}
       onClick={toggleTree}
-      tooltip={repoPath ? `Project files (${shortcut})` : "This chat has no project folder"}
+      tooltip={repoPath ? `${t("Project files")} (${shortcut})` : t("This chat has no project folder")}
     />
   ) : null;
 

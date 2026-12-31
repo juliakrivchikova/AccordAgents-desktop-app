@@ -30,6 +30,7 @@ import type {
 } from "./types";
 import { APP_CHAT_ASK_USER_TOOL } from "./appMcpToolContracts/toolNames";
 import { asRecord } from "./stableJson";
+import type { AppText } from "./i18n/appText";
 
 /** Claude Code's question tool. */
 export const CLAUDE_ASK_USER_QUESTION_TOOL = "AskUserQuestion";
@@ -172,9 +173,10 @@ const SECRET_NOT_PASSED_ON = "A secret answer is not passed on.";
 
 /** The same in one short line, under the header of the task's box of what
  *  waits for her, which names the member already (mockup v5, 02). */
-export function detachedQuestionLine(set?: ChatUserQuestionSet): string {
-  const line = "No longer waiting: your answer goes as a message.";
-  return set?.questions.some((question) => question.secret === true) ? `${line} ${SECRET_NOT_PASSED_ON}` : line;
+export function detachedQuestionLine(set?: ChatUserQuestionSet): AppText {
+  return set?.questions.some((question) => question.secret === true)
+    ? "No longer waiting: your answer goes as a message. A secret answer is not passed on."
+    : "No longer waiting: your answer goes as a message.";
 }
 
 /** What the card is called: the CLI's heading, else the only question's

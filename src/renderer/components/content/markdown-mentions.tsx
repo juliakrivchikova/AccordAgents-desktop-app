@@ -1,5 +1,6 @@
 import { useContext } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { MentionDirectoryContext, ParticipantHoverCard, profileHandleLabel, useHoverCard } from "./participant-hover-card";
 import { useChatSessionsLinks, type ChatSessionsLinks, type ChatSessionsMemberLink } from "../chat/chat-sessions-links";
 import { ProviderIcon } from "../chat/provider-icon";
@@ -46,6 +47,7 @@ export function Mention({ handle }: { handle: string }): JSX.Element {
 }
 
 function DirectoryMention({ handle }: { handle: string }): JSX.Element {
+  useLocale();
   const directory = useContext(MentionDirectoryContext);
   const profile = directory?.get(handle.toLowerCase());
   const { open, setOpen, openCard, scheduleClose } = useHoverCard();
@@ -61,7 +63,7 @@ function DirectoryMention({ handle }: { handle: string }): JSX.Element {
           className="chat-mention"
           tabIndex={0}
           role="button"
-          aria-label={`${profileHandleLabel(profile.handle)} details`}
+          aria-label={t("{handle} details", { handle: profileHandleLabel(profile.handle) })}
           onMouseEnter={openCard}
           onMouseLeave={scheduleClose}
           onFocus={openCard}

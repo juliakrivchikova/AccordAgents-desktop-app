@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react";
 
 import { Delayed } from "@/components/ui/delayed";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { AppSettings, ChatMessage, Conversation, LocalFileOpenAction } from "../../../shared/types";
 import { artifactMembersForConversation } from "../../../shared/artifacts";
 import { ArtifactsPanel } from "../artifacts/artifacts-panel";
@@ -76,8 +77,8 @@ function unresolvedChangesFrame(props: {
     <PanelFrame title={props.title} back={props.back} sharedResize={props.sharedResize} onClose={props.onClose}>
       <p className="file-panel-message" data-testid="file-panel-unresolved-changes" data-state={props.resolving ? "loading" : "missing"}>
         {props.resolving
-          ? <Delayed>Loading changes…</Delayed>
-          : "This reply is not loaded. Scroll the chat back to it and open its changes again."}
+          ? <Delayed>{t("Loading changes…")}</Delayed>
+          : t("This reply is not loaded. Scroll the chat back to it and open its changes again.")}
       </p>
     </PanelFrame>
   );
@@ -94,6 +95,7 @@ export function ChatSidePanel(props: {
   sharedResize?: SharedSidePanelResize;
   openFileOutside: (ref: FileLinkRef, action: LocalFileOpenAction) => void;
 }): JSX.Element {
+  useLocale();
   const { artifacts, back } = props;
   const viewLabel = useSessionsViewLabel();
   const target = artifacts.fileTarget;
@@ -123,7 +125,7 @@ export function ChatSidePanel(props: {
   if (target?.kind === "changes") {
     const reply = replyFileChanges(messagesWithResolved, target.messageId);
     if (!reply) {
-      return unresolvedChangesFrame({ title: "Changes", resolving: resolvingChanges, back, sharedResize: props.sharedResize, onClose: artifacts.closePanel });
+      return unresolvedChangesFrame({ title: t("Changes"), resolving: resolvingChanges, back, sharedResize: props.sharedResize, onClose: artifacts.closePanel });
     }
     return (
       <FileChangesReviewPanel
@@ -142,7 +144,7 @@ export function ChatSidePanel(props: {
   const reply = changesOf ? replyFileChanges(messagesWithResolved, changesOf) : undefined;
   if (target?.kind === "file" && changesOf && !reply) {
     // Never fall through to the local file reader before confirming whether a restored changesOf reply came from a cloud run.
-    return unresolvedChangesFrame({ title: "File", resolving: resolvingChanges, back, sharedResize: props.sharedResize, onClose: artifacts.closePanel });
+    return unresolvedChangesFrame({ title: t("File"), resolving: resolvingChanges, back, sharedResize: props.sharedResize, onClose: artifacts.closePanel });
   }
   const at = reply && target?.kind === "file" ? fileChangeAt(reply.changes, target.path) : undefined;
   const change: FileChangeStep | undefined = reply && at ? {

@@ -63,8 +63,10 @@ import { useProjectFiles } from "./app/use-project-files";
 import { useBrowserPanel } from "./app/use-browser-panel";
 import { ExternalLinkContext } from "./components/browser/external-link-context";
 import { ProjectFilesAppContext } from "./components/project-files/project-files-actions";
+import { AppLanguageSync, I18nProvider, t, useLocale, type AppText } from "./lib/i18n";
 import "./styles/app.css";
 function App(): JSX.Element {
+  useLocale();
   const state = useAppState();
   // Drawn avatars live as files in userData; loading them here is what makes a
   // member's own picture appear in the timeline and the roster after a restart.
@@ -113,31 +115,20 @@ function App(): JSX.Element {
     hasChat: Boolean(view.activeChatConversation)
   }), terminal.open);
   const topBarTitle = view.activeChatConversation
-    ? (
-      <ChatTopBarTitle
-        conversation={view.activeChatConversation}
-        onRenameTitle={chatActions.renameChatConversation}
-      />
-    )
+    ? <ChatTopBarTitle conversation={view.activeChatConversation} onRenameTitle={chatActions.renameChatConversation} />
     : view.hasResultContext
-      ? state.conversation?.title ?? view.openingConversation?.title ?? "Chat"
-      : "New chat";
+      ? state.conversation?.title ?? view.openingConversation?.title ?? t("Chat")
+      : t("New chat");
   const topBarLeading = state.railView === "chats" && state.sidebarCollapsed ? (
     <TitleRowControls sidebarExpanded={false} onToggleSidebar={expandSidebar} />
   ) : undefined;
   const windowActions = React.useMemo(() => <WindowActions />, []);
   // The sidebar's handlers stay the same functions: it is not drawn again for them.
   const sidebarHandlers = {
-    showView: navigation.showView,
-    openSettingsSection,
-    focusAfterSwitch,
-    openChat: navigation.openChat,
-    newChatSession: conversationActions.newChatSession,
-    newProjectSession: conversationActions.newProjectSession,
-    setChatArchived: chatActions.setChatArchived,
-    deleteChatConversation: chatActions.deleteChatConversation,
-    setChatPinned: chatActions.setChatPinned,
-    collapseSidebar
+    showView: navigation.showView, openSettingsSection, focusAfterSwitch, openChat: navigation.openChat,
+    newChatSession: conversationActions.newChatSession, newProjectSession: conversationActions.newProjectSession,
+    setChatArchived: chatActions.setChatArchived, deleteChatConversation: chatActions.deleteChatConversation,
+    setChatPinned: chatActions.setChatPinned, collapseSidebar
   };
   const sidebarHandlersRef = React.useRef(sidebarHandlers);
   sidebarHandlersRef.current = sidebarHandlers;
@@ -156,19 +147,10 @@ function App(): JSX.Element {
   const handleSidebarDelete = React.useCallback((id: string) => sidebarHandlersRef.current.deleteChatConversation(id), []);
   const handleSidebarSetPinned = React.useCallback((id: string, pinned: boolean) => void sidebarHandlersRef.current.setChatPinned(id, pinned), []);
   const handleSidebarToggle = React.useCallback(() => sidebarHandlersRef.current.collapseSidebar(), []);
-  const terminalToggle = (
-    <IconButton
-      label="Terminal"
-      icon={TerminalWindowIcon}
-      data-testid="terminal-toggle"
-      pressed={terminal.open}
-      onClick={terminal.toggle}
-      tooltip="Terminal (Ctrl+`)"
-    />
-  );
+  const terminalToggle = <IconButton label={t("Terminal")} icon={TerminalWindowIcon} data-testid="terminal-toggle" pressed={terminal.open} onClick={terminal.toggle} tooltip={t("Terminal (Ctrl+`)")} />;
   // Fork to new chat (src/shared/forkToNewChat.ts): why a member of the open
   // chat cannot be copied into a new chat's main session now.
-  const forkToNewChatReason = (participant: ChatParticipant): string | undefined => view.activeChatConversation
+  const forkToNewChatReason = (participant: ChatParticipant): AppText | undefined => view.activeChatConversation
     ? forkToNewChatReasonFor(participant, view.activeChatConversation, state.agents, state.settings, machineForkSupport)
     : "Open its chat first.";
   const rosterMenu = (memberId?: string, trigger?: React.ReactNode): JSX.Element | null => (
@@ -198,20 +180,20 @@ function App(): JSX.Element {
       {state.busy && (
         <Button variant="outline" size="sm" onClick={() => void conversationActions.cancelReview()}>
           <XCircleIcon aria-hidden />
-          Stop
+          {t("Stop")}
         </Button>
       )}
       {view.activeChatConversation && (
         // The sessions view unifies Artifacts and Files inside its Side panel.
         <ChatClassicOnly>
           <IconButton
-            label="Papers"
+            label={t("Papers")}
             icon={FilesIcon}
             data-artifacts-trigger="true"
             pressed={artifacts.panelOpen && !artifacts.fileTarget}
             // While a file is shown, the button switches the panel to artifacts.
             onClick={() => (artifacts.panelOpen && !artifacts.fileTarget ? artifacts.closePanel() : artifacts.openPanel())}
-            tooltip="Papers: lasting shared texts (plans, QA cases, decisions) with versions and sign-off"
+            tooltip={t("Papers: lasting shared texts (plans, QA cases, decisions) with versions and sign-off")}
           />
           {rosterMenu()}
         </ChatClassicOnly>
@@ -291,6 +273,7 @@ function App(): JSX.Element {
       topBar={shellTopBar}
       bottomPanel={<TerminalPanel state={terminal} />}
     >
+      <AppLanguageSync language={state.settings.language} initializing={state.initializing} onSettings={state.setSettings} />
       <DictationHoldKey />
 
       <AppNotices
@@ -387,14 +370,16 @@ const ICON_DEFAULTS = { size: 16, weight: "regular" } as const;
 const draftsLoaded = isTasksBoardPage(window.location.hash) ? Promise.resolve() : loadComposerDrafts();
 void draftsLoaded.catch(() => undefined).then(() => createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <ThemeProvider>
-      <IconContext.Provider value={ICON_DEFAULTS}>
-        <TooltipProvider>
-          {/* The task board is a window of its own on the same page (#tasks). */}
-          {isTasksBoardPage(window.location.hash) ? <TasksBoardApp /> : <App />}
-          <Toaster richColors position="bottom-right" />
-        </TooltipProvider>
-      </IconContext.Provider>
-    </ThemeProvider>
+    <I18nProvider>
+      <ThemeProvider>
+        <IconContext.Provider value={ICON_DEFAULTS}>
+          <TooltipProvider>
+            {/* The task board is a window of its own on the same page (#tasks). */}
+            {isTasksBoardPage(window.location.hash) ? <TasksBoardApp /> : <App />}
+            <Toaster richColors position="bottom-right" />
+          </TooltipProvider>
+        </IconContext.Provider>
+      </ThemeProvider>
+    </I18nProvider>
   </React.StrictMode>
 ));

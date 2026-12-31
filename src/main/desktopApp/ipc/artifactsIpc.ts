@@ -9,6 +9,7 @@ import type {
   UnlockArtifactTextRequest, UpdateArtifactDraftRosterRequest, WithdrawArtifactDraftRequest, UpdateArtifactAccessRequest
 } from "../../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
+import { t } from "../../../shared/i18n";
 import type { DesktopApp } from "../desktopApp";
 import { confirmUserPresence } from "../userPresence";
 
@@ -48,7 +49,7 @@ export function registerArtifactsIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("artifacts:unlock", async (_event, request: UnlockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>> => {
     const read = await desktopApp.artifactService.read(ARTIFACT_USER_MEMBER, { conversationId: request?.conversationId, artifactId: request?.artifactId });
     if (!read.ok) return read;
-    const presence = await confirmUserPresence(`remove a lock in “${read.value.summary.name}”`);
+    const presence = await confirmUserPresence(t("remove a lock in “{name}”", { name: read.value.summary.name }));
     if (!presence.confirmed) return { ok: false, error: { code: "not_confirmed", message: presence.refused ?? "" } };
     return desktopApp.artifactService.unlock(ARTIFACT_USER_MEMBER, request);
   });

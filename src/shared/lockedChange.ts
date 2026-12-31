@@ -14,7 +14,7 @@ import type { MobileLockedChange } from "./mobileControlCards";
  */
 export const LOCKED_CHANGE_QUESTION = "Change locked text?";
 export const ALLOW_LOCKED_CHANGE = "Allow this change";
-const KEEP_LOCKED_TEXT = "Keep as it is";
+export const KEEP_LOCKED_TEXT = "Keep as it is";
 
 export type AskedLock = ArtifactLock & { asked: LockedChangeAsked };
 
@@ -75,15 +75,27 @@ const startOf = (text: string): string => (text.length > AROUND ? `${text.slice(
 /** A change as its card shows it: what goes and what comes, with a little of the text that stays around it. */
 export const askedChange = (content: string, { passage, asked }: AskedLock): ChangedPiece[] => shortChange(wordingChange(content, passage, asked.to));
 
+/** The same change as two texts: how it reads now, and how it would. */
+export function askedWordings(content: string, { passage, asked }: AskedLock): { now: string; next: string } {
+  const pieces = wordingChange(content, passage, asked.to);
+  const side = (without: ChangedPiece["kind"]): string => words(pieces.map(({ kind, text }, index) =>
+    (kind === without ? "" : kind ? text : cut(words(text), index, pieces.length))).join("")).trim();
+  return { now: side("added") || passage.quote, next: side("removed") || asked.to };
+}
+
+/** A text that stays: whole, or a little of it next to what changes. */
+function cut(text: string, index: number, count: number): string {
+  if (index === 0) return count > 1 ? endOf(text) : text;
+  if (index === count - 1) return startOf(text);
+  return text.length > 2 * AROUND ? `${startOf(text)} ${endOf(text)}` : text;
+}
+
 function shortChange(pieces: readonly ChangedPiece[]): ChangedPiece[] {
   return pieces.map((piece, index) => {
     // The blank before a word that comes in stands with the text before it: no mark begins with it.
     const [before, after] = [pieces[index - 1], pieces[index + 1]];
     if (piece.kind) return { ...piece, text: before && !before.kind ? words(piece.text).trimStart() : words(piece.text) };
-    const text = words(piece.text) + (after?.kind && /^\s/.test(after.text) && !/\s$/.test(piece.text) ? " " : "");
-    if (index === 0) return { text: pieces.length > 1 ? endOf(text) : text };
-    if (index === pieces.length - 1) return { text: startOf(text) };
-    return { text: text.length > 2 * AROUND ? `${startOf(text)} ${endOf(text)}` : text };
+    return { text: cut(words(piece.text) + (after?.kind && /^\s/.test(after.text) && !/\s$/.test(piece.text) ? " " : ""), index, pieces.length) };
   });
 }
 

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { t } from "../../../shared/i18n";
 import { URGENT_ALERT_USER_ACTIONS, type UrgentAlertSettingsView, type UrgentAlertUserRequest } from "../../../shared/urgentAlerts";
 import { app, dialog, ipcMain } from "electron";
 import { hostPlatform } from "../../platform";
@@ -42,7 +43,7 @@ export function registerHubIpc(desktopApp: DesktopApp): void {
   }));
   ipcMain.handle("alerts:save-call-logo", () => saveAlertCallLogo({
     chooseFile: async (defaultPath) => {
-      const options = { title: "Save logo", defaultPath, filters: [{ name: "PNG image", extensions: ["png"] }] };
+      const options = { title: t("Save logo"), defaultPath, filters: [{ name: t("PNG image"), extensions: ["png"] }] };
       const result = desktopApp.mainWindow ? await dialog.showSaveDialog(desktopApp.mainWindow, options) : await dialog.showSaveDialog(options);
       return result.canceled ? undefined : result.filePath;
     },

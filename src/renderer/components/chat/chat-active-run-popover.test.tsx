@@ -7,6 +7,7 @@ import type { ChatAppToolApproval, ChatMessage, ChatParticipant, Conversation } 
 import { ChatActiveRunPopover, ChatActiveRunRow } from "./chat-active-run-popover";
 import { useWaitingTaskStops, WAITING_TASK_STOPPING_LABEL } from "./use-waiting-task-stops";
 import { ChatMemberWaitLabelsContext, RosterStatusIndicator } from "./chat-roster-status";
+import { appSentence, type AppText } from "../../lib/i18n";
 import { ChatMembersWaitingForUserContext, runWaitsForUser, useChatWorkHeld } from "./use-chat-work-held";
 import { activeRunSummaryForConversation } from "../../../shared/chatActiveRuns";
 
@@ -94,7 +95,7 @@ test("a waiting member whose Stop is on its way says so and has no Stop again", 
       participant={PARTICIPANTS[0]}
       runIds={[]}
       status="pending"
-      statusLabel={stopping ? WAITING_TASK_STOPPING_LABEL : "Waiting for @beta"}
+      statusLabel={stopping ? WAITING_TASK_STOPPING_LABEL : appSentence("Waiting for @beta")}
       stopping={stopping}
       renderParticipantAvatar={() => <span>avatar</span>}
       participantRoleLabel={() => "Software Engineer"}
@@ -189,7 +190,7 @@ function renderRows(rows: React.ReactNode): ReactTestRenderer {
 // "Idle" while its task waited on a request it made (the User's QA,
 // 2026-11-29): they say whom it waits for, as the composer's list does.
 test("a member idle by its runs but waiting in its task reads the wait wherever its state is said", () => {
-  const status = (labels: ReadonlyMap<string, string>, roster: "idle" | "running") => {
+  const status = (labels: ReadonlyMap<string, AppText>, roster: "idle" | "running") => {
     const renderer = create(
       <ChatMemberWaitLabelsContext.Provider value={labels}>
         <RosterStatusIndicator status={roster} participantId="participant-1" />
@@ -199,7 +200,7 @@ test("a member idle by its runs but waiting in its task reads the wait wherever 
     renderer.unmount();
     return text;
   };
-  const waiting = new Map([["participant-1", "Waiting for @beta"]]);
+  const waiting = new Map([["participant-1", appSentence("Waiting for @beta")]]);
   assert.match(status(waiting, "idle"), /Waiting for @beta/);
   assert.match(status(waiting, "idle"), /is-pending/);
   assert.doesNotMatch(status(waiting, "idle"), /Idle/);

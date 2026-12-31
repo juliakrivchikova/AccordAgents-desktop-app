@@ -2,6 +2,7 @@ import { chatAgentModeAsRun, chatAgentModeForKind, normalizeChatAgentMode, norma
 import { isChatProviderKind } from "./chatProviders";
 import type { ChatAgentMode, ChatAgentPermissions, ChatProviderKind } from "./types";
 import { compareVersions } from "./machineInstall";
+import { type AppText, appSentence } from "./i18n/appText";
 
 /**
  * A member's permission mode in its CLI's own terms, as the sessions view's
@@ -48,9 +49,9 @@ export interface ChatAccessOption {
   /** The CLI's own name for the mode (what the phone's New chat sends;
    *  members store the mode and rights it amounts to). */
   id: string;
-  label: string;
+  label: AppText;
   /** The vendor's own description; none where it gives none. */
-  detail?: string;
+  detail?: AppText;
   agentMode: ChatAgentMode;
   /** For the ordinary mode: whether it edits files without asking. */
   workspaceWrite?: boolean;
@@ -62,13 +63,13 @@ export interface ChatAccessOption {
 /** A CLI's modes as its own menu shows them. */
 export interface ChatAccessModeSet {
   /** The menu's title in the vendor's words. */
-  title: string;
+  title: AppText;
   options: ChatAccessOption[];
   /** A stated divergence, said under the list (Antigravity cannot ask). */
-  note?: string;
+  note?: AppText;
   /** Codex's Plan mode: a toggle of its own, beside the permissions, named
    *  as Codex names it ("Plan mode (shift+tab to cycle)"). */
-  plan?: { label: string };
+  plan?: { label: AppText };
 }
 
 const CLAUDE_ACCESS: ChatAccessModeSet = {
@@ -156,10 +157,10 @@ export const FULL_ACCESS_CONFIRMATION: ChatAccessConfirmation = {
 
 /** A CLI's question before its never-asking mode, in its own words. */
 export interface ChatAccessConfirmation {
-  title: string;
-  body: string;
-  confirm: { label: string; detail?: string };
-  cancel: { label: string; detail?: string };
+  title: AppText;
+  body: AppText;
+  confirm: { label: AppText; detail?: AppText };
+  cancel: { label: AppText; detail?: AppText };
   /** The CLI lists going back first and its cursor starts there. */
   cancelFirst?: boolean;
 }
@@ -224,12 +225,12 @@ export function neverAskingModesFromHello(hello: { neverAskingModes?: readonly u
 export function machineModesUnavailableReason(
   member: { kind: ChatProviderKind; homeMachineId?: string },
   machine: { name?: string; lastHello?: { cliModesSupported?: boolean; neverAskingModes?: readonly unknown[]; appVersion?: string } } | undefined
-): string | undefined {
+): AppText | undefined {
   if (!member.homeMachineId) return undefined;
   const runs = member.kind === "codex-cli"
     ? machine?.lastHello?.cliModesSupported === true
     : !LATER_NEVER_ASKING_KINDS.has(member.kind) || (neverAskingModesFromHello(machine?.lastHello) ?? []).includes(member.kind);
-  return runs ? undefined : `${machine?.name ?? "Its machine"} runs an older program: Settings → Machines → Upgrade runtime.`;
+  return runs ? undefined : appSentence(`${machine?.name ?? "Its machine"} runs an older program: Settings → Machines → Upgrade runtime.`);
 }
 
 /** Whether a member's new permission mode reaches it while its turn runs
@@ -407,13 +408,13 @@ export function memberAccessModeLabel(
   kind: ChatProviderKind,
   agentMode: ChatAgentMode | undefined,
   permissions: ChatAgentPermissions | undefined
-): string | undefined {
+): AppText | undefined {
   const own = inCliOwnMode(kind, agentMode, permissions);
   const option =
     selectedChatAccessOption(kind, own.agentMode, own.permissions) ??
     (own.agentMode === "default" ? chatAccessModeSet(kind).options.find((candidate) => candidate.agentMode === "default") : undefined);
   if (!option) return undefined;
-  return codexPlanModeOn(kind, own.agentMode, own.permissions) ? `${option.label} (Plan)` : option.label;
+  return codexPlanModeOn(kind, own.agentMode, own.permissions) ? appSentence(`${option.label} (Plan)`) : option.label;
 }
 
 /** Rights set from the classic controls (Read Files, Edit Files, Run Shell,

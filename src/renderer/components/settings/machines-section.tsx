@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CopyIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { CreateMachineResult, MachineLinkStatus, MachineListResult, MachineRecord } from "../../../shared/machineLink";
 import type { MachineInstallRecord, MachineInstallSnapshot } from "../../../shared/machineInstall";
 import type { MachineTrustedDevicesResult } from "../../../shared/machineLink";
@@ -15,6 +16,7 @@ import { Spinner } from "@/components/ui/spinner";
  * the computer connects it through the User's own server.
  */
 export function MachinesSection(): JSX.Element {
+  useLocale();
   const [machines, setMachines] = useState<MachineRecord[]>([]);
   const [status, setStatus] = useState<MachineLinkStatus[]>([]);
   const [name, setName] = useState("");
@@ -124,7 +126,7 @@ export function MachinesSection(): JSX.Element {
     const result = await writeClipboardText(enrollment.enrollmentJson, (value) => navigator.clipboard.writeText(value));
     setCopied(result === "copied");
     if (result !== "copied") {
-      setError("Copy failed.");
+      setError(t("Copy failed."));
     }
   }
 
@@ -135,7 +137,7 @@ export function MachinesSection(): JSX.Element {
         deviceId: trustDraft.deviceId.trim(),
         publicKeyDerBase64: trustDraft.publicKeyDerBase64.trim(),
         role: "desktop",
-        name: trustDraft.name.trim() || "Another device"
+        name: trustDraft.name.trim() || t("Another device")
       }));
       setTrustDraft({ name: "", deviceId: "", publicKeyDerBase64: "" });
     } catch (addError) {
@@ -158,22 +160,21 @@ export function MachinesSection(): JSX.Element {
 
   return (
     <section className="gen-section" data-testid="machines-section">
-      <h2 className="gen-section-title gen-section-title-solo">Machines</h2>
+      <h2 className="gen-section-title gen-section-title-solo">{t("Machines")}</h2>
       <div className="gen-card">
         <div className="gen-row">
           <div className="gen-row-text">
-            <div className="gen-row-title">Computers that host members</div>
+            <div className="gen-row-title">{t("Computers that host members")}</div>
             <div className="gen-row-desc">
-              Choose Cloud run in a member’s settings to use the running AWS instance. The app connects to it and prepares it.
-              Add other computers here to run members on them.
+              {t("Choose Cloud run in a member’s settings to use the running AWS instance. The app connects to it and prepares it. Add other computers here to run members on them.")}
             </div>
           </div>
           <div className="gen-row-control machines-add">
-            <Label htmlFor="machine-name" className="sr-only">Machine name</Label>
+            <Label htmlFor="machine-name" className="sr-only">{t("Machine name")}</Label>
             <Input
               id="machine-name"
               value={name}
-              placeholder="Machine name"
+              placeholder={t("Machine name")}
               data-testid="machine-name-input"
               onChange={(event) => setName(event.target.value)}
               onKeyDown={(event) => {
@@ -191,7 +192,7 @@ export function MachinesSection(): JSX.Element {
               onClick={() => void addMachine()}
             >
               <span className="gen-pill-lead">{busy ? <Spinner size={16} /> : <PlusIcon size={16} aria-hidden />}</span>
-              <span className="gen-pill-label">Add machine</span>
+              <span className="gen-pill-label">{t("Add machine")}</span>
             </button>
           </div>
         </div>
@@ -220,10 +221,9 @@ export function MachinesSection(): JSX.Element {
             <div className="gen-card-divider" />
             <div className="gen-row machines-enrollment" data-testid="machine-enrollment">
               <div className="gen-row-text">
-                <div className="gen-row-title">Enrollment for {enrollment.machine.name}</div>
+                <div className="gen-row-title">{t("Enrollment for {name}", { name: enrollment.machine.name })}</div>
                 <div className="gen-row-desc">
-                  Save this as <code>enrollment.json</code> on the machine and start the runtime with
-                  {" "}<code>accordagents-machine --enrollment enrollment.json</code>. The file carries the machine's pairing key: treat it like a password.
+                  {t("Save this as ")}<code>enrollment.json</code>{t(" on the machine and start the runtime with ")}<code>accordagents-machine --enrollment enrollment.json</code>{t(". The file carries the machine's pairing key: treat it like a password.")}
                 </div>
                 <textarea
                   className="machines-enrollment-json"
@@ -236,35 +236,33 @@ export function MachinesSection(): JSX.Element {
               <div className="gen-row-control">
                 <button type="button" className="gen-pill" onClick={() => void copyEnrollment()} data-testid="machine-copy-enrollment">
                   <span className="gen-pill-lead"><CopyIcon size={14} aria-hidden /></span>
-                  <span className="gen-pill-label">{copied ? "Copied" : "Copy"}</span>
+                  <span className="gen-pill-label">{copied ? t("Copied") : t("Copy")}</span>
                 </button>
               </div>
             </div>
           </>
         ) : null}
-        {error ? <div className="device-pairing-error" data-testid="machines-error">{error}</div> : null}
+        {error ? <div className="device-pairing-error" data-testid="machines-error">{tMessage(error)}</div> : null}
       </div>
       <div className="gen-card" data-testid="machines-trust">
         <div className="gen-row">
           <div className="gen-row-text">
-            <div className="gen-row-title">Devices that may use the machines</div>
+            <div className="gen-row-title">{t("Devices that may use the machines")}</div>
             <div className="gen-row-desc">
-              A machine answers these devices, so work continues on it when this computer is closed. Each device
-              shows its own identity below; paste another device&apos;s identity here to let it in, and remove it to
-              take that away.
+              {t("A machine answers these devices, so work continues on it when this computer is closed. Each device shows its own identity below; paste another device's identity here to let it in, and remove it to take that away.")}
             </div>
           </div>
           <div className="gen-row-control">
             <button type="button" className="gen-pill" onClick={() => void copyIdentity()} data-testid="machines-copy-identity">
               <span className="gen-pill-lead"><CopyIcon size={14} aria-hidden /></span>
-              <span className="gen-pill-label">{identityCopied ? "Copied" : "Copy this device"}</span>
+              <span className="gen-pill-label">{identityCopied ? t("Copied") : t("Copy this device")}</span>
             </button>
           </div>
         </div>
         {trust ? (
           <div className="gen-row">
             <div className="gen-row-text">
-              <div className="gen-row-title">This device</div>
+              <div className="gen-row-title">{t("This device")}</div>
               <div className="gen-row-desc"><code>{trust.thisDevice.deviceId}</code></div>
             </div>
           </div>
@@ -273,7 +271,7 @@ export function MachinesSection(): JSX.Element {
           <div className="gen-row" key={device.deviceId}>
             <div className="gen-row-text">
               <div className="gen-row-title">{device.name}</div>
-              <div className="gen-row-desc"><code>{device.deviceId}</code> · added {new Date(device.addedAt).toLocaleDateString()}</div>
+              <div className="gen-row-desc"><code>{device.deviceId}</code> · {t("added {date}", { date: new Date(device.addedAt).toLocaleDateString() })}</div>
             </div>
             <div className="gen-row-control">
               <button
@@ -285,22 +283,22 @@ export function MachinesSection(): JSX.Element {
                 })}
               >
                 <span className="gen-pill-lead"><TrashIcon size={14} aria-hidden /></span>
-                <span className="gen-pill-label">Remove</span>
+                <span className="gen-pill-label">{t("Remove")}</span>
               </button>
             </div>
           </div>
         ))}
         <div className="gen-row">
           <div className="gen-row-control machines-add">
-            <Label htmlFor="trust-device-name" className="sr-only">Device name</Label>
+            <Label htmlFor="trust-device-name" className="sr-only">{t("Device name")}</Label>
             <Input
               id="trust-device-name"
               value={trustDraft.name}
-              placeholder="Device name"
+              placeholder={t("Device name")}
               data-testid="machines-trust-name"
               onChange={(event) => setTrustDraft({ ...trustDraft, name: event.target.value })}
             />
-            <Label htmlFor="trust-device-id" className="sr-only">Device id</Label>
+            <Label htmlFor="trust-device-id" className="sr-only">{t("Device id")}</Label>
             <Input
               id="trust-device-id"
               value={trustDraft.deviceId}
@@ -308,11 +306,11 @@ export function MachinesSection(): JSX.Element {
               data-testid="machines-trust-id"
               onChange={(event) => setTrustDraft({ ...trustDraft, deviceId: event.target.value })}
             />
-            <Label htmlFor="trust-device-key" className="sr-only">Public key</Label>
+            <Label htmlFor="trust-device-key" className="sr-only">{t("Public key")}</Label>
             <Input
               id="trust-device-key"
               value={trustDraft.publicKeyDerBase64}
-              placeholder="Public key"
+              placeholder={t("Public key")}
               data-testid="machines-trust-key"
               onChange={(event) => setTrustDraft({ ...trustDraft, publicKeyDerBase64: event.target.value })}
             />
@@ -324,11 +322,11 @@ export function MachinesSection(): JSX.Element {
               onClick={() => void addTrustedDevice()}
             >
               <span className="gen-pill-lead"><PlusIcon size={16} aria-hidden /></span>
-              <span className="gen-pill-label">Allow device</span>
+              <span className="gen-pill-label">{t("Allow device")}</span>
             </button>
           </div>
         </div>
-        {trustError ? <div className="device-pairing-error" data-testid="machines-trust-error">{trustError}</div> : null}
+        {trustError ? <div className="device-pairing-error" data-testid="machines-trust-error">{tMessage(trustError)}</div> : null}
       </div>
     </section>
   );

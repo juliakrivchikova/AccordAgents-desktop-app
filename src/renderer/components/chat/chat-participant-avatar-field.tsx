@@ -2,6 +2,7 @@ import { useState } from "react";
 import { CaretDownIcon, SparkleIcon } from "@phosphor-icons/react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { AgentHealth, AppSettings, ChatProviderKind } from "../../../shared/types";
 import { Avatar } from "../avatar/avatar";
 import { AvatarStudioDialog } from "../avatar/avatar-studio-dialog";
@@ -19,6 +20,7 @@ export function ChatParticipantAvatarField(props: {
   agents?: AgentHealth[];
   onSelect: (avatarId: string) => void;
 }): JSX.Element {
+  useLocale();
   const [open, setOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const currentId = normalizedChatAvatarId(props.kind, props.avatarId, props.handle);
@@ -33,7 +35,7 @@ export function ChatParticipantAvatarField(props: {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" className="chat-app-tool-inline-avatar" aria-label="Change avatar">
+        <button type="button" className="chat-app-tool-inline-avatar" aria-label={t("Change avatar")}>
           <Avatar className="chat-app-tool-review-avatar" spec={spec} />
           <span className="chat-app-tool-inline-avatar-badge" aria-hidden>
             <CaretDownIcon size={11} />
@@ -41,21 +43,21 @@ export function ChatParticipantAvatarField(props: {
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" sideOffset={6} className="chat-app-tool-avatar-menu">
-        <div className="chat-app-tool-avatar-grid" role="radiogroup" aria-label="Member avatar">
+        <div className="chat-app-tool-avatar-grid" role="radiogroup" aria-label={t("Member avatar")}>
           {canDraw && (
             <button
               type="button"
               className="chat-app-tool-avatar-choice is-create"
               data-testid="avatar-create-tile"
-              title="Draw an avatar"
-              aria-label="Draw an avatar"
+              title={t("Draw an avatar")}
+              aria-label={t("Draw an avatar")}
               onClick={() => {
                 setOpen(false);
                 setStudioOpen(true);
               }}
             >
               <SparkleIcon size={16} aria-hidden />
-              <span>Create</span>
+              <span>{t("Create")}</span>
             </button>
           )}
           {customAvatars.map((custom) => {

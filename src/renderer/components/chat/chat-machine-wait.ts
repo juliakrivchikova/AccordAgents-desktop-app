@@ -2,6 +2,7 @@ import { machineWaitingText } from "../../../shared/machineWaitingText";
 import type { ChatMessage } from "../../../shared/types";
 import { statusShownAsLine } from "./chat-sessions-activity";
 import type { ChatMessageDerived } from "./chat-message-derived";
+import type { AppText } from "@/renderer/lib/i18n";
 
 /**
  * What a running reply of a member on a machine says while the machine has
@@ -11,7 +12,7 @@ import type { ChatMessageDerived } from "./chat-message-derived";
  * bubble between the two lines made the timeline below it shake (the User,
  * 2026-12-21).
  */
-export function machineWaitOf(message: ChatMessage, d: ChatMessageDerived): string | undefined {
+export function machineWaitOf(message: ChatMessage, d: ChatMessageDerived): AppText | undefined {
   const pending = d.isStreaming ? message.metadata?.machinePending : undefined;
   if (!pending) return undefined;
   if (!OWN_LINE_SHOWN.has(message.id) && replyShowsOwnLine(d)) {

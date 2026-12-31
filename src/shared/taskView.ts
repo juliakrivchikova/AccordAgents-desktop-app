@@ -1,6 +1,7 @@
 import { sessionsCompactDuration } from "./mainSessionView";
-import { openTaskCards, taskWaitsLine } from "./taskCards";
-import type { TaskBoard, TaskField, TaskFieldValue, TaskLive, TaskMember, TaskSummary } from "./tasks";
+import { openTaskCards, taskWaitsLine, type TaskCard } from "./taskCards";
+import { boardNameText, type TaskBoard, type TaskField, type TaskFieldValue, type TaskLive, type TaskMember, type TaskSummary } from "./tasks";
+import { type AppText, appSentence } from "./i18n/appText";
 
 /**
  * How a task reads in a list (the chat's side panel, the board's cards):
@@ -42,9 +43,9 @@ const HOUR_MS = 3_600_000;
 
 /** How long, as the side panel's rows say it ("5m", "2h"), then in days ("3d"):
  *  whole hours and days (mockup v5: "2h", "6d"). */
-export function taskAge(ms: number): string {
-  if (ms >= DAY_MS) return `${Math.floor(ms / DAY_MS)}d`;
-  return ms >= HOUR_MS ? `${Math.floor(ms / HOUR_MS)}h` : sessionsCompactDuration(ms);
+export function taskAge(ms: number): AppText {
+  if (ms >= DAY_MS) return appSentence(`${Math.floor(ms / DAY_MS)}d`);
+  return ms >= HOUR_MS ? appSentence(`${Math.floor(ms / HOUR_MS)}h`) : sessionsCompactDuration(ms);
 }
 
 function startOfDay(at: Date): number {
@@ -53,16 +54,16 @@ function startOfDay(at: Date): number {
 
 /** A day as closed tasks say it: "Today", "Yesterday", a weekday within the
  *  week ("Fri"), else the date ("Nov 22"); the year when it is not this one. */
-export function taskDayLabel(iso: string, nowMs: number): string {
+export function taskDayLabel(iso: string, nowMs: number): AppText {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return "";
   const now = new Date(nowMs);
   const days = Math.round((startOfDay(now) - startOfDay(at)) / DAY_MS);
   if (days <= 0) return "Today";
   if (days === 1) return "Yesterday";
-  if (days < 7) return at.toLocaleDateString("en-US", { weekday: "short" });
-  return at.toLocaleDateString("en-US", at.getFullYear() === now.getFullYear()
-    ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+  if (days < 7) return appSentence(at.toLocaleDateString("en-US", { weekday: "short" }));
+  return appSentence(at.toLocaleDateString("en-US", at.getFullYear() === now.getFullYear()
+    ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" }));
 }
 
 /** A field's value on a card's chip: story points with their unit, "1 pt",
@@ -108,20 +109,32 @@ export function taskLinkPlace(url: string): string {
 }
 
 /** "since 14:05" today, else "since yesterday", "since Fri", "since Nov 22". */
-function sinceLabel(iso: string, nowMs: number): string {
+function sinceLabel(iso: string, nowMs: number, since: "since" | "Since" = "since"): AppText {
   const day = taskDayLabel(iso, nowMs);
-  if (day === "Today") return `since ${new Date(iso).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false })}`;
-  return day ? `since ${day === "Yesterday" ? "yesterday" : day}` : "";
+  if (day === "Today") return appSentence(`${since} ${new Date(iso).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false })}`);
+  return day ? appSentence(`${since} ${day === "Yesterday" ? "yesterday" : day}`) : "";
 }
 
-function elapsed(iso: string | undefined, nowMs: number): string | undefined {
+function elapsed(iso: string | undefined, nowMs: number): AppText | undefined {
   const at = iso ? Date.parse(iso) : NaN;
   return Number.isFinite(at) ? taskAge(Math.max(0, nowMs - at)) : undefined;
 }
 
 /** "1 background task", "2 background tasks" (Claude Code's own words). */
-export function taskBackgroundLabel(count: number): string {
-  return count === 1 ? "1 background task" : `${count} background tasks`;
+export function taskBackgroundLabel(count: number): AppText {
+  return appSentence(count === 1 ? "1 background task" : `${count} background tasks`);
+}
+
+/** Puts the app's own words of a status in a language. A column's name, a
+ *  step, a question and a member's reason beside them are not the app's. */
+export type SayTaskText = (text: AppText) => string;
+const inEnglish: SayTaskText = (text) => text;
+
+/** Why the app moved a task (src/hub/taskTurnEnds.ts, taskChats.ts); a reason a member wrote is its own words. */
+const APP_COLUMN_NOTE = /^(Stopped by you|Interrupted|CLI error|Chat archived|Waits for answer|Usage limit( until .+| · resets in .+)?|Assignee @\S+ removed from the chat)$/;
+
+export function taskNoteText(note: string, say: SayTaskText): string {
+  return APP_COLUMN_NOTE.test(note) ? say(appSentence(note)) : note;
 }
 
 /** A task's status line. `live` is how its assignee is doing (the chat as
@@ -130,75 +143,82 @@ export function taskStatus(
   task: Pick<TaskSummary, "labels" | "assignee" | "columnAt" | "progress"> & Partial<Pick<TaskSummary, "column" | "columnNote" | "cards">>,
   live: TaskLive | undefined,
   nowMs: number,
-  place: TaskStatusPlace
+  place: TaskStatusPlace,
+  say: SayTaskText = inEnglish
 ): TaskStatusView {
   const kind = task.labels.columnKind;
-  const column = task.labels.column ?? "";
-  if (kind === "done") return { tone: "quiet", label: column, detail: taskDayLabel(task.columnAt, nowMs) };
-  const cards = cardsStatus(task, live, nowMs);
-  if (cards) return place === "board" ? cards : inPanel(column, cards);
-  const session = task.assignee ? sessionState(live, nowMs, task.progress?.current, "Assignee removed") : undefined;
+  const column = boardNameText(task.labels.column ?? "", say);
+  const note = task.columnNote && taskNoteText(task.columnNote, say);
+  if (kind === "done") return { tone: "quiet", label: column, detail: say(taskDayLabel(task.columnAt, nowMs)) };
+  const cards = cardsStatus(task, live, nowMs, say);
+  if (cards) return place === "board" ? cards : inPanel(column, cards, say);
+  const session = task.assignee ? sessionState(live, nowMs, task.progress?.current, "Assignee removed", say) : undefined;
   if (place === "panel") {
     // Blocked: why, as its member said, under a state with no detail of its own ("Waits for @main").
-    if (session) return { tone: session.tone, label: column, state: session.label, ...withDetail(session.detail ?? (kind === "blocked" ? task.columnNote : undefined)) };
+    if (session) return { tone: session.tone, label: column, state: session.label, ...withDetail(session.detail ?? (kind === "blocked" ? note : undefined)) };
     // Why it stands there: moved by the app, its assignee unable to ("Stopped
     // by you", "Usage limit until 15:00", "CLI error", "Interrupted"), or the
     // blocked reason its member gave (taskReasons).
-    if (task.assignee && task.columnNote) return { tone: "quiet", label: column, detail: task.columnNote };
-    return { tone: "quiet", label: column, ...withDetail(kind === "backlog" || !task.assignee ? undefined : sinceLabel(task.columnAt, nowMs)) };
+    if (task.assignee && note) return { tone: "quiet", label: column, detail: note };
+    return { tone: "quiet", label: column, ...withDetail(kind === "backlog" || !task.assignee ? undefined : say(sinceLabel(task.columnAt, nowMs))) };
   }
   // Only background tasks of its CLI run on it, no turn (the User,
   // 2026-12-02), in any column: a task parked in the project's own "Auto
   // review" column with a watcher in the background says so.
   if (session?.tone === "background" && live?.backgroundTasks) {
-    return { tone: "background", label: "Background", detail: live.backgroundTasks === 1 ? "1 task" : `${live.backgroundTasks} tasks` };
+    return { tone: "background", label: say("Background"), detail: say(live.backgroundTasks === 1 ? "1 task" : appSentence(`${live.backgroundTasks} tasks`)) };
   }
   if (session) return { tone: session.tone, label: session.label, ...withDetail(session.detail) };
-  if (kind === "backlog") return { tone: "quiet", label: "Not started" };
+  if (kind === "backlog") return { tone: "quiet", label: say("Not started") };
   // Also why it has no assignee ("Chat archived").
-  if (task.columnNote) return { tone: "quiet", label: task.columnNote, ...withDetail(elapsed(task.columnAt, nowMs)) };
-  if (!task.assignee) return { tone: "quiet", label: "No assignee" };
+  if (note) return { tone: "quiet", label: note, ...withDetail(say(elapsed(task.columnAt, nowMs) ?? "")) };
+  if (!task.assignee) return { tone: "quiet", label: say("No assignee") };
   // Paused: how long it has waited there (mockup v5, "Paused 6d").
   if (kind === "paused") {
     const paused = elapsed(task.columnAt, nowMs);
-    return { tone: "quiet", label: paused ? `Paused ${paused}` : "Paused" };
+    return { tone: "quiet", label: say(paused ? appSentence(`Paused ${paused}`) : "Paused") };
   }
-  const since = sinceLabel(task.columnAt, nowMs);
-  return { tone: "quiet", label: since ? since[0].toUpperCase() + since.slice(1) : column };
+  return { tone: "quiet", label: say(sinceLabel(task.columnAt, nowMs, "Since")) || column };
 }
 
 /** A task held by cards (taskCards): what it waits on her for, whatever its
  *  assignee does meanwhile; once all are answered, that the assignee has not
  *  gone on with it yet. */
-function cardsStatus(task: Partial<Pick<TaskSummary, "cards">>, live: TaskLive | undefined, nowMs: number): TaskStatusView | undefined {
+function cardsStatus(task: Partial<Pick<TaskSummary, "cards">>, live: TaskLive | undefined, nowMs: number, say: SayTaskText): TaskStatusView | undefined {
   if (!task.cards?.length || live?.state === "archived" || live?.state === "removed") return undefined;
   const open = openTaskCards(task);
-  if (!open.length) return live?.state === "running" ? undefined : { tone: "quiet", label: "Answered", detail: "not taken yet" };
-  return { tone: "wait", label: "Waits for answer", ...withDetail(elapsed(open[0]!.askedAt, nowMs)), question: taskWaitsLine(open), ...(live?.state === "running" ? { working: true } : {}) };
+  if (!open.length) return live?.state === "running" ? undefined : { tone: "quiet", label: say("Answered"), detail: say("not taken yet") };
+  return { tone: "wait", label: say("Waits for answer"), ...withDetail(say(elapsed(open[0]!.askedAt, nowMs) ?? "")), question: waitsText(open, say), ...(live?.state === "running" ? { working: true } : {}) };
 }
 
-function inPanel(column: string, { tone, label, detail, working }: TaskStatusView): TaskStatusView {
-  return { tone, label: column, state: label, ...withDetail([detail, working && "Running"].filter(Boolean).join(" · ")) };
+/** The app itself asks after a failure and about locked text of a paper; any other question is in its author's words. */
+function waitsText(open: readonly TaskCard[], say: SayTaskText): string {
+  const line = taskWaitsLine(open);
+  return open[0]!.kind === "failure" || open[0]!.paper?.wording !== undefined ? say(appSentence(line)) : line;
+}
+
+function inPanel(column: string, { tone, label, detail, working }: TaskStatusView, say: SayTaskText): TaskStatusView {
+  return { tone, label: column, state: label, ...withDetail([detail, working && say("Running")].filter(Boolean).join(" · ")) };
 }
 
 /** What an assignee's (or a member's) session does on a task, from its live
  *  state: none while it does nothing there. */
-function sessionState(live: TaskLive | undefined, nowMs: number, current: string | undefined, removed: string, waitsTone: TaskStatusTone = "quiet"): Omit<TaskStatusView, "state"> | undefined {
-  if (live?.state === "archived") return { tone: "quiet", label: "Chat archived" };
-  if (live?.state === "removed") return { tone: "quiet", label: removed };
-  if (live?.state === "waiting") return { tone: "wait", label: "Waits for answer", ...withDetail(elapsed(live.since, nowMs)) };
+function sessionState(live: TaskLive | undefined, nowMs: number, current: string | undefined, removed: AppText, say: SayTaskText, waitsTone: TaskStatusTone = "quiet"): Omit<TaskStatusView, "state"> | undefined {
+  if (live?.state === "archived") return { tone: "quiet", label: say("Chat archived") };
+  if (live?.state === "removed") return { tone: "quiet", label: say(removed) };
+  if (live?.state === "waiting") return { tone: "wait", label: say("Waits for answer"), ...withDetail(say(elapsed(live.since, nowMs) ?? "")) };
   // Its background work went away without finishing (a quit, a crash, a
   // kill): she sees it in any column, nothing is woken (the User, 2026-12-02).
-  if (live?.state === "background-stopped") return { tone: "stopped", label: "Background stopped", ...withDetail(elapsed(live.since, nowMs)) };
+  if (live?.state === "background-stopped") return { tone: "stopped", label: say("Background stopped"), ...withDetail(say(elapsed(live.since, nowMs) ?? "")) };
   if (live?.state === "running") {
     // Its turn and, beside it, its CLI's background tasks ("Running · step ·
     // 2 background tasks").
-    const background = live.backgroundTasks ? taskBackgroundLabel(live.backgroundTasks) : undefined;
-    return { tone: "run", label: "Running", ...withDetail([live.step ?? current, background].filter(Boolean).join(" · ")) };
+    const background = live.backgroundTasks ? say(taskBackgroundLabel(live.backgroundTasks)) : undefined;
+    return { tone: "run", label: say("Running"), ...withDetail([live.step ?? current, background].filter(Boolean).join(" · ")) };
   }
   // Its turn ended waiting on members it asked (it moves the task to Blocked).
-  if (live?.waitsFor?.length) return { tone: waitsTone, label: `Waits for ${live.waitsFor.map((handle) => `@${handle}`).join(", ")}` };
-  if (live?.state === "background" && live.backgroundTasks) return { tone: "background", label: taskBackgroundLabel(live.backgroundTasks) };
+  if (live?.waitsFor?.length) return { tone: waitsTone, label: say(appSentence(`Waits for ${live.waitsFor.map((handle) => `@${handle}`).join(", ")}`)) };
+  if (live?.state === "background" && live.backgroundTasks) return { tone: "background", label: say(taskBackgroundLabel(live.backgroundTasks)) };
   return undefined;
 }
 
@@ -210,12 +230,12 @@ function sessionState(live: TaskLive | undefined, nowMs: number, current: string
  * we have a special colour for that").
  */
 export function taskMemberStatus(member: Pick<TaskMember, "columnName" | "columnKind" | "progress" | "columnNote"> & Partial<Pick<TaskMember, "participantId">>, live: TaskLive | undefined, nowMs: number,
-  taskCards?: TaskSummary["cards"]): TaskStatusView {
-  const column = member.columnName ?? "";
-  if (member.columnKind === "done") return { tone: "quiet", label: column || "Done" };
-  const cards = cardsStatus({ cards: taskCards?.filter((card) => card.toId === member.participantId) }, live, nowMs);
-  if (cards) return inPanel(column, cards);
-  const session = sessionState(live, nowMs, member.progress?.current, "Removed from the chat", "wait");
+  taskCards?: TaskSummary["cards"], say: SayTaskText = inEnglish): TaskStatusView {
+  const column = boardNameText(member.columnName ?? "", say);
+  if (member.columnKind === "done") return { tone: "quiet", label: column || say("Done") };
+  const cards = cardsStatus({ cards: taskCards?.filter((card) => card.toId === member.participantId) }, live, nowMs, say);
+  if (cards) return inPanel(column, cards, say);
+  const session = sessionState(live, nowMs, member.progress?.current, "Removed from the chat", say, "wait");
   // A blocked part says why, as its member said (taskReasons).
   const reason = member.columnKind === "blocked" ? member.columnNote : undefined;
   if (session) return { tone: session.tone, label: column, state: session.label, ...withDetail(session.detail ?? reason) };

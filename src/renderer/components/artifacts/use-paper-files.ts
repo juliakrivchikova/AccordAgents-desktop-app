@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from "r
 
 import { CHAT_FILE_MAX_BYTES } from "../../../shared/chatAttachments";
 import type { ArtifactError, ArtifactFile, ArtifactReadResult } from "../../../shared/types";
+import { t, tMessage } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { readFileAsBase64 } from "../../lib/read-file";
 import { formatBytes } from "../chat/chat-format";
@@ -49,24 +50,24 @@ export function usePaperFiles({ conversationId, detail, clearTransient, setDetai
     setDetail((current) => (current?.lifecycle === "published" && current.summary.id === id ? { ...current, files: [...next(current.files ?? NO_FILES)] } : current));
 
   const addOne = async (id: string, file: File): Promise<ArtifactFile | string> => {
-    if (file.size > CHAT_FILE_MAX_BYTES) return `"${file.name}" is over ${formatBytes(CHAT_FILE_MAX_BYTES)}.`;
+    if (file.size > CHAT_FILE_MAX_BYTES) return t("“{name}” is over {size}.", { name: file.name, size: formatBytes(CHAT_FILE_MAX_BYTES) });
     try {
       const dataBase64 = await readFileAsBase64(file);
       const result = await window.consensus.addArtifactFile({ conversationId, artifactId: id, file: { filename: file.name, mimeType: file.type, dataBase64 } });
-      return result.ok ? result.value.file : result.error.message;
+      return result.ok ? result.value.file : tMessage(result.error.message);
     } catch (cause) {
-      return cleanIpcError(cause);
+      return tMessage(cleanIpcError(cause));
     }
   };
 
   const remove = async (id: string, fileId: string): Promise<string | undefined> => {
     try {
       const result = await window.consensus.removeArtifactFile({ conversationId, artifactId: id, fileId });
-      if (!result.ok) return result.error.message;
+      if (!result.ok) return tMessage(result.error.message);
       change(id, (files) => files.filter((file) => file.id !== fileId));
       return undefined;
     } catch (cause) {
-      return cleanIpcError(cause);
+      return tMessage(cleanIpcError(cause));
     }
   };
 

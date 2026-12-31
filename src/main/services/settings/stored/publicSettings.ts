@@ -28,6 +28,7 @@ export class PublicSettings {
   async getPublicSettings(): Promise<AppSettings> {
     const stored = await this.settings.settingsStore.readStored();
     return {
+      language: stored.language ?? "system",
       roundLimitDefault: stored.roundLimitDefault,
       betaUpdates: normalizeBetaUpdates(stored.betaUpdates),
       agentsAfterRestart: normalizeAgentsAfterRestart(stored.agentsAfterRestart),

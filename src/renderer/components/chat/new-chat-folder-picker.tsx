@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { CaretDownIcon, CheckIcon, FolderOpenIcon, FolderSimpleIcon, PlusIcon, XCircleIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import type { AppSettings } from "../../../shared/types";
 import { useCloseOnOutside } from "./new-chat-menu-hooks";
 
@@ -11,6 +12,7 @@ export function FolderPicker(props: {
   onRepoBlur: (path?: string) => void;
   onSelectRepo: () => void;
 }): JSX.Element {
+  useLocale();
   const [open, setOpen] = useState(false);
   const rootRef = useCloseOnOutside<HTMLDivElement>(open, () => setOpen(false));
   const repoPath = props.repoPath.trim();
@@ -19,7 +21,8 @@ export function FolderPicker(props: {
     if (!recentRepoPath || recentRepoPath === repoPath) return [];
     return [recentRepoPath];
   }, [recentRepoPath, repoPath]);
-  const label = repoPath ? folderName(repoPath) : "Choose a folder";
+  const chooseFolderLabel = t("Choose a folder");
+  const label = repoPath ? folderName(repoPath) : chooseFolderLabel;
 
   function selectPath(path: string): void {
     props.onRepoPathChange(path);
@@ -34,7 +37,7 @@ export function FolderPicker(props: {
         className={`new-chat-chip ${repoPath ? "is-set" : ""}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={repoPath || "Choose a folder"}
+        title={repoPath || chooseFolderLabel}
         onClick={() => setOpen((current) => !current)}
       >
         <FolderSimpleIcon size={14} aria-hidden />
@@ -45,7 +48,7 @@ export function FolderPicker(props: {
         <div className="new-chat-menu new-chat-folder-menu" role="menu">
           {recentOptions.length > 0 && (
             <>
-              <div className="new-chat-menu-section">Recent folders</div>
+              <div className="new-chat-menu-section">{t("Recent folders")}</div>
               {recentOptions.map((path) => (
                 <button key={path} type="button" className="new-chat-menu-item" role="menuitem" onClick={() => selectPath(path)}>
                   <FolderOpenIcon size={15} aria-hidden />
@@ -66,7 +69,7 @@ export function FolderPicker(props: {
             }}
           >
             <PlusIcon size={15} aria-hidden />
-            <span>Browse for a folder...</span>
+            <span>{t("Browse for a folder...")}</span>
           </button>
           <button
             type="button"
@@ -78,7 +81,7 @@ export function FolderPicker(props: {
             }}
           >
             <XCircleIcon size={15} aria-hidden />
-            <span>Work without a folder</span>
+            <span>{t("Work without a folder")}</span>
             {!repoPath && <CheckIcon size={14} className="new-chat-menu-check" aria-hidden />}
           </button>
         </div>

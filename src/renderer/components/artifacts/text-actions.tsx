@@ -3,12 +3,13 @@ import { ChatTextIcon, LockIcon, type Icon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { t, useLocale, type AppText } from "../../lib/i18n";
 import { storedValue } from "../../lib/stored-value";
 
 interface TextAction {
   icon: Icon;
-  name: string;
-  about: string;
+  name: AppText;
+  about: AppText;
 }
 
 /** What can be done with selected text of an artifact, in the words the User approved (2026-12-30). */
@@ -17,14 +18,17 @@ export const TEXT_ACTIONS = {
   lock: { icon: LockIcon, name: "Lock", about: "Agents can't change this text without your permission" }
 } satisfies Record<string, TextAction>;
 
-export const TextActionButton = ({ action: { icon: Mark, name, about }, disabled, onPress }: { action: TextAction; disabled?: boolean; onPress: () => void }): JSX.Element => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={onPress}><Mark size={14} aria-hidden /> {name}</Button>
-    </TooltipTrigger>
-    <TooltipContent className="max-w-none">{about}</TooltipContent>
-  </Tooltip>
-);
+export const TextActionButton = ({ action: { icon: Mark, name, about }, disabled, onPress }: { action: TextAction; disabled?: boolean; onPress: () => void }): JSX.Element => {
+  useLocale();
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={onPress}><Mark size={14} aria-hidden /> {t(name)}</Button>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-none">{t(about)}</TooltipContent>
+    </Tooltip>
+  );
+};
 
 const hintSeen = storedValue("accordagents.artifacts.textHintSeen.v1", (kept) => kept === true);
 
@@ -36,14 +40,15 @@ export const useTextSelectedOnce = (selected: boolean): void => {
 /** Once per installation, over the bottom of the first artifact opened, so
  *  that its text does not move (the User, 2026-12-30). */
 export const TextHint = (): JSX.Element | null => {
+  useLocale();
   if (hintSeen.use()) return null;
   return (
-    <section className="artifact-text-hint" aria-label="Working with the text">
-      <strong>Select any text to comment on it or lock it</strong>
+    <section className="artifact-text-hint" aria-label={t("Working with the text")}>
+      <strong>{t("Select any text to comment on it or lock it")}</strong>
       {Object.values(TEXT_ACTIONS).map(({ icon: Mark, name, about }) => (
-        <div key={name}><Mark size={16} aria-hidden /><p><b>{name}</b>{about}</p></div>
+        <div key={name}><Mark size={16} aria-hidden /><p><b>{t(name)}</b>{t(about)}</p></div>
       ))}
-      <Button type="button" variant="outline" size="sm" onClick={() => hintSeen.write(true)}>Got it</Button>
+      <Button type="button" variant="outline" size="sm" onClick={() => hintSeen.write(true)}>{t("Got it")}</Button>
     </section>
   );
 };

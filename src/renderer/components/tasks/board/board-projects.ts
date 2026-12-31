@@ -1,4 +1,5 @@
-import type { TaskBoard, TaskListQuery, TaskListValue, TaskSummary } from "../../../../shared/tasks";
+import { t } from "@/renderer/lib/i18n";
+import { taskProjectName, type TaskBoard, type TaskListQuery, type TaskListValue, type TaskSummary } from "../../../../shared/tasks";
 import { liveFilters, type BoardFilterValues } from "./board-filters-state";
 
 /**
@@ -10,6 +11,10 @@ import { liveFilters, type BoardFilterValues } from "./board-filters-state";
  * kept for several projects mean the same whatever projects come and go);
  * one project's board stays as it is, ids and remembered filters too.
  */
+
+export function boardProjectLabel(project: string): string {
+  return project ? taskProjectName(project) : t("No project");
+}
 
 type Entry = { id: string; name: string };
 type Kind = "columns" | "types" | "priorities" | "fields";

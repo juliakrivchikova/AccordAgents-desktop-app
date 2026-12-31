@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { useMessagesLiveProgress } from "../../app/progress-store";
 import { chatSubagentProvidersOf } from "../../../shared/subagentProviders";
 
@@ -32,6 +33,7 @@ import type { ChatSessionsView } from "./use-chat-sessions-view";
 import type { ChatSideFilesState } from "./use-chat-side-files";
 import { useMachineList } from "./use-cli-start-defaults";
 import { useMemberModelSummary, type MemberModelSummary } from "./use-member-model-summary";
+import { effortText } from "./use-model-effort-choices";
 import { WAITING_TASK_STOPPING_LABEL } from "./use-waiting-task-stops";
 import type { SidePullRequestsState } from "../side-panel/use-side-pull-requests";
 import { ChatTaskPanel } from "../tasks/chat-task-panel";
@@ -191,12 +193,14 @@ export function ChatSessionsRightPanel(props: {
   const memberDetail = (member: ChatParticipant): ChatAgentDetail => (model: MemberModelSummary): string => {
     const mainSession = props.participants.find((candidate) => candidate.id === conversation.metadata.mainSessionParticipantId);
     const running = memberAsItRunsNow(member, mainSession);
+    const effort = memberInCodexPlan(running) ? undefined : model.effort;
+    const mode = memberAccessModeLabel(running.kind, running.agentMode, running.permissions);
     return sessionsMemberDetail({
       provider: participantProviderLabel(member.kind, member.hostLabel),
       model: model.model,
       // What its CLI runs at: Codex's Plan mode takes Codex's own effort.
-      effort: memberInCodexPlan(running) ? MEMBER_DEFAULT_EFFORT_LABEL : model.effort ?? (model.supportsEffort ? MEMBER_DEFAULT_EFFORT_LABEL : undefined),
-      mode: memberAccessModeLabel(running.kind, running.agentMode, running.permissions),
+      effort: effort ? effortText(effort) : memberInCodexPlan(running) || model.supportsEffort ? t(MEMBER_DEFAULT_EFFORT_LABEL) : undefined,
+      mode: mode && t(mode),
       roleLabel: chatRoleLabel(settings.chatRoleConfigs, member),
       roleConfigId: member.roleConfigId
     }, ", ");
@@ -387,7 +391,8 @@ function MemberSessionDetail(props: {
   detail: (member: ChatParticipant) => ChatAgentDetail;
   children: (detail: string) => JSX.Element;
 }): JSX.Element {
+  useLocale();
   const machines = useMachineList();
   const model = useMemberModelSummary(props.member ?? { kind: props.kind }, machines);
-  return props.children(props.member ? props.detail(props.member)(model) : SESSIONS_REMOVED_MEMBER_DETAIL);
+  return props.children(props.member ? props.detail(props.member)(model) : t(SESSIONS_REMOVED_MEMBER_DETAIL));
 }

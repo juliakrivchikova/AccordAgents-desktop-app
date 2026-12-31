@@ -1,5 +1,6 @@
 import { memo, useContext, useMemo } from "react";
 
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { MarkdownText } from "../content/markdown-text";
 import { ChatTime, ChatTimeHint } from "./chat-time";
 import { formatWorkedDuration } from "../../../shared/timeWords";
@@ -22,6 +23,7 @@ import { SESSIONS_WORK_STATUS_LABELS } from "../../../shared/mainSessionView";
 const NO_EVENTS: ChatAgentActivityEvent[] = [];
 
 export const ChatThinkingRowItem = memo(function ChatThinkingRowItem({ row }: { row: ChatThinkingRow }): JSX.Element {
+  useLocale();
   // Its run waits for the User's answer on her card: it says so, still (the
   // User, 2026-12-03: held is waiting, not working).
   const held = runWaitsForUser(useContext(ChatMembersWaitingForUserContext), row.participantId, row.startedAt);
@@ -29,7 +31,7 @@ export const ChatThinkingRowItem = memo(function ChatThinkingRowItem({ row }: { 
     <div className="chat-thinking-row" aria-live="polite" data-waiting={held ? "true" : undefined}>
       <div className="chat-thinking-primary">
         <strong>{row.participantLabel}</strong>
-        {held ? <span>{SESSIONS_WORK_STATUS_LABELS.waiting}</span> : <span className="streaming-status-label">Thinking</span>}
+        {held ? <span>{t(SESSIONS_WORK_STATUS_LABELS.waiting)}</span> : <span className="streaming-status-label">{t("Thinking")}</span>}
       </div>
       {/* Its steps folded into the one live line, as in a running reply (the User, 2026-11-27). */}
       <ChatLiveSteps events={row.activityEvents ?? NO_EVENTS} fallback={row.activity && !/^thinking\b/i.test(row.activity) ? row.activity : undefined} />
@@ -42,14 +44,15 @@ export const StreamingMessageContent = memo(function StreamingMessageContent(pro
   content?: string;
   activity?: string;
   activityEvents?: ChatAgentActivityEvent[];
+  /** Where a run on a machine stands, as the machine reported it. */
   statusLabel?: string;
   /** The reply's live step line is above (ChatLiveSteps): it says what the
    *  member is doing, so no status line here. */
   stepShown?: boolean;
 }): JSX.Element {
+  useLocale();
   const hasContent = Boolean(props.content?.trim());
-  const statusLabel = props.statusLabel || "Thinking";
-  const activity = props.activity && props.activity !== statusLabel && !props.stepShown ? props.activity : undefined;
+  const activity = props.activity && props.activity !== (props.statusLabel || "Thinking") && !props.stepShown ? props.activity : undefined;
   // Once the member is writing, its text and live command line show the work, so the status line
   // goes. The reply's running time is in the message header, next to the member's status.
   const showStatus = !hasContent && !props.stepShown;
@@ -57,7 +60,7 @@ export const StreamingMessageContent = memo(function StreamingMessageContent(pro
     <div className="streaming-message-content" aria-live="polite">
       {showStatus && (
         <div className={`streaming-message-thinking ${hasContent ? "is-compact" : ""}`}>
-          <span className="streaming-status-label">{statusLabel}</span>
+          <span className="streaming-status-label">{props.statusLabel ? tMessage(props.statusLabel) : t("Thinking")}</span>
         </div>
       )}
       {hasContent && (
@@ -88,6 +91,7 @@ export const ChatInlineTranscript = memo(function ChatInlineTranscript(props: {
   /** The run is still streaming and nothing follows this transcript, so a trailing activity group is in progress. */
   liveTail?: boolean;
 }): JSX.Element | null {
+  useLocale();
   const blocks = chatInlineTranscriptBlocks(chatInlineTranscriptParts(props.content, props.activityEvents, props.segment));
   if (blocks.length === 0) {
     return null;
@@ -115,11 +119,12 @@ export const ChatExpandedProcessingTranscript = memo(function ChatExpandedProces
   view: ChatProcessingTranscriptView;
   activityEvents: ChatAgentActivityEvent[];
 }): JSX.Element {
+  useLocale();
   return (
     <>
       {props.view.notices.length > 0 && (
         <div className="chat-processing-transcript-notices">
-          {props.view.notices.map((notice) => <span key={notice}>{notice}</span>)}
+          {props.view.notices.map((notice) => <span key={notice}>{tMessage(notice)}</span>)}
         </div>
       )}
       {props.view.leadingSegments.length > 0 && (
@@ -249,6 +254,7 @@ export const ChatMessageWhen = memo(function ChatMessageWhen(props: {
   createdAt: string;
   runningSince?: string;
 }): JSX.Element {
+  useLocale();
   if (props.runningSince) {
     return <ChatMessageElapsed startedAt={props.runningSince} sentAt={props.createdAt} />;
   }
@@ -256,6 +262,7 @@ export const ChatMessageWhen = memo(function ChatMessageWhen(props: {
 });
 
 function ChatMessageElapsed(props: { startedAt: string; sentAt: string }): JSX.Element {
+  useLocale();
   const elapsedSeconds = useStreamingElapsedSeconds(props.startedAt);
-  return <ChatTimeHint at={props.sentAt}><span className="message-when is-elapsed">{formatWorkedDuration(elapsedSeconds * 1000)}</span></ChatTimeHint>;
+  return <ChatTimeHint at={props.sentAt}><span className="message-when is-elapsed">{t(formatWorkedDuration(elapsedSeconds * 1000))}</span></ChatTimeHint>;
 }

@@ -5,9 +5,10 @@ import { AwsCommandBox, AwsDialog } from "./aws-dialog";
 import { ADMIN_COMMAND_TEXT, AwsPasteField, cleanError } from "./aws-shared";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
+import { t, tc, useLocale, type AppText, tMessage } from "@/renderer/lib/i18n";
 import { takeServerSetupRequest } from "../../app/server-setup-request";
 
-const STEP_LABELS: Record<HubSetupStep, string> = {
+const STEP_LABELS: Record<HubSetupStep, AppText> = {
   connecting: "Connect",
   preparing: "Packages",
   uploading: "Program",
@@ -26,7 +27,7 @@ const COMMAND_PAUSE_MS = 400;
 export function pastedDestination(text: string): string | undefined {
   try {
     const server = parseHubServerBlob(text);
-    return `${server.instanceName} at ${server.ip} (${server.region})`;
+    return t("{name} at {ip} ({region})", { name: server.instanceName, ip: server.ip, region: server.region });
   } catch {
     return undefined;
   }
@@ -39,6 +40,7 @@ export function pastedDestination(text: string): string | undefined {
  * pasted here, and the app installs the rest over SSH.
  */
 export function HubServerSection(): JSX.Element {
+  useLocale();
   const [state, setState] = useState<HubSetupState>();
   const [open, setOpen] = useState(false);
   const [region, setRegion] = useState("us-east-1");
@@ -143,32 +145,35 @@ export function HubServerSection(): JSX.Element {
   const updateAvailable = ready && Boolean(state?.server?.installedVersion && state.server.installedVersion !== state.bundledVersion);
   const current = state?.phase ? HUB_SETUP_STEPS.indexOf(state.phase as HubSetupStep) : -1;
   const failedStep = state?.status === "failed" ? current : -1;
-  const onlyFrom = state?.server?.allowedAddresses?.length ? ` Reachable only from ${state.server.allowedAddresses.join(", ")}.` : "";
+  const onlyFrom = state?.server?.allowedAddresses?.length
+    ? ` ${t("Reachable only from {addresses}.", { addresses: state.server.allowedAddresses.join(", ") })}`
+    : "";
+  const versionPart = state?.server?.installedVersion ? ` · ${t("version {version}", { version: state.server.installedVersion })}` : "";
   const running = state?.url
-    ? `Running at ${state.url}${state.server?.installedVersion ? ` · version ${state.server.installedVersion}` : ""}. The text of the chats and their search are kept there.${onlyFrom}`
+    ? `${t("Running at {url}{version}. The text of the chats and their search are kept there.", { url: state.url, version: versionPart })}${onlyFrom}`
     : undefined;
   const description = installing
-    ? state?.message ?? "Setting up…"
-    : running ?? "Keep the text of the chats and their search on a small server in an AWS account, about $12 a month.";
+    ? (state?.message ? tMessage(state.message) : t("Setting up…"))
+    : running ?? t("Keep the text of the chats and their search on a small server in an AWS account, about $12 a month.");
   const refused = installing ? undefined : state?.refusedAddress;
   const unreachable = ready && !refused && state?.reachable === false;
   const destination = pastedDestination(blob);
-  const actionLabel = installing ? "Show progress…" : refused ? "Allow this address…" : updateAvailable ? "Update…" : ready ? "Set up again…" : failed ? "Try again…" : "Set up…";
+  const actionLabel = t(installing ? "Show progress…" : refused ? "Allow this address…" : updateAvailable ? "Update…" : ready ? "Set up again…" : failed ? "Try again…" : "Set up…");
   return (
     <section ref={section} className="gen-section" data-testid="hub-server">
       <div className="gen-section-head">
-        <h2 className="gen-section-title">Server</h2>
+        <h2 className="gen-section-title">{t("Server")}</h2>
       </div>
       <div className="gen-card">
         <div className="gen-row">
           <div className="gen-row-text">
-            <div className="gen-row-title">Lightsail server</div>
+            <div className="gen-row-title">{t("Lightsail server")}</div>
             <div className="gen-row-desc" data-testid="hub-server-status">{description}</div>
-            {!open && (error || failed) ? <div className="gen-row-error" role="alert">{error ?? `Setup stopped: ${failed}`}</div> : null}
-            {refused ? <div className="gen-row-error" data-testid="hub-server-refused">The server does not let this computer in: this network's address, {refused}, is not among the allowed ones.</div> : null}
-            {unreachable ? <div className="gen-row-error" data-testid="hub-server-unreachable">This computer is not reaching the server right now; it keeps trying.</div> : null}
+            {!open && (error || failed) ? <div className="gen-row-error" role="alert">{error ?? t("Setup stopped: {reason}", { reason: tMessage(failed ?? "") })}</div> : null}
+            {refused ? <div className="gen-row-error" data-testid="hub-server-refused">{t("The server does not let this computer in: this network's address, {address}, is not among the allowed ones.", { address: refused })}</div> : null}
+            {unreachable ? <div className="gen-row-error" data-testid="hub-server-unreachable">{t("This computer is not reaching the server right now; it keeps trying.")}</div> : null}
             {ready && !installing ? (state?.notices ?? []).map((notice) => (
-              <div key={notice} className="gen-row-desc" data-testid="hub-server-notice">{notice}</div>
+              <div key={notice} className="gen-row-desc" data-testid="hub-server-notice">{tMessage(notice)}</div>
             )) : null}
           </div>
           <Button type="button" variant="outline" size="sm" data-testid="hub-server-setup"
@@ -180,53 +185,53 @@ export function HubServerSection(): JSX.Element {
       </div>
       <AwsDialog
         open={open}
-        title="Set up the server"
+        title={t("Set up the server")}
         testId="hub-server-dialog"
         onClose={() => setOpen(false)}
-        description={`The command creates a small Lightsail server (2 GB, $12 a month) in the AWS account, or finds the one it made before, and lets this computer in. ${ADMIN_COMMAND_TEXT}, then paste its last line here. The app installs the rest and copies the text of the chats there the first time; attachments stay on this computer.`}
+        description={t("The command creates a small Lightsail server (2 GB, $12 a month) in the AWS account, or finds the one it made before, and lets this computer in. {adminCommand}, then paste its last line here. The app installs the rest and copies the text of the chats there the first time; attachments stay on this computer.", { adminCommand: t(ADMIN_COMMAND_TEXT) })}
         actions={<>
-          <Button type="button" variant="outline" size="sm" onClick={() => setOpen(false)}>{installing ? "Hide" : "Cancel"}</Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => setOpen(false)}>{t(installing ? "Hide" : "Cancel")}</Button>
           {askingStartOver ? (
             <Button type="button" size="sm" data-testid="hub-server-start-over" disabled={installing || !blob.trim()} onClick={() => void run({ blob, startOver: true })}>
-              Start over for this computer
+              {t("Start over for this computer")}
             </Button>
           ) : (
             <Button type="button" size="sm" data-testid="hub-server-install" disabled={installing || !blob.trim()} onClick={() => void run({ blob })}>
               {installing ? <Delayed><Spinner size={14} /></Delayed> : null}
-              {installing ? "Installing…" : "Install"}
+              {t(installing ? "Installing…" : "Install")}
             </Button>
           )}
         </>}
       >
         <label className="gen-aws-field">
-          <span>Region</span>
-          <input className="gen-input" aria-label="AWS region" value={region} disabled={installing}
+          <span>{t("Region")}</span>
+          <input className="gen-input" aria-label={t("AWS region")} value={region} disabled={installing}
             onChange={(event) => { const value = event.target.value; edit(() => setRegion(value)); }} />
         </label>
         <label className="gen-aws-field">
-          <span>Allowed addresses</span>
-          <input className="gen-input" aria-label="Allowed addresses" data-testid="hub-server-addresses" value={addresses} disabled={installing}
-            placeholder="Any address" onChange={(event) => { const value = event.target.value; edit(() => setAddresses(value)); }} />
+          <span>{t("Allowed addresses")}</span>
+          <input className="gen-input" aria-label={t("Allowed addresses")} data-testid="hub-server-addresses" value={addresses} disabled={installing}
+            placeholder={t("Any address")} onChange={(event) => { const value = event.target.value; edit(() => setAddresses(value)); }} />
         </label>
-        <div className="gen-row-desc">The server lets in only these IPv4 addresses or ranges, separated by commas, such as 203.0.113.7 or 203.0.113.0/24. Empty: any address.</div>
-        <AwsCommandBox command={command} error={commandError} label="Copy server setup command" testId="hub-server-command" />
-        <AwsPasteField value={blob} disabled={installing} onChange={setBlob} ariaLabel="Server setup result" placeholder={`${HUB_SETUP_BLOB_PREFIX}…`} testId="hub-server-paste" />
-        {destination ? <div className="gen-row-desc" data-testid="hub-server-destination">Installs on {destination}.</div> : null}
+        <div className="gen-row-desc">{t("The server lets in only these IPv4 addresses or ranges, separated by commas, such as 203.0.113.7 or 203.0.113.0/24. Empty: any address.")}</div>
+        <AwsCommandBox command={command} error={commandError} label={t("Copy server setup command")} testId="hub-server-command" />
+        <AwsPasteField value={blob} disabled={installing} onChange={setBlob} ariaLabel={t("Server setup result")} placeholder={`${HUB_SETUP_BLOB_PREFIX}…`} testId="hub-server-paste" />
+        {destination ? <div className="gen-row-desc" data-testid="hub-server-destination">{t("Installs on {destination}.", { destination })}</div> : null}
         {installing || state?.status === "failed" ? (
-          <ol className="gen-aws-progress" data-testid="hub-server-progress" aria-label="Server setup progress">
+          <ol className="gen-aws-progress" data-testid="hub-server-progress" aria-label={t("Server setup progress")}>
             {HUB_SETUP_STEPS.map((step, index) => {
               const done = index < current;
               const className = done ? "is-done" : index === current && installing ? "is-current" : index === failedStep ? "is-failed" : "";
               return (
                 <li key={step} className={className}>
                   <span aria-hidden>{done ? "✓" : index === failedStep ? "✕" : index + 1}</span>
-                  <span>{STEP_LABELS[step]}</span>
+                  <span>{tc("server", STEP_LABELS[step])}</span>
                 </li>
               );
             })}
           </ol>
         ) : null}
-        {installing ? <div className="gen-row-desc" data-testid="hub-server-message">{state?.message}</div> : null}
+        {installing ? <div className="gen-row-desc" data-testid="hub-server-message">{state?.message ? tMessage(state.message) : undefined}</div> : null}
         {error || failed ? <div className="gen-row-error" role="alert" data-testid="hub-server-error">{error ?? failed}</div> : null}
       </AwsDialog>
     </section>

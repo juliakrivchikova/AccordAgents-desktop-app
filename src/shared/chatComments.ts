@@ -49,10 +49,15 @@ export function fileCommentPlace(file: { path: string; displayPath: string; chan
 export function commentPlaceLabel(place: CommentPlace): string {
   if (place.kind === "file") return `${fileBasename(place.displayPath)}, ${place.where}`;
   if (place.kind === "decision") return place.question;
-  const words = place.passage.quote.replace(/\s+/g, " ");
-  return `“${words.length > LABEL_WORDS_MAX ? `${words.slice(0, LABEL_WORDS_MAX).trimEnd()}…` : words}”`;
+  return `“${placeWords(place)}”`;
 }
 const LABEL_WORDS_MAX = 80;
+
+/** The words of a paper a comment is on, in one line of a list. */
+export function placeWords({ passage: { quote } }: ArtifactCommentPlace): string {
+  const words = quote.replace(/\s+/g, " ");
+  return words.length > LABEL_WORDS_MAX ? `${words.slice(0, LABEL_WORDS_MAX).trimEnd()}…` : words;
+}
 
 /** A place by itself: an artifact's words with its name before them. */
 export function commentPlaceName(place: CommentPlace): string {

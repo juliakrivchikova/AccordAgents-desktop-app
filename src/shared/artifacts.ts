@@ -1,5 +1,6 @@
 import { ARTIFACT_USER_MEMBER } from "./types";
 import type { ArtifactApproval, ArtifactSignature, ArtifactSummary, ArtifactVersionMeta, ChatParticipant, Conversation } from "./types";
+import { type AppText, appSentence } from "./i18n/appText";
 
 // metadata.appMessageSource marker for the brief system notes artifacts post
 // into the chat timeline. These notes stay visible (system messages are
@@ -101,13 +102,13 @@ export function artifactApprovalShortLabel(approval: ArtifactApproval): string {
 }
 
 /** How many of a paper's questions wait for the User. */
-export const decisionsNeeded = (open: number): string => `${open} ${open === 1 ? "decision" : "decisions"} needed`;
+export const decisionsNeeded = (open: number): AppText => appSentence(`${open} ${open === 1 ? "decision" : "decisions"} needed`);
 
 export function artifactSummaryStatusLabel(
   summary: Pick<ArtifactSummary, "lifecycle" | "submittedDraftCount" | "requiredDraftCount" | "headVersion" | "approval">
-): string {
+): AppText {
   if (summary.lifecycle === "collecting_drafts") {
-    return `Collecting drafts · ${summary.submittedDraftCount}/${summary.requiredDraftCount} submitted`;
+    return appSentence(`Collecting drafts · ${summary.submittedDraftCount}/${summary.requiredDraftCount} submitted`);
   }
-  return `v${summary.headVersion} · ${artifactApprovalShortLabel(summary.approval)}`;
+  return appSentence(`v${summary.headVersion} · ${artifactApprovalShortLabel(summary.approval)}`);
 }

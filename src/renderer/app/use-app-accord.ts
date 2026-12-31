@@ -7,6 +7,7 @@ import { useMachineList } from "../components/chat/use-cli-start-defaults";
 import * as React from "react";
 import type { AppState } from "./app-state";
 import type { useAppViewModel } from "./use-app-view-model";
+import type { AppText } from "../lib/i18n";
 
 /** The Accord launcher's dialog and what decides whether an Accord can start in the open chat. */
 export function useAppAccord(state: AppState, view: ReturnType<typeof useAppViewModel>) {
@@ -35,7 +36,7 @@ export function useAppAccord(state: AppState, view: ReturnType<typeof useAppView
     ? accordCandidates(accordEligibleParticipants, accordChat, { ready: accordReady, defaults: state.settings.subagentDefaults }).providers
     : [];
   const accordState = accordChat ? accordLaunch({ members: accordEligibleParticipants, providers: accordAgents }, accordChat) : undefined;
-  const accordDisabledReason = !accordState
+  const accordDisabledReason: AppText | undefined = !accordState
     ? "Open a chat to start Accord."
     : accordState.kind === "disabled" ? accordState.reason : undefined;
   const canStartAccord = accordState?.kind === "ready";

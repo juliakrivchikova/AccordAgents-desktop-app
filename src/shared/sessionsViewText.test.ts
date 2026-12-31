@@ -213,3 +213,8 @@ test("a member's own words in one plain line are read by the view's mention rule
   assert.equal(sessionsMentionText("mail a@drew.dev about @types/node", NAMES), "mail a@drew.dev about @types/node");
   assert.equal(sessionsMentionText("ask @main", undefined), "ask @main", "classic: as written");
 });
+
+test("a sentence in another language names the main session: the rules about a left-out subject are for English", () => {
+  assert.equal(sessionsViewText("询问 @drew，随后返回 @main", NAMES, "主会话"), "询问 “Fix the logout”，随后返回 主会话");
+  assert.equal(sessionsViewText("@main 想要连接 Linear", NAMES, "主会话"), "主会话 想要连接 Linear");
+});

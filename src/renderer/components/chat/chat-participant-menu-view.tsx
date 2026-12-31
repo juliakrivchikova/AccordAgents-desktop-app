@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { CaretLeftIcon, CaretRightIcon, PlusIcon, GearSixIcon, UsersIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
 import { IconButton } from "../primitives";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type {
@@ -23,7 +24,7 @@ export interface ChatParticipantMenuViewProps {
   participants: ChatParticipant[];
   participantHasRunById: ReadonlyMap<string, boolean>;
   draft: string;
-  addValidation?: string;
+  addValidation?: AppText;
   /** Members whose own work is live (chatMemberIdsWithLiveWork): they cannot
    *  be removed until it ends. */
   busyParticipantIds: ReadonlySet<string>;
@@ -56,7 +57,7 @@ export interface ChatParticipantMenuViewProps {
   /** Fork to new chat: a new chat whose main session is a copy of the member. */
   onForkToNewChat?: (participantId: string) => void;
   /** Why a member cannot be forked to a new chat now. */
-  forkToNewChatReason?: (participant: ChatParticipant) => string | undefined;
+  forkToNewChatReason?: (participant: ChatParticipant) => AppText | undefined;
   onJumpToParticipantLastMessage: (participantId: string) => void;
   /** One member's settings only (the sessions view, from its session or its
    *  model chip), opened by this trigger (a gear by default). */
@@ -65,10 +66,13 @@ export interface ChatParticipantMenuViewProps {
 }
 
 export function ChatParticipantMenuView(props: ChatParticipantMenuViewProps): JSX.Element {
+  useLocale();
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<"roster" | "create">("roster");
   const [showSaved, setShowSaved] = useState(false);
-  const participantCountLabel = `${props.participants.length} ${props.participants.length === 1 ? "member" : "members"}`;
+  const participantCountLabel = props.participants.length === 1
+    ? t("1 member")
+    : t("{count} members", { count: props.participants.length });
   const activeWatcher = props.participants.find((participant) => participant.autoWatch === true);
 
   function handleOpenChange(next: boolean): void {
@@ -97,7 +101,7 @@ export function ChatParticipantMenuView(props: ChatParticipantMenuViewProps): JS
     return status === "running" || status === "compacting";
   }
 
-  function participantRemoveDisabledReason(participant: ChatParticipant): string | undefined {
+  function participantRemoveDisabledReason(participant: ChatParticipant): AppText | undefined {
     if (props.busyParticipantIds.has(participant.id)) {
       return memberWorking(participant)
         ? "This member is busy."
@@ -152,12 +156,12 @@ export function ChatParticipantMenuView(props: ChatParticipantMenuViewProps): JS
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         {only ? props.trigger ?? (
-          <IconButton label="Member settings" icon={GearSixIcon} tooltip="Settings" data-testid="chat-member-settings-trigger" />
+          <IconButton label={t("Member settings")} icon={GearSixIcon} tooltip={t("Settings")} data-testid="chat-member-settings-trigger" />
         ) : (
           <IconButton
             label={participantCountLabel}
             icon={UsersIcon}
-            tooltip="Members"
+            tooltip={t("Members")}
             data-testid="chat-participants-trigger"
           />
         )}
@@ -175,14 +179,14 @@ export function ChatParticipantMenuView(props: ChatParticipantMenuViewProps): JS
         ) : view === "create" ? (
           <div className="chat-participant-create">
             <div className="chat-participant-create-head">
-              <IconButton size="xs" label="Back to members" icon={CaretLeftIcon} onClick={() => setView("roster")} />
-              <span className="chat-popover-section-title">New member</span>
+              <IconButton size="xs" label={t("Back to members")} icon={CaretLeftIcon} onClick={() => setView("roster")} />
+              <span className="chat-popover-section-title">{t("New member")}</span>
             </div>
             {props.addParticipantEditor}
-            {props.addValidation && <div className="inline-error">{props.addValidation}</div>}
+            {props.addValidation && <div className="inline-error">{t(props.addValidation)}</div>}
             <div className="chat-participant-create-actions">
               <Button variant="ghost" size="sm" onClick={() => setView("roster")}>
-                Cancel
+                {t("Cancel")}
               </Button>
               <Button
                 size="sm"
@@ -193,7 +197,7 @@ export function ChatParticipantMenuView(props: ChatParticipantMenuViewProps): JS
                 }}
               >
                 <PlusIcon size={16} />
-                Add to chat
+                {t("Add to chat")}
               </Button>
             </div>
           </div>
@@ -209,13 +213,13 @@ export function ChatParticipantMenuView(props: ChatParticipantMenuViewProps): JS
               onClick={() => setShowSaved((value) => !value)}
             >
               <PlusIcon size={15} aria-hidden className="chat-addsaved-plus" />
-              Add a saved member
+              {t("Add a saved member")}
               <CaretRightIcon size={15} aria-hidden className={`chat-addsaved-chev${showSaved ? " is-open" : ""}`} />
             </button>
             {showSaved && (
               props.savedParticipants.length === 0 ? (
                 <div className="chat-saved-participants-empty">
-                  {props.hasSavedParticipantConfigs ? "All saved members are already in this chat." : "No saved members configured."}
+                  {t(props.hasSavedParticipantConfigs ? "All saved members are already in this chat." : "No saved members configured.")}
                 </div>
               ) : (
                 <div className="chat-saved-participant-list">
@@ -225,7 +229,7 @@ export function ChatParticipantMenuView(props: ChatParticipantMenuViewProps): JS
                       <span className="chat-saved-participant-main">
                         <strong>@{config.handle}</strong>
                         <span>{props.savedParticipantRoleLabel(config)} · {props.savedParticipantSummary(config)}</span>
-                        {invalidReason && <small>{invalidReason}</small>}
+                        {invalidReason && <small>{t(invalidReason)}</small>}
                       </span>
                       <Button
                         variant="outline"
@@ -234,7 +238,7 @@ export function ChatParticipantMenuView(props: ChatParticipantMenuViewProps): JS
                         onClick={() => props.onAddSavedParticipant(config)}
                       >
                         <PlusIcon size={16} />
-                        Add
+                        {t("Add")}
                       </Button>
                     </div>
                   ))}

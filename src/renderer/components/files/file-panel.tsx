@@ -3,6 +3,7 @@ import { XIcon } from "@phosphor-icons/react";
 
 import { fileBasename } from "../../../shared/filePreview";
 import type { LocalFileOpenAction } from "../../../shared/types";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { PanelFileTarget } from "../artifacts/use-artifacts";
 import { useArtifactsPanelResize } from "../artifacts/use-artifacts-panel-resize";
 import { CopyButton, IconButton, PanelBackButton, type SharedSidePanelResize } from "../primitives";
@@ -37,6 +38,7 @@ export function PanelFrame(props: {
   onKeyDown?: KeyboardEventHandler;
   children: JSX.Element;
 }): JSX.Element {
+  useLocale();
   const ownResize = useArtifactsPanelResize();
   const panelWidth = props.sharedResize?.width ?? ownResize.panelWidth;
   const resizing = props.sharedResize?.isResizing ?? ownResize.resizing;
@@ -57,12 +59,12 @@ export function PanelFrame(props: {
         className="artifacts-panel-resizer"
         role="separator"
         tabIndex={0}
-        aria-label="Resize file panel"
+        aria-label={t("Resize file panel")}
         aria-orientation="vertical"
         aria-valuemin={limits.min}
         aria-valuemax={limits.max}
         aria-valuenow={panelWidth}
-        title="Resize file panel"
+        title={t("Resize file panel")}
         onPointerDown={startResize}
         onKeyDown={resizeWithKeyboard}
         onDoubleClick={resetWidth}
@@ -78,14 +80,14 @@ export function PanelFrame(props: {
         )}
         {props.status && <span className="file-panel-status">{props.status}</span>}
         {props.actions}
-        <IconButton label={props.closeLabel ?? "Close file"} icon={XIcon} onClick={props.onClose} />
+        <IconButton label={props.closeLabel ? props.closeLabel : t("Close file")} icon={XIcon} onClick={props.onClose} />
       </div>
       {props.pathBar ?? (props.subtitle && (
         // The header row has the app's fixed title height, so the path gets its own line.
         <div className="file-panel-subtitle">
           {/* The end of a long path stays visible; bdi keeps its slashes in order. */}
           <span title={props.subtitle}><bdi>{props.subtitle}</bdi></span>
-          {props.copyText && <CopyButton text={props.copyText} label="Copy path" size="xs" />}
+          {props.copyText && <CopyButton text={props.copyText} label={t("Copy path")} size="xs" />}
           {props.subtitleEnd}
         </div>
       ))}
@@ -97,13 +99,14 @@ export function PanelFrame(props: {
 function saveStatus(document: FileDocument): string | undefined {
   const buffer = document.buffer;
   if (!buffer || !document.preview?.editable) return undefined;
-  if (buffer.conflict) return "Not saved";
-  if (document.saving) return "Saving…";
-  if (buffer.error) return "Not saved";
-  return buffer.dirty ? "Edited" : "Saved";
+  if (buffer.conflict) return t("Not saved");
+  if (document.saving) return t("Saving…");
+  if (buffer.error) return t("Not saved");
+  return buffer.dirty ? t("Edited") : t("Saved");
 }
 
 function FileNotices(props: { document: FileDocument; isAttachment?: boolean }): JSX.Element | null {
+  useLocale();
   const { document, isAttachment } = props;
   const buffer = document.buffer;
   const preview = document.preview;
@@ -111,39 +114,39 @@ function FileNotices(props: { document: FileDocument; isAttachment?: boolean }):
   if (buffer?.conflict === "deleted" || (document.deleted && buffer?.dirty)) {
     notices.push(
       <div key="deleted" className="file-panel-banner" role="alert">
-        <span>This file was deleted on disk. Your text is still here.</span>
-        <CopyButton text={buffer?.text ?? ""} label="Copy text" />
+        <span>{t("This file was deleted on disk. Your text is still here.")}</span>
+        <CopyButton text={buffer?.text ?? ""} label={t("Copy text")} />
       </div>
     );
   } else if (buffer?.conflict) {
     notices.push(
       <div key="conflict" className="file-panel-banner" role="alert" data-testid="file-conflict-banner">
-        <span>This file changed on disk while you were editing it.</span>
-        <button type="button" className="file-viewer-text-button" onClick={() => void document.keepMine()}>Keep mine</button>
-        <button type="button" className="file-viewer-text-button" onClick={() => void document.takeDiskVersion()}>Use the file on disk</button>
+        <span>{t("This file changed on disk while you were editing it.")}</span>
+        <button type="button" className="file-viewer-text-button" onClick={() => void document.keepMine()}>{t("Keep mine")}</button>
+        <button type="button" className="file-viewer-text-button" onClick={() => void document.takeDiskVersion()}>{t("Use the file on disk")}</button>
       </div>
     );
   } else if (document.deleted) {
-    notices.push(<p key="gone" className="file-panel-note" role="status">This file was deleted on disk.</p>);
+    notices.push(<p key="gone" className="file-panel-note" role="status">{t("This file was deleted on disk.")}</p>);
   }
   if (buffer?.restored && !buffer.conflict) {
     notices.push(
       <div key="restored" className="file-panel-banner" role="status">
-        <span>Unsaved edits from your last session.</span>
-        <button type="button" className="file-viewer-text-button" onClick={document.saveNow}>Save</button>
-        <button type="button" className="file-viewer-text-button" onClick={() => void document.takeDiskVersion()}>Discard</button>
+        <span>{t("Unsaved edits from your last session.")}</span>
+        <button type="button" className="file-viewer-text-button" onClick={document.saveNow}>{t("Save")}</button>
+        <button type="button" className="file-viewer-text-button" onClick={() => void document.takeDiskVersion()}>{t("Discard")}</button>
       </div>
     );
   }
   if (buffer?.error && !buffer.conflict) {
-    notices.push(<p key="error" className="file-panel-note" role="alert">Could not save: {buffer.error}</p>);
+    notices.push(<p key="error" className="file-panel-note" role="alert">{t("Could not save: {error}", { error: buffer.error })}</p>);
   }
   if (preview && !preview.editable && preview.readOnlyReason && !preview.tooLarge) {
     notices.push(
       <p key="readonly" className="file-panel-note">
         {isAttachment
-          ? (preview.truncated ? "Attached file, read-only. Only its start is shown." : "Attached file, read-only.")
-          : preview.readOnlyReason}
+          ? (preview.truncated ? t("Attached file, read-only. Only its start is shown.") : t("Attached file, read-only."))
+          : tMessage(preview.readOnlyReason)}
       </p>
     );
   }
@@ -164,6 +167,7 @@ export function FilePanel(props: {
   /** Opened from the project tree: its path bar in place of the path. */
   pathBar?: ReactNode;
 }): JSX.Element {
+  useLocale();
   const document = useFileDocument(props.conversationId, props.target.path);
   const view = useFilePanelMode(document, props.target.line, props.change?.file);
   const preview = document.preview;
@@ -181,7 +185,7 @@ export function FilePanel(props: {
       onClose={props.onClose}
       actions={(
         <FileOpenMenu
-          label={`Open ${title} in…`}
+          label={t("Open {name} in…", { name: title })}
           testId="file-panel-open-in"
           onSelect={(action) => {
             if (action !== "panel") props.openOutside(outsideTarget, action);

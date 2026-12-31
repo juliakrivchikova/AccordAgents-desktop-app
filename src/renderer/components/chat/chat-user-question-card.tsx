@@ -3,6 +3,7 @@ import { ArrowElbowDownLeftIcon, ChatCircleDotsIcon, PencilLineIcon } from "@pho
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type {
   ChatAppToolApproval,
   ChatParticipant,
@@ -13,7 +14,7 @@ import type {
 import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
 import { taskBlockOf } from "../../../shared/taskCards";
 import { usedQuestionLine } from "../../../shared/usedCardView";
-import { USER_QUESTION_ANSWER_MAX_CHARS, detachedQuestionNote, userQuestionAsk, userQuestionCardTitle } from "../../../shared/userQuestions";
+import { USER_QUESTION_ANSWER_MAX_CHARS, USER_QUESTION_CARD_TITLE, userQuestionAsk, userQuestionCardTitle } from "../../../shared/userQuestions";
 import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
 import { avatarForChatParticipant } from "./chat-avatars";
@@ -23,6 +24,7 @@ import { ChatProposalBlock } from "./chat-proposal-block";
 import { ChatTime } from "./chat-time";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
+import { shownAnswer, shownQuestionSet } from "./question-words";
 
 /** What is picked and typed for one question before Submit. */
 export interface QuestionDraft {
@@ -68,6 +70,7 @@ export function ChatUserQuestionCard(props: {
   embedded?: boolean;
   onRespond: RespondToChatAppToolApproval;
 }): JSX.Element {
+  useLocale();
   const { approval, question: set } = props;
   const requester = props.participants.find((participant) => participant.id === approval.requesterParticipantId);
   const requesterLabel = requester ? chatParticipantDisplayName(requester) : chatParticipantReference(approval.requesterHandle);
@@ -76,8 +79,10 @@ export function ChatUserQuestionCard(props: {
   const requesterAvatar = requester
     ? avatarForChatParticipant(requester, requesterLabel)
     : avatarForParticipant(requesterLabel, approval.requesterParticipantId);
+  const shown = shownQuestionSet(approval, set);
   const [drafts, setDrafts] = useState<Record<string, QuestionDraft>>({});
-  const title = set.proposal ? userQuestionAsk(set) : userQuestionCardTitle(set);
+  const rawTitle = set.proposal ? userQuestionAsk(set) : userQuestionCardTitle(set);
+  const title = rawTitle === USER_QUESTION_CARD_TITLE ? t(USER_QUESTION_CARD_TITLE) : rawTitle;
   const queuedDecision = approval.machineDecisionPending;
 
   if (queuedDecision) {
@@ -85,16 +90,18 @@ export function ChatUserQuestionCard(props: {
       <section className="chat-app-tool-approval-card is-compact-result" aria-label={title} data-app-tool-approval-id={approval.id} tabIndex={-1}>
         <ChatMemberMark className="message-avatar chat-app-tool-approval-avatar" markClassName="is-large" avatar={requesterAvatar} member={requester} />
         <div className="chat-app-tool-approval-body">
-          <strong>{queuedDecision.approve ? "Answer saved" : "Cancel saved"}</strong>
-          <p>Waiting for {queuedDecision.machineName} to confirm it.</p>
+          <strong>{t(queuedDecision.approve ? "Answer saved" : "Cancel saved")}</strong>
+          <p>{t("Waiting for {machine} to confirm it.", { machine: queuedDecision.machineName })}</p>
         </div>
       </section>
     );
   }
 
   if (approval.status !== "pending") {
-    const { answered, ended, ...line } = usedQuestionLine(approval, set);
-    return <ChatUsedApprovalLine approval={approval} kind="Question" icon={ChatCircleDotsIcon} {...line} {...(answered ? { ended: "Answered", outcome: ended } : { ended })} />;
+    const { preview, answer, ended, detail, error } = usedQuestionLine(approval, shown);
+    const outcome = answer === undefined ? undefined : `${shownAnswer(taskBlockOf(approval), answer) || tMessage(ended)} · ${t(approval.answeredBy ? "main session" : "you")}`;
+    return <ChatUsedApprovalLine approval={approval} kind={t("Question")} icon={ChatCircleDotsIcon} preview={preview}
+      ended={tMessage(ended)} detail={detail ? t(detail) : error && tMessage(error)} outcome={outcome} />;
   }
 
   const answers = userQuestionDraftAnswers(set, drafts);
@@ -130,25 +137,32 @@ export function ChatUserQuestionCard(props: {
         </div>
         <div className="chat-app-tool-approval-panel">
           {!set.proposal && <h3>{title}</h3>}
-          {lastRefusal && <div className="chat-app-tool-approval-reason">Your earlier answer was not applied: {appText(lastRefusal.reason)}</div>}
-          {approval.questionDetachedAt && <p className="chat-question-detached">{appText(detachedQuestionNote(approval.requesterHandle, set))}</p>}
-          {set.proposal ? <ChatProposalBlock set={set} submitting={props.submitting} onAnswer={answer} /> : (
+          {lastRefusal && <div className="chat-app-tool-approval-reason">{t("Your earlier answer was not applied:")} {appText(tMessage(lastRefusal.reason))}</div>}
+          {approval.questionDetachedAt && (
+            <p className="chat-question-detached">
+              {appText(set.questions.some((question) => question.secret === true)
+                ? t("@{handle} is no longer waiting on this question. Your answer goes to it as a message. A secret answer is not passed on.", { handle: approval.requesterHandle })
+                : t("@{handle} is no longer waiting on this question. Your answer goes to it as a message.", { handle: approval.requesterHandle }))}
+            </p>
+          )}
+          {set.proposal ? <ChatProposalBlock set={set} shown={shown} submitting={props.submitting} onAnswer={answer} /> : (
             <>
-              {set.questions.map((question) => (
+              {set.questions.map((question, index) => (
                 <ChatQuestionBlock
                   key={question.id}
                   cardId={approval.id}
                   question={question}
-                  label={question.header === title ? undefined : question.header}
+                  shown={shown.questions[index]}
+                  label={question.header === rawTitle ? undefined : question.header}
                   draft={drafts[question.id] ?? EMPTY_QUESTION_DRAFT}
                   submitting={props.submitting}
                   onChange={(change) => update(question.id, change)}
                 />
               ))}
               <div className="chat-choice-actions chat-question-actions">
-                {!taskBlockOf(approval) && <button type="button" className="chat-choice-cancel" disabled={props.submitting} onClick={cancel}>Cancel</button>}
+                {!taskBlockOf(approval) && <button type="button" className="chat-choice-cancel" disabled={props.submitting} onClick={cancel}>{t("Cancel")}</button>}
                 <Button variant="default" size="sm" className="chat-approval-submit" disabled={!canSubmit} onClick={() => answer(answers)}>
-                  <span>Submit</span>
+                  <span>{t("Submit")}</span>
                   <ArrowElbowDownLeftIcon size={14} aria-hidden />
                 </Button>
               </div>
@@ -166,13 +180,16 @@ export function ChatUserQuestionCard(props: {
 export function ChatQuestionBlock(props: {
   cardId: string;
   question: ChatUserQuestion;
+  /** Its words as the User reads them, where the app wrote some of them. */
+  shown?: ChatUserQuestion;
   /** The small grey chip over the question, if any. */
   label?: string;
   draft: QuestionDraft;
   submitting: boolean;
   onChange: (change: (draft: QuestionDraft) => QuestionDraft) => void;
 }): JSX.Element {
-  const { question, draft } = props;
+  useLocale();
+  const { question, draft, shown = question } = props;
   const wordsOnly = question.options.length === 0;
   const otherOpen = wordsOnly || draft.otherOn;
   // Its own radio group: the same card can be on screen twice (the chat and a task's box).
@@ -194,18 +211,19 @@ export function ChatQuestionBlock(props: {
   return (
     <div className="chat-question" data-question-id={question.id}>
       {props.label && <span className="chat-question-header">{props.label}</span>}
-      <p className="chat-choice-question chat-question-text">{question.question}</p>
+      <p className="chat-choice-question chat-question-text">{shown.question}</p>
       {!wordsOnly && (
-        <div className="chat-choice-options" role={question.multiSelect ? "group" : "radiogroup"} aria-label={question.question}>
+        <div className="chat-choice-options" role={question.multiSelect ? "group" : "radiogroup"} aria-label={shown.question}>
           {question.options.map((option, index) => {
+            const { label, description } = shown.options[index]!;
             const selected = draft.selected.includes(option.label);
             return (
               <label className={`chat-choice-option ${selected ? "selected" : ""}`} key={option.label}>
                 <input type={inputType} name={name} checked={selected} disabled={props.submitting} onChange={() => pick(option.label)} />
                 <span className="chat-choice-num" aria-hidden="true">{index + 1}.</span>
                 <span className="chat-choice-option-body">
-                  <span className="chat-choice-option-title"><strong>{option.label}</strong></span>
-                  {option.description && <span className="chat-choice-option-description">{option.description}</span>}
+                  <span className="chat-choice-option-title"><strong>{label}</strong></span>
+                  {description && <span className="chat-choice-option-description">{description}</span>}
                 </span>
               </label>
             );
@@ -215,7 +233,7 @@ export function ChatQuestionBlock(props: {
               <input type={inputType} name={name} checked={draft.otherOn} disabled={props.submitting} onChange={pickOther} />
               <span className="chat-choice-num chat-choice-custom-icon" aria-hidden="true"><PencilLineIcon size={14} /></span>
               <span className="chat-choice-option-body">
-                <span className="chat-choice-option-title"><strong>Write your own answer</strong></span>
+                <span className="chat-choice-option-title"><strong>{t("Write your own answer")}</strong></span>
               </span>
             </label>
           )}
@@ -226,8 +244,8 @@ export function ChatQuestionBlock(props: {
           <input
             type="password"
             className="chat-question-field chat-question-secret"
-            aria-label="Your answer"
-            placeholder="Hidden as you type"
+            aria-label={t("Your answer")}
+            placeholder={t("Hidden as you type")}
             value={draft.other}
             disabled={props.submitting}
             onChange={(event) => { const value = event.target.value; props.onChange((current) => ({ ...current, other: value })); }}
@@ -236,8 +254,8 @@ export function ChatQuestionBlock(props: {
         : (
           <Textarea
             className="chat-question-field"
-            aria-label="Your answer"
-            placeholder="Your answer"
+            aria-label={t("Your answer")}
+            placeholder={t("Your answer")}
             rows={2}
             value={draft.other}
             disabled={props.submitting}
@@ -247,8 +265,8 @@ export function ChatQuestionBlock(props: {
       {(draft.selected.length > 0 || draft.otherOn) && (
         <Textarea
           className="chat-question-field"
-          aria-label="Add a note"
-          placeholder="Add a note (optional)"
+          aria-label={t("Add a note")}
+          placeholder={t("Add a note (optional)")}
           rows={1}
           value={draft.note}
           disabled={props.submitting}

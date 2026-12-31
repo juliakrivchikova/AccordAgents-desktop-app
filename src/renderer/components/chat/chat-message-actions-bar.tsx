@@ -1,6 +1,7 @@
 import { CheckCircleIcon, CaretDownIcon, CaretUpIcon, CopyIcon, ArrowBendUpLeftIcon, SmileyIcon, XIcon } from "@phosphor-icons/react";
 import { usePopupsDeferred } from "@/components/ui/deferred-popups";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { CHAT_REACTION_EMOJIS } from "../../../shared/chatReactions";
 import { ChatMessageHoverWhen } from "./chat-message-meta";
 import { IconButton } from "../primitives";
@@ -19,6 +20,7 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
   setReactionPickerOpen: (open: boolean) => void;
   toggleReaction: (emoji: string) => void;
 }): JSX.Element {
+  useLocale();
   const { message } = props;
   const { accordLaunch, processingTranscriptOpen, isStreaming, repliedRows, showThreadActions, canCopy, canReact, hasProcessingTranscript, sessionsTurn, sessions } = d;
   const reactAndReplyActions = (
@@ -28,8 +30,8 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
         <IconButton
           size="xs"
           icon={ArrowBendUpLeftIcon}
-          label="Reply in thread"
-          tooltip="Reply in thread"
+          label={t("Reply in thread")}
+          tooltip={t("Reply in thread")}
           onClick={() => props.onOpenThread?.(message.id)}
         />
       )}
@@ -37,12 +39,13 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
   );
 
   // An Accord launch's text is the prompt for its lead, not hers to copy.
+  const copyLabel = t(copied ? "Copied" : "Copy message");
   const copyButton = !accordLaunch && (
     <IconButton
       size="xs"
       icon={copied ? CheckCircleIcon : CopyIcon}
-      label={copied ? "Copied" : "Copy message"}
-      tooltip={copied ? "Copied" : "Copy message"}
+      label={copyLabel}
+      tooltip={copyLabel}
       disabled={!canCopy}
       onClick={() => void copyMessage()}
     />
@@ -55,6 +58,7 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
     );
   }
 
+  const streamLabel = t(processingTranscriptOpen ? "Hide full stream" : "Show full stream");
   return (
           <div className={props.waiting?.length ? "message-actions is-waiting" : "message-actions"}>
             {sessions && !isStreaming && <ChatMessageHoverWhen createdAt={message.createdAt} />}
@@ -64,8 +68,8 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
                 size="xs"
                 tone="danger"
                 icon={XIcon}
-                label="Stop response"
-                tooltip="Stop response"
+                label={t("Stop response")}
+                tooltip={t("Stop response")}
                 onClick={() => props.onStopRun?.(message.metadata!.runId!)}
               />
             )}
@@ -73,8 +77,8 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
               <IconButton
                 size="xs"
                 icon={processingTranscriptOpen ? CaretUpIcon : CaretDownIcon}
-                label={processingTranscriptOpen ? "Hide full stream" : "Show full stream"}
-                tooltip={processingTranscriptOpen ? "Hide full stream" : "Show full stream"}
+                label={streamLabel}
+                tooltip={streamLabel}
                 pressed={processingTranscriptOpen}
                 onClick={() => props.activityDisclosure.toggleProcessingTranscript(message.id)}
               />
@@ -97,13 +101,15 @@ function ChatReactionPicker({ open, onOpenChange, onPick }: {
   onOpenChange: (open: boolean) => void;
   onPick: (emoji: string) => void;
 }): JSX.Element {
+  useLocale();
   // Until the row is pointed at, a click on the bare button opens the picker,
   // as the Popover's trigger would (a screen reader's click comes with no pointer).
   const deferred = usePopupsDeferred();
+  const addReactionLabel = t("Add reaction");
   if (deferred && !open) {
     return (
       <IconButton
-        size="xs" icon={SmileyIcon} label="Add reaction" aria-haspopup="dialog" aria-expanded={false} data-state="closed"
+        size="xs" icon={SmileyIcon} label={addReactionLabel} aria-haspopup="dialog" aria-expanded={false} data-state="closed"
         onClick={() => onOpenChange(true)}
       />
     );
@@ -111,10 +117,10 @@ function ChatReactionPicker({ open, onOpenChange, onPick }: {
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
-        <IconButton size="xs" icon={SmileyIcon} label="Add reaction" tooltip="Add reaction" />
+        <IconButton size="xs" icon={SmileyIcon} label={addReactionLabel} tooltip={addReactionLabel} />
       </PopoverTrigger>
       <PopoverContent align="end" className="chat-reaction-popover">
-        <div className="chat-reaction-picker" aria-label="Choose reaction">
+        <div className="chat-reaction-picker" aria-label={t("Choose reaction")}>
           {CHAT_REACTION_EMOJIS.map((emoji) => (
             <button type="button" className="chat-reaction-option" onClick={() => onPick(emoji)} key={emoji}>
               {emoji}

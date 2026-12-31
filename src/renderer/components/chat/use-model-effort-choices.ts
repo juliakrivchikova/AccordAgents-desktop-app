@@ -1,12 +1,13 @@
 import { useMemo } from "react";
 
-import { normalizeChatReasoningEffort, reasoningEffortOptionsForProvider } from "../../../shared/reasoningEffort";
+import { normalizeChatReasoningEffort, REASONING_EFFORT_NAMES, reasoningEffortOptionsForProvider } from "../../../shared/reasoningEffort";
 import { savedModelId } from "../../../shared/geminiModels";
 import type { MachineListResult } from "../../../shared/machineLink";
 import type { ChatParticipant, ChatReasoningEffort, ProviderModel, ProviderModelCatalog, ProviderReasoningEffortOption } from "../../../shared/types";
 import { memberDefaultModelName, memberModelName, useMemberModelCatalog } from "./chat-member-model-name";
 import type { CliStartDefaults } from "../../../shared/cliStartDefaults";
 import { useCliStartDefaults } from "./use-cli-start-defaults";
+import { tOwn } from "../../lib/i18n";
 
 export type ModelEffortValue = Pick<ChatParticipant, "kind" | "hostId" | "hostLabel" | "hostVendor" | "model" | "reasoningEffort" | "homeMachineId" | "cloudRun">;
 
@@ -74,8 +75,12 @@ export function useModelEffortChoices(value: ModelEffortValue, machineList: Mach
   };
 }
 
+/** An effort's name as shown: the app's own in the chosen language, a name
+ *  only its CLI's catalog has as the catalog writes it. */
+export const effortText = (label: string): string => tOwn(label, ...REASONING_EFFORT_NAMES);
+
 export function labelOf(efforts: readonly ProviderReasoningEffortOption[], id: string): string {
-  return efforts.find((option) => option.id === id)?.label ?? id;
+  return effortText(efforts.find((option) => option.id === id)?.label ?? id);
 }
 
 /** The effort the picker marks: the saved one when the model has it, else

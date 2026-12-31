@@ -8,6 +8,7 @@ import type { AppState } from "./app-state";
 import type { ConversationActions } from "./use-conversation-actions";
 import type { ChatActions } from "./chat-action-types";
 import type { useAppViewModel } from "./use-app-view-model";
+import type { AppText } from "../lib/i18n";
 
 export function AppRosterMenu({ state, view, conversationActions, chatActions, forkToNewChat, forkToNewChatReason, memberId, trigger }: {
   state: AppState;
@@ -15,7 +16,7 @@ export function AppRosterMenu({ state, view, conversationActions, chatActions, f
   conversationActions: ConversationActions;
   chatActions: ChatActions;
   forkToNewChat: (participantId: string) => void;
-  forkToNewChatReason: (participant: ChatParticipant) => string | undefined;
+  forkToNewChatReason: (participant: ChatParticipant) => AppText | undefined;
   memberId?: string;
   trigger?: React.ReactNode;
 }): JSX.Element | null {

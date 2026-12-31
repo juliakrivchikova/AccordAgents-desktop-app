@@ -2,6 +2,7 @@ import { useState } from "react";
 import { CaretRightIcon, CheckCircleIcon, ListChecksIcon } from "@phosphor-icons/react";
 
 import { Fold } from "@/components/ui/fold";
+import { t, tc, useLocale } from "@/renderer/lib/i18n";
 import type { TaskPlanStep } from "../../../shared/tasks";
 import { TaskPlanSteps } from "../tasks/task-sections";
 
@@ -35,6 +36,7 @@ export function summarizeChatPlan(plan: readonly TaskPlanStep[]): ChatPlanSummar
 /** Collapsible plan checklist rendered inside a chat reply (live while streaming,
  *  collapsed summary once finished). Reuses TaskPlanSteps from the task panel. */
 export const ChatPlanCard = (props: ChatPlanCardProps): JSX.Element | null => {
+  useLocale();
   const isLive = Boolean(props.live);
   const [override, setOverride] = useState<{ live: boolean; open: boolean } | undefined>(undefined);
   if (props.plan.length === 0) return null;
@@ -42,7 +44,7 @@ export const ChatPlanCard = (props: ChatPlanCardProps): JSX.Element | null => {
   const open = override && override.live === isLive ? override.open : isLive;
   const summary = summarizeChatPlan(props.plan);
   const countLabel = summary.allDone
-    ? `(${summary.completed}/${summary.total} completed)`
+    ? t("({completed}/{total} completed)", { completed: summary.completed, total: summary.total })
     : `(${summary.completed}/${summary.total})`;
   const preview = !open && isLive ? summary.activeStep : undefined;
 
@@ -52,7 +54,7 @@ export const ChatPlanCard = (props: ChatPlanCardProps): JSX.Element | null => {
       data-testid="chat-plan-card"
       data-live={isLive ? "true" : "false"}
       data-expanded={open ? "true" : "false"}
-      aria-label={`Plan ${countLabel}`}
+      aria-label={t("Plan {count}", { count: countLabel })}
     >
       <button
         type="button"
@@ -66,7 +68,7 @@ export const ChatPlanCard = (props: ChatPlanCardProps): JSX.Element | null => {
           ) : (
             <ListChecksIcon size={14} className="chat-plan-card-icon" aria-hidden="true" />
           )}
-          <span className="chat-plan-card-title">Plan</span>
+          <span className="chat-plan-card-title">{tc("task", "Plan")}</span>
           <span className="chat-plan-card-count">{countLabel}</span>
           {preview && <span className="chat-plan-card-preview">{preview}</span>}
         </span>

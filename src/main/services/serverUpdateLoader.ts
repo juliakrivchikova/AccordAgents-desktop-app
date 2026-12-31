@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { BrowserWindow } from "electron";
+import { getActiveLocale, t } from "../../shared/i18n";
 import { showNewWindow, showOnCreate } from "./backgroundTestCopy";
 
 /**
@@ -14,7 +15,7 @@ import { showNewWindow, showOnCreate } from "./backgroundTestCopy";
 export type ServerUpdateOutcome = "updated" | "unconfirmed" | "failed" | "timed-out";
 
 export interface ServerUpdateStatus {
-  /** What the loader says under its heading. */
+  /** What the loader says under its heading, as it is shown. */
   status: (text: string, tone?: "info" | "error") => void;
 }
 
@@ -48,16 +49,16 @@ export async function updateServerBeforeOpening(options: ServerUpdateBeforeOpeni
   const pollMs = options.pollMs ?? 250;
   const ownerWaitMs = options.ownerWaitMs ?? OWNER_WAIT_MS;
   const noticeMs = options.noticeMs ?? NOTICE_MS;
-  options.loader.status("Connecting to the server…");
+  options.loader.status(t("Connecting to the server…"));
   for (let waited = 0; !options.ownerConfirmed() && waited < ownerWaitMs; waited += pollMs) await sleep(pollMs);
   if (!options.ownerConfirmed()) {
     options.log("hub.program-update.before-opening", { outcome: "unconfirmed", from: options.from, to: options.to });
-    options.loader.status("The server did not answer. It will be updated later.", "error");
+    options.loader.status(t("The server did not answer. It will be updated later."), "error");
     await sleep(noticeMs);
     return "unconfirmed";
   }
   options.log("hub.program-update.start", { from: options.from, to: options.to, attempt: 1, beforeOpening: true });
-  options.loader.status("Updating the program on the server…");
+  options.loader.status(t("Updating the program on the server…"));
   let timer: ReturnType<typeof setTimeout> | undefined;
   const cap = new Promise<"timed-out">((resolve) => { timer = setTimeout(() => resolve("timed-out"), options.installCapMs ?? INSTALL_CAP_MS); });
   try {
@@ -67,14 +68,16 @@ export async function updateServerBeforeOpening(options: ServerUpdateBeforeOpeni
     ]);
     if (result === "timed-out") {
       options.log("hub.program-update.before-opening", { outcome: "timed-out", from: options.from, to: options.to });
-      options.loader.status("The server is taking long to update. It finishes while AccordAgents is open.", "error");
+      options.loader.status(t("The server is taking long to update. It finishes while AccordAgents is open."), "error");
       await sleep(noticeMs);
       return "timed-out";
     }
     options.log("hub.program-update.finished", { status: result.status, message: result.message ?? "", beforeOpening: true });
     if (result.status !== "ready") {
       const reason = result.message?.trim();
-      options.loader.status(`The server could not be updated${reason ? `: ${/[.!?]$/.test(reason) ? reason : `${reason}.`}` : "."} AccordAgents will try again later.`, "error");
+      options.loader.status(reason
+        ? t("The server could not be updated: {reason} AccordAgents will try again later.", { reason: /[.!?]$/.test(reason) ? reason : `${reason}.` })
+        : t("The server could not be updated. AccordAgents will try again later."), "error");
       await sleep(noticeMs);
       return "failed";
     }
@@ -87,7 +90,7 @@ export async function updateServerBeforeOpening(options: ServerUpdateBeforeOpeni
 /** The loader's page: the mark, what is happening, and why the app waits. */
 export function serverUpdateLoaderHtml(logoDataUrl: string | undefined): string {
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="${getActiveLocale()}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
 <title>AccordAgents</title>
 <style>
@@ -107,9 +110,9 @@ export function serverUpdateLoaderHtml(logoDataUrl: string | undefined): string 
 </style></head>
 <body>
   ${logoDataUrl ? `<img class="logo" src="${logoDataUrl}" alt="">` : ""}
-  <h1>Updating the server…</h1>
-  <p>AccordAgents opens when it is done.<br>Members wait until then.</p>
-  <p id="status" role="status">Getting ready\u2026</p>
+  <h1>${t("Updating the server…")}</h1>
+  <p>${t("AccordAgents opens when it is done.")}<br>${t("Members wait until then.")}</p>
+  <p id="status" role="status">${t("Getting ready…")}</p>
 </body></html>`;
 }
 
@@ -163,7 +166,7 @@ export function openServerUpdateLoader(rendererAssetsDir: string): ServerUpdateL
   };
   void window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(serverUpdateLoaderHtml(logoDataUrl(rendererAssetsDir)))}`);
   return {
-    status: (text, tone) => apply(text, tone),
+    status: apply,
     close: () => {
       if (!window.isDestroyed()) window.destroy();
     }

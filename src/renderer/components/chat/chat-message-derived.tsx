@@ -19,6 +19,7 @@ import { ChatSessionsFinishedTurn, sessionsReplyHasActivity } from "./chat-sessi
 import { mainSessionMemberOf, withoutLeadingMention } from "../../../shared/mainSession";
 import { firstTextLine, type SessionsReplyEntry } from "../../../shared/mainSessionView";
 import { sessionsMentionText, sessionsViewReplyText } from "../../../shared/sessionsViewText";
+import { appSentence, t, tMessage } from "@/renderer/lib/i18n";
 import type { ChatAgentActivityEvent } from "../../../shared/types";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
 import type { useSessionsViewNames } from "./chat-sessions-links";
@@ -46,8 +47,8 @@ export function deriveChatMessage(
   const displayContent = props.presentation === "sessions" && message.role === "user"
     ? withoutLeadingMention(rawDisplayContent, mainSessionHandle)
     : message.role === "participant" && message.status === "error"
-      ? sessionsViewReplyText(rawDisplayContent, message.participantLabel ?? props.participants?.find((item) => item.id === message.participantId)?.handle, sessionsNames)
-      : rawDisplayContent;
+      ? sessionsViewReplyText(rawDisplayContent, message.participantLabel ?? props.participants?.find((item) => item.id === message.participantId)?.handle, sessionsNames, tMessage)
+      : message.metadata?.importNotice ? t(appSentence(rawDisplayContent)) : rawDisplayContent;
   const streamedRemoteRunStatus = props.liveProgress?.remoteRunStatus ?? message.metadata?.remoteRunStatus;
   const streamedContent = remoteRunStreamingContent({
     isStreaming,

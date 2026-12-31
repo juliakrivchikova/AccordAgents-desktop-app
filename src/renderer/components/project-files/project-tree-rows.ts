@@ -11,6 +11,7 @@ import type {
   ProjectTreeGitStatus
 } from "../../../shared/types";
 import type { ProjectTreeState } from "./project-tree-state";
+import { type AppText, appSentence } from "../../lib/i18n";
 
 export interface TreeEntryRow {
   type: "entry";
@@ -55,9 +56,9 @@ export interface TreeMoreRow {
 export type TreeRow = TreeEntryRow | TreeNoteRow | TreeMoreRow;
 
 /** "Show the next 10,000 (32,418 left)". */
-export function moreRowLabel(left: number): string {
+export function moreRowLabel(left: number): AppText {
   const next = Math.min(left, PROJECT_TREE_PAGE_SIZE);
-  return `Show the next ${next.toLocaleString("en-US")} (${left.toLocaleString("en-US")} left)`;
+  return appSentence(`Show the next ${next.toLocaleString("en-US")} (${left.toLocaleString("en-US")} left)`);
 }
 
 /** The rows on screen: the open folders' entries in order, with a note for an empty or unreadable folder. */

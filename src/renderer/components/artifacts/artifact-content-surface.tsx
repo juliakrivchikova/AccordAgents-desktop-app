@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SealCheckIcon, CheckCircleIcon, CopyIcon, InfoIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { MarkdownText } from "../content/markdown-text";
 import { IconButton } from "../primitives/icon-button";
 import { PaperText } from "./decision-card";
@@ -20,6 +21,7 @@ export function ArtifactContentSurface(props: {
   signLabel?: string;
   onSign?: () => void;
 }): JSX.Element {
+  useLocale();
   const [copied, setCopied] = useState(false);
   const resetRef = useRef<number | undefined>(undefined);
 
@@ -43,8 +45,8 @@ export function ArtifactContentSurface(props: {
         {props.onSign && (
           <IconButton
             icon={SealCheckIcon}
-            label={props.signLabel ?? "Sign"}
-            tooltip={props.signLabel ?? "Sign"}
+            label={props.signLabel ?? t("Sign")}
+            tooltip={props.signLabel ?? t("Sign")}
             floating
             disabled={props.reviseDisabled}
             data-testid="artifact-sign-shortcut"
@@ -54,8 +56,8 @@ export function ArtifactContentSurface(props: {
         {props.onRevise && (
           <IconButton
             icon={PencilSimpleIcon}
-            label="Revise"
-            tooltip="Revise"
+            label={t("Revise")}
+            tooltip={t("Revise")}
             floating
             disabled={props.reviseDisabled}
             onClick={props.onRevise}
@@ -63,8 +65,8 @@ export function ArtifactContentSurface(props: {
         )}
         <IconButton
           icon={copied ? CheckCircleIcon : CopyIcon}
-          label={copied ? "Copied" : "Copy content"}
-          tooltip={copied ? "Copied" : "Copy content"}
+          label={t(copied ? "Copied" : "Copy content")}
+          tooltip={t(copied ? "Copied" : "Copy content")}
           floating
           data-testid="artifact-copy-content"
           onClick={copyContent}
@@ -75,12 +77,12 @@ export function ArtifactContentSurface(props: {
         {props.note ? (
           <div className="artifact-version-note">
             <InfoIcon size={14} aria-hidden />
-            <span><strong>Note</strong> — {props.note}</span>
+            <span><strong>{t("Note")}</strong> — {props.note}</span>
           </div>
         ) : null}
         {props.rationale ? (
-          <section className="artifact-rationale" data-testid="artifact-rationale" aria-label="Details">
-            <div className="artifact-rationale-head"><strong>Details</strong>{props.asksSignatures ? " (not signed)" : null}</div>
+          <section className="artifact-rationale" data-testid="artifact-rationale" aria-label={t("Details")}>
+            <div className="artifact-rationale-head"><strong>{t("Details")}</strong>{props.asksSignatures ? ` ${t("(not signed)")}` : null}</div>
             <MarkdownText content={props.rationale} />
           </section>
         ) : null}

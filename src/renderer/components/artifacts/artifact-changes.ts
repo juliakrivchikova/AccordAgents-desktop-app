@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState, type RefObject } from "react";
 import { documentChanges, type DocumentChange } from "../../../shared/documentChanges";
 import { documentWords } from "../../../shared/documentWords";
 import type { ArtifactReadResult, ArtifactVersionContent, PublishedArtifactReadResult } from "../../../shared/types";
+import { t, useLocale, type AppText } from "../../lib/i18n";
 import { storedValue } from "../../lib/stored-value";
 
 /** Artifacts remembered; the ones not opened for longest go first. */
@@ -31,14 +32,22 @@ export interface ArtifactChanges {
   hide: () => void;
 }
 
+/** "2 changes in v3" */
+function changesLabel(count: number, seen: number, head: number): string {
+  const [text, version]: [AppText, number] = head === seen + 1
+    ? [count === 1 ? "{count} change in v{version}" : "{count} changes in v{version}", head]
+    : [count === 1 ? "{count} change since v{version}" : "{count} changes since v{version}", seen];
+  return t(text, { count, version });
+}
+
 export function useArtifactChanges({ summary, version, read }: PublishedArtifactReadResult & Pick<OpenedArtifact, "read">): ArtifactChanges | undefined {
+  useLocale();
   const seen = seenVersions.use()[summary.id];
   const before = read && read.version === seen && version.version === summary.headVersion ? read.content : undefined;
   const list = useMemo(() => (before === undefined ? [] : documentChanges(documentWords(before), documentWords(version.content))), [before, version.content]);
   if (!list.length || seen === undefined) return undefined;
   const { id, headVersion } = summary;
-  const label = `${list.length} ${list.length === 1 ? "change" : "changes"} ${headVersion === seen + 1 ? `in v${headVersion}` : `since v${seen}`}`;
-  return { list, label, hide: () => markArtifactSeen(id, headVersion) };
+  return { list, label: changesLabel(list.length, seen, headVersion), hide: () => markArtifactSeen(id, headVersion) };
 }
 
 /** Where Next stops in the text: each change, by the first thing drawn of it, and each decision that waits. */

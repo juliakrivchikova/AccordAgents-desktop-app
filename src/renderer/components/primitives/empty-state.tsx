@@ -2,6 +2,7 @@ import * as React from "react";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { cn } from "@/lib/utils";
+import { useLocale } from "../../lib/i18n";
 
 interface EmptyStateRootProps extends React.ComponentProps<"div"> {
   size?: "sm" | "md";
@@ -36,16 +37,26 @@ const EmptyStateIcon = ({ icon: Icon, className }: EmptyStateIconProps): JSX.Ele
   </span>
 );
 
-const EmptyStateTitle = ({ className, ...rest }: React.ComponentProps<"div">): JSX.Element => (
-  <div className={cn("text-sm font-medium text-foreground", className)} {...rest} />
-);
+const EmptyStateTitle = ({ className, children, ...rest }: React.ComponentProps<"div">): JSX.Element => {
+  useLocale();
+  return (
+    <div className={cn("text-sm font-medium text-foreground", className)} {...rest}>
+      {typeof children === "string" ? children : children}
+    </div>
+  );
+};
 
-const EmptyStateBody = ({ className, ...rest }: React.ComponentProps<"p">): JSX.Element => (
-  <p
-    className={cn("max-w-sm text-xs leading-relaxed text-muted-foreground", className)}
-    {...rest}
-  />
-);
+const EmptyStateBody = ({ className, children, ...rest }: React.ComponentProps<"p">): JSX.Element => {
+  useLocale();
+  return (
+    <p
+      className={cn("max-w-sm text-xs leading-relaxed text-muted-foreground", className)}
+      {...rest}
+    >
+      {typeof children === "string" ? children : children}
+    </p>
+  );
+};
 
 const EmptyStateActions = ({ className, ...rest }: React.ComponentProps<"div">): JSX.Element => (
   <div className={cn("mt-2 flex items-center gap-2", className)} {...rest} />

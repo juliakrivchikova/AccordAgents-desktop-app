@@ -3,9 +3,10 @@ import { CaretRightIcon, PulseIcon, BrainIcon, FileTextIcon, GlobeIcon, PencilSi
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { Fold } from "@/components/ui/fold";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { claudeStepBlocks, claudeStepSummary } from "../../../shared/claudeStepFold";
 import { isReplyCardEvent } from "../../../shared/replyCards";
-import { isEmptyThought, sessionsActivityRow, stepRunLabel, THOUGHT_LABEL, type SessionsActivityKind } from "../../../shared/sessionsActivity";
+import { isEmptyThought, ownStepText, sessionsActivityRow, stepRun, THOUGHT_LABEL, type SessionsActivityKind } from "../../../shared/sessionsActivity";
 import type { ChatAgentActivityEvent } from "../../../shared/types";
 import { ChatReplyCard } from "./chat-reply-cards";
 
@@ -36,18 +37,21 @@ export const ChatSessionsActivityRow = memo(function ChatSessionsActivityRow(pro
   event: ChatAgentActivityEvent;
   current?: boolean;
 }): JSX.Element {
+  useLocale();
   const row = sessionsActivityRow(props.event);
   const Icon = SESSIONS_ACTIVITY_ICONS[row.kind];
-  if (props.event.detail && THOUGHT_LABEL.test(row.text)) return <ChatThoughtRow text={row.text} thought={props.event.detail} />;
+  const own = ownStepText(row);
+  const text = own ? t(own) : row.text;
+  if (props.event.detail && THOUGHT_LABEL.test(row.text)) return <ChatThoughtRow text={text} thought={props.event.detail} />;
   return (
     <div
       className={`chat-sessions-activity-row is-${row.kind}${props.current ? " is-current" : ""}`}
       data-testid="chat-sessions-activity-row"
       data-activity-kind={row.kind}
-      title={row.text}
+      title={text}
     >
       <Icon className="chat-sessions-activity-icon" size={14} aria-hidden />
-      <span className="chat-sessions-activity-text">{row.text}</span>
+      <span className="chat-sessions-activity-text">{text}</span>
     </div>
   );
 }, (before, after) => before.current === after.current && sameActivityRow(before.event, after.event));
@@ -76,7 +80,8 @@ export function sameActivityRow(left: ChatAgentActivityEvent, right: ChatAgentAc
 
 /** The muted row standing for the steps not drawn; a button where it opens them. */
 export function ChatSessionsEarlierSteps(props: { count: number; onOpen?: () => void }): JSX.Element {
-  const text = `${props.count} earlier ${props.count === 1 ? "step" : "steps"}`;
+  useLocale();
+  const text = props.count === 1 ? t("1 earlier step") : t("{count} earlier steps", { count: props.count });
   return props.onOpen ? (
     <button type="button" className="chat-sessions-activity-row chat-sessions-activity-earlier" data-testid="chat-sessions-activity-earlier" onClick={props.onOpen}>
       <span className="chat-sessions-activity-text">{text}</span>
@@ -135,9 +140,13 @@ export function newestActivityBlocks<T extends { kind: string; event?: ChatAgent
 /** Steps Claude Code folds: one line, the step it is at while `live`, then
  *  how many of each they were; pressed, their rows under it (an empty thought only where the line says its time). */
 function ChatSessionsStepFold(props: { events: readonly ChatAgentActivityEvent[]; live?: boolean }): JSX.Element | null {
+  useLocale();
   const [open, setOpen] = useState(false);
   const newest = props.events[props.events.length - 1]!;
-  const text = props.live ? sessionsActivityRow(newest).text : claudeStepSummary(props.events);
+  // Live: the step itself, in its CLI's words. Finished: the app's count.
+  const row = props.live ? sessionsActivityRow(newest) : undefined;
+  const own = row ? ownStepText(row) : claudeStepSummary(props.events);
+  const text = own ? t(own) : row?.text;
   if (!text) return null;
   return (
     <>
@@ -160,9 +169,12 @@ function ChatSessionsStepFold(props: { events: readonly ChatAgentActivityEvent[]
  *  its rows under it, in place; pressed again, it folds. Each block opens and closes alone. Thoughts with nothing to
  *  open are left out only where the line says their time ("Thought for 19s, read 3 files"). */
 export function ChatSessionsRunFold(props: { events: readonly ChatAgentActivityEvent[]; foldSteps?: boolean }): JSX.Element {
+  useLocale();
   const [open, setOpen] = useState(false);
-  const label = useMemo(() => stepRunLabel(props.events, props.foldSteps), [props.events, props.foldSteps]);
-  const rows = useMemo(() => (THOUGHT_LABEL.test(label) ? props.events.filter((event) => !isEmptyThought(event)) : props.events), [label, props.events]);
+  const line = useMemo(() => stepRun(props.events, props.foldSteps), [props.events, props.foldSteps]);
+  const words = typeof line === "string" ? line : line.text;
+  const own = typeof line === "string" ? line : ownStepText(line);
+  const rows = useMemo(() => (THOUGHT_LABEL.test(words) ? props.events.filter((event) => !isEmptyThought(event)) : props.events), [words, props.events]);
   if (rows.length === 0) return <ChatSessionsActivityRows events={props.events} foldSteps={props.foldSteps} />;
   return (
     <>
@@ -173,7 +185,7 @@ export function ChatSessionsRunFold(props: { events: readonly ChatAgentActivityE
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <span className="chat-sessions-activity-text">{label}</span>
+        <span className="chat-sessions-activity-text">{own ? t(own) : words}</span>
         <CaretRightIcon className="chat-sessions-step-fold-caret" size={12} aria-hidden />
       </button>
       <Fold open={open} motion="fade" className="chat-sessions-step-fold-rows" data-testid="chat-sessions-run-fold-rows"><ChatSessionsCappedRows events={rows} /></Fold>

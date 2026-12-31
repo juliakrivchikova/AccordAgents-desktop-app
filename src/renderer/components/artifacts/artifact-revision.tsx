@@ -3,6 +3,7 @@ import { CheckIcon, EyeIcon, ImageIcon, PencilSimpleIcon, XIcon } from "@phospho
 
 import { useTabSlide } from "@/components/ui/use-tab-slide";
 import { isPicture, pictureMarkdown } from "../../../shared/paperFiles";
+import { t, useLocale } from "../../lib/i18n";
 import { insertInto } from "../../lib/insert-text";
 import { IconButton } from "../primitives";
 import { PaperText } from "./decision-card";
@@ -31,6 +32,7 @@ export function ArtifactRevisionSurface({ baseVersion, initialContent, files, bu
   /** True once saved: the edit is closed then. */
   onSubmit: (content: string, note: string | undefined) => Promise<boolean>;
 }): JSX.Element {
+  useLocale();
   // A newer version may come meanwhile; the edit is of this one.
   const [initial] = useState(initialContent);
   const [content, setContent] = useState(initial);
@@ -74,10 +76,10 @@ export function ArtifactRevisionSurface({ baseVersion, initialContent, files, bu
       <div className="artifact-content-fabs artifact-edit-fabs">
         {!preview && (
           <FilePicker accept={PICTURE_TYPES} onPick={(chosen) => void addPictures(chosen)}>
-            {(open) => <IconButton floating label="Add picture" tooltip="Add picture" icon={ImageIcon} onClick={open} />}
+            {(open) => <IconButton floating label={t("Add picture")} tooltip={t("Add picture")} icon={ImageIcon} onClick={open} />}
           </FilePicker>
         )}
-        <div ref={modeTabs} className="artifact-fab-segment" role="tablist" aria-label="Paper edit mode">
+        <div ref={modeTabs} className="artifact-fab-segment" role="tablist" aria-label={t("Paper edit mode")}>
           <button
             type="button"
             className={preview ? "is-selected" : undefined}
@@ -86,7 +88,7 @@ export function ArtifactRevisionSurface({ baseVersion, initialContent, files, bu
             data-testid="artifact-revise-preview-toggle"
             onClick={() => setPreview(true)}
           >
-            <EyeIcon size={14} aria-hidden /> Preview
+            <EyeIcon size={14} aria-hidden /> {t("Preview")}
           </button>
           <button
             type="button"
@@ -96,13 +98,13 @@ export function ArtifactRevisionSurface({ baseVersion, initialContent, files, bu
             data-testid="artifact-revise-edit-toggle"
             onClick={() => setPreview(false)}
           >
-            <PencilSimpleIcon size={14} aria-hidden /> Edit
+            <PencilSimpleIcon size={14} aria-hidden /> {t("Edit")}
           </button>
         </div>
-        <IconButton floating label="Cancel editing" icon={XIcon} onClick={onCancel} />
+        <IconButton floating label={t("Cancel editing")} icon={XIcon} onClick={onCancel} />
         <IconButton
           floating
-          label={`Save as v${baseVersion + 1}`}
+          label={t("Save as v{version}", { version: baseVersion + 1 })}
           icon={CheckIcon}
           disabled={busy || !content || files.adding.length > 0}
           onClick={() => void save()}
@@ -112,7 +114,7 @@ export function ArtifactRevisionSurface({ baseVersion, initialContent, files, bu
         <div className="artifact-content-markdown" data-testid="artifact-revise-preview">
           {content.trim()
             ? <PaperText content={content} />
-            : <span className="artifact-revise-preview-empty">Nothing to preview yet.</span>}
+            : <span className="artifact-revise-preview-empty">{t("Nothing to preview yet.")}</span>}
         </div>
       )}
       {/* Hidden rather than unmounted so undo history, caret and scroll survive Preview. */}
@@ -120,7 +122,7 @@ export function ArtifactRevisionSurface({ baseVersion, initialContent, files, bu
         ref={field}
         id="artifact-revise-content"
         className="artifact-content-edit-textarea"
-        aria-label={`Paper content for v${baseVersion + 1}`}
+        aria-label={t("Paper content for v{version}", { version: baseVersion + 1 })}
         hidden={preview}
         data-unsaved={content !== initial || files.isEdited || undefined}
         value={content}
@@ -129,11 +131,11 @@ export function ArtifactRevisionSurface({ baseVersion, initialContent, files, bu
       />
       <PaperFilesList content={content} files={files.files} adding={files.adding} onAdd={(chosen) => void files.add(chosen, true)} onRemove={files.takeOut} />
       <label className="artifact-revision-note">
-        <span>Revision note</span>
+        <span>{t("Revision note")}</span>
         <input
           value={note}
-          aria-label="Revision note"
-          placeholder="Optional"
+          aria-label={t("Revision note")}
+          placeholder={t("Optional")}
           onChange={(event) => setNote(event.target.value)}
         />
       </label>

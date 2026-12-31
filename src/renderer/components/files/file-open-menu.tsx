@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { FILE_EDITOR_LABELS } from "../../../shared/fileEditors";
 import type { LocalFileOpenAction, RepoFileOpenAction } from "../../../shared/types";
+import { t, useLocale } from "@/renderer/lib/i18n";
 import { IconButton, SidePanelIcon } from "../primitives";
 import { useFileOpenTargets } from "./use-file-open-targets";
 
@@ -62,6 +63,7 @@ export interface FileOpenItemsProps {
 
 /** The ways to open a file, the same in every menu that offers them (mounted with its menu, so editors are asked for then). */
 export const FileOpenItems = ({ parts, inApp, onSelect }: FileOpenItemsProps): JSX.Element => {
+  useLocale();
   const targets = useFileOpenTargets(true);
   const { Item, Separator } = parts;
   return (
@@ -69,23 +71,23 @@ export const FileOpenItems = ({ parts, inApp, onSelect }: FileOpenItemsProps): J
       {inApp && (
         <Item onSelect={() => onSelect("panel")}>
           {inApp === "panel" ? <SidePanelIcon size={14} /> : <ImageIcon size={14} />}
-          <span>{inApp === "panel" ? "Open in side panel" : "Open here"}</span>
+          <span>{inApp === "panel" ? t("Open in side panel") : t("Open here")}</span>
         </Item>
       )}
       {targets.editors.map((editorId) => (
         <Item key={editorId} onSelect={() => onSelect(editorId)}>
           <CodeIcon size={14} />
-          <span>Open in {FILE_EDITOR_LABELS[editorId]}</span>
+          <span>{t("Open in {app}", { app: FILE_EDITOR_LABELS[editorId] })}</span>
         </Item>
       ))}
       <Item onSelect={() => onSelect("open")}>
         <ArrowSquareOutIcon size={14} />
-        <span>Open with default app</span>
+        <span>{t("Open with default app")}</span>
       </Item>
       <Separator />
       <Item onSelect={() => onSelect("reveal")}>
         <FolderOpenIcon size={14} />
-        <span>{targets.revealLabel}</span>
+        <span>{t(targets.revealLabel)}</span>
       </Item>
     </>
   );
@@ -110,6 +112,7 @@ export const FileOpenMenu = ({
   testId,
   onSelect
 }: FileOpenMenuProps): JSX.Element => {
+  useLocale();
   const [open, setOpen] = useState(false);
 
   const choose = (action: LocalFileOpenAction | "panel"): void => {
@@ -124,7 +127,7 @@ export const FileOpenMenu = ({
           size={size}
           icon={ArrowSquareOutIcon}
           label={label}
-          tooltip="Open in…"
+          tooltip={t("Open in…")}
           disabled={disabled}
           data-testid={testId}
         />
