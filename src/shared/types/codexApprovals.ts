@@ -19,7 +19,9 @@ export type ChatCodexApprovalMethod =
   /** Codex's own question tool (request_user_input, Plan mode). */
   | "item/tool/requestUserInput"
   /** Grok Build's own question tool (its `ask_user_question`). */
-  | "grok/ask_user_question";
+  | "grok/ask_user_question"
+  /** Codex asks to run a tool of an MCP server. */
+  | "mcpServer/elicitation/request";
 
 export interface ChatCodexApprovalOption {
   id: string;
@@ -74,6 +76,8 @@ export interface ChatCodexApprovalRequest {
   networkProtocol?: string;
   mcpServer?: string;
   mcpToolName?: string;
+  /** What the MCP tool is called with, a `name: value` line each. */
+  mcpArguments?: string;
   guardianRiskLevel?: string;
   guardianUserAuthorization?: string;
   guardianDecisionSource?: string;

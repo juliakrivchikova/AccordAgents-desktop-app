@@ -15,6 +15,8 @@ export interface ChatParticipantActivityApprovalDependency {
    *  the chat's main session may answer with (app_chat_answer_approval). */
   approvalId?: string;
   choices?: Array<{ id: string; label: string; takesFeedback?: boolean; takesAnswers?: boolean }>;
+  /** An MCP tool's call: what it is called with, which the summary leaves out. */
+  arguments?: string;
   /** A question card: what it asks, answered with the "answer" choice. */
   questions?: ChatUserQuestion[];
 }

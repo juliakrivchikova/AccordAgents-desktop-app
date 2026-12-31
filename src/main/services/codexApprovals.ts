@@ -4,7 +4,7 @@ export type {
   CodexServerRequestDelivery, CodexInboundServerRequest, CodexApprovalCorrelation, PreparedCodexApproval
 } from "./codexApprovals/types";
 export {
-  isCodexApprovalMethod, codexApprovalCancellationResult, prepareCodexApproval, validateCodexApprovalCorrelation
+  isCodexApprovalMethod, isCodexApprovalServerRequest, codexApprovalCancellationResult, prepareCodexApproval, validateCodexApprovalCorrelation
 } from "./codexApprovals/approvals";
 export { codexGuardianAssessmentEvent } from "./codexApprovals/guardian";
 export { redactCodexApprovalText } from "./codexApprovals/display";

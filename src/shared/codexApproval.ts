@@ -27,6 +27,9 @@ export const ANTIGRAVITY_PERMISSION_APPROVAL_METHOD = "antigravity/session/reque
 export const CODEX_USER_INPUT_METHOD = "item/tool/requestUserInput";
 /** Grok Build's own question tool, ask_user_question. */
 export const GROK_USER_QUESTION_METHOD = "grok/ask_user_question";
+/** What an MCP server asks through Codex's app-server; Codex's own approval of
+ *  an MCP tool call comes as one too, and only that is asked on a card. */
+export const CODEX_MCP_REQUEST_METHOD = "mcpServer/elicitation/request";
 
 /** The ACP CLI a card asked for (Grok Build's permission prompt or plan
  *  approval, Antigravity's permission prompt), by the name the User knows it
@@ -42,6 +45,8 @@ export function acpApprovalCli(method: ChatCodexApprovalMethod | string | undefi
  *  asks for): every device's card shows the same facts. */
 export function codexApprovalFacts(request: ChatCodexApprovalRequest): Array<{ label: AppText; value: string }> {
   const permissions = request.permissions;
+  // Codex's line about an MCP call names them already.
+  const unsaid = (name: string | undefined): string | undefined => name && request.title?.includes(name) ? undefined : name;
   const facts: Array<[AppText, string | undefined]> = [
     ["Working directory", request.cwd],
     ["Requested write root", request.grantRoot !== request.cwd ? request.grantRoot : undefined],
@@ -51,8 +56,8 @@ export function codexApprovalFacts(request: ChatCodexApprovalRequest): Array<{ l
     ["Decision source", request.guardianDecisionSource],
     ["Network target", request.networkTarget],
     ["Protocol", request.networkProtocol],
-    ["MCP server", request.mcpServer],
-    ["MCP tool", request.mcpToolName],
+    ["MCP server", unsaid(request.mcpServer)],
+    ["MCP tool", unsaid(request.mcpToolName)],
     ["Network", permissions?.network ? "Additional network access requested" : undefined],
     ["Read access", permissions?.readPaths?.length ? permissions.readPaths.join(", ") : undefined],
     ["Write access", permissions?.writePaths?.length ? permissions.writePaths.join(", ") : undefined]

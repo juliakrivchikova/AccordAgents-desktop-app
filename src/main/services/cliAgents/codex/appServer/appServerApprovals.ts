@@ -1,5 +1,5 @@
 import {
-  codexApprovalCancellationResult, isCodexApprovalMethod, validateCodexApprovalCorrelation, type CodexApprovalCorrelation,
+  codexApprovalCancellationResult, isCodexApprovalMethod, isCodexApprovalServerRequest, validateCodexApprovalCorrelation, type CodexApprovalCorrelation,
   type CodexServerRequestDelivery
 } from "../../../codexApprovals";
 import type { CodexAppServerPendingTurn } from "../types";
@@ -130,7 +130,7 @@ export class AppServerApprovals {
         .catch((error) => this.server.turns.rejectPendingTurn(error instanceof Error ? error : new Error(String(error))));
       return;
     }
-    if (!isCodexApprovalMethod(method)) {
+    if (!isCodexApprovalServerRequest(method, record.params)) {
       // Codex 0.146's account/read contract says managed authentication uses
       // the CLI's normal refresh-token flow; this callback belongs to clients
       // that supplied external chatgptAuthTokens through account/login/start.
@@ -188,7 +188,7 @@ export class AppServerApprovals {
     turn.outstandingServerRequestIds.add(key);
     this.server.turns.pausePendingTurnTimer(turn);
     const { promise: responseDelivered, resolve: resolveDelivery, reject: rejectDelivery } = deferredPromise<CodexServerRequestDelivery>();
-    const correlatedParams = method === "item/fileChange/requestApproval" && correlation.turnId
+    const correlatedParams = method === "item/fileChange/requestApproval" && correlation.turnId && correlation.itemId
       ? {
           ...(asRecord(record.params) ?? {}),
           fileChanges: this.pendingFileChangeSummaries.get(this.itemCorrelationKey(correlation.threadId, correlation.turnId, correlation.itemId))

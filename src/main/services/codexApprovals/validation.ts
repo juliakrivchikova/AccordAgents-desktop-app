@@ -3,6 +3,7 @@ import {
   assertOnlyKeys, optionalNullableString, requiredNullableString, requiredNumber, requiredRecord, requiredString,
   requiredStringArray, requiredStringValue
 } from "./fields";
+import { validateMcpToolApprovalParams } from "./mcpToolApproval";
 
 export function validateApprovalParams(method: ChatCodexApprovalMethod, params: Record<string, unknown>): void {
   if (method === "item/commandExecution/requestApproval") return validateCommandApprovalParams(params);
@@ -11,6 +12,7 @@ export function validateApprovalParams(method: ChatCodexApprovalMethod, params: 
   if (method === "execCommandApproval") return validateLegacyCommandApprovalParams(params);
   if (method === "applyPatchApproval") return validateLegacyFileApprovalParams(params);
   if (method === "item/tool/requestUserInput") return validateUserInputParams(params);
+  if (method === "mcpServer/elicitation/request") return validateMcpToolApprovalParams(params);
   throw new Error(`${method} is not a direct Codex approval request.`);
 }
 
