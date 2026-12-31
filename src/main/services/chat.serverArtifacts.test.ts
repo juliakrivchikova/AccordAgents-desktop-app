@@ -139,6 +139,13 @@ test("an Accord's collection records its launch: every device's copy and every n
   const filed = notes.messages.filter((message) => message.metadata?.artifactEventId && message.content.includes(artifactId));
   assert.deepEqual(filed.map((message) => message.metadata?.accordLaunchMessageId), [launchId, launchId]);
   assert.ok(filed.some((message) => message.metadata?.serverWriter === h.machineIdentity.originId), "the machine wrote its own note");
+  // Where the Accord stands, for the User's screens: a member's list has the documents alone.
+  const accordOf = async (actor: string) => value<ArtifactSummary[]>(await h.desktopArtifacts.list(actor, "chat-accord")).map(({ accord }) => accord).filter(Boolean);
+  const [accord] = await until(() => accordOf("user"), ([found]) => found?.submitted.length === 1);
+  assert.deepEqual(accord, {
+    launchMessageId: launchId, artifactId, name: "Sell or hold", owner: "taylor", createdAt: created.summary.createdAt, draftAuthors: ["taylor", "drew"], submitted: ["drew"], requiredSigners: [], signed: []
+  });
+  assert.deepEqual(await accordOf("taylor"), []);
   // The other document's note is filed under nothing.
   const other = notes.messages.find((message) => message.metadata?.artifactEventId && message.content.includes(ignored.summary.id));
   assert.equal(other?.metadata?.accordLaunchMessageId, undefined);

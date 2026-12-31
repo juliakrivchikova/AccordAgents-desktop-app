@@ -174,7 +174,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
       return summary ? { signers: summary.approval.requiredSigners.length, drafters: summary.requiredDraftCount || undefined } : undefined;
     });
   }, [artifactNotesKey, artifacts.context.byId]);
-  const { docked: dockedAccord, listed: listedAccords, accordLines } = useDockedAccord(props.conversation.messages, artifactNotesKey, participants,
+  const { docked: dockedAccord, listed: listedAccords, accordLines } = useDockedAccord(props.conversation.messages, artifactNotesKey, participants, artifacts.loading ? undefined : artifacts.artifacts,
     props.conversation.metadata.accordClosedLaunchIds ?? NO_CLOSED_ACCORDS, sessions?.waitingSince);
   const rightPanel = useChatRightPanel(props.conversation.id);
   const { selectedThreadRootId, selectThread: setSelectedThreadRootId } = rightPanel;

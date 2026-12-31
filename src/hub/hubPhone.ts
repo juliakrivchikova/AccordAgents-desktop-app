@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import type { ArtifactFile, ChatAppToolApproval, ChatAttachment, ChatMessage, ChatParticipant, ChatSavedPromptConfig, Conversation, ConversationOpenResult, ConversationSummary, OpenDecisions } from "../shared/types";
+import type { AccordRecord, ArtifactFile, ChatAppToolApproval, ChatAttachment, ChatMessage, ChatParticipant, ChatSavedPromptConfig, Conversation, ConversationOpenResult, ConversationSummary, OpenDecisions } from "../shared/types";
 import { CHAT_DELIVERY_POLICY_OPTIONS, resolveChatDeliveryTargets } from "../shared/chatDeliveryPolicy";
 import { matchingChatSavedPrompts } from "../shared/chatSavedPrompts";
 import { compactsByHerAnswer } from "../shared/forkToNewChat";
@@ -131,6 +131,8 @@ export interface HubPhoneOptions {
   machineNames: () => Promise<Map<string, string>>;
   /** A chat's documents with questions that wait for the User. */
   openDecisions: (conversationId: string) => Promise<OpenDecisions[]>;
+  /** Where its Accords stand. */
+  accords: (conversationId: string) => Promise<AccordRecord[]>;
   /** The files of its papers. */
   paperFiles: (conversationId: string) => Promise<ArtifactFile[]>;
   progress: HubProgress;
@@ -449,6 +451,8 @@ export class HubPhoneApi {
         // How many questions of the chat's documents wait for the User: a
         // document's note says so.
         ...(before ? {} : { openDecisions: await this.options.openDecisions(conversationId) }),
+        // Where each Accord stands, also one whose lines are above this page.
+        ...(before ? {} : { accords: await this.options.accords(conversationId) }),
         page: {
           hasMoreBefore: page.hasMoreBefore,
           ...(page.beforeMessageId ? { beforeMessageId: page.beforeMessageId } : {}),

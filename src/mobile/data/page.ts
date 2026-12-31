@@ -2,7 +2,7 @@ import type { PageAnswer } from "../protocol/answers";
 import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import type { TimelineEvent } from "../protocol/timeline";
-import type { OpenDecisions } from "../../shared/types";
+import type { AccordRecord, OpenDecisions } from "../../shared/types";
 import { keepSame } from "./store";
 
 /** What the phone holds of a chat: its messages without a hole, from some moment to the newest page. Kept whole on the phone. */
@@ -12,6 +12,8 @@ export interface ChatPage {
   cards: Card[];
   /** Its documents with questions that wait for her. */
   openDecisions?: OpenDecisions[];
+  /** Where its Accords stand, also those whose lines are above what is held. */
+  accords?: AccordRecord[];
   archived?: true;
   /** What to ask earlier messages with; absent when the chat's first one is here. */
   before?: string;
@@ -48,6 +50,7 @@ export const withNewest = (held: ChatPage | undefined, conversationId: string, a
     events,
     cards: [...used, ...answer.cards ?? []],
     ...(answer.openDecisions ? { openDecisions: answer.openDecisions } : {}),
+    ...(answer.accords ? { accords: answer.accords } : {}),
     ...(answer.archived ? { archived: true } : {}),
     ...(before ? { before } : {}),
     ...(answer.events[0] ? { newestFrom: answer.events[0].id } : {}),

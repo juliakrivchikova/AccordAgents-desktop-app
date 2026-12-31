@@ -95,7 +95,7 @@ function finish(result: unknown): Promise<never> {
 /** Who the hub's pushes say they come from. */
 const PUSH_SUBJECT = "mailto:push@accordagents.com";
 /** Changes of a paper that write nothing into its chat (`artifact.import`: the User answered its questions, or it was put back whole). */
-const PAPER_CHANGES_WITHOUT_NOTE = ["artifact.rationale", "artifact.restore", "artifact.unlock", "artifact.ask", "artifact.file.add", "artifact.file.remove", "artifact.import"];
+const PAPER_CHANGES_WITHOUT_NOTE = ["artifact.access", "artifact.roster", "artifact.rationale", "artifact.restore", "artifact.unlock", "artifact.ask", "artifact.file.add", "artifact.file.remove", "artifact.import"];
 
 export function hubId(dir = userDataPath()): string {
   const file = path.join(dir, "hub-id.json");
@@ -263,6 +263,7 @@ export function composeHub(options: {
       .filter((device) => device.role === "machine" && device.machineId)
       .map((device) => [device.machineId as string, device.name])),
     openDecisions: (conversationId) => ops.artifacts.store.openDecisions(conversationId),
+    accords: (conversationId) => ops.artifacts.store.accordRecords(conversationId),
     paperFiles: (conversationId) => ops.artifacts.store.files(conversationId),
     log
   });

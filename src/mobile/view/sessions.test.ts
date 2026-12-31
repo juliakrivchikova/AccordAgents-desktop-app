@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PhoneLivePiece } from "../../shared/liveReplyOrder";
+import type { AccordRecord } from "../../shared/types";
 import type { Card } from "../protocol/cards";
 import type { Chat, Member } from "../protocol/chats";
 import { keepSame } from "../data/store";
@@ -60,7 +61,7 @@ test("an Accord she starts with the main session stays one: its first line is no
 test("the sheet lists every Accord that goes on, also one she closed or one without a document yet, and none her stop ended", () => {
   const launch = (minute: number, lead: Member): Row => mine(minute, `@${lead.handle} /accord\n\nSubject:\nWhich schedule?\n\nSelected accord members: main.\nRun the accord skill for exactly those selected members and this subject. Use app_chat_request_participants for those members only. The app has enabled them.`, lead);
   const note = (minute: number, content: string): Row => ({ id: `s${minute}`, role: "system", content, status: "done", createdAt: at(minute), accordLaunchMessageId: "u1" });
-  const listed = (rows: Row[], closed: string[] = []) => accordsListed(open(rows), documentsOf(rows, closed)).map(({ launchId }) => launchId);
+  const listed = (rows: Row[], closed: string[] = [], accords: AccordRecord[] = []) => accordsListed(open(rows), documentsOf(rows, closed, { accords })).map(({ launchId }) => launchId);
   const both = [launch(1, DREW), launch(2, TAYLOR), note(4, "@drew created draft collection [Plan](#artifact:a) · Drafts 0/2")];
   const working = (more: Partial<Row> = {}): Row => reply(3, TAYLOR, "", { sourceMessageId: "u2", threadId: "u2", status: "pending", ...more });
   assert.deepEqual(listed([...both, working()], ["u1"]), ["u2", "u1"]);
@@ -68,6 +69,9 @@ test("the sheet lists every Accord that goes on, also one she closed or one with
   assert.deepEqual(listed([...both, working({ status: "error", stopped: true })]), ["u1"]);
   const signed = [launch(1, DREW), note(4, "@drew published [Plan](#artifact:a) · v1"), note(5, "@drew signed [Plan](#artifact:a) v1 (fully approved)")];
   assert.deepEqual([listed(signed), listed(signed, ["u1"])], [["u1"], []]);
+  // Its messages are above what the phone holds.
+  const far: AccordRecord = { launchMessageId: "u0", artifactId: "f", name: "Far", owner: "drew", createdAt: at(0), draftAuthors: ["drew", "main"], submitted: ["drew"], requiredSigners: [], signed: [] };
+  assert.deepEqual([listed(signed, [], [far]), listed(signed, [], [{ ...far, archived: true }])], [["u1", "u0"], ["u1"]]);
   // As the phone holds them: what changed is an object of its own wherever it stands.
   const held = keepSame(documentsOf(signed.slice(0, 2)), documentsOf(signed));
   assert.deepEqual(accordsListed(open(signed), held).map(({ launchId }) => launchId), ["u1"], "just signed, it stays");

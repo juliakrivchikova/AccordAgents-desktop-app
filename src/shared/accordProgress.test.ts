@@ -8,7 +8,7 @@ import {
 } from "./accordProgress";
 import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
 import { parseArtifactNoteCard } from "./artifactNoteCard";
-import type { ChatMessage } from "./types";
+import type { AccordRecord, ChatMessage } from "./types";
 
 const LAUNCH = "launch-1";
 const card = { facilitator: "fable", members: ["argon"], subject: "Sell now or hold?" };
@@ -302,4 +302,37 @@ test("a closed Accord's card is worked out for its own launch, also an older one
       metadata: { appMessageSource: "app_artifact_note", accordLaunchMessageId: LAUNCH, accordLaunch: { facilitator: "fable", members: ["argon"] } } }))
   ];
   assert.equal(accordOfMessages(messages, LAUNCH)?.progress.version?.number, 1);
+});
+
+test("where an Accord stands is what its document's record says, whatever is loaded of its notes", () => {
+  const at = (minute: number) => `2026-12-31T10:${String(minute).padStart(2, "0")}:00Z`;
+  const people = { facilitator: "fable", members: ["argon", "xenon"] };
+  const collecting: AccordRecord = { launchMessageId: LAUNCH, artifactId: "art-1", name: "Hold", owner: "fable", createdAt: at(1), draftAuthors: ["fable", "argon", "xenon"], submitted: ["fable", "argon"], requiredSigners: [], signed: [] };
+  const published: AccordRecord = { ...collecting, version: { number: 2, author: "fable", note: "Hold" }, requiredSigners: ["fable", "argon", "user"], signed: ["fable", "user"] };
+  const read = (record: AccordRecord, notes: Parameters<typeof accordsFrom>[1] = []) => accordsFrom([], notes, [record])[0]!;
+  const status = (record: AccordRecord) => accordProgressStatus(read(record).progress);
+  // The first draft's note is above the loaded messages.
+  const second = [{ ...argonDraft, createdAt: at(3), accordLaunch: people }];
+  assert.equal(accordProgressStatus(accordsFrom([], second)[0]!.progress), "Drafts 1/3");
+  assert.equal(accordProgressStatus(read(collecting, second).progress), "Drafts 2/3");
+  assert.deepEqual([status(published), read(published).progress.signatures.signers, read(published).progress.version?.note], ["v2 · 2/3 signed", ["fable", "argon", "user"], "Hold"]);
+  // A signer who has not signed was taken off the list: no note tells of it.
+  const reached = { ...published, requiredSigners: ["fable", "user"] };
+  assert.deepEqual([status(reached), read(reached).progress.over], ["Signed 2/2", true]);
+  assert.deepEqual([read({ ...collecting, archived: true }).progress.over, read({ ...published, requiredSigners: [], signed: [] }).progress.reached], [true, false]);
+
+  // Nothing of it is loaded: listed while it goes on, never pinned above the composer; its closing line knows its outcome.
+  const above = accordsFrom([], [], [collecting]);
+  assert.deepEqual([above[0]!.card, dockedAccordOf(above), listedAccordsOf(above, () => false).length], [{ ...people, subject: "" }, undefined, 1]);
+  assert.deepEqual(listedAccordsOf(accordsFrom([], [], [reached]), () => false), []);
+  assert.equal(accordLineOutcome(accordOfLaunch([], [], LAUNCH, [reached])!.progress), "Accord reached · v2");
+  const later = [{ id: "launch-2", card, createdAt: at(9) }];
+  const other = { ...created, accordLaunchMessageId: "launch-2", content: created.content.replace("art-1", "art-2"), createdAt: at(10) };
+  const both = accordsFrom(later, [other], [collecting]);
+  assert.deepEqual([dockedAccordOf(both)?.launchId, listedAccordsOf(both, () => false).map(({ launchId }) => launchId)], ["launch-2", ["launch-2", LAUNCH]]);
+  // Until the records are read the notes of an Accord started above the loaded messages settle nothing; those of a loaded one do.
+  assert.deepEqual(accordsFrom(later, [...second, other], "reading").map(({ launchId, unsure }) => [launchId, unsure]), [["launch-2", undefined], [LAUNCH, true]]);
+  // Of several documents of one launch the newest that collects drafts counts, whatever paper was made on the side.
+  const several = [{ ...reached, archived: true as const }, { ...collecting, artifactId: "art-3", createdAt: at(2) }, { ...reached, artifactId: "side-paper", draftAuthors: [], createdAt: at(3) }];
+  for (const records of [several, [...several].reverse()]) assert.equal(accordsFrom([], [], records)[0]!.progress.artifactId, "art-3");
 });
