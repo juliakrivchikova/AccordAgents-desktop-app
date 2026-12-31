@@ -8,10 +8,12 @@
 
 import { UrgentAlertOutbox, type UrgentAlertCardHost, type UrgentAlertOutboxStore, type UrgentAlertServerAccess } from "./services/urgentAlertTools";
 import type { UrgentAlertView } from "../shared/urgentAlerts";
+import { decisionCards, looseOptionsProblem } from "../shared/decisionCards";
 import { documentWords } from "../shared/documentWords";
 import { askedLockOf, lockedChangeAnswer } from "../shared/lockedChange";
 import { lockedTextOf } from "../shared/lockedText";
 import { missingPictures } from "../shared/paperFiles";
+import { PAPER_NEXT_STEP } from "../shared/taskPapers";
 import type {
   ArtifactDraftAudiencePolicyByAuthor,
   ArtifactResult,
@@ -299,7 +301,16 @@ function asMemberReads(answer: unknown): unknown {
 
 export function createArtifactToolDispatcher(artifactService: ArtifactOperations): ArtifactToolDispatcher {
   const dispatch = artifactToolCalls(artifactService);
-  return async (...call) => asMemberReads(await dispatch(...call));
+  return async (...call) => {
+    const [, , toolName, request] = call;
+    const written = toolName === APP_ARTIFACT_CREATE_TOOL || toolName === APP_ARTIFACT_REVISE_TOOL ? artifactToolString((request as { content?: unknown } | null)?.content) ?? "" : "";
+    const loose = looseOptionsProblem(written);
+    if (loose) return { ok: false, error: { code: "invalid_request", message: loose } };
+    const answer = asMemberReads(await dispatch(...call));
+    // Said when the paper is there, before its text: read long before, it was forgotten.
+    const asks = toolName === APP_ARTIFACT_CREATE_TOOL && (answer as { ok?: boolean }).ok === true && decisionCards(written).length > 0;
+    return asks ? { next: PAPER_NEXT_STEP, ...answer as object } : answer;
+  };
 }
 
 function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDispatcher {

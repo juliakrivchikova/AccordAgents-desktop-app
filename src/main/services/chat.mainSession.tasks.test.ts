@@ -4,6 +4,7 @@ import { chatParts } from "./chat/test/chatParts";
 import { delegationGroupResumeText } from "./chat/requests/delegationGroups";
 import { taskResume } from "./chat/tasks/chatTasks";
 import { CHECKLIST_NOT_KEPT_NOTE } from "../../shared/taskChecklist";
+import { PAPERS_ASK_NOTE, PAPERS_NOT_KEPT_NOTE } from "../../shared/taskPapers";
 import { defaultTaskBoard, type HubTasksRequest, type TaskResult, type TaskSummary } from "../../shared/tasks";
 import type { ChatMessage } from "../../shared/types";
 import {
@@ -17,7 +18,7 @@ import {
  */
 
 /** The User's server as the chat service reaches it: what was asked, and a task back. */
-function fakeServer(refuse?: (request: HubTasksRequest) => string | undefined, options: { ignoresAddMember?: boolean; keepsChecklists?: boolean } = {}) {
+function fakeServer(refuse?: (request: HubTasksRequest) => string | undefined, options: { ignoresAddMember?: boolean; keepsChecklists?: boolean; asksOfPapers?: boolean } = {}) {
   const asked: HubTasksRequest[] = [];
   /** Where each task stands on the board (In progress unless set). */
   const columns = new Map<string, string>();
@@ -48,7 +49,10 @@ function fakeServer(refuse?: (request: HubTasksRequest) => string | undefined, o
       const added = (request as { checklist?: { add?: string[] } }).checklist?.add ?? [];
       const checklist = options.keepsChecklists
         ? { checklist: added.map((text, index) => ({ id: `c${index}`, text, done: false })), ...(added.length ? { checklistProgress: { done: 0, total: added.length } } : {}) } : {};
-      const record = { id, version: 1, ...takes, ...checklist, labels: { column: "In progress", columnKind: "working", ...((request as { type?: string }).type ? { type: "Bug" } : {}) } };
+      // One with papers gives them back, each with a question that waits.
+      const papers = (request as { addPapers?: string[] }).addPapers?.map((artifactId) => ({ artifactId, conversationId: "conversation-1", name: "Plan", version: 1, openDecisions: 1 }));
+      const cards = papers?.map(({ artifactId, name }) => ({ id: `card-${artifactId}`, kind: "question", state: "open", question: "Which format?", paper: { kind: "decision", artifactId, name } }));
+      const record = { id, version: 1, ...takes, ...checklist, ...(options.asksOfPapers && papers ? { papers, cards } : {}), labels: { column: "In progress", columnKind: "working", ...((request as { type?: string }).type ? { type: "Bug" } : {}) } };
       return { ok: true, value: record as unknown as T };
     }
   };
@@ -763,4 +767,34 @@ test("a delegation's checklist goes on its task: a new task's items, a rework's 
   // No checklist asked: no note about one.
   const plain = await service.delegateTaskFromTool(mainActor(), { title: "Plain", description: "What and why.", task: "Do it.", assignee: "other", type: "Bug" });
   assert.equal(plain.taskNote, undefined);
+});
+
+test("a delegation's papers go on its task, and the answer says when their questions block it; one the task cannot take is left out alone, with a note", async () => {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  const { service, storage } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
+  chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
+  const use = (server: ReturnType<typeof fakeServer>) => { service.tasks.setAccess(() => server.access); return server.asked as Array<{ action: string; addPapers?: string[]; checklist?: unknown }>; };
+  const give = (extra: Record<string, unknown>) => service.delegateTaskFromTool(mainActor(), { title: "Build the export", description: "What and why.", task: "Build it.", assignee: "other", type: "Feature", ...extra });
+  const asked = use(fakeServer(undefined, { asksOfPapers: true }));
+  assert.equal((await give({ papers: ["plan-1", " plan-1 "] })).taskNote, PAPERS_ASK_NOTE);
+  assert.equal((await give({ papers: ["plan-1"], taskId: "task-0001" })).taskNote, PAPERS_ASK_NOTE);
+  assert.deepEqual(asked.map(({ action, addPapers }) => [action, addPapers]), [["create", ["plan-1"]], ["update", ["plan-1"]]]);
+
+  // What does not read is refused before anything is made or asked.
+  const batches = delegationBatches(storage.current).length;
+  for (const [extra, message] of [
+    [{ papers: "plan-1" }, /papers is a list/], [{ papers: Array.from({ length: 21 }, (_, index) => `p${index}`) }, /at most 20 papers/],
+    [{ papers: ["plan-1"], onBoard: false }, /off the board/], [{ papers: ["plan-1"], task: "" }, /papers belong/]
+  ] as Array<[Record<string, unknown>, RegExp]>) assert.match(String((await give(extra)).reason), message);
+  assert.deepEqual([asked.length, delegationBatches(storage.current).length], [2, batches]);
+
+  // A paper called a checklist is no refusal of the checklist.
+  const refusal = `The paper "Release checklist" is still collecting drafts: attach it once it is published.`;
+  const retried = use(fakeServer((request) => ((request as { addPapers?: unknown }).addPapers ? refusal : undefined), { keepsChecklists: true }));
+  assert.equal((await give({ papers: ["draft-1"], checklist: ["Close it"] })).taskNote, `${refusal} The task was put on the board without these papers; attach them with app_tasks_update (addPapers).`);
+  assert.deepEqual(retried.map(({ addPapers, checklist }) => [addPapers, checklist]), [[["draft-1"], { add: ["Close it"] }], [undefined, { add: ["Close it"] }]]);
+  // A server from before papers on tasks.
+  use(fakeServer());
+  assert.equal((await give({ papers: ["plan-1"] })).taskNote, PAPERS_NOT_KEPT_NOTE);
 });

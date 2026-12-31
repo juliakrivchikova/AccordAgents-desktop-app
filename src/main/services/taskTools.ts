@@ -7,7 +7,8 @@ import {
   TASK_SUBSCRIBERS_MAX, taskFollowLabel, type HubTasksRequest, type TaskBlocked, type TaskBoard, type TaskBoardChange, type TaskComment, type TaskFieldsChange, type TaskLink,
   type TaskListValue, type TaskPlanStep, type TaskPlanWritten, type TaskRecord, type TaskResult, type TaskSubscriber, type TaskSummary
 } from "../../shared/tasks";
-import type { TaskCard } from "../../shared/taskCards";
+import { openTaskCards, type TaskCard } from "../../shared/taskCards";
+import { PAPERS_ASK_NOTE, PAPERS_NOT_KEPT_NOTE, type TaskPaper } from "../../shared/taskPapers";
 import { CHECKLIST_NOT_KEPT_NOTE, CHECKLIST_ORDER_NOT_KEPT_NOTE, checklistOrderNotKept, type TaskChecklistChange } from "../../shared/taskChecklist";
 
 /** The one way to tasks: the User's server (ServerChatLink.tasks). */
@@ -172,9 +173,14 @@ function fieldsChange(args: Record<string, unknown>): TaskFieldsChange {
     ...(links(args.addLinks) ? { addLinks: links(args.addLinks) } : {}),
     ...(typeof args.assignee === "string" ? { assignee: args.assignee } : {}),
     ...(typeof args.reason === "string" ? { reason: args.reason } : {}),
-    ...(checklistChange(args.checklist) ? { checklist: checklistChange(args.checklist) } : {})
+    ...(checklistChange(args.checklist) ? { checklist: checklistChange(args.checklist) } : {}),
+    // Anything but a list of ids is the server's to refuse.
+    ...(given(args.papers ?? args.addPapers) ? { addPapers: (args.papers ?? args.addPapers) as string[] } : {}),
+    ...(given(args.removePapers) ? { removePapers: args.removePapers as string[] } : {})
   };
 }
+
+const given = (value: unknown): boolean => value !== undefined && value !== null;
 
 /** The checklist as a tool gives it: a create's list of texts (items to
  *  add), an update's change; anything else is the server's to refuse. */
@@ -193,8 +199,14 @@ function changeAnswer(result: TaskResult<TaskRecord>, requestId: string, actor: 
     const unkept = change.checklist && result.value.checklist === undefined;
     // A server from before places for items ignores insert, move and order.
     const unplaced = !unkept && checklistOrderNotKept(change.checklist, result.value.checklist);
-    return { ok: true, value: changedTask(result.value, actor, change),
-      ...(unkept ? { note: CHECKLIST_NOT_KEPT_NOTE } : unplaced ? { note: CHECKLIST_ORDER_NOT_KEPT_NOTE } : {}) };
+    const attached = Boolean(change.addPapers?.length);
+    const notes = [
+      ...(unkept ? [CHECKLIST_NOT_KEPT_NOTE] : unplaced ? [CHECKLIST_ORDER_NOT_KEPT_NOTE] : []),
+      // A server from before papers on tasks leaves them out the same way.
+      ...(attached && !result.value.papers ? [PAPERS_NOT_KEPT_NOTE] : []),
+      ...(attached && openTaskCards(result.value).some((card) => card.paper) ? [PAPERS_ASK_NOTE] : [])
+    ];
+    return { ok: true, value: changedTask(result.value, actor, change), ...(notes.length ? { note: notes.join(" ") } : {}) };
   }
   if (result.error.code === "server_unavailable") return lostAnswer(result, requestId);
   if (result.error.code === "conflict" && result.error.current && "title" in result.error.current) {
@@ -214,7 +226,8 @@ function changedTask(task: TaskRecord, actor: TaskToolActor, change: TaskFieldsC
     column: task.labels.column ?? task.column,
     ...(task.labels.columnKind ? { columnKind: task.labels.columnKind } : {}),
     ...(part ? { yourPart: part.columnName ?? part.column } : {}),
-    ...(change.checklist && task.checklist ? added ? { checklist: task.checklist } : { checklist: checklistDone(task) } : {})
+    ...(change.checklist && task.checklist ? added ? { checklist: task.checklist } : { checklist: checklistDone(task) } : {}),
+    ...(change.addPapers || change.removePapers ? { papers: (task.papers ?? []).map((paper) => paperForMember(paper, actor.conversationId)) } : {})
   };
 }
 
@@ -252,6 +265,8 @@ function blockAnswer(result: TaskResult<TaskBlocked>, requestId: string, actor: 
 function cardForMember(card: TaskCard): Record<string, unknown> {
   return {
     id: card.id, kind: card.kind, question: card.question, raisedBy: `@${card.by}`, ...(card.toId === card.byId ? {} : { answerGoesTo: `@${card.to}` }),
+    // A question of an attached paper: User alone answers it, and the paper keeps the answer.
+    ...(card.paper ? { paper: { artifactId: card.paper.artifactId, name: card.paper.name, decisionId: card.paper.decisionId } } : {}),
     state: card.state === "open" ? "waits for an answer" : "answered, its member has not gone on yet", askedAt: card.askedAt,
     ...(card.answer !== undefined ? { answer: card.answer, answeredBy: card.answeredBy } : {})
   };
@@ -270,6 +285,7 @@ function taskForMember(task: TaskRecord, conversationId: string): Record<string,
     ...summaryForMember(task, conversationId),
     notes: task.notes,
     ...(task.links.length ? { links: task.links } : {}),
+    ...(task.papers?.length ? { papers: task.papers.map((paper) => paperForMember(paper, conversationId)) } : {}),
     ...(task.checklist?.length ? { checklist: task.checklist } : {}),
     // Whose plan shows: the assignee CLI's own list, or the one written with app_tasks_plan.
     ...(task.plan?.length ? { plan: task.plan, planFrom: task.planBy === "agent" ? "app_tasks_plan" : "its CLI" } : {}),
@@ -279,6 +295,11 @@ function taskForMember(task: TaskRecord, conversationId: string): Record<string,
     ...(task.comments?.length ? { comments: task.comments.map((comment) => commentForMember(comment, conversationId)) } : {}),
     ...(task.olderComments ? { olderComments: "Older comments exist: read them with commentsBefore (the first comment's seq)." } : {})
   };
+}
+
+/** An attached paper; one written in another chat with what app_artifact_read reads it by. */
+function paperForMember({ conversationId, ...paper }: TaskPaper, chat: string): Record<string, unknown> {
+  return { ...paper, ...(conversationId === chat ? {} : { conversationId }) };
 }
 
 function chatName(id: string | undefined, title: string | undefined, conversationId: string): string | undefined {

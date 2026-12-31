@@ -90,6 +90,17 @@ export function decisionCardsProblem(content: string): string | undefined {
   return problemIn(markdownBlocks(content), false);
 }
 
+const OPTION_LINE = /^\s*option\s*:\s*\S/i;
+
+/** What an agent is told that wrote a question's lines without the block around them (Haiku did, 2026-12-31): the User would see plain text and nothing to press. */
+export function looseOptionsProblem(content: string): string | undefined {
+  const loose = markdownBlocks(content).some((block) =>
+    (block.type === "paragraph" ? block.lines : block.type === "ul" || block.type === "ol" ? block.items : []).filter((line) => OPTION_LINE.test(line)).length > 1);
+  return loose
+    ? `The options of a question stand in the paper as plain text, so User has no card to answer. Write each question as a block of its own, fences included (an example goes in another code block):\n\`\`\`${DECISION_CARD_LANGUAGE}\nid: a-short-word\nquestion: …\noption: … | what it means\noption: … | what it means\nrecommended: 1\n\`\`\``
+    : undefined;
+}
+
 /** Whether an answer still answers the card: her own words do while the question is the same. */
 export const isAnswerTo = (card: DecisionCard, question: string, { option }: Pick<DecisionAnswer, "option">): boolean =>
   card.question === question && (option === undefined || card.options.some(({ label }) => label === option));

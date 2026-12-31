@@ -6,7 +6,8 @@ import { openTaskCards } from "../../shared/taskCards";
 import type { HubOp, HubOpResult } from "../../shared/hubOps";
 import type { TaskRecord } from "../../shared/tasks";
 import type { ChatAppToolApproval, ChatParticipant, DecisionPlace } from "../../shared/types";
-import { APP_TASKS_CREATE_TOOL, APP_TASKS_UPDATE_TOOL } from "./appMcp";
+import { PAPERS_ASK_NOTE } from "../../shared/taskPapers";
+import { APP_TASKS_CREATE_TOOL, APP_TASKS_READ_TOOL, APP_TASKS_UPDATE_TOOL } from "./appMcp";
 import { mainActor } from "./chat/test/mainSessionFixtures";
 import { phoneConfirmed } from "./artifacts/test/phoneConfirmed";
 import { CHAT_A, CHAT_C, CHAT_E, cardNotices, drew, led, main, ok, refused, taylor, until } from "./test/tasksServer";
@@ -184,4 +185,32 @@ test("only a published paper of the task's project is attached; a server that st
   await context.desktopChat.setArchived({ conversationId: CHAT_A, archived: true });
   await context.desktopChat.deleteConversation({ conversationId: CHAT_A } as never);
   await until(() => read(taskId), (task) => !task.papers && !task.cards && task.labels.columnKind !== "blocked");
+});
+
+test("members attach papers with their tools, on the computer and on a machine: the answer says what blocks the task, a read names each paper and its question's card, and one is taken off", async (t) => {
+  const context = await stand(t);
+  const { tool, answer } = context;
+  const [plan, near] = [await context.paper(`Text.\n\n${FORMAT}`), await context.paper("Criteria.", "user", CHAT_A)];
+  type Answer = { ok: boolean; note?: string; value: { id: string; columnKind?: string; papers?: unknown[]; cards?: Array<Record<string, unknown>> } };
+  for (const [where, member, handle] of [["desktop", taylor, "taylor"], ["machine", drew, "drew"]] as const) {
+    const call = async (name: string, args: Record<string, unknown>) => await tool(where, CHAT_E, member, name, args) as Answer;
+    const made = await call(APP_TASKS_CREATE_TOOL, { title: `Export a chat (${handle})`, type: "Feature", column: "In progress", assignee: "self", papers: [plan, plan] });
+    const listed = { artifactId: plan, name: "Plan", version: 1, openDecisions: 1 };
+    assert.deepEqual([made.ok, made.note, made.value.columnKind, made.value.papers], [true, PAPERS_ASK_NOTE, "blocked", [listed]], JSON.stringify(made));
+    const taskId = made.value.id;
+    const added = await call(APP_TASKS_UPDATE_TOOL, { taskId, addPapers: [near] });
+    assert.deepEqual(added.value.papers, [listed, { artifactId: near, conversationId: CHAT_A, name: "Plan", version: 1 }], "one of another chat says where it is read");
+    const { value } = await call(APP_TASKS_READ_TOOL, { taskId });
+    assert.deepEqual(value.papers, added.value.papers);
+    assert.deepEqual(value.cards?.map(({ question, paper, state }) => [question, paper, state]), [["Which format?", { artifactId: plan, name: "Plan", decisionId: "format" }, "waits for an answer"]]);
+    const off = await call(APP_TASKS_UPDATE_TOOL, { taskId, removePapers: [plan] });
+    assert.deepEqual([off.note, off.value.papers?.length, off.value.columnKind], [undefined, 1, "paused"]);
+    assert.match(refused(await call(APP_TASKS_UPDATE_TOOL, { taskId, addPapers: "Plan" }), "invalid_request").message, /Papers are a list of artifactId/);
+  }
+  // Once answered, attaching it asks nothing.
+  const { value: { id: taskId } } = await tool("desktop", CHAT_E, taylor, APP_TASKS_CREATE_TOOL, { title: "Again", type: "Feature", assignee: "self", papers: [plan] }) as Answer;
+  await answer((await until(context.pending, (cards) => cards.length === 1))[0]!, "HTML");
+  await tool("desktop", CHAT_E, taylor, APP_TASKS_UPDATE_TOOL, { taskId, removePapers: [plan] });
+  const quiet = await tool("desktop", CHAT_E, taylor, APP_TASKS_UPDATE_TOOL, { taskId, addPapers: [plan] }) as Answer;
+  assert.deepEqual([quiet.note, quiet.value.papers], [undefined, [{ artifactId: plan, name: "Plan", version: 1 }]]);
 });

@@ -1,5 +1,6 @@
 import { SESSIONS_TASK_GIVEN_TITLE_MAX_CHARS, shortenAtWord } from "./mainSessionView";
 import { askedChecklist } from "./taskChecklist";
+import { askedPapers } from "./taskPapers";
 import type { ChatAgentMode, ChatProviderKind, ChatReasoningEffort } from "./types";
 
 /** The input of app_chat_delegate_task, read and checked before a member is
@@ -45,6 +46,8 @@ export interface ChatTaskDelegationInput {
   /** Its checklist's items (shared/taskChecklist.ts): a new task's, or, on
    *  a rework, those to add (one already on it is not added twice). */
   checklist?: string[];
+  /** Papers attached to it (shared/taskPapers.ts), by artifactId. */
+  papers?: string[];
 }
 
 /** A delegation that carries a task: every one but a new member added
@@ -96,6 +99,11 @@ export function normalizeTaskDelegation(raw: unknown, promptMaxChars: number): C
   if (!onBoard && checklist.length) {
     throw new Error("A checklist is a task's: off the board (onBoard false) there is none. Leave onBoard out, or the checklist.");
   }
+  const papers = record.papers === undefined || record.papers === null ? [] : askedPapers(record.papers);
+  if (typeof papers === "string") throw new Error(papers);
+  if (!onBoard && papers.length) {
+    throw new Error("A paper is attached to a task: off the board (onBoard false) there is none. Leave onBoard out, or name the paper in the task's text.");
+  }
   return {
     task,
     ...member,
@@ -105,13 +113,14 @@ export function normalizeTaskDelegation(raw: unknown, promptMaxChars: number): C
     ...(taskId ? { taskId } : {}),
     ...(onBoard ? {} : { onBoard: false }),
     ...(onBoard && description ? { description } : {}),
-    ...(checklist.length ? { checklist } : {})
+    ...(checklist.length ? { checklist } : {}),
+    ...(papers.length ? { papers } : {})
   };
 }
 
-type NewMemberFields = Omit<ChatTaskDelegationInput, "task" | "assignee" | "type" | "priority" | "taskId" | "onBoard" | "description" | "checklist">;
+type NewMemberFields = Omit<ChatTaskDelegationInput, "task" | "assignee" | "type" | "priority" | "taskId" | "onBoard" | "description" | "checklist" | "papers">;
 
-const TASK_ONLY_FIELDS = ["taskId", "type", "priority", "description", "checklist"] as const;
+const TASK_ONLY_FIELDS = ["taskId", "type", "priority", "description", "checklist", "papers"] as const;
 
 function trimmedText(value: unknown): string | undefined {
   return typeof value === "string" ? value.trim() || undefined : undefined;

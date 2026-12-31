@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
 import type { ArtifactReadResult, ArtifactResult, ArtifactSummary, PublishedArtifactReadResult } from "../../shared/types";
+import { PAPER_NEXT_STEP } from "../../shared/taskPapers";
 import { wireArtifactToolHandler } from "../appToolWiring";
 import {
   APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_DRAFT_SAVE_TOOL, APP_ARTIFACT_DRAFT_SUBMIT_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SET_RATIONALE_TOOL, APP_ARTIFACT_SIGN_TOOL
@@ -63,6 +64,21 @@ test("a member on the computer creates and revises a document, a member on a mac
     const chat = await until(() => storage.getConversation("chat-a"), (current) =>
       (current?.messages.filter((message) => message.metadata?.artifactEventId).length ?? 0) === 3);
     assert.equal(new Set(chat!.messages.map((message) => message.metadata?.artifactEventId).filter(Boolean)).size, 3);
+  }
+});
+
+test("a member that writes a paper with a question is told, before all else, to put it on a task; a question without its block comes back, on every device", async (t) => {
+  const h = await setup(t, localChat("chat-a"));
+  const question = "id: format\nquestion: Which format?\noption: Markdown\noption: HTML";
+  for (const [tool, member] of [[h.desktopTool, "taylor"], [h.machineTool, "drew"]] as const) {
+    const create = (content: string) => tool(member, "chat-a", APP_ARTIFACT_CREATE_TOOL, { name: `Plan of ${member}`, content }) as Promise<Record<string, unknown>>;
+    assert.match(JSON.stringify(await create(question)), /"code":"invalid_request","message":"The options of a question stand in the paper as plain text/);
+    const created = await create(`Text.\n\n\`\`\`decision\n${question}\n\`\`\``);
+    assert.deepEqual([Object.keys(created)[0], created.next, created.ok], ["next", PAPER_NEXT_STEP, true]);
+    const { summary } = published(created);
+    const loose = await tool(member, "chat-a", APP_ARTIFACT_REVISE_TOOL, { artifactId: summary.id, baseVersion: 1, content: question }) as { ok: boolean };
+    const plain = await tool(member, "chat-a", APP_ARTIFACT_REVISE_TOOL, { artifactId: summary.id, baseVersion: 1, content: "Text." }) as Record<string, unknown>;
+    assert.deepEqual([loose.ok, plain.ok, plain.next], [false, true, undefined]);
   }
 });
 

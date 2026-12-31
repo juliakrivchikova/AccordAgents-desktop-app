@@ -24,6 +24,21 @@ export interface TaskPaper {
   openDecisions?: number;
 }
 
+/** The papers a tool call names for a task, each once, or why they cannot be read. */
+export function askedPapers(value: unknown): string[] | string {
+  if (!Array.isArray(value) || value.some((id) => typeof id !== "string" || !id.trim())) return "papers is a list of papers' ids (artifactId).";
+  const papers = [...new Set((value as string[]).map((id) => id.trim()))];
+  return papers.length > TASK_PAPERS_MAX ? `A task keeps at most ${TASK_PAPERS_MAX} papers.` : papers;
+}
+
+/** What a member is told when the papers it attached did not get to the task. */
+export const PAPERS_NOT_KEPT_NOTE = "The User's server is older than papers on tasks: the paper was not attached (the rest of the change was). It keeps them once it is updated.";
+/** What a member is told when a paper's open questions hold the task it attached the paper to. */
+export const PAPERS_ASK_NOTE = "The open questions of its papers are the task's cards now, and it is blocked until User answers them: do not repeat them in your reply or raise them again.";
+
+/** What a member does once it wrote a paper with questions: on a task they are its cards. Conditional and last in the answer, it was passed over (Haiku, 2026-12-31). */
+export const PAPER_NEXT_STEP = "Before you reply, put this paper on the task of the work it is about: addPapers in app_tasks_update, or, when that work has no task on the board yet, papers in app_tasks_create (assignee self when you will do it). There its questions block the task and User is asked them; until then the paper is on no task. Skip this only when it is about no work to be done.";
+
 const RECOMMENDED = " (Recommended)";
 
 /** An option as question cards show the one that is recommended. */

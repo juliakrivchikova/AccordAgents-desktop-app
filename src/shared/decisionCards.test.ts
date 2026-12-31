@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decisionCards, decisionCardsProblem, decisionsOf, decisionsWith, madeDecisionsTouched } from "./decisionCards";
+import { decisionCards, decisionCardsProblem, decisionsOf, decisionsWith, looseOptionsProblem, madeDecisionsTouched } from "./decisionCards";
 import { documentText } from "./documentText";
 import { documentWords, sameWords } from "./documentWords";
 
@@ -50,4 +50,11 @@ test("an answer stays with its question while that is asked the same way and sti
   assert.deepEqual(madeDecisionsTouched(card(FORMAT), made, decisionCards(card(FORMAT.replace("| Reads anywhere", "")))), ["Which format?"]);
   assert.deepEqual(madeDecisionsTouched(card(FORMAT), made, decisionCards(card(FORMAT.replace("recommended: 1", "")))), []);
   assert.deepEqual(madeDecisionsTouched(card(FORMAT), decisionsOf(cards, undefined), []), []);
+});
+
+test("a question's lines without the block around them are named to the agent; a card, a list of words and an example are not", () => {
+  const lines = "decision-syntax: How are tags given?\noption: `--tag` flag | Explicit\noption: `#hashtag` | In the text\nrecommended: 1";
+  assert.match(looseOptionsProblem(`# Tags\n\n${lines}`) ?? "", /plain text[\s\S]*```decision\nid: /);
+  assert.ok(looseOptionsProblem("- option: Markdown\n- option: HTML"));
+  for (const fine of [`\`\`\`decision\nid: a\nquestion: Q?\noption: A\noption: B\n\`\`\``, `\`\`\`yaml\n${lines}\n\`\`\``, "One option: a flag.\nAnother option: a tag."]) assert.equal(looseOptionsProblem(fine), undefined);
 });
