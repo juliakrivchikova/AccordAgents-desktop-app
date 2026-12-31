@@ -355,7 +355,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   request's reply, split as Claude's is (`AppServerTurns.steer`, handed over
   as Codex's answer is read); while the turn waits on an approval card it is
   not steered: the card is answered Cancel ("No, and tell Codex what to do
-  differently", which ends its turn) and the request runs right after; when
+  differently", which ends its turn) and the request runs right after (the
+  Cancel of an MCP tool's call leaves the turn running, and the request is
+  steered into it then: `WarmAgentEntry.turnFreed`); when
   Codex cannot take it (it refuses, or the turn runs on a process with other
   settings) its running turn is cut and the request runs at once (the User,
   2026-12-02: Send now always takes effect). A Codex member's messages go to
@@ -996,7 +998,18 @@ once, in the main session's text, which every CLI's main session gets.
       presets but not in its picker: it shows only while a member is in it.
       Ask for approval and Read Only name the User as reviewer explicitly,
       so `approvals_reviewer` in the User's own Codex config does not turn
-      the mode her menu shows into another one.
+      the mode her menu shows into another one. In these two Codex also asks
+      before a tool of an MCP server that its hints do not call harmless
+      (read-only, or neither destructive nor open-world); the others never
+      ask. It asks with `mcpServer/elicitation/request` marked
+      `codex_approval_kind: mcp_tool_call`, shown as an approval card with
+      its CLI's choices: Allow, Allow for this session, Always allow (Codex
+      writes `approval_mode = "approve"` for the tool into its config.toml)
+      and Cancel, which cancels only the call. The app's own tools have no
+      Always allow: their server is not in config.toml, so Codex cannot save
+      it. What a server itself asks with that method (a form, a link, a
+      confirmation) is refused (`codexApprovals/mcpToolApproval.ts`; Codex
+      0.177.4, 2026-12-31).
     - Antigravity 1.5.14 (`agy --mode`; its Default is `agentMode: ""`,
       which `--mode` does not take): Default ("Standard behavior."),
       Accept-edits mode ("Auto-approve file edits, prompt for commands."),

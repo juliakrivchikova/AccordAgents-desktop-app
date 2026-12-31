@@ -21,7 +21,8 @@ export interface CodexInboundServerRequest {
 export interface CodexApprovalCorrelation {
   threadId: string;
   turnId?: string;
-  itemId: string;
+  /** None for an MCP tool's approval: Codex does not name the call. */
+  itemId?: string;
   approvalId?: string;
 }
 

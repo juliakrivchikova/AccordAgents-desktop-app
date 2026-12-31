@@ -355,6 +355,11 @@ export const zhCNChatApprovalsAndCards = {
   "Approval runs the requested members and then returns to {requester} after replies or errors. Inferred requests are approved one time.": "批准后将运行被请求的成员，并在收到回复或出错后返回给 {requester}。推断出的请求仅单次批准生效。",
   "Approval runs the requested members and then returns to {requester} after replies or errors. Chat grants apply only to this requester and target set.": "批准后将运行被请求的成员，并在收到回复或出错后返回给 {requester}。对话级授权仅适用于该请求方与目标成员组合。",
   "This decision applies only to the blocked Codex callback. Session options stay inside this Codex session and do not create a chat-wide grant.": "此决定仅针对当前受阻的 Codex 回调。会话级选项仅在此 Codex 会话内有效，不会创建整个对话范围的授权。",
+  "Allow for this session": "在此会话中允许",
+  "Run the tool and continue": "运行该工具并继续",
+  "Run the tool and remember this choice for this session": "运行该工具，并在此会话中记住此选择",
+  "Run the tool and remember this choice for future tool calls": "运行该工具，并在今后的工具调用中记住此选择",
+  "Cancel this tool call": "取消此次工具调用",
 
   // Artifact note cards
   "Open “{name}”: {status}": "打开“{name}”：{status}",

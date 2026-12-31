@@ -6,6 +6,7 @@ import {
   CODEX_GUARDIAN_TIMED_OUT_APPROVAL_METHOD,
   codexGuardianAssessmentEvent,
   codexApprovalCancellationResult,
+  isCodexApprovalServerRequest,
   prepareCodexApproval,
   redactCodexApprovalText,
   validateCodexApprovalCorrelation
@@ -401,4 +402,90 @@ test("Guardian exact event is unbounded, keeps null target ids, and timeout is t
   });
   assert.deepEqual(timedOut.request.options, []);
   assert.deepEqual(codexApprovalCancellationResult(CODEX_GUARDIAN_TIMED_OUT_APPROVAL_METHOD), { decision: "keepDenied" });
+});
+
+/** What Codex 0.177.4 sent for a tool of a server named docs. */
+const MCP_TOOL_CALL = {
+  threadId: "thread-1", turnId: "turn-1", serverName: "docs", environmentId: null, mode: "form",
+  _meta: {
+    codex_approval_kind: "mcp_tool_call", persist: ["session", "always"], tool_name: "create_note", tool_description: "Creates a note in the shared folder.",
+    tool_params: { title: "Plan", body: "Hello  world", tags: ["a", "b"], id: 7 },
+    tool_params_display: [
+      { name: "body", value: "Hello  world", display_name: "body" }, { name: "id", value: 7, display_name: "id" },
+      { name: "tags", value: ["a", "b"], display_name: "tags" }, { name: "title", value: "Plan", display_name: "title" }
+    ]
+  },
+  message: "Allow the docs MCP server to run tool \"create_note\"?",
+  requestedSchema: { type: "object", properties: {} }
+};
+const mcpToolCall = (meta: Record<string, unknown> = {}, rest: Record<string, unknown> = {}) =>
+  prepareCodexApproval({ id: 3, method: "mcpServer/elicitation/request", params: { ...MCP_TOOL_CALL, ...rest, _meta: { ...MCP_TOOL_CALL._meta, ...meta } } });
+
+test("a call of an MCP server's tool is asked with Codex's own choices, and each answers as its CLI does", () => {
+  const { request, responseByOptionId } = mcpToolCall();
+  assert.deepEqual([request.action, request.title, request.mcpServer, request.mcpToolName],
+    ["mcpToolCall", "Allow the docs MCP server to run tool \"create_note\"?", "docs", "create_note"]);
+  assert.equal(request.mcpArguments, "body: Hello  world\nid: 7\ntags: [\"a\",\"b\"]\ntitle: Plan");
+  assert.deepEqual(request.options.map((option) => [option.label, responseByOptionId.get(option.id)]), [
+    ["Allow", { action: "accept", content: null, _meta: null }],
+    ["Allow for this session", { action: "accept", content: null, _meta: { persist: "session" } }],
+    ["Always allow", { action: "accept", content: null, _meta: { persist: "always" } }],
+    ["Cancel", { action: "cancel", content: null, _meta: { codex_approval_cancellation_reason: "user" } }]
+  ]);
+  assert.deepEqual(codexApprovalCancellationResult(request.method), { action: "cancel", content: null, _meta: { codex_approval_cancellation_reason: "interrupted" } });
+});
+
+test("an MCP call offers to be remembered only where Codex offers it, and never for good for the app's own tools, which it cannot save", () => {
+  const labels = (meta: Record<string, unknown>, rest?: Record<string, unknown>) => mcpToolCall(meta, rest).request.options.map((option) => option.label);
+  assert.deepEqual(labels({ persist: undefined }), ["Allow", "Cancel"]);
+  assert.deepEqual(labels({ persist: "session" }), ["Allow", "Allow for this session", "Cancel"]);
+  assert.deepEqual(labels({}, { serverName: "accord_agents" }), ["Allow", "Allow for this session", "Cancel"]);
+});
+
+test("an MCP call's arguments keep every one of them in sight, a value's lines apart from the next argument, and no secret", () => {
+  const { request } = mcpToolCall({
+    connector_name: "Calendar", tool_params_display: undefined,
+    tool_params: { to: "a@example.com", body: `first\nto: b@example.com\n${"x".repeat(5_000)}`, token: "abc123" }
+  }, { serverName: "codex_apps" });
+  const lines = request.mcpArguments!.split("\n");
+  assert.equal(request.mcpServer, "Calendar");
+  assert.deepEqual(lines.filter((line) => !line.startsWith("  x")), ["body: first", "  to: b@example.com", "to: a@example.com", "token: ••••"]);
+  assert.ok(lines[2].endsWith("x…") && lines[2].length < 1_000);
+});
+
+test("an MCP call whose own list of arguments is empty shows what it is called with, as its CLI does", () => {
+  for (const tool_params_display of [[], [{ value: "no name" }], [{ name: " ", value: 1 }]]) {
+    assert.equal(mcpToolCall({ tool_params_display, tool_params: { to: "a@example.com" } }).request.mcpArguments, "to: a@example.com");
+  }
+  const unnamed = [{ name: "title", value: "x" }, { name: "to", display_name: "", value: "a@example.com" }];
+  assert.equal(mcpToolCall({ tool_params_display: unnamed }).request.mcpArguments, "title: x\nto: a@example.com");
+});
+
+test("a secret among an MCP call's arguments is masked whole, inside a value too, and nothing else is", () => {
+  const { request } = mcpToolCall({ tool_params_display: undefined, tool_params: {
+    "API key": "abc def", clientSecret: "s3 cret", password: "correct horse", token: ["one", "two"],
+    login: { user: "ann", refresh_token: "r1 r2", note: "" }, max_tokens: 4000, key: "title", headers: { Authorization: "Bearer a b", Accept: "*/*" }
+  } });
+  assert.deepEqual(request.mcpArguments!.split("\n").sort(), [
+    "API key: ••••", "clientSecret: ••••", "headers: {\"Authorization\":\"••••\",\"Accept\":\"*/*\"}", "key: title", "login: {\"user\":\"ann\",\"refresh_token\":\"••••\",\"note\":\"\"}", "max_tokens: 4000", "password: ••••", "token: ••••"
+  ]);
+  const shownAs = [{ name: "api_key", display_name: "Credential for it", value: "abc def" }];
+  assert.equal(mcpToolCall({ tool_params_display: shownAs }).request.mcpArguments, "Credential for it: ••••");
+});
+
+test("what else an MCP server asks through Codex is not an approval", () => {
+  const asks = (params: unknown) => isCodexApprovalServerRequest("mcpServer/elicitation/request", params);
+  assert.equal(asks(MCP_TOOL_CALL), true);
+  const form = { ...MCP_TOOL_CALL, _meta: null, requestedSchema: { type: "object", properties: { name: { type: "string" } } } };
+  for (const other of [form, { ...form, requestedSchema: { type: "object", properties: {} } }, { ...form, _meta: MCP_TOOL_CALL._meta },
+    { ...MCP_TOOL_CALL, _meta: { codex_approval_kind: "tool_suggestion" } }, { ...MCP_TOOL_CALL, mode: "url", url: "https://example.com" }, undefined]) {
+    assert.equal(asks(other), false, JSON.stringify(other));
+  }
+});
+
+test("an MCP call's approval belongs to the running thread; Codex may not know its turn", () => {
+  const check = (rest: Record<string, unknown>, turn = "turn-1") => validateCodexApprovalCorrelation("mcpServer/elicitation/request", { ...MCP_TOOL_CALL, ...rest }, "thread-1", turn);
+  assert.deepEqual([check({}).turnId, check({ turnId: null }).turnId], ["turn-1", undefined]);
+  assert.throws(() => check({ threadId: "thread-2" }), /belongs to thread thread-2/);
+  assert.throws(() => check({}, "turn-2"), /belongs to turn turn-1/);
 });
