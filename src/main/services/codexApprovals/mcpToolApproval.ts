@@ -77,8 +77,9 @@ export function mcpToolCallCancelled(by: "user" | "interrupted"): unknown {
 function toolArguments(meta: Record<string, unknown>): string | undefined {
   const listed = (Array.isArray(meta.tool_params_display) ? meta.tool_params_display : []).flatMap((item): Array<[string, unknown]> => {
     const param = record(item);
-    const name = param?.display_name ?? param?.name;
-    return typeof name === "string" && name.trim() ? [[name, param?.value]] : [];
+    const names = [param?.display_name, param?.name].filter((name): name is string => typeof name === "string" && Boolean(name.trim()));
+    // Either of its names may tell a secret.
+    return names.length > 0 ? [[names[0], names.reduce((value, name) => maskSecret(name, value), param?.value)]] : [];
   });
   // A list that names nothing is no list, as for the CLI.
   const shown = listed.length > 0 ? listed : Object.entries(record(meta.tool_params) ?? {}).sort(([left], [right]) => left.localeCompare(right));
@@ -99,7 +100,7 @@ const MAX_ARGUMENT_NAME = 80;
 /** How much of a value is looked at: a file's content may be megabytes. */
 const MAX_ARGUMENT_READ = 20_000;
 
-const SECRET_NAME = /(?:^|[\s_-])(?:token|password|passwd|passphrase|secret|(?:api|access|private|secret)[\s_-]?key)$/i;
+const SECRET_NAME = /(?:^|[\s_-])(?:(?:auth)?token|passwords?|passwd|passphrase|secrets?|credentials?|authorization|cookie|(?:api|access|private|secret)[\s_-]?key)$/i;
 
 /** A secret's value is masked whole: redactApprovalText, made for commands,
  *  knows it only up to its first space and only under some names. */

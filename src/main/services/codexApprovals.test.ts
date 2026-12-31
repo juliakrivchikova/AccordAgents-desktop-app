@@ -457,16 +457,20 @@ test("an MCP call whose own list of arguments is empty shows what it is called w
   for (const tool_params_display of [[], [{ value: "no name" }], [{ name: " ", value: 1 }]]) {
     assert.equal(mcpToolCall({ tool_params_display, tool_params: { to: "a@example.com" } }).request.mcpArguments, "to: a@example.com");
   }
+  const unnamed = [{ name: "title", value: "x" }, { name: "to", display_name: "", value: "a@example.com" }];
+  assert.equal(mcpToolCall({ tool_params_display: unnamed }).request.mcpArguments, "title: x\nto: a@example.com");
 });
 
 test("a secret among an MCP call's arguments is masked whole, inside a value too, and nothing else is", () => {
   const { request } = mcpToolCall({ tool_params_display: undefined, tool_params: {
     "API key": "abc def", clientSecret: "s3 cret", password: "correct horse", token: ["one", "two"],
-    login: { user: "ann", refresh_token: "r1 r2", note: "" }, max_tokens: 4000, key: "title"
+    login: { user: "ann", refresh_token: "r1 r2", note: "" }, max_tokens: 4000, key: "title", headers: { Authorization: "Bearer a b", Accept: "*/*" }
   } });
   assert.deepEqual(request.mcpArguments!.split("\n").sort(), [
-    "API key: ••••", "clientSecret: ••••", "key: title", "login: {\"user\":\"ann\",\"refresh_token\":\"••••\",\"note\":\"\"}", "max_tokens: 4000", "password: ••••", "token: ••••"
+    "API key: ••••", "clientSecret: ••••", "headers: {\"Authorization\":\"••••\",\"Accept\":\"*/*\"}", "key: title", "login: {\"user\":\"ann\",\"refresh_token\":\"••••\",\"note\":\"\"}", "max_tokens: 4000", "password: ••••", "token: ••••"
   ]);
+  const shownAs = [{ name: "api_key", display_name: "Credential for it", value: "abc def" }];
+  assert.equal(mcpToolCall({ tool_params_display: shownAs }).request.mcpArguments, "Credential for it: ••••");
 });
 
 test("what else an MCP server asks through Codex is not an approval", () => {
