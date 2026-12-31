@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { stripChatControlBlocks } from "../../shared/chatControlBlocks";
 import { usePhone } from "../app/nav";
 import { useStore } from "../data/store";
+import { LinkedText } from "../documents/linked-text";
 import { Button } from "../kit/button";
 import { Sheet } from "../kit/sheet";
 import type { Chat } from "../protocol/chats";
@@ -26,13 +27,13 @@ export const LiveReply = ({ row, chat }: { row: Row; chat: Chat }): JSX.Element 
   return (
     <Sheet fill footer={isRunning && <StopButton row={row} chat={chat} />}
       title={<><span dir="auto" className="block truncate">{title ?? row.participantLabel ?? "Agent"}</span><span role="status" className="block text-caption text-quiet">{state}</span></>}>
-      {text ? <FollowedText text={text} /> : <p className="text-note text-ui-text-2">Nothing written yet.</p>}
+      {text ? <FollowedText text={text} chatId={chat.id} /> : <p className="text-note text-ui-text-2">Nothing written yet.</p>}
     </Sheet>
   );
 };
 
 /** Stays at the end until she scrolls away from it. */
-const FollowedText = ({ text }: { text: string }): JSX.Element => {
+const FollowedText = ({ text, chatId }: { text: string; chatId: string }): JSX.Element => {
   const words = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     const box = words.current!.closest(".phone-scroll")!;
@@ -48,7 +49,7 @@ const FollowedText = ({ text }: { text: string }): JSX.Element => {
       box.removeEventListener("scroll", look);
     };
   }, []);
-  return <p ref={words} dir="auto" className="text-reading whitespace-pre-wrap">{text}</p>;
+  return <p ref={words} dir="auto" className="text-reading whitespace-pre-wrap wrap-anywhere"><LinkedText text={text} chatId={chatId} /></p>;
 };
 
 const StopButton = ({ row, chat }: { row: Row; chat: Chat }): JSX.Element => {
