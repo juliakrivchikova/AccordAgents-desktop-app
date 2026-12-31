@@ -29,6 +29,7 @@ export const zhCNPapersAndComments = {
   "{count} changes since {version}": "自 {version} 以来有 {count} 处变更",
   "No changes since {version}": "自 {version} 以来没有变更",
   "Compare with": "对比版本",
+  "Signed by you": "由你签署",
   "{name} (Recommended)": "{name}（推荐）",
   "Locked": "已锁定",
   "Lock": "锁定",

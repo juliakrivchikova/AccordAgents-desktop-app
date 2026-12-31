@@ -29,6 +29,7 @@ export const zhTWPapersAndComments = {
   "{count} changes since {version}": "自 {version} 以來有 {count} 處變更",
   "No changes since {version}": "自 {version} 以來沒有變更",
   "Compare with": "比較版本",
+  "Signed by you": "由你簽署",
   "{name} (Recommended)": "{name}（推薦）",
   "Locked": "已鎖定",
   "Lock": "鎖定",

@@ -9,7 +9,7 @@ import type { ArtifactLocking } from "./artifact-locks";
 import { ArtifactDecisionsContext, useArtifactDecisions } from "./artifact-decisions";
 import { ArtifactRevisionSurface } from "./artifact-revision";
 import { ArtifactText } from "./artifact-text";
-import { artifactVersionMeta } from "./artifact-version-selector";
+import { artifactVersionMeta, signedByUserMark } from "./artifact-version-selector";
 import { PaperFilesList } from "./paper-files-list";
 import { PaperFilesContext } from "./paper-picture";
 import { TextHint } from "./text-actions";
@@ -68,7 +68,7 @@ const ChangesSince = ({ changes: { list, since, compareWith }, earlier }: { chan
       <AppSelect
         variant="ghost"
         value={String(since)}
-        options={earlier.map((version) => ({ value: String(version.version), label: `v${version.version}`, description: artifactVersionMeta(version) }))}
+        options={earlier.map((version) => ({ value: String(version.version), label: `v${version.version}`, description: artifactVersionMeta(version), mark: signedByUserMark(version) }))}
         placeholder={t("Compare with")}
         testId="artifact-changes-since"
         onValueChange={(value) => compareWith(Number(value))}

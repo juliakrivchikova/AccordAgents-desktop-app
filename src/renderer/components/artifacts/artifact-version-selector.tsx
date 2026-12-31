@@ -3,7 +3,7 @@ import { SealCheckIcon, CheckIcon, CaretRightIcon, ClockCounterClockwiseIcon } f
 import { DropdownMenu } from "radix-ui";
 
 import { t, useLocale, type AppText, appSentence, tOwn } from "@/renderer/lib/i18n";
-import type { ArtifactDraftView, ArtifactVersionMeta } from "../../../shared/types";
+import { ARTIFACT_USER_MEMBER, type ArtifactDraftView, type ArtifactVersionMeta } from "../../../shared/types";
 import { artifactMemberLabel, computeArtifactApproval, versionSigners } from "../../../shared/artifacts";
 
 export interface ArtifactPickerEntry {
@@ -41,6 +41,12 @@ function formatWhen(value: string): string {
 /** Who wrote a version and when. */
 export const artifactVersionMeta = ({ author, createdAt }: Pick<ArtifactVersionMeta, "author" | "createdAt">): string =>
   `${tOwn(artifactMemberLabel(author), "User")} · ${formatWhen(createdAt)}`;
+
+/** Marks the versions the User signed among those to compare with (the User, 2026-12-31). */
+export const signedByUserMark = ({ signatures }: Pick<ArtifactVersionMeta, "signatures">): JSX.Element | undefined =>
+  signatures.some(({ signer }) => signer === ARTIFACT_USER_MEMBER)
+    ? <span className="artifact-version-signed is-complete"><SealCheckIcon size={13} aria-hidden />{t("Signed by you")}</span>
+    : undefined;
 
 export function artifactDraftLabel(draft: ArtifactDraftView): string {
   return t("Draft by {author}", { author: tOwn(artifactMemberLabel(draft.author), "User") });
