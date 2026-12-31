@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { AwaitingPaper } from "../../../shared/awaitingItems";
+import type { ChatComment, SentComment } from "../../../shared/types";
+import { waitingRows } from "./waiting-rows-model";
+
+const at = (minute: number): string => `2026-12-31T10:${String(minute).padStart(2, "0")}:00.000Z`;
+const plan: AwaitingPaper = { artifactId: "plan", name: "Plan", taskId: "t", questions: ["day", "place", "topic"].map((decisionId) => ({ decisionId, askedAt: at(5) })) };
+const answer = (decisionId: string, minute = 6): ChatComment =>
+  ({ id: decisionId, to: "main", text: "Yes", createdAt: at(minute), place: { kind: "decision", artifactId: "plan", name: "Plan", version: 1, decisionId, question: "?" } });
+const words = { id: "words", to: "main", text: "Why?", createdAt: at(6), place: { kind: "artifact", artifactId: "plan", name: "Plan", version: 1 } } as ChatComment;
+const onFile = { ...words, id: "file", place: { kind: "file", path: "/a.ts", displayPath: "a.ts", lines: [] } } as unknown as ChatComment;
+const sent = (comment: ChatComment): SentComment => ({ ...comment, messageId: "m" }) as SentComment;
+
+/** Each line in short: what it is about, how much of what it asks is answered, what else is not sent. */
+const shown = (asked: AwaitingPaper[], waiting: ChatComment[], gone: SentComment[] = [], papers?: Parameters<typeof waitingRows>[3]): string[] =>
+  waitingRows(asked, waiting, gone, papers).map(({ paper, open, answered, comments, answers }) => `${paper?.name ?? "files"}: ${answered} of ${open}, ${comments} + ${answers}`);
+
+test("a paper that asks is one line, with her answers and comments that are not sent; those on files come last", () => {
+  assert.deepEqual(shown([plan], []), ["Plan: 0 of 3, 0 + 0"]);
+  assert.deepEqual(shown([plan], [onFile, answer("day"), words]), ["Plan: 1 of 3, 1 + 0", "files: 0 of 0, 1 + 0"]);
+  assert.deepEqual(shown([], [words, answer("old")]), ["Plan: 0 of 0, 1 + 1"], "an answer that changes a decision answers no question");
+  assert.deepEqual(shown([], [answer("day")], [], new Map([["plan", { name: "Plan, new name", openDecisionIds: ["day", "place"] }]])), ["Plan, new name: 1 of 2, 0 + 0"], "asked by no task");
+  assert.deepEqual(shown([], [answer("made")], [], new Map([["plan", { name: "Plan", openDecisionIds: ["day", "place"] }]])), ["Plan: 0 of 2, 0 + 1"], "a made decision changed answers none of the open ones");
+});
+
+test("what she sent no longer waits, though its card is still there; asked again after that, it does", () => {
+  const all = ["day", "place", "topic"].map((id) => sent(answer(id)));
+  assert.deepEqual(shown([plan], [], all.slice(1)), ["Plan: 0 of 1, 0 + 0"]);
+  assert.deepEqual(shown([plan], [], all), []);
+  assert.deepEqual(shown([plan], [], all.map((comment) => ({ ...comment, createdAt: at(4) }))), ["Plan: 0 of 3, 0 + 0"]);
+});

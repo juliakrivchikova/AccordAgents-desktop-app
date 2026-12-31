@@ -8,6 +8,7 @@ export const zhCNPapersAndComments = {
   "{count} answer": "{count} 个回答",
   "{count} answers": "{count} 个回答",
   "Comments to send": "待发送的评论",
+  "{answered} of {open} answered": "已回答 {answered}/{open} 项",
   "Send all": "全部发送",
   "Hide the comments": "收起评论",
   "Show the comments": "展开评论",
@@ -22,7 +23,8 @@ export const zhCNPapersAndComments = {
 
   // Papers: what is new, decisions, locked text.
   "text\u0004Next": "下一处",
-  "Hide changes": "隐藏变更标记",
+  "text\u0004Previous": "上一处",
+  "Show changes": "显示变更标记",
   "{count} change in v{version}": "v{version} 中有 {count} 处变更",
   "{count} changes in v{version}": "v{version} 中有 {count} 处变更",
   "{count} change since v{version}": "自 v{version} 以来有 {count} 处变更",
@@ -31,6 +33,8 @@ export const zhCNPapersAndComments = {
   "Locked": "已锁定",
   "Lock": "锁定",
   "Unlock": "解锁",
+  "Unlock this text?": "解锁这段文本？",
+  "Agents will be able to change it without your permission.": "代理将无需你的允许即可更改它。",
   "Ask the agent about this text or say what to change": "就这段文本向代理提问，或说明要修改什么",
   "Agents can't change this text without your permission": "未经你允许，代理无法更改这段文本",
   "Working with the text": "处理文本",

@@ -174,41 +174,103 @@
   height: 14px;
 }
 
-/* What waits to be sent, above the composer: as wide as the cards there. */
+/* The papers that ask and what waits to be sent, above the composer: lines
+   as wide and as high as a folded card there (waiting-rows.tsx). */
 .comment-batch-dock {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
   padding: 8px 28px 0;
 }
 
+.chat-member-session-panel .comment-batch-dock {
+  padding-inline: 20px;
+}
+
 .comment-batch {
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-8);
   background: var(--ui-bg);
-  box-shadow: var(--ui-shadow-sm);
   font-size: 13px;
 }
 
 .comment-batch-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 6px 0 12px;
+  gap: 4px;
+  min-height: 30px;
+  padding-right: 4px;
 }
 
 .comment-batch-head > svg {
   flex: none;
+  margin: 0 4px 0 10px;
   color: var(--ui-text-3);
 }
 
-.comment-batch-head > strong {
+.comment-batch-paper {
+  display: flex;
   flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 4px 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ui-text-3);
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.comment-batch-paper:last-child {
+  margin-right: -4px;
+  padding-right: 10px;
+}
+
+.comment-batch-paper:hover {
+  background: var(--ui-card-hover-bg);
+}
+
+.comment-batch-paper:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.comment-batch-paper > svg {
+  flex: none;
+}
+
+.comment-batch-paper > svg:first-child {
+  color: var(--ui-warning);
+}
+
+.comment-batch-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
   color: var(--ui-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comment-batch-paper > :is(small, strong) {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.comment-batch-paper > strong {
+  color: var(--ui-warning);
   font-weight: 500;
 }
 
 .comment-batch-problem {
   margin: 0;
-  padding: 0 12px 8px 36px;
+  padding: 0 12px 8px 32px;
   color: var(--ui-danger);
   font-size: 12px;
   line-height: 18px;

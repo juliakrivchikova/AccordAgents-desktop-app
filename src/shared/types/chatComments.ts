@@ -60,6 +60,8 @@ export interface DecisionPlace {
   option?: DecisionOption;
   /** The question asks to change locked text: what that text would become. */
   wording?: string;
+  /** The chat the paper was written in, where a task of another chat asks its question. */
+  conversationId?: string;
 }
 
 /** What a comment is about. */

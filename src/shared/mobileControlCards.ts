@@ -16,7 +16,7 @@
 
 import type {
   ChatAppToolApproval, ChatChoiceOption, ChatCodexApprovalRequest, ChatMessage, ChatParticipantChangeRequest, ChatParticipantRemovalRequest, ChatPendingChoice, ChatUserQuestion,
-  ChatTaskBlock, ChatUserQuestionAnswers, Conversation
+  ChatTaskBlock, ChatUserQuestionAnswers, Conversation, DecisionPlace
 } from "./types";
 import { chatUserQuestionSet, detachedQuestionNote, userQuestionAnswersSummary, userQuestionCardTitle } from "./userQuestions";
 import { APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts/toolNames";
@@ -137,6 +137,8 @@ export interface MobileControlCard {
 export type MobileCardTaskBlock = Pick<ChatTaskBlock, "taskId" | "title" | "participantId" | "handle" | "failure"> & {
   /** It asks to change locked text of a paper: `option` lets it change, once the phone made sure that it is the User. */
   lockedChange?: MobileLockedChange;
+  /** It asks a question of this paper of the chat: the phone leads there. One of another chat's paper is answered on its card. */
+  paper?: Pick<DecisionPlace, "artifactId" | "name" | "decisionId">;
 };
 
 export interface MobileLockedChange {
@@ -398,7 +400,7 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
       createdAt: approval.createdAt,
       questions: question.questions,
       ...(question.proposal ? { proposal: true as const } : {}),
-      ...(block ? { blocksTask: { taskId: block.taskId, title: block.title, participantId: block.participantId, handle: block.handle, ...(block.failure ? { failure: true as const } : {}), ...(lockedChange ? { lockedChange } : {}) } } : {})
+      ...(block ? { blocksTask: { taskId: block.taskId, title: block.title, participantId: block.participantId, handle: block.handle, ...(block.failure ? { failure: true as const } : {}), ...(lockedChange ? { lockedChange } : {}), ...(block.paper && !block.paper.conversationId ? { paper: { artifactId: block.paper.artifactId, name: block.paper.name, decisionId: block.paper.decisionId } } : {}) } } : {})
     };
   }
   if (isClaudePlanApprovalRequest(approval.request)) {

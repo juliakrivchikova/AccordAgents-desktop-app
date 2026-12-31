@@ -226,15 +226,19 @@ test("the assignee's session opens from its handle or the grey arrow, as a membe
   }
 });
 
+const paperCard = { id: "asks", status: "pending", request: { kind: "userQuestion", userQuestion: { questions: [] }, blocksTask: { taskId: "t", title: "T", participantId: "p-taylor", handle: "taylor", paper: { artifactId: "plan" } } } };
+
 test("a member's session the board asked for opens beside its chat; the main session's is the chat itself", () => {
   let fire: ((target: TaskChatTarget) => void) | undefined;
   const consensus = { onTaskChatOpen: (callback: (target: TaskChatTarget) => void) => { fire = callback; return () => undefined; } };
   Object.assign(window, { consensus });
   const shown: string[] = [];
-  const metadata = { mainSessionParticipantId: "p-main", participants: [{ id: "p-main", handle: "main" }, { id: "p-taylor", handle: "taylor" }] };
+  const metadata = { mainSessionParticipantId: "p-main", participants: [{ id: "p-main", handle: "main" }, { id: "p-taylor", handle: "taylor" }], pendingAppToolApprovals: [paperCard] };
   const Host = (): null => {
     useTaskChatOpens({ openChat: () => undefined, openChatMessage: () => undefined });
-    useTaskChatFocus({ id: "chat-1", metadata }, { approval: () => undefined, member: (participantId) => { shown.push(participantId); } });
+    useTaskChatFocus({ id: "chat-1", messages: [], metadata }, {
+      approval: (id) => { shown.push(id); }, member: (participantId) => { shown.push(participantId); }, paper: () => undefined, askedPaper: ({ artifactId }) => { shown.push(artifactId); }
+    });
     return null;
   };
   const view = mount(<Host />);
@@ -242,6 +246,8 @@ test("a member's session the board asked for opens beside its chat; the main ses
     domAct(() => fire!({ conversationId: "chat-1", participantId: "p-main" }));
     domAct(() => fire!({ conversationId: "chat-1", participantId: "p-taylor" }));
     assert.deepEqual(shown, ["p-taylor"]);
+    domAct(() => fire!({ conversationId: "chat-1", approvalId: "asks", participantId: "p-taylor" }));
+    assert.deepEqual(shown, ["p-taylor", "plan"], "a question of a paper is answered there, not in the member's session");
   } finally {
     view.done();
     Reflect.deleteProperty(window, "consensus");

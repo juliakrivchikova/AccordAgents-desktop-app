@@ -48,7 +48,7 @@ test("retrying a stale revision preserves the edit and note when its base identi
   const saved: Array<[string, string | undefined]> = [];
   const detail = publishedDetail("retry-artifact", "Retry", "original", false);
   const props: Parameters<typeof ArtifactDetailView>[0] = {
-    detail, drafts: [], mode: "revise", busy: false, canEdit: true, canSign: false, alreadySigned: false,
+    detail, drafts: [], mode: "revise", busy: false, canEdit: true,
     reviseBase: 1, showDiff: false, onStartRevise: noop,
     files: NO_PAPER_FILES,
     onSubmitRevise: async (content, note) => { saved.push([content, note]); return true; }, onCancelForm: noop, onSign: noop,
@@ -74,7 +74,7 @@ const noop = (): void => undefined;
 function detailProps(overrides: Partial<Parameters<typeof ArtifactDetailView>[0]> = {}): Parameters<typeof ArtifactDetailView>[0] {
   return {
     detail: publishedDetail("artifact-a", "Artifact A", "VERSION BODY", true), drafts: [publishedDraft()], mode: "view", busy: false,
-    canEdit: true, canSign: false, alreadySigned: false, reviseBase: 1, showDiff: false, onStartRevise: noop,
+    canEdit: true, reviseBase: 1, showDiff: false, onStartRevise: noop,
     files: NO_PAPER_FILES, onSubmitRevise: async () => true, onCancelForm: noop, onSign: noop, onShowVersion: noop, onShowDiffChange: noop, onRetryDrafts: noop,
     ...overrides
   };
@@ -152,6 +152,18 @@ test("the content surface copies exactly the shown content", async () => {
   renderer.unmount();
 });
 
+test("the User can sign the current version of any paper, and an older one only when she was asked", () => {
+  const offered = (requiredSigners: string[], headVersion: number): number | undefined => {
+    const detail = publishedDetail("artifact-a", "Artifact A", "BODY", false);
+    Object.assign(detail.summary, { headVersion, approval: { state: "unsigned", requiredSigners, signedCurrent: [] } });
+    return deriveArtifactPanelView({
+      detail, selectedSummary: detail.summary, artifacts: [detail.summary], selectedId: detail.summary.id,
+      listStatus: "active", mode: "view", drafts: [], selectedDraftId: undefined, showDiff: false
+    }).signVersion;
+  };
+  assert.deepEqual([offered([], 1), offered(["drew"], 1), offered(["drew"], 2), offered(["user"], 2)], [1, 1, undefined, 1]);
+});
+
 test("an archived artifact offers no revise action and no sign shortcut", () => {
   const detail = publishedDetail("artifact-a", "Artifact A", "BODY", false);
   detail.summary.approval = { state: "unsigned", requiredSigners: ["user"], signedCurrent: [] };
@@ -160,7 +172,7 @@ test("an archived artifact offers no revise action and no sign shortcut", () => 
     listStatus: "active", mode: "view", drafts: [], selectedDraftId: undefined, showDiff: false
   });
   assert.equal(live.canEdit, true);
-  assert.equal(live.menuSignVersion, 1);
+  assert.equal(live.signVersion, 1);
 
   const archivedDetail = { ...detail, summary: { ...detail.summary, archivedAt: NOW } };
   const archived = deriveArtifactPanelView({
@@ -169,7 +181,7 @@ test("an archived artifact offers no revise action and no sign shortcut", () => 
   });
   assert.equal(archived.isArchived, true);
   assert.equal(archived.canEdit, false);
-  assert.equal(archived.menuSignVersion, undefined);
+  assert.equal(archived.signVersion, undefined);
   assert.deepEqual(archived.visibleArtifacts.map((artifact) => artifact.id), ["artifact-a"]);
   assert.equal(archived.activeArtifacts.length, 0);
 

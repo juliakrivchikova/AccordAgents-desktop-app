@@ -1,7 +1,7 @@
 import { isWaitingChoice } from "./chatActiveRuns";
 import { taskBlockOf } from "./taskCards";
 import { urgentAlertAwaitsGotIt, urgentAlertOfMessage, type UrgentAlertView } from "./urgentAlerts";
-import type { ChatAppToolApproval, ChatMessage, ChatPendingChoice } from "./types";
+import type { ChatAppToolApproval, ChatMessage, ChatPendingChoice, DecisionPlace } from "./types";
 
 /**
  * Everything that waits for the User's answer, pinned above the composer in
@@ -32,6 +32,35 @@ export function chatAwaitingItems(messages: readonly ChatMessage[], pendingAppro
     }
   }
   return items.sort((left, right) => left.askedAt.localeCompare(right.askedAt));
+}
+
+/** The paper whose question a card asks, and the task it is attached to. */
+export type AskedPaper = Pick<DecisionPlace, "artifactId" | "name" | "decisionId"> & { taskId: string };
+
+export function askedPaperOf(approval: ChatAppToolApproval | undefined): AskedPaper | undefined {
+  const block = taskBlockOf(approval);
+  return block?.paper && { ...block.paper, taskId: block.taskId };
+}
+
+/** What one paper asks and waits for: a line above the composer that opens
+ *  the paper, where the questions stand, instead of a card for each (the
+ *  User, 2026-12-31). */
+export interface AwaitingPaper extends Omit<AskedPaper, "decisionId"> {
+  questions: readonly { decisionId: string; askedAt: string }[];
+}
+
+/** The papers among what waits, in the order they were first asked about, and the cards left. */
+export function awaitingPapers(items: readonly ChatAwaitingItem[]): { papers: AwaitingPaper[]; cards: ChatAwaitingItem[] } {
+  const papers = new Map<string, AwaitingPaper>();
+  const cards = items.filter((item) => {
+    const asked = item.kind === "approval" ? askedPaperOf(item.approval) : undefined;
+    if (!asked) return true;
+    const { artifactId, name, taskId, decisionId } = asked;
+    const before = papers.get(artifactId)?.questions ?? [];
+    papers.set(artifactId, { artifactId, name, taskId, questions: [...before, { decisionId, askedAt: item.askedAt }] });
+    return false;
+  });
+  return { papers: [...papers.values()], cards };
 }
 
 /** Messages that are nothing but a pinned card, so no row of theirs stands in

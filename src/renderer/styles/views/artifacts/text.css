@@ -21,8 +21,8 @@
   border-end-end-radius: 4px;
 }
 
-/* Whole blocks: the frame lies around them, so locking moves no text. The
-   lock stands beside the first line, never over it. */
+/* Whole blocks: the frame lies around them. The lock stands beside the first
+   line, never over it. */
 .locked-box {
   position: relative;
   z-index: 0;
@@ -41,10 +41,15 @@
   top: -2px;
 }
 
-/* What stands beside a frame stands clear of it. */
-.artifact-text .locked-box + :is(.comment-slot, .decision-card),
-.artifact-text .decision-card + .locked-box {
+/* What stands beside a frame stands clear of it, a heading over it too (the
+   User, 2026-12-31): the frame reaches 8px out of its text. */
+.artifact-text .markdown-text > .locked-box + :not(.locked-box, .markdown-heading),
+.artifact-text .markdown-text > :not(.locked-box, .markdown-heading) + .locked-box {
   margin-top: 20px;
+}
+
+.artifact-text .markdown-text > .markdown-heading + .locked-box {
+  margin-top: 16px;
 }
 
 /* A word joiner keeps the lock on the line of the last locked word. */
@@ -162,24 +167,46 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   min-height: 36px;
-  padding: 0 12px 0 22px;
+  padding: 2px 20px 2px 16px;
+  container-type: inline-size;
   border-bottom: 1px solid var(--ui-border-subtle);
   color: var(--ui-text-2);
   font-size: 13px;
   font-weight: 500;
 }
 
-.artifact-text-strip > span {
+.artifact-text-strip > [role="status"] {
+  display: flex;
   flex: 1;
+  flex-wrap: wrap;
+  gap: 0 12px;
   min-width: 0;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.artifact-text-strip > label[for] {
+  margin-right: 6px;
+  white-space: nowrap;
 }
 
 .artifact-text-strip strong {
-  margin-right: 12px;
   color: var(--ui-warning);
   font-weight: inherit;
+}
+
+@container (width < 460px) {
+  .artifact-text-strip > [role="status"]:has(strong) ~ label[for] {
+    display: none;
+  }
+}
+
+@container (width < 310px) {
+  .artifact-text-strip > label[for] {
+    display: none;
+  }
 }
 
 /* Locked text was changed around the app and is back. */

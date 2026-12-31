@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { ArtifactStore } from "./artifactStore";
+import { artifactApprovalShortLabel, versionSigners } from "../../shared/artifacts";
 import { runCommand } from "./command";
 import {
   attach, CONVERSATION_ID, expectError, expectOk, expectPublished, harness, SQLITE_EXECUTABLE
@@ -245,6 +246,24 @@ test("signatures bind to versions; a revision starts unsigned; fully approved ne
     assert.equal(partial.summary.approval.state, "partially-signed");
     const approved = expectOk(await h.service.sign("user", { conversationId: CONVERSATION_ID, artifactId: id }));
     assert.equal(approved.approval.state, "approved");
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test("the User signs a paper nobody asked her to: it counts for that version, and the next one waits only for those who were asked", async () => {
+  const h = await harness();
+  try {
+    const { summary: { id } } = expectOk(await h.service.create("gera", { conversationId: CONVERSATION_ID, name: "Spec", content: "spec v1", requiredSigners: ["drew"] }));
+    const signed = expectOk(await h.service.sign("user", { conversationId: CONVERSATION_ID, artifactId: id }));
+    assert.deepEqual(signed.approval, { state: "unsigned", requiredSigners: ["drew"], signedCurrent: [], userSignedUnasked: true });
+    assert.deepEqual(versionSigners(signed.approval), [{ handle: "drew", signed: false }, { handle: "user", signed: true }]);
+    assert.equal(artifactApprovalShortLabel(signed.approval), "1/2 signed");
+    assert.match(h.notes.at(-1) ?? "", /signed .* v1$/, "the note counts only those asked");
+    expectOk(await h.service.sign("drew", { conversationId: CONVERSATION_ID, artifactId: id }));
+    assert.match(h.notes.at(-1) ?? "", /signed .* v1 \(fully approved\)$/, "the last one asked completes it, as an Accord waits for");
+    const revised = expectOk(await h.service.revise("gera", { conversationId: CONVERSATION_ID, artifactId: id, baseVersion: 1, content: "spec v2" }));
+    assert.deepEqual(revised.summary.approval, { state: "unsigned", requiredSigners: ["drew"], signedCurrent: [] });
   } finally {
     await h.cleanup();
   }

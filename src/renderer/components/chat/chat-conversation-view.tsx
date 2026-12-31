@@ -33,7 +33,6 @@ import { ChatViewRightSide } from "./chat-view-right-side";
 import { ChatViewMainComposer } from "./chat-view-main-composer";
 import { ChatQueueEditContext, useQueueEditor } from "./use-queued-message-edit";
 import { ChatCommentsContext } from "../comments/chat-comments-context";
-import { CommentBatch } from "../comments/comment-batch";
 import { useChatComments } from "../comments/use-chat-comments";
 
 export type { ChatMessageFocusRequest } from "./chat-conversation-types";
@@ -261,7 +260,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               onRespondToChoice={chatMessageActions.onRespondToChoice}
               sessions={sessionsChrome.timeline}
               keepAtLatest={keepAtLatest}
-              comments={comments.waiting.length > 0 ? (arrives) => <CommentBatch arrives={arrives} onSent={viewport.scrollToChatBottom} /> : undefined}
+              onCommentsSent={viewport.scrollToChatBottom}
             >
               <ChatAccordDockSlot
                 docked={dockedAccord}

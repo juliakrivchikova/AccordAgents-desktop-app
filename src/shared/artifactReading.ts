@@ -1,4 +1,4 @@
-import { artifactApprovalShortLabel, artifactMemberLabel, artifactSummaryStatusLabel, computeArtifactApproval } from "./artifacts";
+import { artifactApprovalShortLabel, artifactMemberLabel, artifactSummaryStatusLabel, computeArtifactApproval, versionSigners } from "./artifacts";
 import type { HubArtifactState } from "./hubOps";
 
 /** A document as a device that only reads it shows it (the phone): its name,
@@ -35,12 +35,13 @@ export function artifactReading(state: HubArtifactState): ArtifactReading {
       requiredDraftCount: record.requiredDraftAuthors.length,
       submittedDraftCount: record.requiredDraftAuthors.filter((author) => submitted.has(author)).length
     });
+  const signers = versionSigners(approval);
   return {
     name: record.name,
     status: `${record.archivedAt ? "Archived · " : ""}${status}`,
-    signers: approval.requiredSigners.map((handle) => ({ handle, signed: approval.signedCurrent.includes(handle) })),
+    signers,
     ...(record.subject ? { subject: record.subject } : {}),
     ...(head ? { head: { versionEventId: head.versionEventId } } : {}),
-    ...(head && record.rationale ? { rationale: record.rationale, asksSignatures: approval.requiredSigners.length > 0 } : {})
+    ...(head && record.rationale ? { rationale: record.rationale, asksSignatures: signers.length > 0 } : {})
   };
 }

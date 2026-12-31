@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ArtifactDraftView, ArtifactResult } from "../../../shared/types";
 import { artifactSummaryStatusLabel } from "../../../shared/artifacts";
-import { markArtifactSeen, type OpenedArtifact } from "./artifact-changes";
+import { hideArtifactChanges, markArtifactSeen, type OpenedArtifact } from "./artifact-changes";
 import { loadArtifactDetail } from "./artifact-detail-loader";
 import { NOW, collectingDetail, artifactSwitch, publishedDetail, publishedDraft, deferred } from "./artifact-drafts.test-helpers";
 
@@ -53,6 +53,22 @@ test("a paper opens although the version the User read last cannot be read", asy
     callbacks: { onReadError: () => undefined, onDetail: (next) => { shown = next; }, onDrafts: () => undefined }
   });
   assert.equal(shown, detail);
+});
+
+test("changes the User hid are compared again until a newer version comes, which is compared with the one she hid them in", async () => {
+  markArtifactSeen("artifact-hidden", 1);
+  hideArtifactChanges("artifact-hidden", 2);
+  const comparedWith = async (head: number): Promise<number | undefined> => {
+    let shown: OpenedArtifact | undefined;
+    const at = (version: number) => { const detail = publishedDetail("artifact-hidden", "Hidden", `VERSION ${version}`, false); detail.summary.headVersion = head; detail.version.version = version; return detail; };
+    await loadArtifactDetail({
+      bridge: { readArtifact: async ({ version = head }) => ({ ok: true, value: at(version) }), listArtifactDrafts: async () => ({ ok: true, value: [] }) },
+      conversationId: "chat-1", artifactId: "artifact-hidden", isCurrent: () => true,
+      callbacks: { onReadError: () => undefined, onDetail: (next) => { shown = next; }, onDrafts: () => undefined }
+    });
+    return shown?.read?.version;
+  };
+  assert.deepEqual([await comparedWith(2), await comparedWith(2), await comparedWith(3)], [1, 1, 2]);
 });
 
 test("artifact status labels never describe collecting artifacts as v0", () => {

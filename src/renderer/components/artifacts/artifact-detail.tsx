@@ -1,8 +1,8 @@
-import { useMemo, useRef } from "react";
-import { ArrowDownIcon, ClockCounterClockwiseIcon } from "@phosphor-icons/react";
+import { useId, useMemo, useRef } from "react";
+import { CaretDownIcon, CaretUpIcon, ClockCounterClockwiseIcon } from "@phosphor-icons/react";
 
 import type { ArtifactDraftContent, ArtifactDraftView, ArtifactError, PublishedArtifactReadResult } from "../../../shared/types";
-import { artifactMemberLabel, decisionsNeeded } from "../../../shared/artifacts";
+import { artifactMemberLabel, decisionsNeeded, versionSigners } from "../../../shared/artifacts";
 import { useArtifactChanges, useTextStops, type ArtifactChanges, type OpenedArtifact } from "./artifact-changes";
 import { ArtifactContentSurface } from "./artifact-content-surface";
 import type { ArtifactLocking } from "./artifact-locks";
@@ -13,8 +13,9 @@ import { PaperFilesList } from "./paper-files-list";
 import { PaperFilesContext } from "./paper-picture";
 import { TextHint } from "./text-actions";
 import type { PaperFiles } from "./use-paper-files";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "../primitives/icon-button";
 import { Delayed } from "@/components/ui/delayed";
+import { Switch } from "@/components/ui/switch";
 import { appSentence, t, tc, tOwn, useLocale } from "@/renderer/lib/i18n";
 
 export interface ArtifactCompareState {
@@ -55,16 +56,23 @@ function withStrong(template: string, token: string, strongText: string): JSX.El
 }
 
 /** What the text under it asks of the User and what is new in it, and the way through both. */
-const TextStrip = ({ decisions, changes, onNext }: { decisions: number; changes?: ArtifactChanges; onNext: () => void }): JSX.Element => (
-  <div className="artifact-text-strip">
-    <span role="status">
-      {decisions > 0 && <strong>{t(decisionsNeeded(decisions))}</strong>}
-      {changes?.label}
-    </span>
-    {changes && <Button type="button" variant="ghost" size="xs" onClick={changes.hide}>{t("Hide changes")}</Button>}
-    <Button type="button" variant="ghost" size="xs" onClick={onNext}><ArrowDownIcon size={14} aria-hidden /> {tc("text", "Next")}</Button>
-  </div>
-);
+const TextStrip = ({ decisions, changes, onStep }: { decisions: number; changes?: ArtifactChanges; onStep: (isBack: boolean) => void }): JSX.Element => {
+  const switchId = useId();
+  const hasStops = decisions > 0 || !changes?.isHidden;
+  return (
+    <div className="artifact-text-strip">
+      <IconButton size="xs" icon={CaretUpIcon} label={tc("text", "Previous")} tooltip={tc("text", "Previous")} disabled={!hasStops} onClick={() => onStep(true)} />
+      <IconButton size="xs" icon={CaretDownIcon} label={tc("text", "Next")} tooltip={tc("text", "Next")} disabled={!hasStops} onClick={() => onStep(false)} />
+      <span role="status">
+        {decisions > 0 && <strong>{t(decisionsNeeded(decisions))}</strong>}
+        {changes && <span>{changes.label}</span>}
+      </span>
+      {/* Beside "3 decisions needed" the words give way in a narrow panel: the switch says them itself. */}
+      {changes && <label htmlFor={switchId}>{t("Show changes")}</label>}
+      {changes && <Switch id={switchId} aria-label={t("Show changes")} title={decisions > 0 ? t("Show changes") : undefined} checked={!changes.isHidden} onChange={changes.toggle} />}
+    </div>
+  );
+};
 
 export function ArtifactDetailView(props: {
   detail: PublishedArtifactReadResult & Pick<OpenedArtifact, "read">;
@@ -74,8 +82,8 @@ export function ArtifactDetailView(props: {
   mode: "view" | "revise";
   busy: boolean;
   canEdit: boolean;
-  canSign: boolean;
-  alreadySigned: boolean;
+  /** The version on screen, when the User can sign it. */
+  signVersion?: number;
   reviseBase: number;
   compare?: ArtifactCompareState;
   showDiff: boolean;
@@ -98,7 +106,6 @@ export function ArtifactDetailView(props: {
   const selectedDraftContent = selectedDraft?.hasContent ? selectedDraft as ArtifactDraftContent : undefined;
   const headVersion = detail.summary.headVersion;
   const viewingOlder = !selectedDraft && props.mode !== "revise" && detail.version.version !== headVersion;
-  const needsSignature = !selectedDraft && props.mode !== "revise" && props.canSign && !props.alreadySigned;
   // A background publish can move the version on screen while a diff for the previous
   // pair is still in `compare`. Caption, aria-label and body all read from `diffPair`, so
   // they can never describe one pair while showing another; a mismatch reads as loading
@@ -114,7 +121,7 @@ export function ArtifactDetailView(props: {
 
   return (
     <PaperFilesContext.Provider value={paper}>
-    {reading && (changes || decisions.open > 0) && <TextStrip decisions={decisions.open} changes={changes} onNext={stops.next} />}
+    {reading && (changes || decisions.open > 0) && <TextStrip decisions={decisions.open} changes={changes} onStep={stops.step} />}
     <div ref={body} className="artifacts-panel-body artifact-detail" tabIndex={0} aria-label={t("Paper details")}>
       {selectedDraft || viewingOlder ? (
         <div className="artifact-view-notice" role="status" data-testid="artifact-view-notice">
@@ -193,16 +200,16 @@ export function ArtifactDetailView(props: {
               testId="artifact-version-content"
               note={detail.version.note}
               rationale={viewingOlder ? undefined : detail.rationale}
-              asksSignatures={detail.summary.approval.requiredSigners.length > 0}
+              asksSignatures={versionSigners(detail.summary.approval).length > 0}
               onRevise={props.canEdit ? props.onStartRevise : undefined}
               reviseDisabled={props.busy}
-              signLabel={t("Sign v{version}", { version: detail.version.version })}
-              onSign={needsSignature ? props.onSign : undefined}
+              signLabel={t("Sign v{version}", { version: props.signVersion ?? "" })}
+              onSign={props.signVersion === undefined ? undefined : props.onSign}
             >
               <ArtifactDecisionsContext.Provider value={decisions}>
                 <ArtifactText
                   detail={detail}
-                  changes={changes?.list ?? NO_CHANGES}
+                  changes={changes && !changes.isHidden ? changes.list : NO_CHANGES}
                   currentChange={stops.current}
                   locking={viewingOlder ? undefined : props.locking}
                 />

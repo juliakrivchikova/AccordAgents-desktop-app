@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { LockIcon, ShieldWarningIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { askedChange, type AskedLock } from "../../../shared/lockedChange";
 import type { ChangedPiece, RestoredLockedText } from "../../../shared/types";
@@ -19,24 +20,38 @@ export interface ArtifactLocking {
   seen: () => void;
 }
 
-/** The lock on a locked text: a press takes it off. */
+/** The lock on a locked text. A press asks first, then the system makes sure that it is the User (the User, 2026-12-31: a lock that a press takes off surprises). */
 export const TextLock = ({ onUnlock }: { onUnlock?: () => Promise<void> }): JSX.Element => {
   useLocale();
-  const [asking, setAsking] = useState(false);
+  const [asked, setAsked] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const lock = <LockIcon size={12} weight="fill" aria-hidden />;
   if (!onUnlock) return <span className="text-lock"><span role="img" aria-label={t("Locked")}>{lock}</span></span>;
   const unlock = (): void => {
-    setAsking(true);
-    void onUnlock().finally(() => setAsking(false));
+    setAsked(false);
+    setConfirming(true);
+    void onUnlock().finally(() => setConfirming(false));
   };
   return (
     <span className="text-lock">
       <Tooltip>
         <TooltipTrigger asChild>
-          <button type="button" aria-label={t("Unlock")} aria-busy={asking || undefined} disabled={asking} onClick={unlock}>{lock}</button>
+          <button type="button" aria-label={t("Unlock")} aria-busy={confirming || undefined} disabled={confirming} onClick={() => setAsked(true)}>{lock}</button>
         </TooltipTrigger>
         <TooltipContent>{t("Unlock")}</TooltipContent>
       </Tooltip>
+      <Dialog open={asked} onOpenChange={setAsked}>
+        <DialogContent className="settings-delete-dialog" showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>{t("Unlock this text?")}</DialogTitle>
+            <DialogDescription>{t("Agents will be able to change it without your permission.")}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose asChild><Button type="button" variant="outline" size="sm">{t("Cancel")}</Button></DialogClose>
+            <Button type="button" size="sm" onClick={unlock}>{t("Unlock")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </span>
   );
 };

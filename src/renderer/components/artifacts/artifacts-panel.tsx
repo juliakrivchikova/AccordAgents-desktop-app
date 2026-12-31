@@ -215,8 +215,8 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showDiff, compare?.toVersion, shownVersion]);
   const {
-    me, isArchived, canManageArtifact, canEdit, detailTitle, activeArtifacts, archivedArtifacts, visibleArtifacts,
-    isListMode, publishedDetail, selectedDraft, menuSignVersion, subtitle, titleTag, menuMeta
+    isArchived, canManageArtifact, canEdit, detailTitle, activeArtifacts, archivedArtifacts, visibleArtifacts,
+    isListMode, publishedDetail, selectedDraft, signVersion, subtitle, titleTag, menuMeta
   } = deriveArtifactPanelView({
     detail,
     selectedSummary,
@@ -268,7 +268,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
         drafts={drafts}
         selectedDraft={selectedDraft}
         showDiff={showDiff}
-        menuSignVersion={menuSignVersion}
+        signVersion={signVersion}
         isArchived={isArchived}
         canEdit={Boolean(canEdit)}
         canManageArtifact={canManageArtifact}
@@ -371,8 +371,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
           mode={isArchived ? "view" : mode}
           busy={busy || diffBusy}
           canEdit={canEdit}
-          canSign={!isArchived && detail.summary.approval.requiredSigners.includes(me)}
-          alreadySigned={detail.version.signatures.some((signature) => signature.signer === me)}
+          signVersion={signVersion}
           reviseBase={reviseBase}
           compare={compare}
           showDiff={showDiff}

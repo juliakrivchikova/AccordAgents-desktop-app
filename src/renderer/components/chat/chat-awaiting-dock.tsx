@@ -1,9 +1,13 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
 
 import { useArrivalClass, useSettled } from "@/components/ui/use-arrival";
 import { cn } from "@/lib/utils";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import type { AppSettings, ChatAppToolApproval, ChatMessage, ChatParticipant } from "../../../shared/types";
+import { ArtifactsContext } from "../artifacts/artifacts-context";
+import { ChatCommentsContext } from "../comments/chat-comments-context";
+import { WaitingRows } from "../comments/waiting-rows";
+import { waitingRows } from "../comments/waiting-rows-model";
 import { authorForMessage } from "../conversation/conversation-display";
 import { ChatAppToolApprovalList } from "./chat-app-tool-approvals";
 import { ChatAwaitingFold } from "./chat-awaiting-fold";
@@ -12,7 +16,7 @@ import { ChatChoiceCard } from "./chat-choice-card";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
 import { ChatSessionsChoiceRow, type ChatSessionsTimelineContext } from "./chat-sessions-timeline-row";
 import { ChatUrgentAlertCard } from "./chat-urgent-alert-card";
-import type { ChatAwaitingItem } from "../../../shared/awaitingItems";
+import { awaitingPapers, type ChatAwaitingItem } from "../../../shared/awaitingItems";
 
 interface ChatAwaitingDockSlotProps {
   items: readonly ChatAwaitingItem[];
@@ -29,15 +33,16 @@ interface ChatAwaitingDockSlotProps {
   sessions?: ChatSessionsTimelineContext;
   /** The reader is at the latest message: keep her there as the dock's height changes. */
   keepAtLatest?: () => void;
-  /** The comments that wait to be sent, under the cards. */
-  comments?: (arrives: boolean) => ReactNode;
+  /** The User's comments that are not sent stand here too, and went out. */
+  onCommentsSent?: () => void;
   children?: ReactNode;
 }
 
 /**
  * The cards that wait for the User's answer, right above the composer (the
  * Accord above them), in the order they were asked: chatAwaitingItems. One
- * stands open, the others are lines under it (useAwaitingFolds). The
+ * stands open, the others are lines under it (useAwaitingFolds); under them
+ * the papers that ask and what of her comments is not sent (WaitingRows). The
  * area is height-limited and scrolls, so cards never cover the chat (why the
  * phone's strip was removed on 2026-09-24), and nothing in it is focused
  * from script (that raised the phone's keyboard over its fields).
@@ -48,9 +53,13 @@ export const ChatAwaitingDockSlot = (props: ChatAwaitingDockSlotProps): JSX.Elem
   const keepAtLatest = useRef(props.keepAtLatest);
   keepAtLatest.current = props.keepAtLatest;
   const settled = useSettled(props.conversationId);
-  const comments = props.comments?.(settled);
-  const pinned = props.items.length > 0 || Boolean(comments);
-  const { open, toggle } = useAwaitingFolds(props.items, props.messages);
+  const { papers, cards } = useMemo(() => awaitingPapers(props.items), [props.items]);
+  const comments = useContext(ChatCommentsContext);
+  const known = useContext(ArtifactsContext)?.byId;
+  const batch = props.onCommentsSent && comments?.waiting;
+  const rows = useMemo(() => waitingRows(papers, batch ?? [], comments?.sent ?? [], known), [papers, batch, comments?.sent, known]);
+  const pinned = cards.length > 0 || rows.length > 0;
+  const { open, toggle } = useAwaitingFolds(cards, props.messages);
   useEffect(() => {
     const wrap = wrapRef.current;
     if (!wrap || typeof ResizeObserver === "undefined") return undefined;
@@ -69,11 +78,11 @@ export const ChatAwaitingDockSlot = (props: ChatAwaitingDockSlotProps): JSX.Elem
   return (
     <div className={`chat-awaiting-dock-wrap${pinned ? "" : " is-empty"}`} ref={wrapRef}>
       {props.children}
-      {props.items.length > 0 && (
+      {cards.length > 0 && (
         // The 6px a card rises from is room of the dock's own, under the composer: past its end it would show a scrollbar.
         <div className="chat-awaiting-dock -mb-1.5 pb-1.5" role="region" aria-label={t("Waiting for your answer")} data-testid="chat-awaiting-dock"
-          style={{ "--awaiting-lines": props.items.length - open.size } as CSSProperties}>
-          {props.items.map((item) => (
+          style={{ "--awaiting-lines": cards.length - open.size } as CSSProperties}>
+          {cards.map((item) => (
             <ChatAwaitingDockItem key={item.id} kind={item.kind} arrives={settled}>
               {item.kind === "alert" ? <ChatAwaitingCard item={item} {...props} /> : (
                 <ChatAwaitingFold item={item} participants={props.participants} open={open.has(item.id)} onToggle={() => toggle(item.id)}>
@@ -84,7 +93,7 @@ export const ChatAwaitingDockSlot = (props: ChatAwaitingDockSlotProps): JSX.Elem
           ))}
         </div>
       )}
-      {comments}
+      {rows.length > 0 && <WaitingRows rows={rows} arrives={settled} onSent={props.onCommentsSent} />}
     </div>
   );
 };

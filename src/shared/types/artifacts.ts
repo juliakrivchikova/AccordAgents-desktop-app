@@ -161,6 +161,8 @@ export interface ArtifactApproval {
   requiredSigners: string[];
   // Required signers who have signed the CURRENT (head) version.
   signedCurrent: string[];
+  // The User signed the current version though it was not asked of her: no later version waits for her.
+  userSignedUnasked?: true;
 }
 
 /** One piece of a changed text: as it was and stays, taken out, or put in. */
@@ -205,8 +207,9 @@ export interface ArtifactSummary {
    *  one: that message's card in the chat shows the document's progress. */
   originMessageId?: string;
   approval: ArtifactApproval;
-  /** Questions of the current version that wait for the User. */
+  /** Questions of the current version that wait for the User, and which they are (DecisionCard.id). */
   openDecisions?: number;
+  openDecisionIds?: string[];
   /** On the User's computer only. */
   restored?: RestoredLockedText;
 }

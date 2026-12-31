@@ -4,7 +4,7 @@ import { DropdownMenu } from "radix-ui";
 
 import { t, useLocale, type AppText, appSentence, tOwn } from "@/renderer/lib/i18n";
 import type { ArtifactDraftView, ArtifactVersionMeta } from "../../../shared/types";
-import { artifactMemberLabel } from "../../../shared/artifacts";
+import { artifactMemberLabel, computeArtifactApproval, versionSigners } from "../../../shared/artifacts";
 
 export interface ArtifactPickerEntry {
   value: string;
@@ -53,15 +53,16 @@ export function artifactPickerEntries(props: {
   headVersion?: number;
   requiredSigners?: string[];
 }): { versions: ArtifactPickerEntry[]; drafts: ArtifactPickerEntry[] } {
-  const required = props.requiredSigners ?? [];
+  const signedOf = ({ signatures }: ArtifactVersionMeta): ArtifactPickerEntry["signed"] => {
+    const signers = versionSigners(computeArtifactApproval(props.requiredSigners ?? [], signatures));
+    return signers.length ? { count: signers.filter(({ signed }) => signed).length, required: signers.length } : undefined;
+  };
   const versions = [...props.history].sort((left, right) => right.version - left.version).map((version) => ({
     value: artifactVersionEntryValue(version.version),
     title: version.version === props.headVersion ? t("v{version} · Current", { version: version.version }) : `v${version.version}`,
     meta: `${tOwn(artifactMemberLabel(version.author), "User")} · ${formatWhen(version.createdAt)}`,
     note: version.note,
-    signed: required.length > 0
-      ? { count: version.signatures.filter((signature) => required.includes(signature.signer)).length, required: required.length }
-      : undefined
+    signed: signedOf(version)
   }));
   const drafts = props.drafts.map((draft) => ({
     value: artifactDraftEntryValue(draft.id),

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import type {
   ArtifactReadResult, ArtifactResult, ArtifactSummary, RenameArtifactRequest, ReviseArtifactRequest, SetArtifactArchivedRequest,
   SetArtifactRationaleRequest, SignArtifactRequest, UpdateArtifactAccessRequest
@@ -223,7 +224,8 @@ export class ArtifactChanges {
       if (record.lifecycle !== "published") {
         return invalid<ArtifactSummary>("Publish the paper before signing a published version.");
       }
-      if (!record.requiredSigners.includes(actor)) {
+      // The User signs any paper, asked or not (2026-12-31).
+      if (actor !== ARTIFACT_USER_MEMBER && !record.requiredSigners.includes(actor)) {
         return fail<ArtifactSummary>({
           code: "access_denied",
           message: `${artifactMemberLabel(actor)} is not in the required-signer set of "${record.name}" (required: ${record.requiredSigners.map(artifactMemberLabel).join(", ") || "none"}).`
@@ -257,8 +259,11 @@ export class ArtifactChanges {
           .map((signature) => ({ signer: signature.signer, signedAt: signature.signedAt })),
         { signer: actor, signedAt: now }]
       );
-      const approvalSuffix = version === record.headVersion
-        ? ` (${artifactApprovalShortLabel(projected)})`
+      // The notes count those asked to sign: a signature of the User's nobody asked for says only that she signed.
+      const { userSignedUnasked: _unasked, ...asked } = projected;
+      const isCounted = version === record.headVersion && (!asked.requiredSigners.length || asked.requiredSigners.includes(actor));
+      const approvalSuffix = isCounted
+        ? ` (${artifactApprovalShortLabel(asked)})`
         : "";
       const event = artifactEvent(
         record,

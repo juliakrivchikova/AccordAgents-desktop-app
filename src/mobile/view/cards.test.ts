@@ -4,7 +4,7 @@ import type { ChatPage } from "../data/page";
 import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import type { QueueEntry } from "../queue/entry";
-import { answerLabel, askerOf, cardsOf, isDone, recordsOf, recordsUnder, standingAs, standingOf, startingOption, textOf, type Standing } from "./cards";
+import { answerLabel, askedOnce, askerOf, cardsOf, isDone, openCards, recordsOf, recordsUnder, standingAs, standingOf, startingOption, textOf, type Standing } from "./cards";
 import { namesIn } from "./names";
 import type { Row } from "./rows";
 
@@ -41,6 +41,21 @@ for (const { name, card: asked = card(), entries, minute = 1, kind, why } of STA
     assert.match(standing.kind === "open" ? standing.failure ?? "" : "", why ?? /^$/);
   });
 }
+
+test("the questions of one paper are asked once, without those she answered in it", () => {
+  const inPaper = (decisionId: string, artifactId = "plan"): Card => card({ id: decisionId, blocksTask: { taskId: "t", title: "T", participantId: "main", handle: "lead", paper: { artifactId, name: artifactId, decisionId } } });
+  const cards = [card(), inPaper("day"), inPaper("size", "draft"), inPaper("place")];
+  const said = (more: Partial<QueueEntry> = {}): QueueEntry[] => [{
+    ...answer(), kind: "message.created", createdAt: at(1), updatedAt: at(1), ...more,
+    payload: { content: "", comments: [{ id: "c", to: "main", text: "Yes", createdAt: at(1), place: { kind: "decision", artifactId: "plan", name: "plan", version: 1, decisionId: "day", question: "?" } }] }
+  } as unknown as QueueEntry];
+  const asked = (entries: QueueEntry[], minute = 2): string[] => askedOnce(openCards(cards, entries, Date.parse(at(minute)))).map((one) => one.paper ? `${one.paper.name}: ${one.asks}` : one.card.id);
+  const all = ["card", "plan: 2 decisions needed", "draft: 1 decision needed"];
+  assert.deepEqual(asked([]), all);
+  for (const status of ["queued", "acked"] as const) assert.deepEqual(asked(said({ status })), ["card", "draft: 1 decision needed", "plan: 1 decision needed"]);
+  assert.deepEqual(asked(said({ status: "refused" })), all, "her server did not take it");
+  assert.deepEqual(asked(said({ createdAt: at(-1) })), all, "asked again since");
+});
 
 /** What the server names once a choice of the message `m1` is applied. */
 const applied = card({ id: "choice-1", kind: "choice", sourceMessageId: "m1", status: "answered", outcome: "Green" });

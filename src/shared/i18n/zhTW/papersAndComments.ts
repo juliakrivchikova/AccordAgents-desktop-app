@@ -8,6 +8,7 @@ export const zhTWPapersAndComments = {
   "{count} answer": "{count} 則回覆",
   "{count} answers": "{count} 則回覆",
   "Comments to send": "待傳送的留言",
+  "{answered} of {open} answered": "已回答 {answered}/{open} 項",
   "Send all": "全部傳送",
   "Hide the comments": "收合留言",
   "Show the comments": "展開留言",
@@ -22,7 +23,8 @@ export const zhTWPapersAndComments = {
 
   // Papers: what is new, decisions, locked text.
   "text\u0004Next": "下一處",
-  "Hide changes": "隱藏變更標記",
+  "text\u0004Previous": "上一處",
+  "Show changes": "顯示變更標記",
   "{count} change in v{version}": "v{version} 中有 {count} 處變更",
   "{count} changes in v{version}": "v{version} 中有 {count} 處變更",
   "{count} change since v{version}": "自 v{version} 以來有 {count} 處變更",
@@ -31,6 +33,8 @@ export const zhTWPapersAndComments = {
   "Locked": "已鎖定",
   "Lock": "鎖定",
   "Unlock": "解除鎖定",
+  "Unlock this text?": "要解除這段文字的鎖定嗎？",
+  "Agents will be able to change it without your permission.": "代理程式將無需你的允許即可變更它。",
   "Ask the agent about this text or say what to change": "針對這段文字向代理程式提問，或說明要修改什麼",
   "Agents can't change this text without your permission": "未經你允許，代理程式無法變更這段文字",
   "Working with the text": "處理文字",

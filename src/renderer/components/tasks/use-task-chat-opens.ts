@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
+import { askedPaperOf, type AskedPaper } from "../../../shared/awaitingItems";
 import { mainSessionParticipantId } from "../../../shared/mainSession";
 import type { TaskChatTarget } from "../../../shared/tasks";
-import type { Conversation } from "../../../shared/types";
+import type { ChatAppToolApproval, Conversation } from "../../../shared/types";
 import { openCardFold } from "../chat/chat-card-folds";
 import type { OpenChatCard } from "./task-card-links";
 
@@ -48,23 +49,27 @@ export function useTaskChatOpens(navigation: {
 }
 
 /** In a chat's view: opens a waiting card where it was asked (unfolded, in
- *  its member's session when one is named, which opens), and does so for the
+ *  its member's session when one is named, which opens; a paper's question
+ *  stands in its paper), and does so for the
  *  request card, the member's session or the paper the board asked for, once this chat
  *  is the one shown. The main session's session is the chat itself: nothing
  *  opens beside it. */
 export function useTaskChatFocus(
-  conversation: Pick<Conversation, "id" | "messages"> & { metadata?: Parameters<typeof mainSessionParticipantId>[0] },
-  focus: { approval: OpenChatCard; member: (participantId: string) => void; paper: (artifactId: string) => void }
+  conversation: Pick<Conversation, "id" | "messages"> & { metadata?: Parameters<typeof mainSessionParticipantId>[0] & { pendingAppToolApprovals?: ChatAppToolApproval[] } },
+  focus: { approval: OpenChatCard; member: (participantId: string) => void; paper: (artifactId: string) => void; askedPaper: (paper: AskedPaper) => void }
 ): OpenChatCard {
   const pending = useSyncExternalStore(subscribe, () => pendingFocus);
   const latest = useRef(focus);
   latest.current = focus;
   const conversationId = conversation.id;
   const mainId = mainSessionParticipantId(conversation.metadata);
-  const messages = useRef(conversation.messages);
-  messages.current = conversation.messages;
+  const shown = useRef(conversation);
+  shown.current = conversation;
   const openCard = useCallback<OpenChatCard>((approvalId, participantId) => {
-    openCardFold(approvalId, messages.current);
+    const { messages, metadata } = shown.current;
+    const paper = askedPaperOf(metadata?.pendingAppToolApprovals?.find(({ id }) => id === approvalId));
+    if (paper) return latest.current.askedPaper(paper);
+    openCardFold(approvalId, messages);
     const memberId = participantId === mainId ? undefined : participantId;
     if (memberId) latest.current.member(memberId);
     latest.current.approval(approvalId, memberId);

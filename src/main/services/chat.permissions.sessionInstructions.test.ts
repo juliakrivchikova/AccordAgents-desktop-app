@@ -285,6 +285,8 @@ test("members' memory: every member is told how to keep it, every launch's instr
   assert.doesNotMatch(roles[0], /status note|status \(one task|task statuses|Update the task's status/);
   // What has to be agreed goes into a paper on its task, unless User asked for something else (the User, 2026-12-30); the reply rules agree.
   assert.match(roles[0], /Papers:\n- When User asks for an implementation plan, an HLD or acceptance criteria, or anything about the work has to be agreed with her or kept as decided, unless she explicitly asked for something else: 1\) write it as a paper \(`app_artifact_create`\)[^\n]* 2\) attach it to the work's task/);
+  // A review she asks for also checks the work against the papers she signed (the User, 2026-12-31).
+  assert.match(roles[0], /- When User asks you to review work, another member's or your own, review it as you would anyway\. Besides that, when the work has a task, read the papers on it that User signed /);
   assert.match(roles[0], /include it in this reply \(one to agree with User is a paper: see Papers\)/);
   // How one chat works is a runbook with scope chat that takes priority there;
   // her general preferences stay project or global, and an agreement of

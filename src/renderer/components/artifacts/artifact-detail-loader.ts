@@ -14,7 +14,7 @@ type ReadBridge = Pick<AppBridge, "readArtifact" | "listArtifactDrafts">;
 async function readBefore(bridge: ReadBridge, detail: ArtifactReadResult): Promise<ArtifactVersionContent | undefined> {
   const { id, conversationId, headVersion } = detail.summary;
   if (detail.lifecycle !== "published" || detail.version.version !== headVersion) return undefined;
-  const seen = seenArtifactVersion(id);
+  const seen = seenArtifactVersion(id, headVersion);
   if (seen === undefined || seen >= headVersion) {
     markArtifactSeen(id, headVersion);
     return undefined;

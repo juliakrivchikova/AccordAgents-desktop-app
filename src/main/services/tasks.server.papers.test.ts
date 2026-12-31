@@ -10,6 +10,7 @@ import { PAPERS_ASK_NOTE } from "../../shared/taskPapers";
 import { APP_TASKS_CREATE_TOOL, APP_TASKS_READ_TOOL, APP_TASKS_UPDATE_TOOL } from "./appMcp";
 import { mainActor } from "./chat/test/mainSessionFixtures";
 import { phoneConfirmed } from "./artifacts/test/phoneConfirmed";
+import { controlCardFromApproval } from "../../shared/mobileControlCards";
 import { CHAT_A, CHAT_C, CHAT_E, cardNotices, drew, led, main, ok, refused, taylor, until } from "./test/tasksServer";
 
 /**
@@ -61,6 +62,7 @@ test("a paper's open questions block the task as its ordinary cards; answered on
   assert.equal(attached.labels.columnKind, "blocked");
   assert.deepEqual(attached.cards?.map(({ by, to, state, question }) => [by, to, state, question]), [["taylor", "taylor", "open", "Which format?"], ["taylor", "taylor", "open", "Where does the button go?"]]);
   const first = await asked("Which format?");
+  assert.equal(controlCardFromApproval(CHAT_E, first).blocksTask?.paper?.artifactId, artifactId, "the phone leads to it");
   assert.deepEqual(setOf(first).options, [{ label: "Markdown (Recommended)", description: "Reads anywhere" }, { label: "HTML" }]);
 
   await answer(first, "Markdown (Recommended)");
@@ -182,6 +184,8 @@ test("only a published paper of the task's project is attached; a server that st
   restarted.useCards(ops);
   await until(() => read(taskId), (task) => openTaskCards(task).map(({ by, to }) => `${by} ${to}`).join() === "drew drew");
   await inColumn(taskId, "blocked");
+  const card = await context.asked("Which format?");
+  assert.equal(controlCardFromApproval(CHAT_E, card).blocksTask?.paper, undefined, "the phone answers it on its card: a message of this chat does not reach that paper");
   await context.desktopChat.setArchived({ conversationId: CHAT_A, archived: true });
   await context.desktopChat.deleteConversation({ conversationId: CHAT_A } as never);
   await until(() => read(taskId), (task) => !task.papers && !task.cards && task.labels.columnKind !== "blocked");

@@ -362,8 +362,6 @@ test("a diff for a superseded pair is never captioned as the current one", async
     mode: "view",
     busy: false,
     canEdit: true,
-    canSign: false,
-    alreadySigned: false,
     reviseBase: 4,
     // What the panel holds for one render after a background publish moves the head to v4.
     compare: { fromVersion: 2, toVersion: 3, diff: "+stale line" },
