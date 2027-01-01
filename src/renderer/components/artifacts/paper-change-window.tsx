@@ -42,7 +42,7 @@ export const PaperChangeWindow = ({ detail, change, onDecided }: PaperChangeWind
   const current = versionEventId === from ? content : undefined;
   useEffect(() => {
     let isCurrent = true;
-    const read = (revision: string): Promise<string | undefined> => readPaperText(window.consensus, { conversationId, artifactId }, `revision:${revision}`);
+    const read = (revision: string): Promise<string | undefined> => readPaperText(window.consensus, { conversationId, artifactId }, `revision:${revision}`).then((text) => text?.content);
     void Promise.all([current ?? read(from), read(to)]).then(([before, after]) => {
       if (isCurrent) setTexts(before === undefined || after === undefined ? "unread" : { before, after });
     });

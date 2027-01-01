@@ -90,11 +90,36 @@ export function putAside({ option: _, ...place }: DecisionPlace, text: string, c
 
 const NONE: readonly CommentDraft[] = [];
 
+const draftsKey = (conversationId: string): string => draftKey("comments", `files:${conversationId}`);
+
+function closeDraft(conversationId: string, id: string): void {
+  setStoredDraft(draftsKey(conversationId), (current) => current.filter((item) => item.id !== id), NONE, isEmptyDraftList);
+  keepPictures(conversationId, id, NO_PICTURES);
+}
+
+/** Before these are sent: one she is still changing goes as it reads now, and its box closes. Throws where one cannot go. */
+export async function keepEdits(conversationId: string, waiting: readonly ChatComment[], save: (comment: ChatComment) => Promise<void>): Promise<void> {
+  for (const { id, to } of waiting) {
+    const edit = storedDraft(draftsKey(conversationId), NONE).find((draft) => draft.id === id);
+    await readKeptPictures(conversationId, id);
+    const pictures = draftPictures(conversationId, id);
+    // One that cannot go holds them all until she takes it off, as in the composer.
+    const held = pictures.find(({ status }) => status !== "ready");
+    if (held) throw new Error(held.error ?? "Could not read this image.");
+    if (!edit) continue;
+    const isWhole = canSend(edit, pictures);
+    // She took all of it out: the old one is not what she means to send.
+    if (!isWhole && edit.place.kind !== "decision") throw new Error("A comment is empty. Write it or delete it.");
+    if (isWhole) await save(draftedComment(edit, edit.to ?? to));
+    closeDraft(conversationId, id);
+  }
+}
+
 /** The comments being written in a chat, kept as every unsent draft is:
  *  another file, another chat or a restart leaves them where they were. */
 export function useCommentDrafts(conversationId: string | undefined) {
   const [drafts, setDrafts] = useStoredDraft<readonly CommentDraft[]>(
-    conversationId === undefined ? undefined : draftKey("comments", `files:${conversationId}`), NONE, isEmptyDraftList
+    conversationId === undefined ? undefined : draftsKey(conversationId), NONE, isEmptyDraftList
   );
   /** Opens a box; a new one nobody has written in closes, as it holds nothing. `pictures`: those of `draft`, where they are read already. */
   const open = useCallback(({ images = [], ...draft }: CommentDraft, pictures = images.map(unreadPicture)) => {
@@ -106,8 +131,7 @@ export function useCommentDrafts(conversationId: string | undefined) {
     setDrafts((current) => current.map((item) => (item.id === id ? { ...item, ...next } : item)));
   }, [setDrafts]);
   const close = useCallback((id: string) => {
-    setDrafts((current) => current.filter((item) => item.id !== id));
-    if (conversationId !== undefined) keepPictures(conversationId, id, NO_PICTURES);
-  }, [conversationId, setDrafts]);
+    if (conversationId !== undefined) closeDraft(conversationId, id);
+  }, [conversationId]);
   return { drafts, open, change, close };
 }

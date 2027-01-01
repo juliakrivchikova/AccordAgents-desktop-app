@@ -227,6 +227,7 @@
 .removed-text[data-removed]:not([data-gap="before"])::before,
 .removed-text[data-gap="before"]::after,
 .removed-text.is-block,
+.artifact-text del.is-answer,
 .restored-text del {
   border-radius: 3px;
   background: color-mix(in srgb, var(--ui-danger) 16%, transparent);

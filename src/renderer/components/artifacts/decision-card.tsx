@@ -57,7 +57,7 @@ export const ReadQuestion = ({ card, chosen, state }: { card: DecisionCard; chos
 export const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element => {
   useLocale();
   const answer = useCardAnswer(card);
-  const { answering, isNew, asks, made, chosen, said, typed, notSent, problem, act, pick, setStarts } = answer;
+  const { answering, isNew, before, asks, made, chosen, said, typed, notSent, problem, act, pick, setStarts } = answer;
   const [unfolded, setUnfolded] = useUnfolded(answer);
   const [sending, setSending] = useState(false);
   const name = useId();
@@ -79,9 +79,9 @@ export const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element 
       data-state={made ? "decided" : isOpen && !chosen ? "open" : undefined}
       data-mark={asks ? `${CARD_STOP}${card.id}` : undefined}
     >
-      <div data-mark={isNew ? `${CHANGE_STOP}question-${card.id}` : undefined}>
+      <div data-mark={isNew || before !== undefined ? `${CHANGE_STOP}question-${card.id}` : undefined}>
         {made && said ? (
-          <MadeAnswer question={card.question} words={said.option ?? said.words} at={made.at} notSent={notSent} isNew={isNew} isOpen={unfolded} onOpenChange={setUnfolded} />
+          <MadeAnswer question={card.question} words={said.option ?? said.words} before={before} at={made.at} notSent={notSent} isNew={isNew} isOpen={unfolded} onOpenChange={setUnfolded} />
         ) : (
           <div className="decision-card-head">
             <h5>{card.question}</h5>

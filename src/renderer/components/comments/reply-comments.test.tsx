@@ -46,7 +46,7 @@ async function mount({ status = "done", inChat = true }: { status?: string; inCh
   const render = () => act(async () => {
     const view: ChatCommentsView = {
       conversationId, members, waiting, sent: [], signs: [], keepsAnswers: () => false, recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
-      save: async (comment) => { waiting = [...waiting.filter(({ id }) => id !== comment.id), comment]; }, remove: async () => undefined, send: async () => undefined
+      save: async (comment) => { waiting = [...waiting.filter(({ id }) => id !== comment.id), comment]; }, remove: async () => undefined, send: async () => true
     };
     root.render(
       <TooltipProvider><ChatCommentsContext.Provider value={inChat ? view : undefined}><CommentableReply message={message} handle="ann">

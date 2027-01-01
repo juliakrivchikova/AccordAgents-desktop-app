@@ -46,8 +46,8 @@ export function usePaperActs({ conversationId, detail, isDraftRead, run, attempt
     await run<unknown>(async () => {
       if (!hasUnsent) return window.consensus.publishPaper({ conversationId, artifactId, versionEventId });
       // What she has not sent of this paper goes to its member with it, in the one commit.
-      await chat!.send({ paper: artifactId, papers: [{ artifactId, versionEventId }] });
-      return { ok: true, value: undefined };
+      const isSent = await chat!.send({ paper: artifactId, papers: [{ artifactId, versionEventId }] });
+      return isSent ? { ok: true, value: undefined } : { ok: false, error: { code: "not_confirmed", message: "" } };
     });
     await reload();
   };

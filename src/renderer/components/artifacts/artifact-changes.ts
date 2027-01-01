@@ -3,9 +3,10 @@ import { flushSync } from "react-dom";
 
 import { documentChanges, type DocumentChange } from "../../../shared/documentChanges";
 import { documentWords } from "../../../shared/documentWords";
-import { decisionCards } from "../../../shared/decisionCards";
+import { answerText, decisionCards, type AnswerWords } from "../../../shared/decisionCards";
 import type { ArtifactReadResult, PublishedArtifactReadResult } from "../../../shared/types";
 import { cancelTrailingFrames, createTrailingFrames, runInNextFrames } from "../../lib/trailing-frames";
+import type { ReadText } from "./artifact-detail-loader";
 import { foldedPieceOf, openPieceOf } from "./folded-piece";
 import { comparePaperWith, hidePaperMarks, markPaperShown, usePaperMarksHidden, type PaperTextId } from "./paper-memory";
 
@@ -34,14 +35,16 @@ export function useArtifactShown(artifactId: string, versionEventId: string | un
 }
 
 /** An artifact as the panel holds it: the newest text of it the User opened comes with the one that is compared with. */
-export type OpenedArtifact = ArtifactReadResult & { read?: { id: PaperTextId; content: string } };
+export type OpenedArtifact = ArtifactReadResult & { read?: ReadText & { id: PaperTextId } };
 
 /** What is new in the current version since an earlier one. */
 export interface ArtifactChanges {
   list: readonly DocumentChange[];
   /** The questions that were not asked there, by DecisionCard.id. */
   questions: ReadonlySet<string>;
-  /** Of both. */
+  /** What she had answered there to those she answered otherwise since, by the same. */
+  answers: ReadonlyMap<string, AnswerWords>;
+  /** Of them all. */
   count: number;
   /** What it is compared with (comparedText). */
   since: PaperTextId;
@@ -54,7 +57,7 @@ export interface ArtifactChanges {
 }
 
 /** `reload` reads the artifact again, with the text it is now compared with. */
-export function useArtifactChanges({ summary: { id }, version, read: before }: PublishedArtifactReadResult & Pick<OpenedArtifact, "read">, reload: () => void): ArtifactChanges | undefined {
+export function useArtifactChanges({ summary: { id }, version, decisions, read: before }: PublishedArtifactReadResult & Pick<OpenedArtifact, "read">, reload: () => void): ArtifactChanges | undefined {
   const isHidden = usePaperMarksHidden(id, version.versionEventId);
   const { list, questions } = useMemo(() => {
     const ids = (content: string): string[] => decisionCards(content).map((card) => card.id);
@@ -63,12 +66,16 @@ export function useArtifactChanges({ summary: { id }, version, read: before }: P
       ? { list: documentChanges(documentWords(before.content), documentWords(version.content)), questions: new Set(ids(version.content).filter((card) => !asked.has(card))) }
       : { list: [], questions: new Set<string>() };
   }, [before, version.content]);
+  const answers = useMemo(() => new Map((before?.decisions ?? []).flatMap(({ id: question, answer: had }) => {
+    const now = decisions?.find((decision) => decision.id === question)?.answer;
+    return had && now && answerText(had) !== answerText(now) ? [[question, had] as const] : [];
+  })), [before, decisions]);
   if (!before) return undefined;
   const compareWith = (text: PaperTextId): void => {
     comparePaperWith(id, text);
     reload();
   };
-  return { list, questions, count: list.length + questions.size, since: before.id, compareWith, isHidden, toggle: () => hidePaperMarks(id, !isHidden) };
+  return { list, questions, answers, count: list.length + questions.size + answers.size, since: before.id, compareWith, isHidden, toggle: () => hidePaperMarks(id, !isHidden) };
 }
 
 /** Where the arrows over a text stop: at each change, and, by arrows of their own, at each decision that waits. */
