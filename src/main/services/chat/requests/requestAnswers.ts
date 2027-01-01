@@ -11,7 +11,7 @@ import { repliesOfRun } from "../compaction/compactionText";
 import { runIdBase, selfCompactionResumeRunId } from "../compaction/selfCompactionMarks";
 import { chatAppToolApprovals, isParticipantRequestApprovalRequest, upsertAppToolApproval } from "../approvals/approvalRecords";
 import { continuesTurn, turnContinuationOf } from "./joinedTurns";
-import { goesOnWithTaskCards, startOfTaskCard, taskCardAnswerTo } from "./taskCardRequests";
+import { goesOnWithTaskCards, replyToCardAnswer, startOfTaskCard, taskCardAnsweredBy } from "./taskCardRequests";
 import { isOpenParticipantRequestStatus, participantRequestHasUnfinishedItems, rollupParticipantRequestStatus, updateParticipantRequestBatch } from "./requestRecords";
 
 /**
@@ -136,13 +136,14 @@ export function requestView(conversation: Conversation): RequestView {
  *  made (followUpWake): its own task was answered already, and what it does
  *  with the follow-up answers nothing (it does not climb to its requester,
  *  and on to every requester above it). An answer to a card that blocks a
- *  task leads to what the card holds (startOfTaskCard). */
-function requestBehind(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined, participantId: string): ChatMessage | undefined {
+ *  task, the User's own message with one in a paper too, leads to what the
+ *  card holds (startOfTaskCard). */
+function requestBehind(conversation: Pick<Conversation, "messages" | "metadata">, trigger: ChatMessage | undefined, participantId: string): ChatMessage | undefined {
   let message = trigger;
   for (let hops = 0; message && hops < 8; hops += 1) {
     if (message.metadata?.participantRequest) return message;
-    if (message.role !== "system" || message.metadata?.followUpWake) return undefined;
-    const card = taskCardAnswerTo(message, participantId);
+    const card = taskCardAnsweredBy(conversation, message, participantId);
+    if (!card && (message.role !== "system" || message.metadata?.followUpWake)) return undefined;
     message = card ? startOfTaskCard(conversation, card) : messageById(conversation, message.metadata?.sourceMessageId);
   }
   return undefined;
@@ -150,7 +151,7 @@ function requestBehind(conversation: Pick<Conversation, "messages">, trigger: Ch
 
 /** The request a member's turn answers: the one asked of it, or the one it
  *  was answering when it made the request whose answers resume it. */
-export function servedRequestId(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined, participantId: string): string | undefined {
+export function servedRequestId(conversation: Pick<Conversation, "messages" | "metadata">, trigger: ChatMessage | undefined, participantId: string): string | undefined {
   const request = requestBehind(conversation, trigger, participantId);
   const batch = request?.metadata?.participantRequest;
   if (!request || !batch) return undefined;
@@ -221,7 +222,7 @@ export function addsToAnswer(conversation: Pick<Conversation, "messages">, trigg
 /** The request a member works for in a turn, kept by a scheduled task it
  *  creates there: the request the turn answers, or the one whose answer the
  *  turn adds to (requestAddedTo). None in a turn that works for no request. */
-export function requestWorkedFor(conversation: Pick<Conversation, "messages">, triggerMessageId: string | undefined, participantId: string): string | undefined {
+export function requestWorkedFor(conversation: Pick<Conversation, "messages" | "metadata">, triggerMessageId: string | undefined, participantId: string): string | undefined {
   const trigger = messageById(conversation, triggerMessageId);
   return servedRequestId(conversation, trigger, participantId) ?? requestAddedTo(conversation, trigger, participantId);
 }
@@ -257,7 +258,7 @@ function resumesItsRequester(batch: ChatParticipantRequestBatch): boolean {
  *  not the ones whose answers started this turn: the first of them, and the
  *  others of its turn that ended with it (they resume the member together,
  *  delegationTurnGroup); one of that turn still open is still waited on. */
-export function openOwnQuestions(conversation: Pick<Conversation, "messages">, participantId: string, servedId: string, trigger: ChatMessage | undefined): string[] {
+export function openOwnQuestions(conversation: Pick<Conversation, "messages" | "metadata">, participantId: string, servedId: string, trigger: ChatMessage | undefined): string[] {
   const resumed = requestBehind(conversation, trigger, participantId);
   const resumedBatch = resumed?.metadata?.participantRequest?.requesterParticipantId === participantId ? resumed.metadata.participantRequest : undefined;
   const resumedTurn = resumedBatch?.delegation?.turnId;
@@ -273,7 +274,12 @@ export function openOwnQuestions(conversation: Pick<Conversation, "messages">, p
 /** Whether the member's work on this request goes on with an answer to a
  *  card that blocks its task (goesOnWithTaskCards). */
 function waitsOnTaskCards(conversation: Conversation, participantId: string, requestMessageId: string, since: string, ending?: ChatMessage): boolean {
-  return goesOnWithTaskCards(conversation, participantId, (card) => servedRequestId(conversation, startOfTaskCard(conversation, card), participantId) === requestMessageId, since, ending);
+  return goesOnWithTaskCards(conversation, participantId, holds(conversation, participantId, requestMessageId), since, ending);
+}
+
+/** Whether a card holds this request of its member. */
+function holds(conversation: Conversation, participantId: string, requestMessageId: string): (card: Parameters<typeof startOfTaskCard>[1]) => boolean {
+  return (card) => servedRequestId(conversation, startOfTaskCard(conversation, card), participantId) === requestMessageId;
 }
 
 /** The mark a member's device writes on its reply as its turn ends. None for
@@ -406,7 +412,9 @@ function replyEndedAt(reply: ChatMessage): number {
  * no reply marked for it. Its turn went on in the reply of a message the
  * member took meanwhile (the User's, a request delivered now), which is
  * marked for that message: read here, as a request still held by its runner
- * does (answerThroughJoinedTurn, answerThroughSelfCompactions). Or the
+ * does (answerThroughJoinedTurn, answerThroughSelfCompactions). Or one
+ * message of the User answered cards of this request and of another one of
+ * the member, and the reply to it is marked for that one. Or the
  * interim reply is itself another request's, which the turn that took this
  * one went on in: that one waits, and this one is answered with the reply so
  * far (settleJoinedTurnItem).
@@ -418,7 +426,8 @@ function unmarkedAnswer(conversation: Conversation, participantId: string, reque
   if (waiting.metadata?.requestAnswer?.requestMessageId !== requestMessageId) return { reply: waiting, parts: [], answer: { requestMessageId, state: "final" } };
   const triggerOf = (message: ChatMessage) => messageById(conversation, message.metadata?.sourceMessageId);
   const part = conversation.messages.slice(conversation.messages.indexOf(waiting) + 1).filter((message) => message.participantId === participantId && continuesTurn(message) &&
-    !message.metadata?.requestAnswer && servedRequestId(conversation, triggerOf(message), participantId) === requestMessageId).at(-1);
+    !message.metadata?.requestAnswer && servedRequestId(conversation, triggerOf(message), participantId) === requestMessageId).at(-1) ??
+    replyToCardAnswer(conversation, participantId, holds(conversation, participantId, requestMessageId), waiting);
   if (!part || openOwnQuestions(conversation, participantId, requestMessageId, triggerOf(part)).length > 0 ||
     waitsOnTaskCards(conversation, participantId, requestMessageId, part.createdAt)) return undefined;
   const ended = (reason: ChatRequestAnswer["reason"]) => ({ reply, parts, answer: { requestMessageId, state: "ended" as const, reason } });
@@ -495,7 +504,7 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
         return (state === "final" || (state === "ended" && reason !== "interrupted")) && afterRestart(reply);
       };
       const goneOn = cut && own.some((reply) => toldAfterRestart(reply) ||
-        (reply.metadata!.requestAnswer!.state === "final" && taskCardAnswerTo(view.message(reply.metadata!.sourceMessageId), item.targetParticipantId)));
+        (reply.metadata!.requestAnswer!.state === "final" && taskCardAnsweredBy(conversation, view.message(reply.metadata!.sourceMessageId), item.targetParticipantId)));
       if (item.status === "answered" || item.status === "completed" || goneOn) {
         // Its follow-ups, and an answer it gave after the one the item holds
         // (to a request answered inside its call, or resumed once more).

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { act as domAct } from "react";
-import type { ChatAppToolApproval, ChatPendingChoice } from "../../../shared/types";
+import type { ChatAppToolApproval, ChatPendingChoice, DecisionPlace } from "../../../shared/types";
 import { EMPTY_QUESTION_DRAFT } from "../chat/chat-user-question-card";
 import { choiceDraft, choiceQuestion, choiceResponse } from "./task-wait-answers";
 import { question, renderWaitingPanel } from "./chat-tasks.test-helpers";
@@ -81,6 +81,28 @@ test("several waiting cards stack in the one box: a choice answered with its opt
     assert.equal(cards[1]!.querySelector("[data-testid=task-card-detached]")?.textContent, "No longer waiting: your answer goes as a message.");
   } finally {
     await panel.close();
+  }
+});
+
+test("a paper's questions are one row in the box, a request to change its locked text among them; what she has sent leaves it, and every other card stays one", async () => {
+  const place = (artifactId: string, decisionId: string, more: Partial<DecisionPlace> = {}): DecisionPlace =>
+    ({ kind: "decision", artifactId, name: artifactId === "plan" ? "Meeting plan" : "Budget", version: 1, decisionId, question: "?", ...more });
+  const asks = (paper: DecisionPlace, minute: number): ChatAppToolApproval => question({ id: `${paper.artifactId}-${paper.decisionId}`, toolName: "app_chat_ask_user", createdAt: `2026-12-02T10:0${minute}:00.000Z`,
+    request: { ...question().request as object, kind: "userQuestion", blocksTask: { taskId: "Waiting one", title: "Waiting one", participantId: "p-nora", handle: "nora", paper } } as never });
+  const pendingAppToolApprovals = [asks(place("plan", "day"), 1), question(), asks(place("budget", "size", { conversationId: "chat-2" }), 2), asks(place("plan", "lock:1", { wording: "On Friday" }), 3)];
+  const sent = (...decisionIds: string[]) => decisionIds.map((decisionId) => ({ id: decisionId, messageId: "m", to: "p-nora", text: "Yes", createdAt: "2026-12-02T10:30:00.000Z", place: place("plan", decisionId) }));
+  for (const [sentComments, rows] of [
+    [[], ["Meeting plan2 decisions needed", "Budget1 decision needed"]],
+    [sent("day"), ["Meeting plan1 decision needed", "Budget1 decision needed"]],
+    [sent("day", "lock:1"), ["Budget1 decision needed"]]
+  ] as const) {
+    const { host, close } = await renderWaitingPanel({ pendingAppToolApprovals, sentComments });
+    try {
+      assert.deepEqual([...host.querySelectorAll("[data-testid=task-waiting] [data-testid=task-paper-asks]")].map((row) => row.textContent), rows);
+      assert.equal(host.querySelectorAll("[data-testid=task-waiting] [data-testid=task-card]").length, 1, "the question of no paper");
+    } finally {
+      await close();
+    }
   }
 });
 

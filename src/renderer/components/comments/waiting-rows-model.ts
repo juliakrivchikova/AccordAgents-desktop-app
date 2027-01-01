@@ -5,7 +5,7 @@ import type { ArtifactSummary, ChatComment, SentComment } from "../../../shared/
 /** One line above the composer: a paper that asks the User or that she wrote on, or her comments on files and replies. */
 export interface WaitingRow {
   key: string;
-  paper?: { artifactId: string; name: string; /** Named by a card: the paper may be another chat's. */ taskId?: string };
+  paper?: { artifactId: string; name: string; /** Named by a card: the paper may be another chat's. */ taskId?: string; conversationId?: string };
   /** Its questions that wait for her, and how many of them have an answer that is not sent. */
   open: number;
   answered: number;

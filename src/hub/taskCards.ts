@@ -70,6 +70,10 @@ export interface PaperQuestion {
   asker?: { participantId: string; handle: string };
 }
 
+/** An answer to a card. `whole`: as it was given, `answer` is its line on the board.
+ *  `inPaper`: given there, so the card itself still waits, and closes with these. */
+interface GivenAnswer { card: StoredTaskCard; answer: string; whole: string; by: string; at: string; option?: DecisionPlace["option"]; inPaper?: ChatUserQuestionAnswers }
+
 /** Why a task's open cards close when the task leaves them (their rows say it). */
 export const CARD_NOT_NEEDED = "No longer needed";
 
@@ -140,7 +144,7 @@ export class TaskCards {
     }));
     const next = [...cards.filter((card) => !withdrawn.includes(card)), ...raised];
     const open = openOf(next, held);
-    if (next.filter((card) => card.state === "open").length > TASK_OPEN_CARDS_MAX) return invalid(`A task holds at most ${TASK_OPEN_CARDS_MAX} open cards.`);
+    if (next.filter((card) => card.state === "open" && !card.paper).length > TASK_OPEN_CARDS_MAX) return invalid(`A task holds at most ${TASK_OPEN_CARDS_MAX} open cards.`);
     const by = actor.by;
     const history = [
       ...withdrawn.map((card) => ({ at, by, text: `${CARD_NOT_NEEDED}: ${oneLine(card.question, 120)}` })),
@@ -173,65 +177,69 @@ export class TaskCards {
     if (!entry || entry.state !== "open") return;
     const words = approval.questionAnswers?.[set.questions[0]!.id];
     const picked = entry.paper && set.questions[0]!.options.find(({ label }) => label === words?.selected[0]);
-    await this.settle(found, entry, {
-      answer: taskCardAnswer(set, approval.questionAnswers), whole: words?.other && !words.selected.length && !words.note ? words.other : userQuestionAnswerText(words),
-      by: approval.answeredBy ? `@${normalizeHandle(approval.answeredBy.handle)}` : "User", at: approval.updatedAt, noticeId: answerNoticeId(card.cardId), ...(picked ? { option: picked } : {})
-    });
+    await this.settle(found, [{
+      card: entry, answer: taskCardAnswer(set, approval.questionAnswers), whole: words?.other && !words.selected.length && !words.note ? words.other : userQuestionAnswerText(words),
+      by: approval.answeredBy ? `@${normalizeHandle(approval.answeredBy.handle)}` : "User", at: approval.updatedAt, ...(picked ? { option: picked } : {})
+    }]);
   }
 
-  /** The User answered a card's question in its paper, with a message of hers:
-   *  the card closes, and its member goes on with that answer. */
-  async answeredInPaper(found: TaskRow, entry: StoredTaskCard, answer: DecisionAnswer): Promise<TaskRow | undefined> {
+  /** The User answered these questions in their papers, with messages of hers:
+   *  the cards close, and their member goes on with the answers, once for all given together. */
+  async answeredInPapers(found: TaskRow, given: ReadonlyArray<{ card: StoredTaskCard; answer: DecisionAnswer }>): Promise<TaskRow> {
     const chat = await this.chats?.chat(found.conversationId!);
-    const message = chat?.messages.find(({ id }) => id === answer.messageId);
-    const whole = answer.option ?? answer.words ?? "";
-    // Sent to this very member, her message brings it the answer itself.
-    const told = Boolean(message && chatMessageAddressees(message).includes(entry.toId));
-    return this.settle(found, entry, {
-      answer: shortened(whole), whole, by: "User", at: answer.at, noticeId: told ? answer.messageId : answerNoticeId(entry.id),
-      ...(answer.option === undefined ? {} : { option: { label: answer.option } })
-    }, { told, answers: answeredInPaper(entry.set, answer) });
+    const sent = new Map<string, { told?: string; answers: GivenAnswer[] }>();
+    for (const { card, answer } of given) {
+      const message = chat?.messages.find(({ id }) => id === answer.messageId);
+      // Sent to this very member, her message brings it the answers itself.
+      const told = message && chatMessageAddressees(message).includes(card.toId) ? message.id : undefined;
+      const whole = answer.option ?? answer.words ?? "";
+      const key = `${card.toId}\n${told ?? ""}`;
+      const group = sent.get(key) ?? { ...(told ? { told } : {}), answers: [] };
+      group.answers.push({ card, answer: shortened(whole), whole, by: "User", at: answer.at, inPaper: answeredInPaper(card.set, answer), ...(answer.option === undefined ? {} : { option: { label: answer.option } }) });
+      sent.set(key, group);
+    }
+    let row = found;
+    // What a notice says still waits leaves out what her own messages brought.
+    for (const { told, answers } of [...sent.values()].sort((left, right) => Number(Boolean(right.told)) - Number(Boolean(left.told)))) row = await this.settle(row, answers, told) ?? row;
+    return row;
   }
 
-  /** The task has a card's answer, and the member whose work it holds goes on
-   *  with it. `inPaper`: it was given there, so the card itself still waits, and closes with those answers. */
-  private async settle(
-    found: TaskRow, entry: StoredTaskCard, given: { answer: string; whole: string; by: string; at: string; noticeId: string; option?: DecisionPlace["option"] }, inPaper?: { told: boolean; answers: ChatUserQuestionAnswers }
-  ): Promise<TaskRow | undefined> {
-    const { answer, whole, by, at } = given;
+  /** The task has the answers to these cards of one member, and it goes on with them.
+   *  `told`: the User's message that brings them to it; without one the server writes it. */
+  private async settle(found: TaskRow, given: readonly GivenAnswer[], told?: string): Promise<TaskRow | undefined> {
+    const last = given.at(-1)!.card;
     const cards = rowCards(found);
     const chat = await this.chats?.chat(found.conversationId!);
     const board = await this.store.board(found.project);
-    const held = heldOf(found, entry);
-    const failure = entry.kind === "failure";
+    const held = heldOf(found, last);
+    const failure = last.kind === "failure";
     // Continue after a failure says again what was answered and maybe not read.
-    const untaken = failure ? cards.filter((item) => item.id !== entry.id && item.toId === entry.toId && item.state === "answered") : [];
-    const earlier = [...(entry.earlier ?? []), ...untaken.map(answeredOf)];
-    const settled: StoredTaskCard = {
-      ...entry, state: "answered", answer, ...(whole !== answer ? { answerWhole: whole } : {}), answeredBy: by, answeredAt: at, noticeId: given.noticeId,
-      ...(entry.paper && given.option ? { paper: { ...entry.paper, option: given.option } } : {}), ...(earlier.length ? { earlier } : {})
-    };
-    // At work on it now, the member takes the answer into that turn (or right after it).
-    const onIt = Boolean(chat && this.worksOn(chat, found, held, [...cards, settled]));
-    const rest = cards.filter((item) => item.id !== entry.id && !untaken.includes(item));
+    const untaken = failure ? cards.filter((item) => item.id !== last.id && item.toId === last.toId && item.state === "answered") : [];
+    const earlier = [...(last.earlier ?? []), ...untaken.map(answeredOf)];
+    const noticeId = told ?? answerNoticeId(last.id);
+    const settled = given.map(({ card, answer, whole, by, at, option }): StoredTaskCard => ({
+      ...card, state: "answered", answer, ...(whole !== answer ? { answerWhole: whole } : {}), answeredBy: by, answeredAt: at, noticeId,
+      ...(card.paper && option ? { paper: { ...card.paper, option } } : {}), ...(card === last && earlier.length ? { earlier } : {})
+    }));
+    const answered = new Map(settled.map((card) => [card.id, card]));
+    // At work on it now, the member takes the answers into that turn (or right after it).
+    const onIt = Boolean(chat && this.worksOn(chat, found, held, [...cards, ...settled]));
+    const rest = cards.filter((item) => !answered.has(item.id) && !untaken.includes(item));
     const open = openOf(rest, held);
     const toWork = onIt && !open.length;
-    const next = toWork ? rest.filter((item) => item.toId !== entry.toId) : onIt ? rest : cards.filter((item) => !untaken.includes(item)).map((item) => item.id === entry.id ? settled : item);
+    const next = toWork ? rest.filter((item) => item.toId !== last.toId) : onIt ? rest : cards.filter((item) => !untaken.includes(item)).map((item) => answered.get(item.id) ?? item);
     // A permission it asks for in that turn holds the task still, as any wait of a turn does (taskWaits).
     const waits = toWork && (held.part ? held.part.live : rowLive(found))?.state === "waiting";
     const work = toWork && !waits ? workColumn(board) : undefined;
+    const close = given.flatMap(({ card, inPaper }) => (inPaper ? [{ cardId: card.id, answers: inPaper }] : []));
     const outcome = await this.write({
       found, board, cards: next, held, at: this.store.now().toISOString(), by: TASK_APP_ACTOR, ...(waits ? { waits } : {}),
-      history: [{ at, by, text: failure ? `Continue pressed` : `Answered “${oneLine(entry.question, 80)}”: ${oneLine(answer, 120)}` }],
-      request: `task-answer:${entry.id}`, ...(work ? { to: work } : {}), ...(inPaper ? { close: [{ cardId: entry.id, answers: inPaper.answers }] } : {})
+      history: given.map(({ card, answer, by, at }) => ({ at, by, text: failure ? `Continue pressed` : `Answered “${oneLine(card.question, 80)}”: ${oneLine(answer, 120)}` })),
+      request: `task-answer:${last.id}`, ...(work ? { to: work } : {}), ...(close.length ? { close } : {})
     });
     if ("refused" in outcome) return undefined;
-    if (inPaper?.told) return outcome.row;
-    await this.tellAnswer(outcome.row, settled, {
-      kind: "answer", ...taskFields(outcome.row, board), participantId: entry.toId, cardId: entry.id, ...(entry.runId ? { runId: entry.runId } : {}), cardKind: entry.kind,
-      answered: answeredOf(settled),
-      ...(earlier.length ? { earlier } : {}), waiting: open.map((item) => item.question)
-    });
+    if (told) return outcome.row;
+    await this.tellAnswers(outcome.row, board, settled, open);
     return this.store.row(found.id);
   }
 
@@ -276,14 +284,20 @@ export class TaskCards {
     }
   }
 
-  /** The answer's message to its member, which starts it. One that cannot
-   *  reach it becomes a card saying why, with Continue. */
-  private async tellAnswer(row: TaskRow, card: StoredTaskCard, notice: Extract<TaskCardNotice, { kind: "answer" }>): Promise<void> {
-    const refused = await this.tell(row.conversationId!, card.noticeId!, notice);
+  /** The message that brings answers given together to their member, which
+   *  starts it. One that cannot reach it becomes a card saying why, with Continue. */
+  private async tellAnswers(row: TaskRow, board: TaskBoard, answered: readonly StoredTaskCard[], open: readonly StoredTaskCard[]): Promise<void> {
+    const last = answered.at(-1)!;
+    const earlier = [...(last.earlier ?? []), ...answered.slice(0, -1).map(answeredOf)];
+    const notice: TaskAnswerNotice = {
+      kind: "answer", ...taskFields(row, board), participantId: last.toId, cardId: last.id, ...(answered.length > 1 ? { cardIds: answered.map((card) => card.id) } : {}),
+      ...(last.runId ? { runId: last.runId } : {}), cardKind: last.kind, answered: answeredOf(last), ...(earlier.length ? { earlier } : {}), waiting: open.map((item) => item.question)
+    };
+    const refused = await this.tell(row.conversationId!, last.noticeId!, notice);
     if (!refused) return;
     this.store.log("hub.tasks.answer-not-delivered", { taskId: row.id, reason: refused });
     const fresh = await this.store.row(row.id);
-    if (fresh) await this.failed(fresh, { participantId: card.toId, note: `Did not start: ${refused}`, answer: notice });
+    if (fresh) await this.failed(fresh, { participantId: last.toId, note: `Did not start: ${refused}`, answer: notice });
   }
 
   /** The chat's main session hears of members' cards, once for those raised together. */
@@ -380,13 +394,14 @@ export class TaskCards {
     const set = taskFailureCard(held.handle, end.note);
     // The answers of the turn that failed go again with Continue.
     const earlier = [...(earlierCard?.earlier ?? []), ...(end.answer ? answersOf(end.answer) : [])];
+    const sentAgain = new Set(end.answer ? end.answer.cardIds ?? [end.answer.cardId] : []);
     const card: StoredTaskCard = {
       id: randomUUID(), kind: "failure", question: shortened(set.questions[0]!.question), askedAt: at, byId: held.participantId, by: held.handle,
       toId: held.participantId, to: held.handle, state: "open", set, batchId: randomUUID(), ...(earlier.length ? { earlier } : {})
     };
     const blocked = appMoveColumn(board, "blocked");
     const outcome = await this.write({
-      found, board, cards: [...cards.filter((item) => item !== earlierCard && item.id !== end.answer?.cardId && !(item.kind === "failure" && item.state === "answered" && item.toId === held.participantId)), card],
+      found, board, cards: [...cards.filter((item) => item !== earlierCard && !sentAgain.has(item.id) && !(item.kind === "failure" && item.state === "answered" && item.toId === held.participantId)), card],
       held, at, by: TASK_APP_ACTOR, note: end.note,
       history: [{ at, by: TASK_APP_ACTOR, text: blocked ? `${end.note}: ${part ? `@${part.handle}'s part moved` : "moved"} to ${blocked.name}` : `${end.note} (the board has no Blocked column)` }],
       request: `task-failed:${card.id}`, ...(blocked ? { to: blocked } : {}), raise: [this.raiseOf(card, found, held.participantId)],
@@ -430,16 +445,15 @@ export class TaskCards {
       if (!row?.conversationId) continue;
       const board = await this.store.board(row.project);
       const missing: StoredTaskCard[] = [];
+      const answered = rowCards(row).filter((card) => card.state === "answered");
+      for (const noticeId of new Set(answered.map((card) => card.noticeId))) {
+        const together = answered.filter((card) => card.noticeId === noticeId);
+        const last = together.find((card) => answerNoticeId(card.id) === noticeId) ?? together.find((card) => !card.paper);
+        // None: her own message to the member brought these answers (answeredInPapers).
+        if (last) await this.tellAnswers(row, board, [...together.filter((card) => card !== last), last], openOf(rowCards(row), last));
+      }
       for (const card of rowCards(row)) {
-        if (card.state === "answered") {
-          // Her own message to the member brought it (answeredInPaper).
-          if (card.paper && card.noticeId !== answerNoticeId(card.id)) continue;
-          await this.tellAnswer(row, card, {
-            kind: "answer", ...taskFields(row, board), participantId: card.toId, cardId: card.id, ...(card.runId ? { runId: card.runId } : {}), cardKind: card.kind, answered: answeredOf(card),
-            ...(card.earlier?.length ? { earlier: card.earlier } : {}), waiting: openOf(rowCards(row), card).map((item) => item.question)
-          });
-          continue;
-        }
+        if (card.state === "answered") continue;
         const held = await this.chats.taskCard(card.id);
         if (!held) missing.push(card);
         else if (held.state === "settled") await this.answered(held);

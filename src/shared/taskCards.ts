@@ -19,6 +19,8 @@ import { USER_QUESTION_LABEL_MAX_CHARS, chatUserQuestionSet, userQuestionAnswerT
 
 /** Cards one task holds open at once, at most. */
 export const TASK_OPEN_CARDS_MAX = 12;
+/** Questions of its papers one task asks at once, at most: beside those, and one row for each paper where they are shown. */
+export const TASK_OPEN_PAPER_CARDS_MAX = 50;
 /** A card's question or answer on the task itself (the card has it whole). */
 export const TASK_CARD_LINE_MAX_CHARS = 300;
 const TEXT_MAX_CHARS = 4_000;
@@ -65,13 +67,6 @@ export interface TaskCard {
 /** The cards of a task still waiting for an answer, oldest first. */
 export function openTaskCards(task: { cards?: readonly TaskCard[] }): TaskCard[] {
   return (task.cards ?? []).filter((card) => card.state === "open");
-}
-
-/** What holds a task, as its board card says it: the first question, and
- *  how many more wait. */
-export function taskWaitsLine(cards: readonly TaskCard[]): string {
-  const more = cards.length - 1;
-  return more > 0 ? `${cards[0]!.question} (+${more} more)` : cards[0]?.question ?? "";
 }
 
 /** The task a chat card blocks; none for any other card. */
@@ -195,7 +190,7 @@ export type TaskCardNotice = {
   columnKind?: TaskColumnKind;
   participantId: string;
 } & (
-  | { kind: "answer"; cardId: string; /** The run that raised the card, when this member did itself. */ runId?: string; cardKind: TaskCardKind; answered: TaskCardAnswered; /** Answered before and maybe not read (Continue after a failure). */ earlier?: TaskCardAnswered[]; /** Still unanswered. */ waiting: string[] }
+  | { kind: "answer"; cardId: string; /** Several answered at once, in their paper: all of them, this one last; `earlier` has the others' answers. */ cardIds?: string[]; /** The run that raised the card, when this member did itself. */ runId?: string; cardKind: TaskCardKind; answered: TaskCardAnswered; /** Answered before and maybe not read (Continue after a failure). */ earlier?: TaskCardAnswered[]; /** Still unanswered. */ waiting: string[] }
   | { kind: "cards"; member: string; cards: Array<{ id: string; kind: TaskCardKind; question: string; options: string[] }> }
   | { kind: "no-cards"; tasks: Array<{ id: string; title: string; why?: string }> }
 );
@@ -225,24 +220,32 @@ function when(at: string): string {
   return at.replace("T", " ").replace(/\.\d+Z$|Z$/, " UTC");
 }
 
-/** What an answer to a paper's question means beside it. */
-const paperQuestionNote = (place: DecisionPlace): string =>
-  [`It asks a question of ${paperOf(place)}.`, ...(place.wording === undefined ? [] : [`The new text, whole: "${place.wording}"`]), ...paperAnswersNote([place])].join(" ");
+/** What answers to questions of papers mean beside them. */
+function paperQuestionsNote(places: readonly DecisionPlace[]): string {
+  const papers = [...new Map(places.map((place) => [place.artifactId, paperOf(place)])).values()].join(" and ");
+  return [`${places.length === 1 ? "It asks a question" : "They ask questions"} of ${papers}.`, ...paperAnswersNote(places)].join(" ");
+}
+
+/** The new text of locked text a question asks for, which the member writes exactly so. */
+const newText = ({ paper }: TaskCardAnswered): string => (paper?.wording === undefined ? "" : ` The new text, whole: "${paper.wording}"`);
 
 /** What the member is told with an answer; the answer itself comes after it,
  *  as the words of whoever gave it. */
 export function taskAnswerNote(notice: Extract<TaskCardNotice, { kind: "answer" }>): string {
-  const { answered, waiting, earlier } = notice;
+  const { answered, waiting, earlier = [], cardIds = [] } = notice;
   const task = `task ${notice.taskId} on the project's board`;
+  const together = cardIds.length > 1;
   const asked = notice.cardKind === "failure"
     ? `Your last turn on ${task} was cut off, and ${answered.by} pressed ${TASK_CONTINUE_BUTTON}: go on with it from where it stands.`
-    : `${answered.by} answered a card that blocks ${task}. The card, raised ${when(answered.askedAt)}: "${answered.question}" The answer follows this note.${answered.paper ? ` ${paperQuestionNote(answered.paper)}` : ""}`;
-  const before = earlier?.length
-    ? ` Answers given before, in case you did not read them: ${earlier.map((item) => `"${item.question}" ${item.by} answered: ${item.answer}`).join("; ")}.` : "";
+    : `${answered.by} answered ${together ? `${cardIds.length} cards that block` : "a card that blocks"} ${task}. The ${together ? "last of them" : "card"}, raised ${when(answered.askedAt)}: "${answered.question}" The answer follows this note.${newText(answered)}`;
+  const before = earlier.length
+    ? ` ${together ? "The others, answered with it" : "Answers given before, in case you did not read them"}: ${earlier.map((item) => `"${item.question}" ${item.by} answered: ${item.answer}${newText(item)}`).join("; ")}.` : "";
+  const places = [answered, ...earlier].flatMap(({ paper }) => paper ?? []);
+  const papers = places.length ? ` ${paperQuestionsNote(places)}` : "";
   const left = waiting.length
     ? ` Still unanswered: ${waiting.map((question) => `"${question}"`).join("; ")}. Do now only what this answer unblocks: do not guess the other answers, do nothing that depends on them, and do not ask them again. If it unblocks nothing, end your turn at once without a message. If a question is no longer needed, withdraw its card with app_tasks_block (withdraw). When you have done all you can, write where it stands in the task's notes and end your turn: the task stays blocked, and each answer starts you again.`
     : " No card of the task waits any more: go on with it.";
-  return `${asked}${before}${left} Time has passed since you asked: check again what the answer rests on before you spend money or do anything that cannot be undone.`;
+  return `${asked}${before}${papers}${left} Time has passed since you asked: check again what the answer rests on before you spend money or do anything that cannot be undone.`;
 }
 
 /** What the chat's main session is told of members' cards. */

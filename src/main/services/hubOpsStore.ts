@@ -137,6 +137,10 @@ const TURN_COLUMNS = `run_id as runId, conversation_id as conversationId, messag
   executor_device_id as executorDeviceId, claimed_at as claimedAt, stop_requested_at as stopRequestedAt,
   member_stop as memberStop, finished_at as finishedAt, outcome`;
 
+/** Open cards read at once: more than all chats' ever come to. Who shows them
+ *  closes each one a read leaves out. */
+export const OPEN_CARDS_MAX = 10_000;
+
 // Longer than any turn but an open-ended goal: a turn claimed before that
 // was left open by a device that never came back to end it.
 const RUNNING_TURN_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -371,7 +375,7 @@ export class HubOpsStore {
   }
 
   /** Cards not settled yet (in one chat, or all), oldest first. */
-  async openCards(conversationId?: string, limit = 500, options: { newestFirst?: boolean; exceptKinds?: HubCardKind[]; raisedBy?: string } = {}): Promise<HubCard[]> {
+  async openCards(conversationId?: string, limit = OPEN_CARDS_MAX, options: { newestFirst?: boolean; exceptKinds?: HubCardKind[]; raisedBy?: string } = {}): Promise<HubCard[]> {
     await this.init();
     const except = (options.exceptKinds ?? []).map(quote).join(", ");
     const order = options.newestFirst ? "raised_at desc, card_id desc" : "raised_at, card_id";
@@ -384,11 +388,13 @@ export class HubOpsStore {
 
   /** A chat's settled approval cards raised since a moment, newest first:
    *  each holds the approval as its device left it (its outcome), for the
-   *  phone's used cards (usedApprovalCard). */
+   *  phone's used cards (usedApprovalCard). Without those of papers' questions,
+   *  which leave no line (usedApprovalInTimeline): a long paper has as many as the limit. */
   async settledApprovalCards(conversationId: string, since: string, limit: number): Promise<HubCard[]> {
     await this.init();
     const rows = await this.database.query<CardRow>(`select ${CARD_COLUMNS} from hub_cards where conversation_id = ${quote(conversationId)}
       and state = 'settled' and card_kind in ('permission', 'roster') and raised_at >= ${quote(since)}
+      and json_extract(outcome_json, '$.approval.request.blocksTask.paper') is null
       order by raised_at desc, card_id desc limit ${Math.max(1, Math.floor(limit))};`);
     return rows.map(cardFromRow);
   }

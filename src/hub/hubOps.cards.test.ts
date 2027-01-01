@@ -37,6 +37,32 @@ test("a card is raised by the member's device, answered once from any device, an
   assert.deepEqual(feed.entries.filter((entry) => entry.effect.kind.startsWith("card.")).map((entry) => entry.effect.kind), ["card.raise", "card.answer", "card.settle"]);
 });
 
+test("the phone's used cards are read without those of papers' questions, which would fill the page and leave no line", async (t) => {
+  const h = await hub(t);
+  const chat = id("chat");
+  await h.write(h.owner, createChat(chat));
+  const question = (cardId: string, paper?: object) => ({ id: cardId, request: { kind: "userQuestion", blocksTask: { taskId: "t", title: "T", participantId: "p-box", handle: "box", ...(paper ? { paper } : {}) } } });
+  const papers = Array.from({ length: 3 }, (_, index) => question(`paper-${index}`, { artifactId: "a", decisionId: `d-${index}` }));
+  for (const approval of [question("own"), ...papers]) {
+    const op = { conversationId: chat, cardId: approval.id };
+    await h.write(h.machine, { opId: id("op"), kind: "card.raise", ...op, cardKind: "permission", participantId: "p-box", card: { approval } });
+    const { body } = await h.write(h.machine, { opId: id("op"), kind: "card.settle", ...op, outcome: { result: "applied", approval } } as unknown as HubOp);
+    assert.equal(body.results[0].status, "accepted");
+  }
+  assert.deepEqual((await h.storage.hubOps().settledApprovalCards(chat, "", 2)).map(({ cardId }) => cardId), ["own"]);
+});
+
+test("every open card is listed for the devices, which close what the list leaves out, however many questions papers ask", async (t) => {
+  const h = await hub(t);
+  const chat = id("chat");
+  await h.write(h.owner, createChat(chat));
+  const store = h.storage.hubOps();
+  const raisedAt = (index: number) => new Date(Date.UTC(2027, 0, 1) + index).toISOString();
+  await store.execute(Array.from({ length: 620 }, (_, index) => store.cardSql({ cardId: `many-${index}`, conversationId: chat, cardKind: "permission", participantId: "p-box",
+    raisedBy: h.machine.originId, raisedAt: raisedAt(index), card: {}, state: "pending" })).join("\n"));
+  assert.equal((await h.call<{ cards: unknown[] }>(h.owner, "GET", "/v3/cards")).body.cards.length, 620);
+});
+
 test("a card always names its member: one naming nobody, someone not in the chat, or a member of another device is refused, and it keeps its member", async (t) => {
   const h = await hub(t);
   const chat = id("chat");

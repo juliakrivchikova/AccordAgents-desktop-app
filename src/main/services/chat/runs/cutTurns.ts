@@ -112,8 +112,9 @@ function cutReply(reply: ChatMessage): boolean {
 }
 
 /** Whether the request the turn answers, if any, still wants its answer: not
- *  answered another way, withdrawn or stopped. */
+ *  answered another way, withdrawn or stopped. The User's own message does. */
 function stillAsked(conversation: Conversation, trigger: ChatMessage | undefined, participantId: string): boolean {
+  if (trigger?.role === "user") return true;
   const request = messageById(conversation, servedRequestId(conversation, trigger, participantId));
   const item = request?.metadata?.participantRequest?.items.find((candidate) => candidate.targetParticipantId === participantId);
   return !item || isOpenParticipantRequestStatus(item.status) || (item.status === "interrupted" && item.error === PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION);

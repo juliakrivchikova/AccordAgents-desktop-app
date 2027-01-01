@@ -14,7 +14,7 @@ import { useLongPress } from "../kit/touch";
 import type { Chat } from "../protocol/chats";
 import { failureOf } from "../protocol/failures";
 import { pinChat } from "../queue/operations";
-import { cardLabel } from "../view/cards";
+import { askedLabel } from "../view/cards";
 import { previewOf, signalOf, type ListedChat } from "../view/chats";
 import { namesIn } from "../view/names";
 import { useEnter } from "./use-chats";
@@ -27,7 +27,7 @@ interface ConversationProps {
 }
 
 const Asked = ({ listed: { chat, requests, alerts } }: { listed: ListedChat }): JSX.Element => {
-  const labels = [...alerts.map(() => "Urgent alert"), ...requests.map((card) => cardLabel(card, namesIn(chat)))];
+  const labels = [...alerts.map(() => "Urgent alert"), ...requests.map((asked) => askedLabel(asked, namesIn(chat)))];
   return <span className={alerts.length > 0 ? "text-ui-danger" : "text-ui-warning"}>{labels[0] ?? "Waiting for you"}{labels.length > 1 && ` +${labels.length - 1}`}</span>;
 };
 

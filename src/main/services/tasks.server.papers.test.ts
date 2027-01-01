@@ -33,7 +33,7 @@ async function stand(t: test.TestContext, turns?: Parameters<typeof led>[1]) {
   const apply = async (op: Record<string, unknown>, from: unknown = owner): Promise<HubOpResult> => (await ops.apply(from as never, { ops: [{ opId: `op-${randomUUID()}`, conversationId: CHAT_E, ...op } as HubOp] })).results[0]!;
   const write = async (kind: string, actor: string, request: Record<string, unknown>, chat = CHAT_E): Promise<Written> =>
     (await apply({ kind, conversationId: chat, actor, request: { conversationId: chat, ...request } }) as unknown as { artifact: { result: Written } }).artifact.result;
-  const paper = async (content: string, author = "taylor", chat = CHAT_E) => (await write("artifact.create", author, { name: "Plan", content }, chat)).value!.summary!.id;
+  const paper = async (content: string, author = "taylor", chat = CHAT_E, name = "Plan") => (await write("artifact.create", author, { name, content }, chat)).value!.summary!.id;
   const revise = async (artifactId: string, baseVersion: number, content: string) => assert.ok((await write("artifact.revise", "taylor", { artifactId, baseVersion, content })).ok);
   const answers = async (artifactId: string) => ((await ops.artifacts.store.getById(artifactId))!.decisions ?? []).map(({ id, answer }) => [id, answer?.option ?? answer?.words]);
   const update = (taskId: string, change: Record<string, unknown>) => desktopLink.tasks({ action: "update", requestId: randomUUID(), taskId, ...change } as never);
@@ -186,7 +186,8 @@ test("only a published paper of the task's project is attached; a server that st
   await until(() => read(taskId), (task) => openTaskCards(task).map(({ by, to }) => `${by} ${to}`).join() === "drew drew");
   await inColumn(taskId, "blocked");
   const card = await context.asked("Which format?");
-  assert.equal(controlCardFromApproval(CHAT_E, card).blocksTask?.paper, undefined, "the phone answers it on its card: a message of this chat does not reach that paper");
+  const { paper, otherChatPaper } = controlCardFromApproval(CHAT_E, card).blocksTask!;
+  assert.deepEqual([paper, otherChatPaper?.conversationId], [undefined, CHAT_A], "a phone app of before answers it on its card: a message of this chat does not reach that paper");
   await context.desktopChat.setArchived({ conversationId: CHAT_A, archived: true });
   await context.desktopChat.deleteConversation({ conversationId: CHAT_A } as never);
   await until(() => read(taskId), (task) => !task.papers && !task.cards && task.labels.columnKind !== "blocked");
@@ -245,4 +246,96 @@ test("locked text a member asked to change is unlocked: it goes on with the same
   assert.match((await told("taylor", 2))[1]!, /User unlocked text in the paper "Plan"[\s\S]*one zip file/);
   await inColumn(taskId, "working");
   await until(async () => context.of("main").filter((prompt) => prompt.includes("Changed it.")), (found) => found.length === 1);
+});
+
+/** The User's Send all: her answers to the questions of papers, in one message to a member. */
+async function sendAll(context: Awaited<ReturnType<typeof stand>>, answers: ReadonlyArray<[artifactId: string, decisionId: string, question: string, label: string]>, to: ChatParticipant = taylor, chat = CHAT_E): Promise<string> {
+  const [id, createdAt] = [`answer-${randomUUID()}`, new Date().toISOString()];
+  const comments = answers.map(([artifactId, decisionId, question, label], index) =>
+    ({ id: `c-${index}-${id}`, to: to.id, text: label, createdAt, place: { kind: "decision", artifactId, name: "Plan", version: 1, decisionId, question, option: { label } } satisfies DecisionPlace }));
+  assert.equal((await context.apply({ kind: "message.create", conversationId: chat, message: { id, role: "user", content: "", createdAt, metadata: { deliveryTargets: [to.id], comments } } })).status, "accepted");
+  return id;
+}
+const quiet = () => new Promise((resolve) => setTimeout(resolve, 400));
+
+test("a delegated task whose questions are answered in the paper: one send starts its member once, and the main session hears the result of that turn", async (t) => {
+  let turn = 0;
+  const context: Awaited<ReturnType<typeof stand>> = await stand(t, { taylor: async () => {
+    turn += 1;
+    if (turn > 1) return turn === 2 ? "All done." : "Extra.";
+    const artifactId = await context.paper(`Text.\n\n${FORMAT}\n\n${PLACE}`);
+    ok(await context.tool("desktop", CHAT_E, taylor, APP_TASKS_UPDATE_TOOL, { taskId, addPapers: [artifactId] }));
+    return "The plan waits for her.";
+  } });
+  const actor = mainActor(undefined, { conversationId: CHAT_E, participantId: main.id, triggerMessageId: `${CHAT_E}-start`, triggerThreadId: `${CHAT_E}-start`, turnSegmentId: "turn-main" });
+  const { taskId = "" } = await context.desktopChat.delegateTaskFromTool(actor, { assignee: "taylor", title: "Write the plan", type: "Feature", description: "What and why.", task: "Write it." }) as { taskId?: string };
+  await until(context.pending, (cards) => cards.length === 2);
+  await until(context.local, (chat) => chat.messages.some(({ content }) => content === "The plan waits for her."));
+  const { artifactId } = (await context.read(taskId)).papers![0]!;
+  await sendAll(context, [[artifactId, "format", "Which format?", "HTML"], [artifactId, "place", "Where does the button go?", "Menu"]]);
+  await context.inColumn(taskId, "working");
+  const results = await until(async () => context.of("main").filter((prompt) => prompt.includes("All done.")), (found) => found.length > 0);
+  await quiet();
+  assert.deepEqual([results.length, context.of("taylor").length, (await cardNotices(context.page, CHAT_E, taylor.id)).length], [1, 2, 0]);
+});
+
+test("one send that answers the papers of two delegated tasks ends both with that turn's reply; an answer changed later is no work on them", async (t) => {
+  const delegated: string[] = [];
+  let turn = 0;
+  const context: Awaited<ReturnType<typeof stand>> = await stand(t, { taylor: async () => {
+    turn += 1;
+    if (turn > 2) return turn === 3 ? "Both done." : "Changed.";
+    const taskId = (await until(async () => delegated, ({ length }) => length === turn)).at(-1)!;
+    ok(await context.tool("desktop", CHAT_E, taylor, APP_TASKS_UPDATE_TOOL, { taskId, addPapers: [await context.paper(`Text.\n\n${turn === 1 ? FORMAT : PLACE}`, "taylor", CHAT_E, `Plan ${turn}`)] }));
+    return `Plan ${turn} waits for her.`;
+  } });
+  const actor = mainActor(undefined, { conversationId: CHAT_E, participantId: main.id, triggerMessageId: `${CHAT_E}-start`, triggerThreadId: `${CHAT_E}-start`, turnSegmentId: "turn-main" });
+  const papers: string[] = [];
+  for (const title of ["Write the plan", "Write the rules"]) {
+    const { taskId = "" } = await context.desktopChat.delegateTaskFromTool(actor, { assignee: "taylor", title, type: "Feature", description: "What and why.", task: "Write it." }) as { taskId?: string };
+    delegated.push(taskId);
+    await until(context.pending, (cards) => cards.length === delegated.length);
+    await until(context.local, (chat) => chat.messages.some(({ content }) => content === `Plan ${delegated.length} waits for her.`));
+    papers.push((await context.read(taskId)).papers![0]!.artifactId);
+  }
+  await sendAll(context, [[papers[0]!, "format", "Which format?", "HTML"], [papers[1]!, "place", "Where does the button go?", "Menu"]]);
+  const results = async () => (await context.local()).messages.flatMap(({ metadata }) => metadata?.participantRequest?.items ?? []).filter(({ taskId }) => delegated.includes(taskId ?? ""));
+  const said = async () => { const { messages } = await context.local(); return (await results()).map(({ replyMessageId }) => messages.find(({ id }) => id === replyMessageId)?.content); };
+  await until(results, (items) => items.every(({ status }) => status === "answered"));
+  assert.deepEqual(await said(), ["Both done.", "Both done."]);
+  await sendAll(context, [[papers[0]!, "format", "Which format?", "Markdown"]]);
+  const changed = (await until(context.local, (chat) => chat.messages.some(({ content }) => content === "Changed."))).messages.find(({ content }) => content === "Changed.")!;
+  await quiet();
+  assert.deepEqual([changed.metadata?.requestAnswer, (await results()).map(({ followUpReplyMessageIds }) => followUpReplyMessageIds), await said()], [undefined, [undefined, undefined], ["Both done.", "Both done."]]);
+});
+
+test("answers sent together reach a member her message did not go to in one notice, also those of a paper of another chat, and are not told again", async (t) => {
+  const context = await stand(t);
+  const taskId = await context.started();
+  const [near, here] = [await context.paper(`Text.\n\n${FORMAT}\n\n${PLACE}`, "user", CHAT_A), await context.paper(`Text.\n\n${card("name", "Which name?", ["Falcon", "Heron"])}\n\n${card("size", "Which size?", ["Small", "Large"])}`)];
+  ok(await context.update(taskId, { addPapers: [near, here] }));
+  assert.equal((await context.open(taskId)).length, 4);
+  await sendAll(context, [[near, "format", "Which format?", "HTML"], [near, "place", "Where does the button go?", "Menu"]], drew, CHAT_A);
+  const [first] = await context.told("taylor", 1);
+  assert.match(first!, /answered 2 cards[\s\S]*"Where does the button go\?"[\s\S]*"Which format\?" User answered: HTML[\s\S]*Still unanswered: "Which name\?"; "Which size\?"[\s\S]*Menu/);
+  assert.equal((await context.read(taskId)).labels.columnKind, "blocked");
+  await sendAll(context, [[here, "name", "Which name?", "Heron"], [here, "size", "Which size?", "Large"]], main);
+  const second = (await context.told("taylor", 2))[1]!;
+  assert.match(second, /answered 2 cards[\s\S]*"Which name\?" User answered: Heron[\s\S]*No card of the task waits any more[\s\S]*Large/);
+  await context.inColumn(taskId, "working");
+  const restarted = new HubTasks(context.hubStorage, () => undefined);
+  restarted.useNotices(context.ops);
+  restarted.useCards(context.ops);
+  await quiet();
+  assert.deepEqual([context.of("taylor").length, (await cardNotices(context.page, CHAT_E, taylor.id)).length], [2, 2]);
+});
+
+test("a paper with many questions asks them all, and leaves its member's own cards their room", async (t) => {
+  const context = await stand(t);
+  const taskId = await context.started();
+  const many = Array.from({ length: 20 }, (_value, index) => card(`q${index}`, `Question ${index}?`));
+  ok(await context.update(taskId, { addPapers: [await context.paper(many.join("\n\n"))] }));
+  assert.equal((await context.open(taskId)).length, 20);
+  ok(await context.block(taylor, taskId, { cards: [{ kind: "question", text: "Which database?" }] }));
+  assert.equal((await context.open(taskId)).length, 21);
 });

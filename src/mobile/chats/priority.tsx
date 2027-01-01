@@ -6,7 +6,7 @@ import { askingStarts, MACHINE_START } from "../data/machine-starts";
 import { useStore } from "../data/store";
 import { SignalMark } from "../kit/marks";
 import { Row } from "../kit/row";
-import { cardLabel } from "../view/cards";
+import { askedLabel } from "../view/cards";
 import { nextRequest, type ListedChat } from "../view/chats";
 import { namesIn } from "../view/names";
 import { useEnter } from "./use-chats";
@@ -19,8 +19,8 @@ const NextRequest = ({ listed, now }: { listed: ListedChat; now: number }): JSX.
       start={<SignalMark signal="waiting" />}
       caption={first && (
         <span className="flex justify-between gap-x-3 text-note text-ui-warning">
-          <span dir="auto" className="min-w-0 max-w-full truncate font-medium">{cardLabel(first, namesIn(chat))}</span>
-          <time dateTime={first.createdAt} className="shrink-0">{formatCompactRelativeTime(first.createdAt, now)}</time>
+          <span dir="auto" className="min-w-0 max-w-full truncate font-medium">{askedLabel(first, namesIn(chat))}</span>
+          <time dateTime={first.card.createdAt} className="shrink-0">{formatCompactRelativeTime(first.card.createdAt, now)}</time>
         </span>
       )}
       title={<span dir="auto" className="line-clamp-1">{chat.title}</span>}

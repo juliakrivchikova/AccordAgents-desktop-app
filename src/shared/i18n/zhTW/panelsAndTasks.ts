@@ -195,6 +195,7 @@ export const zhTWPanelsAndTasks = {
   "Answered": "已回覆",
   "not taken yet": "尚未接收",
   "Answered, not taken yet": "已回覆，尚未接收",
+  "Your answers are sent. {target} has not taken them yet.": "你的回覆已傳送。{target} 尚未接收。",
   "{answer} · {who} · {target} has not taken it yet": "{answer} · {who} · {target} 尚未接收",
   "you": "你",
   "main session": "主工作階段",

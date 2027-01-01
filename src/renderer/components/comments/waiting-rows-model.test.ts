@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { AwaitingPaper } from "../../../shared/awaitingItems";
+import { awaitingPapers, type AwaitingPaper, type ChatAwaitingItem } from "../../../shared/awaitingItems";
 import type { ChatComment, SentComment } from "../../../shared/types";
 import { waitingRows } from "./waiting-rows-model";
 
@@ -24,6 +24,12 @@ test("a paper that asks is one line, with her answers and comments that are not 
   assert.deepEqual(shown([], [words, answer("old")]), ["Plan: 0 of 0, 1 + 1"], "an answer that changes a decision answers no question");
   assert.deepEqual(shown([], [answer("day")], [], new Map([["plan", { name: "Plan, new name", openDecisionIds: ["day", "place"] }]])), ["Plan, new name: 1 of 2, 0 + 0"], "asked by no task");
   assert.deepEqual(shown([], [answer("made")], [], new Map([["plan", { name: "Plan", openDecisionIds: ["day", "place"] }]])), ["Plan: 0 of 2, 0 + 1"], "a made decision changed answers none of the open ones");
+});
+
+test("a paper on two tasks of the chat asks each question once", () => {
+  const asks = (taskId: string, decisionId: string) => ({ kind: "approval", id: taskId + decisionId, askedAt: at(5), approval: { request: { kind: "userQuestion", blocksTask: { taskId, title: "T", participantId: "p", handle: "nora", paper: { artifactId: "plan", name: "Plan", decisionId } } } } }) as unknown as ChatAwaitingItem;
+  const { papers, cards } = awaitingPapers([asks("a", "day"), asks("b", "day"), asks("a", "place"), asks("b", "place")]);
+  assert.deepEqual([shown(papers, []), cards], [["Plan: 0 of 2, 0 + 0"], []]);
 });
 
 test("what she sent no longer waits, though its card is still there; asked again after that, it does", () => {

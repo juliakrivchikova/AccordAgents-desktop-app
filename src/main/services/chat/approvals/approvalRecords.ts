@@ -338,7 +338,7 @@ export function upsertAppToolApprovalPolicy(conversation: Conversation, policy: 
   };
 }
 
-export function chatAppToolApprovals(conversation: Conversation): ChatAppToolApproval[] {
+export function chatAppToolApprovals(conversation: Pick<Conversation, "metadata">): ChatAppToolApproval[] {
   const value = conversation.metadata.pendingAppToolApprovals;
   return Array.isArray(value) ? value.filter((item): item is ChatAppToolApproval => isChatAppToolApproval(item)) : [];
 }

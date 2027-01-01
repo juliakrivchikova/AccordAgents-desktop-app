@@ -9,7 +9,7 @@ import { useFocusChatMessage } from "../content/markdown-text";
 import type { ChatPanelMessageContext } from "../chat/chat-panel-message-props";
 import { IconButton, PanelBackButton } from "../primitives";
 import { ApprovalLinkContext } from "./task-card-links";
-import { taskCardMember, taskCards, type TaskCard } from "./task-cards-data";
+import { taskCardMember, taskCards, taskWaits, type TaskWaits } from "./task-cards-data";
 import { TaskView } from "./task-view";
 import { TaskWaitCards } from "./task-wait-cards";
 import { useTaskRecord } from "./use-tasks";
@@ -47,7 +47,8 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
   const members = task?.conversationId === props.conversation.id ? task.members : undefined;
   const waitingOn = useMemo(() => members?.length ? members.map((member) => member.participantId) : assigneeId ? [assigneeId] : [],
     [members, assigneeId]);
-  const cards = useMemo(() => taskCards(props.conversation, waitingOn, props.taskId), [props.conversation, waitingOn, props.taskId]);
+  const waits = useMemo(() => taskWaits(taskCards(props.conversation, waitingOn, props.taskId), props.conversation, task?.papers),
+    [props.conversation, waitingOn, props.taskId, task?.papers]);
   const here = useMemo(() => new Map(props.participants.map((member) => [member.id, member.kind])), [props.participants]);
   return (
     <section className="chat-thread-panel chat-task-panel" aria-label={t("Task")} data-testid="chat-task-panel">
@@ -74,7 +75,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
             rewrite={rewrite}
             reload={reload}
             assignees={task.conversationId === props.conversation.id ? assignees : undefined}
-            cards={cards.length > 0 ? <ChatTaskCards cards={cards} mainSessionId={mainId} messageContext={props.messageContext} /> : undefined}
+            cards={waits.papers.length + waits.cards.length > 0 ? <ChatTaskCards waits={waits} mainSessionId={mainId} messageContext={props.messageContext} /> : undefined}
             {...(assigneeId && memberHere && assigneeId !== mainId ? { onOpenSession: () => props.onOpenMember(assigneeId) } : {})}
             members={{
               liveOf: (participantId) => props.memberLive?.(participantId),
@@ -92,7 +93,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
 
 /** The assignee's cards that wait for the User, oldest first, answered
  *  through the chat's own handlers; Open in chat marks the chat's card. */
-const ChatTaskCards = (props: { cards: readonly TaskCard[]; mainSessionId: string | undefined; messageContext: ChatPanelMessageContext }): JSX.Element => {
+const ChatTaskCards = (props: { waits: TaskWaits; mainSessionId: string | undefined; messageContext: ChatPanelMessageContext }): JSX.Element => {
   const focusMessage = useFocusChatMessage();
   const focusApproval = useContext(ApprovalLinkContext);
   const { messageContext: context } = props;
@@ -100,7 +101,7 @@ const ChatTaskCards = (props: { cards: readonly TaskCard[]; mainSessionId: strin
     [context.submittingApprovalIds, context.submittingChoiceIds]);
   return (
     <TaskWaitCards
-      cards={props.cards}
+      waits={props.waits}
       participants={context.participants}
       savedParticipants={context.settings.chatParticipantConfigs}
       roles={context.settings.chatRoleConfigs}

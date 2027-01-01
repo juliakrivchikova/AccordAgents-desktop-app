@@ -92,13 +92,13 @@ test("a member's request answered with nothing but the marker still fails, taken
     metadata: { participantRequest: { requesterParticipantId: "worker-id", items: [{ targetParticipantId: "main-id" }] } } } as unknown as ChatMessage;
   const hers = { id: "hers", role: "user", content: "ok", createdAt: "", status: "done" } as ChatMessage;
   const reply = { id: "reply", role: "participant", participantId: "main-id", content: "", createdAt: "", status: "done", metadata: { runId: "run", sourceMessageId: "request" } } as ChatMessage;
-  const conversation = { messages: [request, hers, reply] };
+  const conversation = { messages: [request, hers, reply], metadata: {} };
   assert.deepEqual([[request], [hers, request], [hers]].map((triggers) => answerOwedTo(conversation, main, triggers)), ["member", "member", "user"]);
   assert.equal(answerOwedTo(conversation, main, [hers], ["run"]), "member", "her message that joined the request's turn");
   // Each message sent into a running turn continues every run before it.
   const runs = Array.from({ length: 60 }, (_, index) => `run-${index}`);
   const joined = runs.map((runId, index) => ({ ...reply, id: runId, metadata: { runId, sourceMessageId: "hers", continuesRunIds: runs.slice(0, index) } }) as ChatMessage);
-  assert.equal(answerOwedTo({ messages: [hers, ...joined] }, main, [hers], runs), "user");
+  assert.equal(answerOwedTo({ messages: [hers, ...joined], metadata: {} }, main, [hers], runs), "user");
   const result = resultWithoutNothingNew(main, { participant: main, ok: true, content: NOTHING_NEW } as never, "member");
   assert.deepEqual([result.ok, result.error], [false, "The turn ended without an answer."]);
 });
