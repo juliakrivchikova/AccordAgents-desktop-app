@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import type test from "node:test";
 import { documentWords } from "../../../../shared/documentWords";
-import type { DecisionPlace, PhoneConfirmation } from "../../../../shared/types";
-import { APP_ARTIFACT_CREATE_TOOL } from "../../appMcp";
+import type { ArtifactResult, DecisionPlace, PaperEdit, PhoneConfirmation } from "../../../../shared/types";
+import { APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_PUBLISH_TOOL, APP_ARTIFACT_REVISE_TOOL } from "../../appMcp";
 import type { ArtifactServerLink } from "../../artifactClient";
 import { runCommand } from "../../command";
 import { createDeviceIdentity } from "../../deviceIdentity";
@@ -21,7 +21,7 @@ export const rewrite = (dbPath: string, from: string, to: string) => sql(dbPath,
   drop trigger if exists artifact_revision_immutable;
   update artifact_revisions set content = replace(content, '${from}', '${to}');`);
 
-/** A document of @drew's (a cloud member) with "one action", or `words`, locked by the User. */
+/** A published document of @drew's (a cloud member) with "one action", or `words`, locked by the User. */
 export async function lockedDocument(t: test.TestContext, desktopWaitMs?: number, { content: CONTENT = LOCKED_CONTENT, words = "one action" } = {}) {
   const file: { text?: string; unread?: boolean } = {};
   const phone = createDeviceIdentity("2026-12-31T01:00:00.000Z");
@@ -29,6 +29,7 @@ export async function lockedDocument(t: test.TestContext, desktopWaitMs?: number
   const h = await setup(t, localChat(LOCKED_CHAT), { phone, agreedText, desktopWaitMs });
   const created = published(await h.desktopTool("taylor", LOCKED_CHAT, APP_ARTIFACT_CREATE_TOOL, { name: "Plan", content: CONTENT, contributors: ["drew"] }));
   const at = { conversationId: LOCKED_CHAT, artifactId: created.summary.id };
+  await h.desktopTool("taylor", LOCKED_CHAT, APP_ARTIFACT_PUBLISH_TOOL, { artifactId: at.artifactId });
   const from = documentWords(CONTENT).text.indexOf(words);
   const locked = published(await h.desktopArtifacts.lock("user", { ...at, versionEventId: created.version.versionEventId, from, to: from + words.length }));
   const lock = locked.locks![0];
@@ -54,5 +55,11 @@ export async function lockedDocument(t: test.TestContext, desktopWaitMs?: number
     assert.deepEqual(results.map((result) => result.status), [status], JSON.stringify(results));
     return { message, comments, reason: results[0]?.status === "rejected" ? results[0].reason : undefined };
   };
-  return { h, at, lock, file, read, onServer, phone, restart, answer };
+  /** @drew changes the paper from the machine, on the text the server holds now. */
+  const revise = async (change: { edits: PaperEdit[] } | { content: string }) => {
+    const { versionEventId } = (await onServer()).revision;
+    await until(() => h.machineArtifacts.read("drew", at), (copy) => copy.ok && copy.value.lifecycle === "published" && copy.value.version.versionEventId === versionEventId);
+    return h.machineTool("drew", LOCKED_CHAT, APP_ARTIFACT_REVISE_TOOL, { ...at, baseVersionEventId: versionEventId, ...change }) as Promise<ArtifactResult<unknown>>;
+  };
+  return { h, at, lock, file, read, onServer, phone, restart, answer, revise };
 }

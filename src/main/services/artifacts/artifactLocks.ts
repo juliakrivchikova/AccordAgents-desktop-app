@@ -35,7 +35,7 @@ export class ArtifactLocks {
     return this.change(actorRaw, true, request, "locking its text", async (record, content, versionEventId) => {
       const locks = record.locks ?? [];
       if (request.back) return this.putBack(record, content, request.back);
-      if (versionEventId !== request.versionEventId) return selectAgain(record, "lock");
+      if (!(await this.isTextOf(record, request.versionEventId, { versionEventId, content }))) return selectAgain(record, "lock");
       const place = Number.isFinite(request.from) && Number.isFinite(request.to) ? lockablePlace(content, request.from, request.to) : undefined;
       if (!place) return invalid("Select the text to lock.");
       if (locks.some(({ passage }) => passage.from <= place.from && passage.to >= place.to)) return ok(undefined);
@@ -59,11 +59,16 @@ export class ArtifactLocks {
         if (!back) return invalid("The locks that stood there before could not be put back, so nothing was unlocked.");
         return ok([...locks.filter((lock) => lock !== goes), ...back.map((lock) => standingAgain(lock, [goes]))]);
       }
-      if (versionEventId !== request.versionEventId) return selectAgain(record, "unlock");
+      if (!(await this.isTextOf(record, request.versionEventId, { versionEventId, content }))) return selectAgain(record, "unlock");
       if (!Number.isFinite(request.from) || !Number.isFinite(request.to)) return invalid("Select the text to unlock.");
       const left = withoutLockOn(content, locks, request.from, request.to, randomUUID);
       return ok(left.length !== locks.length || left.some((lock, index) => lock !== locks[index]) ? left : undefined);
     });
+  }
+
+  /** Whether her selection is in the text as it stands: a Draft that began with a request or an answer has the words of the version before it. */
+  private async isTextOf(record: ArtifactRecord, selectedIn: string, now: { versionEventId: string; content: string }): Promise<boolean> {
+    return selectedIn === now.versionEventId || (await this.deps.store.getRevision(record.id, String(selectedIn)))?.content === now.content;
   }
 
   /** The locks with those she took off or unlocked a part of: what was left of these stands in them again. */
@@ -80,9 +85,9 @@ export class ArtifactLocks {
   }
 
   /** Where locks of an earlier version stand now; undefined when the text of one is not there any more. */
-  private async stoodBefore(record: ArtifactRecord, content: string, { version, locks }: LocksBefore): Promise<ArtifactLock[] | undefined> {
-    const isValid = isVersionNumber(version) && Array.isArray(locks) && locks.every(isArtifactLock);
-    const then = isValid ? await this.deps.store.getVersion(record.id, version) : undefined;
+  private async stoodBefore(record: ArtifactRecord, content: string, { version, versionEventId, locks }: LocksBefore): Promise<ArtifactLock[] | undefined> {
+    if (!isVersionNumber(version) || !Array.isArray(locks) || !locks.every(isArtifactLock)) return undefined;
+    const then = await (versionEventId ? this.deps.store.getRevision(record.id, String(versionEventId)) : this.deps.store.getVersion(record.id, version));
     const found = then && locksIn(then.content, locks, content);
     return found?.touched.length === 0 ? found.kept : undefined;
   }
@@ -167,17 +172,17 @@ export class ArtifactLocks {
       if (!locks.ok) return locks;
       if (locks.value) {
         const { value } = locks;
-        const waiting = new Set(askedLocks(value).map(({ asked }) => asked.id));
+        const asking = askedLocks(value);
+        const waiting = new Set(asking.map(({ asked }) => asked.id));
         const unasked = usersOnly ? askedStill(record.locks, record).filter(({ id }) => !waiting.has(id)) : [];
         // A request stands in a Draft: the version in force goes on without it, signed as it was.
-        const now = this.artifacts.artifactMutations.now();
-        const stands = !usersOnly && waiting.size > 0 ? inDraft(at, actor, now) : at;
+        const stands = asking[0] ? inDraft(at, asking[0].asked.by, this.artifacts.artifactMutations.now()) : at;
         await this.artifacts.artifactMutations.store(withoutIdleDraft(withLocks(stands, value, askedDecisions(head.content, value, record.decisions))), unasked.length ? { unasked } : {});
       }
       const read = await this.artifacts.artifactReads.read(actorRaw, { conversationId: request.conversationId, artifactId: record.id });
       if (!usersOnly || !read.ok || read.value.lifecycle !== "published") return read;
       const gone = (record.locks ?? []).filter(({ id }) => locks.value?.every((lock) => lock.id !== id));
-      return ok({ ...read.value, replaced: { version: head.version, locks: gone.map((lock) => lockToPutBack(lock, record.decisions)) } });
+      return ok({ ...read.value, replaced: { version: head.version, versionEventId: head.versionEventId, locks: gone.map((lock) => lockToPutBack(lock, record.decisions)) } });
     });
   }
 }

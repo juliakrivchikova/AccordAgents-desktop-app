@@ -478,6 +478,8 @@ export interface UndoArtifactLockRequest extends ArtifactReferenceRequest {
 /** Locks as they stood in an earlier version, for ⌘Z to put back. */
 export interface LocksBefore {
   version: number;
+  /** The text itself: of a Draft's edits all have one number. */
+  versionEventId?: string;
   locks: ArtifactLock[];
 }
 

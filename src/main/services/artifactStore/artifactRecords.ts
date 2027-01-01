@@ -309,7 +309,10 @@ export class ArtifactRecords {
       select a.files_json as filesJson from artifacts a where a.files_json is not null${inChat}
       union all select json_extract(m.marks_json, '$.files') from artifact_revision_marks m join artifacts a on a.id = m.artifact_id
         where json_extract(m.marks_json, '$.files') is not null${inChat};`);
-    return [...new Map(rows.flatMap(({ filesJson }) => parseFiles(filesJson)).reverse().map((file) => [file.id, file])).values()].reverse();
+    // A file as its paper holds it now, before how an earlier version froze it; then in the order they were added.
+    const all = new Map<string, ArtifactFile>();
+    for (const file of rows.flatMap(({ filesJson }) => parseFiles(filesJson))) if (!all.has(file.id)) all.set(file.id, file);
+    return [...all.values()].sort((one, other) => one.createdAt.localeCompare(other.createdAt));
   }
 
   async touch(id: string, updatedAt: string): Promise<void> {

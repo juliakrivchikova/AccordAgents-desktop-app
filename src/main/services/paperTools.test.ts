@@ -108,14 +108,13 @@ test("papers of before statuses: one with an open question is a Draft, any other
   const { h } = await tools(t, "Nothing.");
   const service = h.service;
   const old = async (name: string, content: string, requiredSigners: string[] = []) => expectOk(await service.create("gera", { conversationId: CONVERSATION_ID, name, content, requiredSigners })).summary.id;
-  const [asks, signed, plain] = [await old("Asks", `Meet.\n\n${DAY}`, ["user"]), await old("Signed", "Meet.", ["user"]), await old("Plain", "Meet.")];
-  expectOk(await service.sign("user", { conversationId: CONVERSATION_ID, artifactId: signed }));
-  await runCommand(SQLITE_EXECUTABLE, ["-bail", h.dbPath], { input: "update artifacts set paper_json = null;", primeLoginShellEnv: false });
+  const [asks, signed, plain, unasked] = [await old("Asks", `Meet.\n\n${DAY}`, ["user"]), await old("Signed", "Meet.", ["user"]), await old("Plain", "Meet."), await old("Unasked", "Meet.")];
+  for (const artifactId of [signed, unasked]) expectOk(await service.sign("user", { conversationId: CONVERSATION_ID, artifactId }));
+  await runCommand(SQLITE_EXECUTABLE, ["-bail", h.dbPath], { input: `update artifacts set paper_json = null; update artifacts set required_signers_json = '[]' where id = '${unasked}';`, primeLoginShellEnv: false });
   // The server's own store; a device's copy takes the server's word instead.
   const store = new ArtifactStore(`${h.dbPath}`, SQLITE_EXECUTABLE, undefined, true);
   await store.init();
   const stands = async (id: string) => { const { paper } = (await store.getById(id))!; return [paper?.head, paper?.signable]; };
   assert.deepEqual([await stands(asks), await stands(signed), await stands(plain)], [["draft", true], ["published", true], ["published", false]]);
-  const read = expectOk(await service.read("user", { conversationId: CONVERSATION_ID, artifactId: signed }));
-  assert.equal(read.summary.paper?.status, "signed");
+  for (const artifactId of [signed, unasked]) assert.equal(expectOk(await service.read("user", { conversationId: CONVERSATION_ID, artifactId })).summary.paper?.status, "signed");
 });

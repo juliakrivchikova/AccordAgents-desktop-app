@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ARTIFACT_USER_MEMBER, type ArtifactDecision, type ArtifactFile, type ArtifactLock, type VersionMarks } from "../../../shared/types";
-import { answerText, openDecisionCount } from "../../../shared/decisionCards";
+import { answerText, openDecisionCount, sentAnswer } from "../../../shared/decisionCards";
 import { askedLocks } from "../../../shared/lockedChange";
 import { withPicturesOf } from "../../../shared/paperFiles";
 import { artifactRevision, type ArtifactRevision } from "../artifactRevisions";
@@ -117,6 +117,15 @@ const sameAnswers = (one: readonly ArtifactDecision[], other: readonly ArtifactD
     const before = other[index]!;
     return id === before.id && question === before.question && !answer?.unsent && (answer && answerText(answer)) === (before.answer && answerText(before.answer));
   });
+
+const sentTexts = (decisions: readonly ArtifactDecision[] = []): string => JSON.stringify(decisions.flatMap((decision) => {
+  const sent = sentAnswer(decision);
+  return sent ? [[decision.id, answerText(sent)]] : [];
+}));
+
+/** Whether who read this text read what the paper says now: a Draft that got only files, requests or her picks has the words and the answers of the version it began from. */
+export const isAsRead = ({ record, head, inForce }: PaperAt, versionEventId: string): boolean => versionEventId === head.versionEventId ||
+  (versionEventId === inForce?.revision.versionEventId && inForce.marks !== undefined && head.content === inForce.revision.content && sentTexts(record.decisions) === sentTexts(inForce.marks.decisions));
 
 const sameFiles = (one: readonly ArtifactFile[], other: readonly ArtifactFile[]): boolean => one.map(({ id }) => id).join() === other.map(({ id }) => id).join();
 

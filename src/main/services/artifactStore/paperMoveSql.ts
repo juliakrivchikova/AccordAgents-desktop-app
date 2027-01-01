@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { VersionMarks } from "../../../shared/types";
+import { ARTIFACT_USER_MEMBER, type VersionMarks } from "../../../shared/types";
 import { revisionInsertSql } from "../artifactRevisions";
 import { listText } from "./artifactRows";
 import { sqlString } from "./sqlText";
@@ -71,8 +71,12 @@ export const eventIfSql = (event: ArtifactEventRecord, condition: string): strin
     ${sqlString(event.content)}, ${sqlString(event.createdAt)}, NULL where ${condition};`;
 
 /** Where the papers of before statuses stand (the User, 2026-12-31): one that asks something is a Draft, any other is
- *  published, and it is there to be signed when somebody was asked to sign it. */
-export const ADOPT_STATUSES_SQL = `update artifacts set paper_json = json_object(
+ *  published, and it is there to be signed when somebody was asked to sign it. Signed by her unasked, it is signed. */
+export const ADOPT_STATUSES_SQL = `update artifacts set required_signers_json = '["${ARTIFACT_USER_MEMBER}"]'
+  where paper_json is null and lifecycle = 'published' and json_array_length(required_signers_json) = 0 and exists(
+    select 1 from artifact_bound_signatures s join artifact_version_projection p on p.version_event_id = s.version_event_id
+    where p.artifact_id = artifacts.id and p.version = artifacts.head_version and s.signer = '${ARTIFACT_USER_MEMBER}');
+update artifacts set paper_json = json_object(
   'head', case when lifecycle = 'collecting_drafts' or exists(
     select 1 from json_each(coalesce(decisions_json, '[]')) asked where json_extract(asked.value, '$.answer') is null
   ) then 'draft' else 'published' end,

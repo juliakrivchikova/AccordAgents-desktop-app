@@ -12,7 +12,7 @@ export interface AllowedChanges {
   /** The answers whose change is in it, by the member that asked for it. */
   made: { by: string; ids: string[] }[];
   /** Those whose change was made before this message, by the answer's id. */
-  earlier: Record<string, { version: number }>;
+  earlier: Record<string, { version: number; draft?: true }>;
   /** Why a change is in no text, by the answer's id. */
   problems: Record<string, { problem: string }>;
   /** What the chat says of those. */
@@ -35,7 +35,7 @@ const pieceOf = (locks: readonly ArtifactLock[] | undefined, { place }: Decision
  * member's to change (allowedWordings).
  */
 export function allowedChanges(before: PaperAt, answers: readonly DecisionComment[], given: { at: string; messageId: string }): AllowedChanges | undefined {
-  const { record: { id, name, locks: known = [] } } = before;
+  const { record: { id, name, headVersion, paper, locks: known = [] } } = before;
   const reference = artifactReference(id, name);
   const [earlier, problems, lines]: [AllowedChanges["earlier"], AllowedChanges["problems"], string[]] = [{}, {}, []];
   const failed = (answer: DecisionComment, problem: string, by?: string): void => {
@@ -47,7 +47,7 @@ export function allowedChanges(before: PaperAt, answers: readonly DecisionCommen
     if (asked) return allowsLockedChange(answer.place) ? [{ answer, asked }] : [];
     // Another answer of hers let it through before this one came.
     const done = madeChangeAnswer(known, answer.place);
-    if (done) earlier[answer.id] = { version: done.version };
+    if (done) earlier[answer.id] = { version: done.version, ...(paper.head === "draft" && done.version === headVersion ? { draft: true as const } : {}) };
     else if (letsPieceChange(answer) && !askedLockOf(known, answer.place)) failed(answer, NOT_ASKED);
     return [];
   });

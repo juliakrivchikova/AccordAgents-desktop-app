@@ -87,7 +87,7 @@ test("every chat note the service writes reads as a timeline card", async () => 
       note: "Choice rule: project knowledge — repo, private — memory" }));
     expectOk(await h.service.revise("user", { conversationId: CONVERSATION_ID, artifactId: id, baseVersion: 2, content: "v3" }));
     expectOk(await h.service.sign("user", { conversationId: CONVERSATION_ID, artifactId: id }));
-    expectOk(await h.service.sign("drew", { conversationId: CONVERSATION_ID, artifactId: id, version: 1 }));
+    expectOk(await h.service.sign("drew", { conversationId: CONVERSATION_ID, artifactId: id }));
     expectOk(await h.service.rename("gera", { conversationId: CONVERSATION_ID, artifactId: id, newName: "Memory plan v2" }));
     expectOk(await h.service.setArchived("user", { conversationId: CONVERSATION_ID, artifactId: id, archived: true }));
     expectOk(await h.service.setArchived("gera", { conversationId: CONVERSATION_ID, artifactId: id, archived: false }));
@@ -98,7 +98,7 @@ test("every chat note the service writes reads as a timeline card", async () => 
         note: "Choice rule: project knowledge — repo, private — memory" },
       { actor: "user", action: "revised", artifactId: id, label: "Memory plan", details: ["v3"] },
       { actor: "user", action: "signed", artifactId: id, label: "Memory plan", details: ["v3", "1/2 signed"] },
-      { actor: "drew", action: "signed", artifactId: id, label: "Memory plan", details: ["v1"] },
+      { actor: "drew", action: "signed", artifactId: id, label: "Memory plan", details: ["v3", "fully approved"] },
       { actor: "gera", action: "renamed", artifactId: id, label: "Memory plan v2", details: ['was "Memory plan"'] },
       { actor: "user", action: "archived", artifactId: id, label: "Memory plan v2", details: [] },
       { actor: "gera", action: "restored", artifactId: id, label: "Memory plan v2", details: [] }

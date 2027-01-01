@@ -1,4 +1,4 @@
-import { artifactRevision, revisionInsertSql, type ArtifactRevision } from "../artifactRevisions";
+import { artifactContentHash, artifactRevision, revisionInsertSql, type ArtifactRevision } from "../artifactRevisions";
 import { artifactNameKey } from "../../../shared/artifacts";
 import type { HubArtifactHead, HubArtifactImportRows, HubArtifactRevision, HubArtifactState } from "../../../shared/hubOps";
 import { ARTIFACT_SELECT, type ArtifactDraftRow, type ArtifactRow, DRAFT_SELECT, listText, paperText } from "./artifactRows";
@@ -172,9 +172,11 @@ export class ArtifactServerCopies {
       statements.push(`delete from artifact_drafts where artifact_id = ${id};`);
       statements.push(`delete from artifact_revisions where artifact_id = ${id}${keep(revisionIds)};`);
       statements.push(`delete from artifact_revision_marks where artifact_id = ${id}${keep(state.revisions.flatMap(({ versionEventId, marksHash }) => (marksHash ? [sqlString(versionEventId)] : [])))};`);
+      const shown = new Set(state.projection.map(({ versionEventId }) => versionEventId));
       for (const meta of state.revisions) {
         const body = bodies.get(meta.versionEventId);
-        if (!body) continue;
+        // Written into the server's database around the app, and in no version: it does not keep the paper from this copy.
+        if (!body || (!shown.has(meta.versionEventId) && artifactContentHash(body.content) !== meta.contentHash)) continue;
         const revision = artifactRevision({ artifactId: record.id, version: meta.originalVersion, versionEventId: meta.versionEventId,
           contentHash: meta.contentHash, baseVersionEventId: meta.baseVersionEventId, content: body.content, author: meta.author,
           note: meta.note, createdAt: meta.createdAt });
