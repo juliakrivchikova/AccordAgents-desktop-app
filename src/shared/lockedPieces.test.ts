@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { documentWords } from "./documentWords";
 import { approvedPercent, lockedWithin, withLock, withoutLockOn } from "./lockedPieces";
-import { lockablePlace } from "./lockedText";
+import { lockablePlace, locksIn } from "./lockedText";
 import type { ArtifactLock } from "./types";
 
 const CONTENT = "# Plan\n\nFirst step. Second step. Third step.\n\nIt stands in the menu.";
@@ -64,6 +64,23 @@ test("one selection across two locks and open text: each keeps what is outside i
   assert.deepEqual(textsOf(unlock(two, "step. Second step. Third")), ["First", "step."]);
   assert.deepEqual(lockedWithin(CONTENT, two, ...rangeOf("First")), { locked: true, unlocked: false });
   assert.deepEqual(lockedWithin(CONTENT, two, ...rangeOf("Second")), { locked: false, unlocked: true });
+});
+
+test("a picture is locked as text is: alone, with the text beside it, and out of a lock again", () => {
+  const paper = "## Look\n\nAs you turned it on:\n\n![Search](a.png)\n![Undo](b.png)\n\n## Next\n\nText.\n\n![…](c.png)";
+  const on = (locks: readonly ArtifactLock[], words: string) => withLock(paper, locks, lockOn(words, paper));
+  const held = (locks: readonly ArtifactLock[]) => locks.map(({ passage }) => textOf(paper).slice(passage.from, passage.to));
+  const line = on([], "As you turned it on:");
+  for (const alone of ["Search", "…"]) assert.deepEqual(lockedWithin(paper, line, ...rangeOf(alone, paper)), { locked: false, unlocked: true }, "whatever its caption");
+  assert.deepEqual(lockedWithin(paper, line, ...rangeOf("turned it on:\n\nSearch", paper)), { locked: true, unlocked: true });
+  const both = on(line, "turned it on:\n\nSearch");
+  assert.deepEqual(held(both), ["As you turned it on:\n\nSearch"]);
+  assert.deepEqual(lockedWithin(paper, both, ...rangeOf("on:\n\nSearch", paper)), { locked: true, unlocked: false });
+  assert.deepEqual(held(withoutLockOn(paper, both, ...rangeOf("As you turned it on:", paper), () => "left")), ["Search"], "what is left of a lock is the picture");
+  assert.deepEqual(held(on(on(both, "Next"), "Search\nUndo\n\nNext")), ["As you turned it on:\n\nSearch\nUndo\n\nNext"], "between two locks");
+  const touched = (next: string) => locksIn(paper, both, next).touched.length;
+  assert.deepEqual([paper.replace("![Undo](b.png)", "New"), paper.replace("![Search](a.png)\n", ""), paper.replace("a.png", "c.png"), paper.replace("![Search](a.png)\n![Undo](b.png)", "![Undo](b.png)\n![Search](a.png)")].map(touched), [0, 1, 1, 1], "taken out, replaced, moved");
+  assert.equal(approvedPercent(paper, on([], "Search")), undefined, "its caption is no text of the paper");
 });
 
 test("the percent counts the letters of the text, not pictures and questions, and is 100 only when all of it is locked", () => {

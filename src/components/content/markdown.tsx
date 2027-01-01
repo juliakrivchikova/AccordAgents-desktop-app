@@ -255,10 +255,10 @@ const drawn = (nodes: readonly LineNode[], parts: MarkdownParts, noted?: Noted):
     at += text.length;
     return markedText(text, at - text.length, noted.notes);
   };
-  const whole = (piece: ReactNode, reads: string): ReactNode => {
+  const whole = (piece: ReactNode, reads: string, picture?: string): ReactNode => {
     if (!noted) return piece;
     at += reads.length;
-    return markedPiece(piece, at - reads.length, reads.length, noted.notes);
+    return markedPiece(piece, at - reads.length, reads.length, noted.notes, picture);
   };
   return nodes.map((node, index) => {
     const { before, after } = edges[index]!;
@@ -280,9 +280,9 @@ const drawn = (nodes: readonly LineNode[], parts: MarkdownParts, noted?: Noted):
 
 /** A piece with its place: plain code is its words, anything else is one whole. */
 const drawnPiece = (
-  node: MarkdownPiece & { reads?: string }, parts: MarkdownParts, noted: Noted | undefined, whole: (piece: ReactNode, reads: string) => ReactNode, words: (text: string) => ReactNode
+  node: MarkdownPiece & { reads?: string }, parts: MarkdownParts, noted: Noted | undefined, whole: (piece: ReactNode, reads: string, picture?: string) => ReactNode, words: (text: string) => ReactNode
 ): ReactNode => {
   const piece = parts.piece(node);
   const plain = noted && node.type === "code" && node.reads === undefined && isValidElement(piece) && piece.type === "code";
-  return plain ? cloneElement(piece as ReactElement, undefined, words(node.text)) : whole(piece, node.reads ?? inlineNodeText(node));
+  return plain ? cloneElement(piece as ReactElement, undefined, words(node.text)) : whole(piece, node.reads ?? inlineNodeText(node), node.type === "picture" ? node.name : undefined);
 };

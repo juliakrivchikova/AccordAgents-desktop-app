@@ -45,7 +45,8 @@ export function picturesIn(content: string): string[] {
   return [...names];
 }
 
-const pictureNamed = (files: readonly ArtifactFile[] | undefined, name: string): ArtifactFile | undefined => {
+/** The picture a text shows by this name, when the paper has it. */
+export const pictureNamed = (files: readonly ArtifactFile[] | undefined, name: string): ArtifactFile | undefined => {
   const file = paperFileNamed(files, name);
   return file && isPicture(file) ? file : undefined;
 };

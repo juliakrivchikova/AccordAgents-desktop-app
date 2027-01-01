@@ -64,7 +64,7 @@ const LoadedPicture = ({ conversationId, file, beside, alt }: { conversationId: 
   };
 
   return (
-    <CommentablePicture onComment={comment && ((drawn) => comment({ id: file.id, filename: file.filename }, drawn))}>
+    <CommentablePicture onComment={comment}>
       <button
         type="button"
         className="paper-picture"

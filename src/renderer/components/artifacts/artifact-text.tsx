@@ -14,7 +14,7 @@ import { useArtifactComments } from "../comments/use-artifact-comments";
 import { STOP_ID } from "./artifact-changes";
 import { LockedChange, PRESENCE_NAME, RestoredText, TextLock, UnlockQuestion, type ArtifactLocking, type UnlockedPiece } from "./artifact-locks";
 import { DecisionCardView, usePaperParts } from "./decision-card";
-import { TEXT_ACTIONS, TextActionButton, UNLOCK_ACTION, useTextSelectedOnce } from "./text-actions";
+import { COMMENT_ON_PICTURE, TEXT_ACTIONS, TextActionButton, UNLOCK_ACTION, useTextSelectedOnce } from "./text-actions";
 import { TextSelectionMenu, useTextSelection, type TextSelection } from "./text-selection-menu";
 
 const lockMarks = (locks: readonly ArtifactLock[], { blocks }: DocumentText): Pick<MarkdownNotes, "marks" | "boxes"> => {
@@ -127,7 +127,7 @@ export const ArtifactText = ({ detail, changes, currentChange, locking }: Artifa
       {hosted}
       {selection && (comments || canLock || canOpen) && (
         <TextSelectionMenu selection={selection}>
-          {comments && <TextActionButton action={TEXT_ACTIONS.comment} onPress={() => { comments.start(selection); clear(); }} />}
+          {comments && <TextActionButton action={selection.picture ? COMMENT_ON_PICTURE : TEXT_ACTIONS.comment} onPress={() => { comments.start(selection); clear(); }} />}
           {canLock && <LockAction selection={selection} lock={locking!.lock!} onLocked={clear} />}
           {canOpen && (
             <TextActionButton action={UNLOCK_ACTION} disabled={opening?.isConfirming}
