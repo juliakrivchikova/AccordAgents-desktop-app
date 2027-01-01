@@ -106,7 +106,8 @@ export class ParticipantBatch {
         this.chat.activeRuns.registerTargetRun(targetRunId, targetController, {
           conversationId: conversation.id,
           participantId: participant.id,
-          participantHandle: participant.handle
+          participantHandle: participant.handle,
+          message: triggerMessage
         });
         memberClaims.get(participant.id)?.();
         const skillBlock = await this.chat.messageSending.skillRunBlockForParticipant(conversation, participant, triggerMessage);
@@ -297,7 +298,7 @@ export class ParticipantBatch {
     stopReason?: unknown
   ): Promise<void> {
     const withdrawn = isRequestWithdrawal(stopReason);
-    const memberStop = stopReason === MEMBER_STOP;
+    const memberStop = stopReason === MEMBER_STOP || this.chat.activeRuns.memberStoppedWaitingRunIds.has(runId);
     // Not by the archive, a member Stop, nor by a quit: its message is not
     // given to the member's later turns, and if it was taken back as it
     // waited (ActiveRuns.takenBackRunIds) nothing says it was stopped.
@@ -370,7 +371,8 @@ export class ParticipantBatch {
     conversation: Conversation,
     participant: ChatParticipant,
     runId: string,
-    parentSignal: AbortSignal | undefined
+    parentSignal: AbortSignal | undefined,
+    message?: ChatMessage
   ): { signal: AbortSignal; cleanup: () => void } {
     const existingController = this.chat.activeRuns.firstChatRunController(runId);
     if (existingController && parentSignal === existingController.signal) {
@@ -399,7 +401,8 @@ export class ParticipantBatch {
     this.chat.activeRuns.registerTargetRun(runId, controller, {
       conversationId: conversation.id,
       participantId: participant.id,
-      participantHandle: participant.handle
+      participantHandle: participant.handle,
+      message
     });
     return {
       signal: controller.signal,

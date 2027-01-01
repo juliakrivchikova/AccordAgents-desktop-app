@@ -239,12 +239,12 @@ export class HubOpsStore {
     return { entries, more: rows.length > limit };
   }
 
-  /** The unlockings of papers' text, kept here, that ended a request to change it. */
+  /** What the User did to papers' locked text, kept here, that ended a request to change it. */
   async endedRequests(): Promise<HubFeedEntry[]> {
     await this.init();
     const rows = await this.database.query<Omit<HubFeedEntry, "effect"> & { effectJson: string }>(`
       select seq, op_id as opId, device_id as deviceId, conversation_id as conversationId, accepted_at as acceptedAt, effect_json as effectJson
-      from hub_ops where kind = 'artifact.unlock' and json_extract(effect_json, '$.unasked') is not null order by seq;`);
+      from hub_ops where kind in ('artifact.unlock', 'artifact.revise') and json_extract(effect_json, '$.unasked') is not null order by seq;`);
     return rows.map(({ effectJson, ...entry }) => ({ ...entry, seq: Number(entry.seq), effect: JSON.parse(effectJson) as HubOpEffect }));
   }
 

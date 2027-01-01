@@ -20,7 +20,7 @@ const members = [{ id: "main", handle: "main", name: "Main session", provider: {
 async function mount(locks: ArtifactLock[], waiting: ChatComment[] = []) {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  const state = { waiting, decisions: [] as ArtifactDecision[] };
+  const state = { waiting, sending: [] as string[], sent: [] as ChatCommentsView["sent"], decisions: [] as ArtifactDecision[] };
   const Paper = (): JSX.Element => {
     const detail = {
       summary: { id: "paper", name: "Meeting", headVersion: 1, owner: "main" }, version: { version: 1, content: CONTENT, author: "main", versionEventId: "v1" }, history: [{ version: 1, author: "main" }], decisions: state.decisions, locks
@@ -29,7 +29,7 @@ async function mount(locks: ArtifactLock[], waiting: ChatComment[] = []) {
   };
   const draw = (): void => {
     const chat: ChatCommentsView = {
-      conversationId: "requests", members, sent: [], signs: [], keepsAnswers: () => false, waiting: state.waiting, recipient: () => members[0],
+      conversationId: "requests", members, sent: state.sent, sending: state.sending, signs: [], keepsAnswers: () => false, waiting: state.waiting, recipient: () => members[0],
       save: async (item) => { state.waiting = [...state.waiting.filter(({ id }) => id !== item.id), item]; draw(); },
       remove: async (id) => { state.waiting = state.waiting.filter((item) => item.id !== id); draw(); }, send: async () => undefined
     };
@@ -74,6 +74,29 @@ test("the line of an answered request about all of a long lock stands under the 
   state.decisions = [{ id: "lock a", question: "Change locked text?", answer: { option: "Allow this change", at: "2027-01-01T00:00:00.000Z", messageId: "m" } }];
   await render();
   assert.deepEqual(read().filter((item) => item !== "lock").slice(0, 4), ["Meeting", "It takes about three hours. A free slot.", "Change locked text?", "1: one two three"]);
+  await unmount();
+});
+
+test("a change she let through stays in its place, and takes no other answer, until the paper has it", async () => {
+  const { host, state, press, read, render, unmount } = await mount([whole]);
+  const [first] = host.querySelectorAll<HTMLElement>(".lock-request");
+  await press("Allow this change", first!);
+  const isHeld = (): boolean => host.querySelector(".lock-request-answer")!.hasAttribute("inert");
+  const [{ id, place }] = state.waiting as [ChatComment];
+  state.sending = [id];
+  await render();
+  assert.deepEqual([read()[1], isHeld()], ["Change locked text?", true], "her finger is asked for");
+  state.sending = [];
+  await render();
+  assert.equal(isHeld(), false, "called off: it is as it was");
+
+  state.waiting = [];
+  state.sent = [{ id, to: "main", text: "Allow this change", createdAt: "2027-01-01T00:00:00.000Z", messageId: "m", place }] as unknown as ChatCommentsView["sent"];
+  await render();
+  assert.deepEqual([read()[1], read()[2], isHeld(), first!.isConnected], ["Change locked text?", "1: one", true, true], "the chat has her answer, the paper not its change");
+  state.decisions = [{ id: "lock a", question: "Change locked text?", answer: { option: "Allow this change", at: "2027-01-01T00:00:00.000Z", messageId: "m" } }];
+  await render();
+  assert.equal(read()[1], "It takes about three hours. A free slot.", "a server that leaves the change to its member");
   await unmount();
 });
 

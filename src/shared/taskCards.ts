@@ -78,6 +78,9 @@ export function taskBlockOf(approval: { request?: unknown } | undefined): ChatTa
     ? block as unknown as ChatTaskBlock : undefined;
 }
 
+/** The paper such a card asks about, a question of it or a signature: only the User answers it. */
+export const paperAsked = (block: Pick<ChatTaskBlock, "paper" | "signs"> | undefined): { artifactId: string; name: string } | undefined => block?.paper ?? block?.signs;
+
 /** The card of a paper's question with what came of the change of locked text its answer let through. */
 export function withChangeOutcome<T extends { request?: unknown }>(approval: T, outcome: LockedChangeOutcome | undefined): T {
   const block = taskBlockOf(approval);

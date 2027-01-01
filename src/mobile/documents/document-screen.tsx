@@ -1,5 +1,6 @@
 import { ClockCounterClockwiseIcon, FileDashedIcon, FileXIcon } from "@phosphor-icons/react";
 import { useMemo, useRef, useState } from "react";
+import { useDelayedFlag } from "@/components/ui/delayed";
 import { ProgressRing } from "@/components/ui/progress-ring";
 import { decisionsNeeded, textApproved } from "../../shared/artifacts";
 import { approvedPercent } from "../../shared/lockedPieces";
@@ -66,7 +67,8 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing }: ReadDocument
   const nav = useNav();
   const names = useNames();
   const { reading, content, state } = document;
-  const { deciding, open, unsent, problem, send } = useDeciding(document, chat);
+  const { deciding, open, unsent, problem, isSending, send } = useDeciding(document, chat);
+  const isSlow = useDelayedFlag(isSending);
   const body = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLDivElement>(null);
   useStillText(body, text);
@@ -103,7 +105,7 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing }: ReadDocument
       {unsent !== undefined && (
         <Foot className="border-t border-ui-border">
           {problem && <div className="pb-2"><StatusLine tone="danger">{problem}</StatusLine></div>}
-          <Button variant="primary" className="w-full text-answer" disabled={unsent === 0} onClick={() => void send()}>
+          <Button variant="primary" className="w-full text-answer" disabled={unsent === 0} busy={isSlow} onClick={() => void send()}>
             {unsent === 0 ? "Send" : unsent === 1 ? "Send 1 answer" : `Send ${unsent} answers`}
           </Button>
         </Foot>

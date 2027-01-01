@@ -174,7 +174,8 @@
 }
 
 /* A member's mention: its logo and its task, opening its session; a reference
-   to another chat, with a chat's icon, opens that chat (markdown-chips.tsx).
+   to another chat, with a chat's icon, opens that chat (markdown-chips.tsx);
+   a paper's, with the papers icon, opens the paper (markdown-links.tsx).
    All of it is inline: a flex box would put its words on a line of their own
    in copied text. As high as the line, so its words stand on the line's. */
 .chat-member-chip {
@@ -206,9 +207,19 @@
   color: var(--app-muted);
 }
 
+/* A paper named while another one is edited: it opens nothing. */
+.chat-member-chip[aria-disabled] {
+  cursor: default;
+}
+
 /* A chip and the marks around it: a full stop never starts the next line. */
 .chat-chip-line:has(.chat-member-chip) {
   white-space: nowrap;
+}
+
+/* A comment, a lock or a change on a document's words shows on a chip too. */
+mark .chat-member-chip {
+  background: transparent;
 }
 
 /* A column takes its widest chip whole, however long the title. */

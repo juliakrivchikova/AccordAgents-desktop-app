@@ -9,6 +9,7 @@ import type { ChatCommentsView } from "./chat-comments-context";
 import { answerId, usePaperAnswers } from "./use-paper-answers";
 
 const NONE: readonly SentComment[] = [];
+const NOTHING_SENT: readonly string[] = [];
 
 /** The chat's comments: as its last update has them, or as the answer to a
  *  change made here has them until the next update comes; and her answers that
@@ -30,6 +31,7 @@ export function useChatComments(props: {
   shown.current = conversation.metadata;
   const [ahead, setAhead] = useState<{ of: Conversation["metadata"]; waiting: readonly ChatComment[]; sent: readonly SentComment[] }>();
   const current = ahead?.of === conversation.metadata ? ahead : undefined;
+  const [sending, setSending] = useState(NOTHING_SENT);
 
   const members = useMemo(() => participants.map((participant) => ({
     id: participant.id,
@@ -81,15 +83,22 @@ export function useChatComments(props: {
         const waits = answers.waiting.find((comment) => comment.id === id);
         return waits ? answer(waits, undefined, takesBack) : change({ conversationId, action: "remove", id }, takesBack);
       },
+      sending,
       send: async ({ comment, paper, papers: published } = {}) => {
-        await change({
-          conversationId, action: "send", runId: crypto.randomUUID(),
-          ...(comment ? { comment } : {}), ...(paper ? { onlyPaper: paper } : {}), ...(published?.length ? { papers: published } : {})
-        });
+        const ids = comment ? [comment.id] : waiting.flatMap(({ id, place }) => (!paper || ("artifactId" in place && place.artifactId === paper) ? [id] : []));
+        setSending((others) => [...others, ...ids]);
+        try {
+          await change({
+            conversationId, action: "send", runId: crypto.randomUUID(),
+            ...(comment ? { comment } : {}), ...(paper ? { onlyPaper: paper } : {}), ...(published?.length ? { papers: published } : {})
+          });
+        } finally {
+          setSending((all) => all.filter((id) => !ids.includes(id)));
+        }
         if (comment) return;
         answers.waiting.forEach(({ place: { artifactId } }) => { if (!paper || paper === artifactId) forgetPaperSteps(artifactId); });
         answers.sent();
       }
     };
-  }, [conversationId, members, waiting, comments, sent, answers, change]);
+  }, [conversationId, members, waiting, comments, sent, sending, answers, change]);
 }

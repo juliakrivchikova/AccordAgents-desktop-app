@@ -64,7 +64,10 @@ notarize, launch the signed app with a throwaway profile (`scripts/smoke-launch-
 push the bump and tag together, publish. Anything that fails before that push uses no version. It
 then removes the keychain, downloads the published assets, checks they are byte-identical to what it
 built, their ASAR contents, signature and team, notarization and stapling, and launches the download
-again. The update feed check runs last and only warns. Checksums, screenshots and launch logs are
+again. The update feed check runs last and only warns. The feed offers the first release of GitHub's list
+that is no pre-release, and within a day that list goes by the tag as text ("beta.9" above "beta.10"), so
+the script marks the day's earlier betas that would hide the new one as pre-releases; their files stay.
+Checksums, screenshots and launch logs are
 kept as the `release-evidence` artifact.
 
 A beta or stable run then deploys the phone app (PWA) from the released tag in the `Phone app` job
@@ -100,6 +103,10 @@ you could not find a task for. Where work stands is never kept as a memory note.
 - A run that failed after that push has used the version. Record the source commit, tag, release
   state and the failed stage first. Do not start another run blindly: it bumps again and burns another
   version. Reconcile the existing tag and release before any recovery.
+- A feed that still does not offer the release after 15 minutes has an older release above it: list them
+  with `gh api 'repos/<release repo>/releases?per_page=100' --jq '.[]|[.tag_name,.created_at,.prerelease]|@tsv'`.
+  For a beta, mark the day's earlier betas above it: `gh release edit <tag> --repo <release repo> --prerelease`
+  (`--prerelease=false` undoes it).
 - If `Release` fails after publishing (for example the release-list order check), the published-download
   step does not run: run its commands by hand on the published assets before reporting anything.
 - If only `Phone app` fails, the desktop release is out but the phone is not updated: report that, and

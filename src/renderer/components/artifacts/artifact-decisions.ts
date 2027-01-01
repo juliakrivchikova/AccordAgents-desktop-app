@@ -2,7 +2,8 @@ import { createContext, useContext, useMemo } from "react";
 
 import { normalizeArtifactMember } from "../../../shared/artifacts";
 import { answerOf, answerText, answerWords, isAnswerTo, laterAnswer, type AnswerWords } from "../../../shared/decisionCards";
-import { askedCards, asksWhy, changeOfPlace, offeredAnswer } from "../../../shared/lockedChange";
+import { askedCards, asksWhy, changeOfPlace, isBeingMade, offeredAnswer } from "../../../shared/lockedChange";
+import { ALLOW_LOCKED_CHANGE } from "../../../shared/lockedChangeWords";
 import { isDecisionComment } from "../../../shared/chatComments";
 import type { ChatComment, DecisionAnswer, DecisionCard, DecisionComment, DecisionOption, DecisionPlace, PublishedArtifactReadResult } from "../../../shared/types";
 import { ChatCommentsContext } from "../comments/chat-comments-context";
@@ -16,6 +17,8 @@ export interface CardAnswer {
   asks?: boolean;
   /** The decision she made: what she sent. */
   made?: DecisionAnswer;
+  /** The change she let through is on its way into the paper: from the press that sends her answer until its text is here. */
+  isApplying?: boolean;
   /** In the batch, not sent yet. */
   waiting?: DecisionComment;
   /** Her own words while she writes them: on a change of locked text, what is wrong with it. */
@@ -79,8 +82,10 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
         && isAnswerTo(card, comment.place.question, { option: comment.place.option?.label });
       const sent = chat?.sent.find((comment) => here(comment) && comment.place.version === version);
       // Her message is in the chat a moment before the artifact has its answer.
-      const made = laterAnswer(kept?.answer?.unsent ? kept.sent : kept?.answer, sent && answerOf(sent as DecisionComment, sent.messageId));
+      const known = kept?.answer?.unsent ? kept.sent : kept?.answer;
+      const made = laterAnswer(known, sent && answerOf(sent as DecisionComment, sent.messageId));
       const waiting = chat?.waiting.find(here);
+      const isSending = waiting?.place.option?.label === ALLOW_LOCKED_CHANGE && card.lock !== undefined && Boolean(chat?.sending?.includes(waiting.id));
       const begun = drafts.filter(({ place }) => place.kind === "decision" && place.artifactId === artifactId && place.decisionId === card.id);
       const put = asideId({ artifactId, decisionId: card.id });
       const draft = begun.find(({ id }) => id !== put);
@@ -88,7 +93,9 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
       const aside = begun.find(({ id, place, createdAt }) => id === put && place.kind === "decision" && place.question === card.question && !(made && made.at >= createdAt));
       // An empty field refuses a change only once she has picked that.
       const isIdle = card.lock && !made && !waiting && !draft?.text.trim();
-      return { asks: !made && !(paper && kept?.answer), made, waiting, draft: isIdle ? undefined : draft, aside };
+      return {
+        asks: !made && !(paper && kept?.answer), made, waiting, draft: isIdle ? undefined : draft, aside, isApplying: isSending || isBeingMade(card, made, known)
+      };
     };
     const open = isCurrent && !archivedAt ? cards.filter((card) => answerOfCard(card).asks).length : 0;
     if (!isCurrent || archivedAt || !chat) return { answerOf: answerOfCard, open };

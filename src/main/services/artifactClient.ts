@@ -249,8 +249,16 @@ export class ArtifactClient implements ArtifactOperations {
     return this.write("artifact.create", actor, inDraft(request), (answer, member) => this.readBack(member, request, answer));
   }
 
-  revise(actor: string, request: ReviseArtifactRequest): Promise<ArtifactResult<ArtifactReadResult>> {
-    return this.write("artifact.revise", actor, inDraft(request), (answer, member) => this.readBack(member, request, answer));
+  async revise(actor: string, request: ReviseArtifactRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    const { artifactId, changesLocked } = request;
+    const own = changesLocked && artifactId && normalizeArtifactMember(actor) === ARTIFACT_USER_MEMBER ? await this.guard?.rewording({ ...request, artifactId }) : undefined;
+    const answer = await this.write("artifact.revise", actor, inDraft(request), (kept, member) => this.readBack(member, request, kept)).catch(async (error: unknown) => {
+      if (own) await this.guard?.notReworded(own, true);
+      throw error;
+    });
+    // Not confirmed is not refused: the server may have taken it.
+    if (own && !answer.ok) await this.guard?.notReworded(own, answer.error.code === "server_unavailable");
+    return answer;
   }
 
   rename(actor: string, request: RenameArtifactRequest): Promise<ArtifactResult<ArtifactSummary>> {

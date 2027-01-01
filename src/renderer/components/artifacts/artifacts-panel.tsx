@@ -66,7 +66,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
     setStaleCurrent(undefined);
   }, []);
   const { detail, setDetail, drafts, draftsFor, draftError, loadDetail, dropReads, forgetDrafts, newerText } = useOpenedPaper({
-    conversationId: props.conversationId, isRead: mode === "view" && !selectedDraftId, setViewVersion, setError
+    conversationId: props.conversationId, selectedId: props.selectedId, isRead: mode === "view" && !selectedDraftId, setViewVersion, setError
   });
   useEffect(() => {
     mountedRef.current = true;
@@ -156,7 +156,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
       if (props.selectedId) void loadDetail(props.selectedId, version);
     }
   });
-  const { run, attempt, startRevise, submitRevise, locking, undoLock, submitRename, submitSign, submitAccess, submitArchived } = useArtifactMutations({
+  const { run, attempt, startRevise, submitRevise, reviseAt, isRewording, locking, editing, undoLock, submitRename, submitSign, submitAccess, submitArchived } = useArtifactMutations({
     conversationId: props.conversationId,
     detail,
     viewVersion,
@@ -208,7 +208,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
     conversationId: props.conversationId, detail, isDraftRead, run, attempt, reload: async () => detail && loadDetail(detail.summary.id, viewVersion)
   });
   const isDraftShown = publishedDetail && isDraft(publishedDetail.summary) && !selectedDraftId && publishedDetail.version.version === publishedDetail.summary.headVersion;
-  usePaperView(props.conversationId, detail?.summary.paper && !isArchived ? props.selectedId : undefined, mode === "revise" ? "editing" : isDraftShown ? "reading" : undefined);
+  usePaperView(props.conversationId, detail?.summary.paper && !isArchived ? props.selectedId : undefined, mode === "revise" || isRewording ? "editing" : isDraftShown ? "reading" : undefined);
   const isCurrent = !selectedDraftId && !showDiff && publishedDetail?.version.version === publishedDetail?.summary.headVersion;
   usePaperUndo({ panel: ownResize.panelRef, detail: mode === "view" && props.selectedId ? publishedDetail : undefined, isCurrent, undoLock, onError: setError });
   // A form opened over the list or a document goes back to it; one the side
@@ -272,7 +272,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
         />
       )}
       {props.selectedId && detail?.summary.paper && detail.summary.id === props.selectedId && mode !== "create" && (
-        <SignableRow key={`signable ${detail.summary.id}`} signable={detail.summary.paper.signable} approval={shownApproval(detail)} participants={props.participants} onChange={setSignable} busy={busy} onSign={signVersion === undefined ? undefined : () => void submitSign()} />
+        <SignableRow key={`signable ${detail.summary.id}`} signable={detail.summary.paper.signable} hasText={detail.lifecycle !== "collecting_drafts"} approval={shownApproval(detail)} participants={props.participants} onChange={setSignable} busy={busy} onSign={signVersion === undefined ? undefined : () => void submitSign()} />
       )}
       {accessOpen && detail ? (
         <AccessArtifactForm
@@ -351,6 +351,8 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
           compare={compare}
           showDiff={showDiff}
           locking={locking}
+          editing={editing}
+          reviseAt={reviseAt}
           files={files}
           publish={publish}
           newerText={newerText}

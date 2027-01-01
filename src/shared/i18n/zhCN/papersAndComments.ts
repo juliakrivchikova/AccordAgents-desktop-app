@@ -81,9 +81,17 @@ export const zhCNPapersAndComments = {
   "AccordAgents is trying to {reason}.": "AccordAgents 正尝试{reason}。",
   "remove a lock in “{name}”": "移除“{name}”中的一处锁定",
   "unlock text in “{name}”": "解锁“{name}”中的文本",
+  "change locked text in “{name}”": "更改“{name}”中的锁定文本",
   "allow a change of locked text in “{name}”": "允许更改“{name}”中的锁定文本",
   "allow {count} changes of locked text": "允许 {count} 处锁定文本更改",
   "This system has no way to confirm that it is you.": "此系统无法确认是你本人。",
+
+  // Words changed where they are read.
+  "Change these words yourself": "直接在这里修改这些文字",
+  "Words being edited": "正在编辑的文字",
+  "This text has changed in the paper since. What you wrote is kept.": "此后文档中的这段文字已更改。你写的内容已保留。",
+  "These words can't be written in this place. Change them with Revise.": "这些文字无法写在此处。请使用“修订”进行修改。",
+  "The paper keeps changing, so this was not saved. Try again.": "文档一直在变化，因此没有保存。请重试。",
 
   // Files in papers.
   "Add picture": "添加图片",
@@ -93,6 +101,7 @@ export const zhCNPapersAndComments = {
   "Could not save the file.": "无法保存文件。",
   "not in this paper": "不在此文档中",
   "Load {name} again": "重新加载 {name}",
+  "Loading {name}…": "正在加载 {name}…",
   "Could not load {name}": "无法加载 {name}",
   "“{name}” is over {size}.": "“{name}”超过 {size}。",
   "The file is not in the paper.": "该文件不在此文档中。",

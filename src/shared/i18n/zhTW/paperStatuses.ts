@@ -6,6 +6,7 @@ export const zhTWPaperStatuses = {
   "v{version} · Signed": "v{version} · 已簽署",
   // Signing and publishing.
   "Signable": "可簽署",
+  "Available once the paper has text": "文件有內文後可用",
   "Signatures": "簽名",
   "Signature": "簽名",
   "not signed yet": "尚未簽署",

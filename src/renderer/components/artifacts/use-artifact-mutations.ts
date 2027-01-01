@@ -1,4 +1,5 @@
-import type { Dispatch, MutableRefObject, SetStateAction } from "react";
+import { useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { flushSync } from "react-dom";
 import type { ArtifactError, ArtifactReadResult, ArtifactReferenceRequest, ArtifactResult, ArtifactVersionContent, PublishedArtifactReadResult } from "../../../shared/types";
 import type { ArtifactCompareState } from "./artifact-detail";
 import type { ArtifactAccessValues } from "./artifact-forms";
@@ -6,6 +7,7 @@ import type { ArtifactListStatus } from "./artifact-list-tabs";
 import type { ArtifactLocking } from "./artifact-locks";
 import { markPaperWritten } from "./paper-memory";
 import { addPaperStep, doing, forgetPaperSteps } from "./paper-steps";
+import type { PaperEditing } from "./use-words-edit";
 
 export type PanelMode = "view" | "create" | "revise";
 
@@ -42,6 +44,11 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
     setBusy, setError, setStaleCurrent, setViewVersion, setReviseBase, setReviseIdentity, setAccessOpen, setMode,
     setSelectedDraftId, setShowDiff, setCompare, setDetail, setRenaming, setListStatus
   } = args;
+  // The version on screen by now: an answer may come long after she opened another one.
+  const viewed = useRef(viewVersion);
+  viewed.current = viewVersion;
+  const [reviseAt, setReviseAt] = useState<{ from: number; to: number }>();
+  const [isRewording, setRewording] = useState(false);
   function run<T>(action: () => Promise<ArtifactResult<T>>): Promise<T | undefined> {
     setBusy(true);
     return doing(attempt(action).then((answer) => {
@@ -50,13 +57,14 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
       return answer.ok ? answer.value : undefined;
     }).finally(() => setBusy(false)));
   }
-  async function attempt<T>(action: () => Promise<ArtifactResult<T>>): Promise<ArtifactResult<T>> {
+  /** `quiet`: an error that is told elsewhere. */
+  async function attempt<T>(action: () => Promise<ArtifactResult<T>>, quiet?: ArtifactError["code"]): Promise<ArtifactResult<T>> {
     clearTransient();
     try {
       const result = await action();
       if (!result.ok) {
         // She said no to the system's window herself.
-        if (result.error.code !== "not_confirmed" || result.error.message) setError(result.error);
+        if (result.error.code !== quiet && (result.error.code !== "not_confirmed" || result.error.message)) setError(result.error);
         if (result.error.code === "stale_version") {
           setStaleCurrent(result.error.current);
         }
@@ -68,10 +76,12 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
       return { ok: false, error };
     }
   }
-  async function startRevise(): Promise<void> {
+  /** `at`: what of the text on screen is selected in the editor. */
+  async function startRevise(at?: { from: number; to: number }): Promise<void> {
     if (!detail || detail.lifecycle !== "published" || detail.summary.archivedAt) {
       return;
     }
+    setReviseAt(at);
     // Revisions build on the head; if an older version is on screen, load head first.
     if (detail.version.version !== detail.summary.headVersion) {
       const head = await loadDetail(detail.summary.id);
@@ -118,11 +128,34 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
       setCompare(undefined);
       compareGeneration.current += 1;
       if (value.lifecycle === "published") markPaperWritten(value);
-      setDetail(value);
+      setDetail((current) => (current?.summary.id === value.summary.id ? value : current));
       void loadDetail(value.summary.id);
     }
     return value !== undefined;
   }
+  const editing: PaperEditing | undefined = detail?.lifecycle === "published" && !detail.summary.archivedAt ? {
+    // Nothing else in the panel waits for it, so nothing in it goes grey.
+    reword: (words, onSaved) => doing((async () => {
+      const { id } = detail.summary;
+      const answer = await attempt(() => window.consensus.rewordArtifact({ conversationId: args.conversationId, artifactId: id, words }), "stale_version");
+      if (answer.ok) {
+        const { value } = answer;
+        forgetPaperSteps(id);
+        if (value.lifecycle === "published") markPaperWritten(value);
+        // At once: between the field gone and the new text the old one would flash.
+        flushSync(() => {
+          onSaved();
+          // An older version she opened meanwhile stays.
+          if (viewed.current !== undefined && viewed.current !== detail.version.version) return;
+          setViewVersion(undefined);
+          setDetail((current) => (current?.summary.id === id ? value : current));
+        });
+      }
+      await loadDetail(id, viewed.current);
+    })()),
+    openWhole: (at) => void startRevise(at),
+    onField: setRewording
+  } : undefined;
   async function changeLocks(change: (at: ArtifactReferenceRequest) => Promise<ArtifactResult<ArtifactReadResult>>): Promise<ArtifactResult<Pick<PublishedArtifactReadResult, "locks" | "replaced">>> {
     const { id } = detail!.summary;
     // Nothing else in the panel waits for it, so nothing in it goes grey.
@@ -132,7 +165,7 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
       setDetail((current) => current?.lifecycle === "published" && current.version.versionEventId === value.version.versionEventId
         ? { ...current, summary: value.summary, locks: value.locks } : current);
     }
-    void loadDetail(id, viewVersion);
+    void loadDetail(id, viewed.current);
     return answer.ok ? { ok: true, value: value ?? {} } : answer;
   }
   const isArchived = Boolean(detail?.summary.archivedAt);
@@ -230,5 +263,5 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
       void loadDetail(detail.summary.id, viewVersion);
     }
   }
-  return { run, attempt, startRevise, submitRevise, locking, undoLock, submitRename, submitSign, submitAccess, submitArchived };
+  return { run, attempt, startRevise, submitRevise, reviseAt, isRewording, locking, editing, undoLock, submitRename, submitSign, submitAccess, submitArchived };
 }

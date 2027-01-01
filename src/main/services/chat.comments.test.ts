@@ -245,6 +245,35 @@ test("pressed again while her message waits in the queue, Send all leaves one me
   await h.settle(2);
 });
 
+test("a message that publishes a paper stays when an older phone takes it out of the queue, and its member reads it later; back at the answer that was sent, there is nothing to send it with", async () => {
+  let finish = () => {};
+  const busy = new Promise<void>((resolve) => { finish = resolve; });
+  const h = harness([], async (_member, prompt) => { if (prompt.includes("Start")) await busy; });
+  const queued = async (count: number) => { for (let tries = 0; tries < 500 && waitingMessagesOfAll(h.storage.current.messages).size !== count; tries += 1) await new Promise((resolve) => setTimeout(resolve, 5)); };
+  await h.service.sendMessage({ conversationId: CHAT, content: "@ann Start", runId: "run-0" });
+  let answer = paperAnswered("a1", "Friday", "Sunday");
+  h.service.comments.answeredPapers = async () => [answer];
+  const papers = [{ artifactId: "a1", versionEventId: "v", sign: true }];
+  await h.change({ action: "send", runId: "run-1" });
+  await queued(1);
+  answer = paperAnswered("a1", "Sunday", "Friday");
+  await assert.rejects(h.change({ action: "send", runId: "run-2", papers }), /your answers are the ones already sent/);
+  assert.equal(h.own().length, 1);
+
+  answer = paperAnswered("a1", "Saturday", "Friday");
+  await h.change({ action: "send", runId: "run-3", papers });
+  await queued(1);
+  const [waits] = [...waitingMessagesOfAll(h.storage.current.messages).values()].flat();
+  h.service.cancelRun(waits!.runId);
+  await queued(0);
+  finish();
+  await h.settle(1);
+  assert.equal(h.own().at(-1)!.metadata?.papersSent?.length, 1);
+  await h.service.sendMessage({ conversationId: CHAT, content: "@ann Next", runId: "run-4" });
+  await h.settle(2);
+  assert.match(h.runs.at(-1)!.prompt, /Saturday/);
+});
+
 test("a comment sent at once that could not be sent waits with the others", async () => {
   const h = harness();
   chatParts(h.service).messageSending.sendMessage = async () => { throw new Error("Codex is turned off."); };

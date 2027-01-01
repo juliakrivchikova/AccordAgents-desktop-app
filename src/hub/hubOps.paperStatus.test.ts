@@ -129,6 +129,7 @@ test("Send and sign: her answers, the version and her signature are one act, or 
   assert.equal(refused, undefined);
   const { summary, version } = await read();
   assert.deepEqual([await stands(), await answers(), version.signatures.map(({ signer }) => signer), summary.paper!.signedByUser?.version], ["v2 published", { day: "Saturday" }, ["user"], 2]);
+  assert.equal(version.note, "Which day? Friday → Saturday");
   const kept = (await messages()).find(({ id }) => id === message.id)!;
   assert.deepEqual(kept.metadata!.paperOutcomes, { [artifactId]: { version: 2, signed: true } });
   const lines = (await messages()).flatMap(({ content, metadata }) => (metadata?.artifactEventId ? [content.replace(/\(#[^)]*\)/, "")] : []));
@@ -137,6 +138,22 @@ test("Send and sign: her answers, the version and her signature are one act, or 
   assert.match((await takeBack(message))!, /cannot be taken back/);
   assert.equal(await stands(), "v2 published");
   assert.equal((await told()).filter((line) => line === "signed p-desk").length, 1, "of v1 only: this message itself tells its member");
+});
+
+test("an answer she picked on another device meanwhile does not get into the version she signs unseen", async (t) => {
+  const { h, artifactId, pick, sendAll, read, answers, stands } = await paperStand(t, `Meet.\n\n${DAY}\n\n${PLACE}`);
+  await pick("day", "Friday");
+  await pick("place", "Office");
+  const papers = [{ artifactId, versionEventId: (await read()).version.versionEventId, sign: true as const }];
+  const changed = await sendAll({ papers, meanwhile: () => pick("place", "Cafe", h.phone) });
+  assert.match(changed.refused!, /"Which place\?" in "Plan" was changed on another device/);
+  await pick("place", "Office");
+  assert.equal((await sendAll({ papers })).refused, undefined);
+  await pick("day", "Saturday");
+  const now = [{ artifactId, versionEventId: (await read()).version.versionEventId, sign: true as const }];
+  const late = await sendAll({ papers: now, meanwhile: () => pick("place", "Cafe", h.phone) });
+  assert.match(late.refused!, /"Which place\?" in "Plan" was changed on another device, so nothing was sent/);
+  assert.deepEqual([await stands(), await answers()], ["Draft beside v1", { day: "Saturday?/Friday", place: "Cafe?/Office" }]);
 });
 
 test("an older phone app sends its answers in the message alone; they are sent answers, and a published paper gets a Draft", async (t) => {
@@ -290,6 +307,14 @@ test("a question is never reworded; an answered one may go, and the paper says w
   assert.equal(await write("desk", `Meet on Friday.\n\n${PLACE}`), undefined);
   const { removed } = (await read()).summary.paper!;
   assert.deepEqual([removed?.map(({ question: asked, answer, by }) => [asked, answer, by]), await answers()], [[["Which day?", "Friday", "desk"]], { place: "-" }]);
+  // Put back word for word, by a member or by her, it is the question she answered; reworded it is another one.
+  assert.match((await write("box", `Meet.\n\n${again}`))!, /Which day\?/);
+  for (const [who, next] of [["box", "desk"], ["user", "box"]] as const) {
+    assert.equal(await write(who, `Meet.\n\n${DAY}`), undefined);
+    assert.deepEqual([(await read()).summary.paper!.removed, await answers()], [undefined, { day: "Friday" }]);
+    assert.equal(await write(next, (text) => `${text}\n\nMore.`), undefined);
+    await write("desk", "Meet.");
+  }
 });
 
 test("a proposal is for the next version, one a member; it stays with that version, and only signers propose", async (t) => {

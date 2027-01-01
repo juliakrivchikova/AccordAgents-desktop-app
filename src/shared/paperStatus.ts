@@ -25,6 +25,15 @@ export function paperStatusLabel({ headVersion, paper }: Pick<ArtifactSummary, "
 export const unsentDecisions = (decisions: readonly ArtifactDecision[] | undefined): (ArtifactDecision & { answer: DecisionAnswer })[] =>
   (decisions ?? []).filter((decision): decision is ArtifactDecision & { answer: DecisionAnswer } => decision.answer?.unsent === true);
 
+const ENDS = /[\p{Terminal_Punctuation}…]$/u;
+/** Notes of several changes as one; each said once. */
+export function joinedNotes(all: readonly string[]): string {
+  const notes = [...new Set(all.map((note) => note.trim()).filter(Boolean))];
+  return notes.length > 1 ? notes.map((note) => (ENDS.test(note) ? note : `${note}.`)).join(" ") : notes[0] ?? "";
+}
+/** A question with what is said of it after it: one that ends in a mark of its own needs no colon. */
+export const withQuestion = (question: string, said: string): string => `${question.trim()}${ENDS.test(question.trim()) ? "" : ":"} ${said}`;
+
 /** What a rule about a paper looks at. */
 export interface PaperAsRead {
   content: string;

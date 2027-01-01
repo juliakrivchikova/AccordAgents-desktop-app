@@ -1,7 +1,7 @@
 import type { ArtifactReadResult, ArtifactResult, PublishPaperRequest } from "../../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import { artifactMemberLabel, artifactReference } from "../../../shared/artifacts";
-import { unsentDecisions } from "../../../shared/paperStatus";
+import { joinedNotes, unsentDecisions } from "../../../shared/paperStatus";
 import type { ArtifactRecord, ArtifactStore } from "../artifactStore";
 import { archivedMutationError, artifactEvent, requireContributor } from "./artifactRules";
 import { concerned, keptFrom } from "./paperGate";
@@ -74,8 +74,7 @@ export async function asNextVersion(store: Pick<ArtifactStore, "notesOfDraft">, 
   const { record, head, inForce, revisions } = at;
   const saved = revisions.length ? revisions[0]!.baseVersionEventId : head.versionEventId;
   const before = saved && !note ? await store.notesOfDraft(record.id, saved, inForce?.revision.versionEventId) : [];
-  const notes = [...new Set([...before, ...revisions.flatMap((revision) => revision.note ?? [])])];
-  const said = note ?? normalizeNote(notes.length > 1 ? notes.map((one) => (/[.!?…]$/.test(one) ? one : `${one}.`)).join(" ") : notes[0]) ?? otherwise;
+  const said = note ?? normalizeNote(joinedNotes([...before, ...revisions.flatMap((revision) => revision.note ?? [])])) ?? otherwise;
   return asVersion(at, { by, at: now, ...(said ? { note: said } : {}) });
 }
 

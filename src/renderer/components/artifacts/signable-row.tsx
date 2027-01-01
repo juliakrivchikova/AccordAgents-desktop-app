@@ -12,6 +12,8 @@ import { PaperActButton } from "./paper-act-button";
 
 interface SignableRowProps {
   signable: boolean;
+  /** It is decided once there is a text to sign. */
+  hasText: boolean;
   /** Of the version on screen. */
   approval: ArtifactApproval;
   participants?: ChatParticipant[];
@@ -23,7 +25,7 @@ interface SignableRowProps {
 }
 
 /** Whether the paper is there to be signed, which the User switches herself, who signs it, and her own Sign. Off, nothing else of signatures is on screen (2027-01-01). */
-export const SignableRow = ({ signable, approval, participants, onChange, busy, onSign }: SignableRowProps): JSX.Element => {
+export const SignableRow = ({ signable, hasText, approval, participants, onChange, busy, onSign }: SignableRowProps): JSX.Element => {
   useLocale();
   const id = useId();
   const machines = useMachineList();
@@ -34,7 +36,7 @@ export const SignableRow = ({ signable, approval, participants, onChange, busy, 
     <section className="signable-row" aria-label={t("Signatures")} data-testid="signable-row">
       <div className="signable-row-switch">
         <label htmlFor={id}>{t("Signable")}</label>
-        <Switch id={id} checked={pressed ?? signable} disabled={!onChange || pressed !== undefined} onChange={({ target: { checked } }) => {
+        <Switch id={id} title={onChange && !hasText ? t("Available once the paper has text") : undefined} checked={pressed ?? signable} disabled={!onChange || !hasText || pressed !== undefined} onChange={({ target: { checked } }) => {
           setPressed(checked);
           void onChange!(checked).finally(() => setPressed(undefined));
         }} />

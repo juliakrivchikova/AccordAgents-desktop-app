@@ -50,12 +50,13 @@ export async function paperStand(t: test.TestContext, content = `Meet.\n\n${DAY}
   };
 
   /** Her Send all: what she picked, as her devices make the message of it. */
-  const sendAll = async (sent: { papers?: PaperSent[]; comments?: ChatMessageMetadata["comments"]; device?: Identity; to?: string } = {}) => {
+  const sendAll = async (sent: { papers?: PaperSent[]; comments?: ChatMessageMetadata["comments"]; device?: Identity; to?: string; /** What gets to the server before it. */ meanwhile?: () => Promise<unknown> } = {}) => {
     const { summary, version, decisions, locks } = await read();
     const to = sent.to ?? "p-desk";
     const answers = answersToSend({ artifactId, name: "Plan", version: version.version, content: version.content, decisions, locks }, () => to, () => id("answer"));
     const message = userMessage(id("message"), "Answers", [to]);
     message.metadata = { ...message.metadata, comments: [...answers, ...sent.comments ?? []], sentAll: true, ...(sent.papers ? { papersSent: sent.papers } : {}) };
+    await sent.meanwhile?.();
     return { summary, ...await post(message, sent.device) };
   };
   const post = async (message: ChatMessage, device: Identity = h.owner) => {

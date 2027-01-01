@@ -25,7 +25,8 @@ interface ComparisonWindowProps {
   /** Absent: it could not be read, and `children` say so. */
   change?: ComparedTexts;
   parts: MarkdownParts;
-  notSent?: boolean;
+  /** How her answer stands. */
+  state?: ReactNode;
   question?: ComparisonQuestion;
   /** What the User answers with, under the comparison. */
   children: ReactNode;
@@ -50,7 +51,7 @@ export const ComparisonWindow = ({ open, onClose, ...content }: ComparisonWindow
 };
 
 /** Made only while the window is open: the paper is compared whole anew for it. */
-const WindowContent = ({ title, paperName, why, change, parts, notSent, question, children, canClose }: ComparisonWindowProps & { canClose: boolean }): JSX.Element => {
+const WindowContent = ({ title, paperName, why, change, parts, state, question, children, canClose }: ComparisonWindowProps & { canClose: boolean }): JSX.Element => {
   const comparison = useMemo(() => change && compareDocuments(change, true), [change]);
   const area = useRef<HTMLDivElement>(null);
   const stops = useTextStops(area, PLACE_ID, `${PLACE_ID}0`);
@@ -61,7 +62,7 @@ const WindowContent = ({ title, paperName, why, change, parts, notSent, question
         <DialogTitle className="text-[15px] font-semibold">{title}</DialogTitle>
         <span>{paperName}</span>
         {comparison && <FileChangeCounts additions={comparison.additions} deletions={comparison.deletions} isBrief />}
-        {notSent && <small>{t("Not sent")}</small>}
+        {state}
         <div>
           {comparison && comparison.places.length > 1 && <StepArrows previous={t("Previous change")} next={t("Next change")} hasPrevious={hasPrevious} hasNext={hasNext} onStep={stops.step} />}
           {canClose && <DialogClose asChild><IconButton icon={XIcon} label={t("Close")} /></DialogClose>}

@@ -1,12 +1,14 @@
 import type { ArtifactRecord, ArtifactStore } from "../main/services/artifactStore";
 import { artifactAddressee } from "../shared/artifacts";
 import { summaryFromRecord } from "../main/services/artifacts/artifactViews";
+import { concerned } from "../main/services/artifacts/paperGate";
 import { decisionKey, sentAnswers } from "../shared/chatComments";
 import { answerOf, decisionsOf, openDecisionCount, sentAnswer } from "../shared/decisionCards";
 import { askedCards, isLockedChange, madeChangeAnswer } from "../shared/lockedChange";
-import { TASK_PAPERS_MAX, paperQuestionPlace, paperQuestionSet, signQuestionPlace, signQuestionSet, type TaskPaper } from "../shared/taskPapers";
+import { TASK_PAPERS_MAX, paperQuestionPlace, paperQuestionSet, SIGN_OPTIONS, signQuestionPlace, signQuestionSet, type TaskPaper } from "../shared/taskPapers";
 import { TASK_OPEN_PAPER_CARDS_MAX } from "../shared/taskCards";
 import type { TaskError, TaskFieldsChange } from "../shared/tasks";
+import { ARTIFACT_USER_MEMBER } from "../shared/types";
 import type { Conversation, DecisionAnswer, DecisionCard, DecisionPlace } from "../shared/types";
 import { quote } from "./memoryRows";
 import { seededId } from "./seededId";
@@ -158,6 +160,7 @@ export class TaskPapers {
       const now = asked.find(({ question }) => question.key === card.key && question.place.artifactId === card.paper!.artifactId);
       const answer = now ? now.answer
         // A change of locked text is asked no more once the server has made it, or she refused it.
+        : card.paper!.sign ? await this.signedIn(card, conversationId)
         : madeChangeAnswer((await this.papers.getById(card.paper!.artifactId))?.locks, card.paper!) ?? await this.refusedIn(card.paper!, conversationId);
       // Answered on the task itself: the card's own answer says so (TaskCards.answered).
       if (answer?.messageId === card.id) answeredHere.add(card.id);
@@ -184,6 +187,16 @@ export class TaskPapers {
     const chat = await this.chats!.chat(place.conversationId ?? taskChat);
     const answer = sentAnswers(chat?.messages ?? []).find((one) => decisionKey(one.place) === decisionKey(place));
     return answer && answerOf(answer, answer.messageId);
+  }
+
+  /** Her signature, given in the paper itself: an answer to the card, unless the member it holds is told of it as one the paper concerns (PaperNotices). */
+  private async signedIn({ paper, by, to }: StoredTaskCard, taskChat: string): Promise<DecisionAnswer | undefined> {
+    const { artifactId, sign, conversationId = taskChat } = paper!;
+    const record = await this.papers!.getById(artifactId);
+    if (!record || (conversationId === taskChat && concerned(record, by).includes(normalizeHandle(to)))) return undefined;
+    const { inForce, signatures } = (await this.papers!.standings({ artifactId })).get(artifactId) ?? { signatures: [] };
+    const signed = inForce?.version === sign!.version && signatures.find(({ signer, versionEventId }) => signer === ARTIFACT_USER_MEMBER && versionEventId === inForce.versionEventId);
+    return signed ? { option: SIGN_OPTIONS.sign, at: signed.signedAt, messageId: "" } : undefined;
   }
 
   private async askedOf(papers: readonly StoredTaskPaper[], taskChat: string): Promise<Asked[]> {

@@ -84,19 +84,19 @@ export class ArtifactChanges {
         return invalid(`Nothing was saved: the edits of a Draft have no numbers, so say which text yours is made on. Read "${record.name}" and pass its versionEventId as baseVersionEventId.`);
       }
       const now = artifactMutations.now();
-      const locks = artifactLocks.carried(record, actor, at.head.content, request.content);
-      if (!locks.ok) {
-        return locks;
+      const standing = artifactLocks.carried(record, actor, at.head.content, request.content, request.changesLocked === true);
+      if (!standing.ok) {
+        return standing;
       }
-      const carried = carriedDecisions(record, actor, at.head.content, request.content, locks.value, now);
+      const { locks, unasked } = standing.value;
+      const carried = carriedDecisions(record, actor, at.head.content, request.content, locks, now);
       if (!carried.ok) {
         return carried;
       }
-      const { decisions, removed } = carried.value;
+      const { decisions, removed, out } = carried.value;
       const read = (): Promise<ArtifactResult<ArtifactReadResult>> => artifactReads.read(actorRaw, { conversationId: request.conversationId, artifactId: record.id });
       const note = normalizeNote(request.note);
-      const written = withText(at, { content: request.content, author: actor, note, locks: locks.value, decisions }, now);
-      const next = removed.length ? withState(written, { removed: [...(written.record.paper.removed ?? []), ...removed] }) : written;
+      const next = withState(withText(at, { content: request.content, author: actor, note, locks, decisions, ...(request.changesLocked ? { isKept: true as const } : {}) }, now), { removed: out });
       const isToBePublished = (request.publish === true || request.draft !== true) && !keptFrom(next, actor);
       const change = at.record.paper.change;
       if (actor !== ARTIFACT_USER_MEMBER && paperGate.isReading(record)) {
@@ -109,7 +109,8 @@ export class ArtifactChanges {
       const stored = await artifactMutations.store(withState(done, { change: undefined, ...(change ? { refused: undefined } : {}) }), {
         // Her own edits of a Draft are told once she publishes it.
         ...(actor === ARTIFACT_USER_MEMBER && !isOut ? {} : { event: revisedEvent(done.record, actor, note, removed, now) }),
-        ...(change ? { tell: [{ kind: "overtaken", to: change.by }, ...freed(record, change.by)] } : {})
+        ...(change ? { tell: [{ kind: "overtaken", to: change.by }, ...freed(record, change.by)] } : {}),
+        ...(unasked ? { unasked } : {})
       });
       // Another writer advanced the head between our read and the guarded
       // write (only possible across processes; in-process writes are queued).

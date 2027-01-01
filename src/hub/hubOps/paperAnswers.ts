@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type ArtifactRecord, paperMoveSql } from "../../main/services/artifactStore";
-import { concerned, freed, keptFrom } from "../../main/services/artifacts/paperGate";
+import { concerned, freed, keptFrom, notNow } from "../../main/services/artifacts/paperGate";
 import { moveOf, type PaperAt, renewed, withAnswers, withLocks, withoutIdleDraft, withSignature, withState } from "../../main/services/artifacts/paperMoves";
 import { paperNow } from "../../main/services/artifacts/paperNow";
 import { asNextVersion } from "../../main/services/artifacts/paperPublishing";
@@ -16,8 +16,8 @@ import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "../../shared/lockedChange
 import { sha256Hex } from "../../main/services/hubAuth";
 import { isConfirmedOnPhone } from "../../main/services/phoneConfirmation";
 import { lockedChangeLine } from "../../shared/confirmedChange";
-import { canTakeBack } from "../../shared/paperStatus";
-import { TASK_CARD_QUESTION_ID, taskBlockOf } from "../../shared/taskCards";
+import { canTakeBack, unsentDecisions, withQuestion } from "../../shared/paperStatus";
+import { paperAsked, TASK_CARD_QUESTION_ID, taskBlockOf } from "../../shared/taskCards";
 import { paperNoteMessage } from "../../shared/paperNoteMessage";
 import { paperAnswer, signAnswer } from "../../shared/taskPapers";
 import {
@@ -126,8 +126,10 @@ export class PaperAnswers {
   async ofCard(card: HubCard, confirmation: PhoneConfirmation | undefined, place: Place): Promise<PaperAnswersChange | { refused: string } | undefined> {
     const approval = (card.outcome as HubCardOutcome | undefined)?.approval;
     const block = taskBlockOf(approval);
-    const about = block?.signs ?? block?.paper;
+    const about = paperAsked(block);
     if (!block || !about) return undefined;
+    // The server answers as the User below: nobody else's answer comes this far.
+    if (approval?.answeredBy) return { refused: "Only the User decides a question of a paper, and signs it." };
     const { artifactId, name } = about;
     const given = approval?.questionAnswers?.[TASK_CARD_QUESTION_ID];
     const gone = { refused: `The paper "${name}" does not ask this any more. Look at the paper: the task gets its new question.` };
@@ -138,8 +140,10 @@ export class PaperAnswers {
     if (block.signs) {
       const request = record.paper.signRequest;
       if (request?.id !== block.signs.requestId) return gone;
-      // The card's own answer tells the member that asked.
-      done = signAnswer(given) ? await this.signed(at, place, [request.by]) : { at: withState(at, { signRequest: undefined }), lines: [], outcomes: {} };
+      // The card's own answer tells the member whose work it holds.
+      const told = card.conversationId === record.conversationId ? [normalizeArtifactMember(block.handle)] : [];
+      done = signAnswer(given) ? await this.signed(at, place, told)
+        : { at: withState(at, { signRequest: undefined }), lines: [], outcomes: {}, tell: notNow(request).filter(({ to }) => !told.includes(to)) };
     } else {
       const answer = paperAnswer(block.paper!, given, { content: head.content, locks: record.locks }, { id: card.cardId, to: block.participantId, createdAt: place.at, ...(confirmation ? { confirmation } : {}) });
       const before = record.decisions;
@@ -249,6 +253,9 @@ export class PaperAnswers {
     if (sent && (!same.includes(sent.versionEventId) || record.paper.head !== "draft")) return { refused: `"${name}" was changed since you opened it, so nothing was sent. Look at it again, then send.` };
     const cards = askedCards(head.content, record.locks);
     const known = askedDecisions(head.content, record.locks, record.decisions);
+    // Picked on another device since this message was written: the version would hold an answer she did not see there.
+    const other = sent && unsentDecisions(known).find(({ id, answer }) => !answers.some((one) => one.place.decisionId === id && answerText(answerOf(one, messageId)) === answerText(answer)));
+    if (other) return { refused: `Your answer to "${other.question}" in "${name}" was changed on another device, so nothing was sent. Look at it again, then send.` };
     let decisions = known;
     // A member that wrote under her former answer writes again under this one.
     const altered: string[] = [];
@@ -265,7 +272,7 @@ export class PaperAnswers {
       const told = before && sentAnswer(before);
       // The same answer sent again changes nothing in a version that is out.
       if (record.paper.head === "published" && told && !before.answer?.unsent && answerText(told) === answerText(given)) continue;
-      if (told && answerText(told) !== answerText(given)) altered.push(`${about.question}: ${answerText(told)} → ${answerText(given)}`);
+      if (told && answerText(told) !== answerText(given)) altered.push(withQuestion(about.question, `${answerText(told)} → ${answerText(given)}`));
       if (asked && about.option?.label === KEEP_LOCKED_TEXT) refused.push(asked.id);
       decisions = taken;
     }

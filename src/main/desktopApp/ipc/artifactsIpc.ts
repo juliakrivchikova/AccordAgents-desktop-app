@@ -4,7 +4,7 @@ import { app, dialog, ipcMain } from "electron";
 import type {
   AddArtifactFileInput, CreateArtifactRequest, DiffArtifactRequest, ListArtifactsRequest, ListArtifactDraftsRequest,
   LockArtifactTextRequest, PublishArtifactRequest,
-  ReadArtifactRequest, ReadArtifactDraftRequest, ReadChatAttachmentRequest, RemoveArtifactFileRequest, RenameArtifactRequest, ReplaceArtifactDraftRequest, ReviseArtifactRequest,
+  ReadArtifactRequest, ReadArtifactDraftRequest, ReadChatAttachmentRequest, RemoveArtifactFileRequest, RenameArtifactRequest, ReplaceArtifactDraftRequest, ReviseArtifactRequest, RewordArtifactRequest,
   SaveArtifactDraftRequest, SetArtifactArchivedRequest, SignArtifactRequest, SubmitArtifactDraftRequest,
   UndoArtifactLockRequest, UnlockArtifactTextRequest, UpdateArtifactDraftRosterRequest, WithdrawArtifactDraftRequest, UpdateArtifactAccessRequest,
   AnswerDecisionRequest, DecidePaperChangeRequest, DeclinePaperSignatureRequest, PaperViewRequest, PublishPaperRequest, SetPaperSignableRequest
@@ -13,6 +13,7 @@ import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import { normalizeChatFileFilename } from "../../../shared/chatAttachments";
 import { t } from "../../../shared/i18n";
 import { UserLocks } from "../../services/userLocks";
+import { UserVersions } from "../../services/userVersions";
 import type { DesktopApp } from "../desktopApp";
 import { confirmUserPresence } from "../userPresence";
 
@@ -30,8 +31,15 @@ export function registerArtifactsIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("artifacts:create", (_event, request: CreateArtifactRequest) =>
     desktopApp.artifactService.create(ARTIFACT_USER_MEMBER, request));
 
-  ipcMain.handle("artifacts:revise", (_event, request: ReviseArtifactRequest) =>
-    desktopApp.artifactService.revise(ARTIFACT_USER_MEMBER, request));
+  // Nor does the window say that it is she who changes locked text: that is asked here.
+  const versions = new UserVersions({
+    artifacts: () => desktopApp.artifactService,
+    confirm: (name) => confirmUserPresence(t("change locked text in “{name}”", { name }))
+  });
+
+  ipcMain.handle("artifacts:revise", (_event, request: ReviseArtifactRequest) => versions.revise(request));
+
+  ipcMain.handle("artifacts:reword", (_event, request: RewordArtifactRequest) => versions.reword(request));
 
   ipcMain.handle("artifacts:rename", (_event, request: RenameArtifactRequest) =>
     desktopApp.artifactService.rename(ARTIFACT_USER_MEMBER, request));

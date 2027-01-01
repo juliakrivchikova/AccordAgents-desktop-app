@@ -22,6 +22,7 @@ import { TextHint } from "./text-actions";
 import type { PaperActs } from "./use-paper-acts";
 import type { PaperFiles } from "./use-paper-files";
 import { useTextStays } from "./use-text-stays";
+import type { PaperEditing } from "./use-words-edit";
 import { useGoneWords } from "../comments/use-gone-words";
 import { AppSelect } from "../primitives/app-select";
 import { Delayed } from "@/components/ui/delayed";
@@ -146,6 +147,9 @@ export function ArtifactDetailView(props: {
   compare?: ArtifactCompareState;
   showDiff: boolean;
   locking?: ArtifactLocking;
+  editing?: PaperEditing;
+  /** What of the text stands selected as its editor opens. */
+  reviseAt?: { from: number; to: number };
   files: PaperFiles;
   /** Of a Draft on screen. */
   publish?: PaperActs["publish"];
@@ -238,6 +242,7 @@ export function ArtifactDetailView(props: {
           baseVersion={props.reviseBase}
           isIntoDraft={Boolean(detail.summary.paper)}
           initialContent={detail.version.version === detail.summary.headVersion ? detail.version.content : ""}
+          selected={props.reviseAt}
           files={props.files}
           busy={props.busy}
           onCancel={props.onCancelForm}
@@ -294,6 +299,7 @@ export function ArtifactDetailView(props: {
                   changes={changes && !changes.isHidden ? changes.list : NO_CHANGES}
                   currentChange={changeStops.current}
                   locking={viewingOlder ? undefined : props.locking}
+                  editing={viewingOlder ? undefined : props.editing}
                 />
               </ArtifactDecisionsContext.Provider>
               <PaperFilesList content={detail.version.content} files={files} adding={adding} onAdd={props.canEdit && !viewingOlder ? add : undefined} />

@@ -5,7 +5,7 @@ import { isMainSessionParticipant, mainSessionParticipantId } from "../../../../
 import {
   isMemberCliApproval, memberApprovalAnswer, memberApprovalChoices, memberApprovalDeclineChoice, type MemberApprovalChoice
 } from "../../../../shared/memberApprovalChoices";
-import { taskBlockOf } from "../../../../shared/taskCards";
+import { paperAsked, taskBlockOf } from "../../../../shared/taskCards";
 import { chatUserQuestionSet, normalizeUserQuestionAnswers } from "../../../../shared/userQuestions";
 import type { ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../../shared/types";
 import { chatAppToolApprovals, isCodexApprovalRequest } from "./approvalRecords";
@@ -77,7 +77,8 @@ export class MainApprovals {
     if ((block?.participantId ?? approval.requesterParticipantId) === caller.id) {
       return refused("rejected", `Your own cards are User's to answer.${block ? " When she answered one in words in the chat, take it back (app_tasks_block with withdraw) and go on." : ""}`);
     }
-    if (block?.paper) return refused("rejected", `This card asks a question of the paper "${block.paper.name}": only User decides it.`);
+    const paper = paperAsked(block);
+    if (paper) return refused("rejected", `This card asks ${block?.signs ? "to sign" : "a question of"} the paper "${paper.name}": only User decides it.`);
     if (approval.status !== "pending" || approval.machineDecisionPending) {
       const state = approval.status === "pending" ? "answered already and being applied" : `${approval.status} already`;
       return refused("already_answered", `This card is ${state}${approval.answeredBy ? ` (by @${approval.answeredBy.handle})` : ""}.`);

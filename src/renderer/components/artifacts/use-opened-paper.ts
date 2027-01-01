@@ -7,6 +7,7 @@ import { useNewerText } from "./newer-text";
 
 interface OpenedPaperArgs {
   conversationId: string;
+  selectedId: string | undefined;
   /** Its text is read: neither edited nor a proposal is on screen over it. */
   isRead: boolean;
   setViewVersion: (version: number | undefined) => void;
@@ -14,7 +15,7 @@ interface OpenedPaperArgs {
 }
 
 /** The paper in the panel as it was read last, with its proposals, and reading it again. */
-export function useOpenedPaper({ conversationId, isRead, setViewVersion, setError }: OpenedPaperArgs) {
+export function useOpenedPaper({ conversationId, selectedId, isRead, setViewVersion, setError }: OpenedPaperArgs) {
   const [detail, setDetail] = useState<OpenedArtifact | undefined>(undefined);
   const [drafts, setDrafts] = useState<ArtifactDraftView[]>([]);
   const [draftError, setDraftError] = useState<ArtifactError | undefined>(undefined);
@@ -22,6 +23,8 @@ export function useOpenedPaper({ conversationId, isRead, setViewVersion, setErro
   // arrives one IPC round trip after `detail`, so an id alone cannot say "loaded".
   const [draftsFor, setDraftsFor] = useState<string | undefined>(undefined);
   const generations = useRef(0);
+  const selected = useRef(selectedId);
+  selected.current = selectedId;
   const newerText = useNewerText(detail, isRead);
   const keepsFrom = useRef(newerText.keepsFrom);
   keepsFrom.current = newerText.keepsFrom;
@@ -35,6 +38,8 @@ export function useOpenedPaper({ conversationId, isRead, setViewVersion, setErro
   }, []);
 
   const loadDetail = useCallback(async (artifactId: string, version?: number): Promise<OpenedArtifact | undefined> => {
+    // She opened another one while something of this one was being done.
+    if (artifactId !== selected.current) return undefined;
     const generation = ++generations.current;
     return loadArtifactDetail({
       bridge: window.consensus,

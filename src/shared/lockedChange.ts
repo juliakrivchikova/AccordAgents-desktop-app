@@ -119,6 +119,10 @@ export function askedWording(content: string, lock: ArtifactLock, to: string): s
   return inCode && !/^\s*(```|~~~)/.test(to) ? `\`\`\`\n${to}\n\`\`\`` : to;
 }
 
+/** She has let a piece change, and the paper as it was read (`known`: her decision in it) does not show it yet: the server makes that change. */
+export const isBeingMade = ({ lock }: Pick<DecisionCard, "lock">, made: DecisionAnswer | undefined, known: DecisionAnswer | undefined): boolean =>
+  lock?.asked?.from !== undefined && made !== known && made?.option === ALLOW_LOCKED_CHANGE;
+
 /** How much of what stays is shown around what changes. */
 const AROUND = 60;
 const words = (text: string): string => text.replace(/\s+/g, " ");

@@ -12,7 +12,7 @@ import type { ArtifactRecord } from "../artifactStore";
 import { revisedEvent, signersWith } from "./artifactChanges";
 import { carriedDecisions } from "./artifactDecisions";
 import { archivedMutationError, canManageAccess } from "./artifactRules";
-import { concerned, freed, keptFrom } from "./paperGate";
+import { concerned, freed, keptFrom, notNow } from "./paperGate";
 import { type PaperAt, standOf, versionInForce, withAnswers, withoutIdleDraft, withState } from "./paperMoves";
 import { fail, invalid } from "./results";
 import type { ArtifactModules } from "./modules";
@@ -91,12 +91,11 @@ export class PaperActs {
   }
 
   async declineSignature(actorRaw: string, request: DeclinePaperSignatureRequest): Promise<ArtifactResult<ArtifactSummary>> {
-    return summaryOf(await this.act(actorRaw, request, "answering it", USERS, async ({ record, at }) => {
+    return summaryOf(await this.act(actorRaw, request, "answering it", USERS, async ({ at }) => {
       const { signRequest } = at.record.paper;
       // Answered on another device, or gone with a change of the paper.
       if (signRequest?.id !== request.requestId) return undefined;
-      await this.artifacts.artifactMutations.store(withState(at, { signRequest: undefined }),
-        { tell: concerned({ ...record, owner: signRequest.by }).map((to) => ({ kind: "not-now", to, version: signRequest.version, ...(to === signRequest.by ? { askedAt: signRequest.at } : {}) })) });
+      await this.artifacts.artifactMutations.store(withState(at, { signRequest: undefined }), { tell: notNow(signRequest) });
       return undefined;
     }));
   }
@@ -116,16 +115,13 @@ export class PaperActs {
       }
       const text = await this.deps.store.getRevision(record.id, change.to);
       if (!text) return invalid("The change could not be read any more. Decline it: its member makes it again.");
-      const locks = artifactLocks.carried(record, change.by, at.head.content, text.content);
+      const locks = artifactLocks.carried(record, change.by, at.head.content, text.content, false);
       if (!locks.ok) return invalid("Text this change touches was locked since. Decline it, or unlock that text first.");
-      const carried = carriedDecisions(record, change.by, at.head.content, text.content, locks.value, now);
+      const carried = carriedDecisions(record, change.by, at.head.content, text.content, locks.value.locks, now);
       if (!carried.ok) return carried;
-      const { decisions, removed } = carried.value;
-      const taken = [...(record.paper?.removed ?? []), ...removed];
-      const accepted: PaperAt = {
-        ...withState(done, taken.length ? { removed: taken } : {}), head: text
-      };
-      accepted.record = { ...accepted.record, updatedAt: now, locks: locks.value, decisions, ...(record.files ? { files: withPicturesOf(text.content, record.files) } : {}) };
+      const { decisions, removed, out } = carried.value;
+      const accepted: PaperAt = { ...withState(done, { removed: out }), head: text };
+      accepted.record = { ...accepted.record, updatedAt: now, locks: locks.value.locks, decisions, ...(record.files ? { files: withPicturesOf(text.content, record.files) } : {}) };
       const kept = change.publish ? keptFrom(accepted, change.by) : undefined;
       const next = change.publish && !kept ? await paperPublishing.asNext(accepted, change.by, undefined, now) : accepted;
       const news: PaperNews = { kind: "accepted", to: change.by, askedAt: change.at, ...(next.record.paper.head === "published" ? { version: next.record.headVersion } : {}), ...(kept ? { kept } : {}) };

@@ -1,6 +1,6 @@
 import type { CommonRun } from "./commonRuns";
-import { locatePassage, passageOf } from "./documentText";
-import { documentWords, sameWords, tellingRuns, textOfWords, wordsWithin, type DocumentWord, type WordedDocument } from "./documentWords";
+import { locatePassage, passageOf, type DocumentText } from "./documentText";
+import { documentWords, sameWords, tellingRuns, textOfWords, withWords, wordsWithin, type DocumentWord, type WordedDocument } from "./documentWords";
 import type { ArtifactLock, ChangedPiece, LockedPieceAsked, Passage } from "./types";
 
 /**
@@ -17,12 +17,29 @@ export interface Range { start: number; end: number }
 /** Where a passage stands in the content it was taken from, in whole words.
  *  Counted by an older program, it is found again by its words. */
 export function rangeOf(document: WordedDocument, passage: Passage): Range | undefined {
-  if (document.text.startsWith(passage.quote, passage.from)) return wordsWithin(document.words, passage.from, passage.to);
+  const { from, to, quote, after } = passage;
+  if (document.text.startsWith(quote, from) && (to - from <= quote.length || document.text.startsWith(after, to))) return wordsWithin(document.words, from, to);
   const held = locatePassage(document.text, passage);
   return held.found ? wordsWithin(document.words, held.from, held.to) : undefined;
 }
 
 export const placeOf = ({ text, words }: WordedDocument, { start, end }: Range): Passage | undefined => passageOf(text, words[start]!.from, words[end - 1]!.to);
+
+/** Locks, with what is asked about their pieces, where their words stand as the text is read now: those set while
+ *  a paper showed signs it reads as marks since (locatePassage) are some letters off. */
+export function locksInPlace(document: DocumentText, locks: ArtifactLock[]): ArtifactLock[] {
+  const { text } = document;
+  const stands = ({ passage: { from, to, quote, before, after } }: Pick<ArtifactLock, "passage">): boolean =>
+    text.startsWith(quote, from) && text.startsWith(after, to) && text.slice(0, from).endsWith(before);
+  if (locks.every((lock) => stands(lock) && (lock.asks ?? []).every(stands))) return locks;
+  const worded = withWords(document);
+  const placed = <Held extends { passage: Passage }>(held: Held): Held => {
+    const range = stands(held) ? undefined : rangeOf(worded, held.passage);
+    const passage = range && placeOf(worded, range);
+    return passage ? { ...held, passage } : held;
+  };
+  return locks.map((lock) => placed(lock.asks ? { ...lock, asks: lock.asks.map(placed) } : lock));
+}
 
 /** The place of a selection as a lock takes it: a word is locked whole. */
 export function lockablePlace(content: string, from: number, to: number): Passage | undefined {
@@ -83,7 +100,7 @@ function pairOf(index: number, olds: readonly Range[], news: readonly number[], 
 }
 
 /** Where a word of the old version stands in the new one, when it stayed. */
-const newPlaceOf = (same: readonly CommonRun[], word: number): number | undefined => {
+export const newPlaceOf = (same: readonly CommonRun[], word: number): number | undefined => {
   const run = same.find(({ before, length }) => word >= before && word < before + length);
   return run && run.after + word - run.before;
 };
@@ -205,18 +222,72 @@ export function wordingChange(content: string, passage: Passage, wording: string
   return range && whole ? changedPieces(before, range, after, whole) : [];
 }
 
+/** What stands between the nearest words around a text that stayed in a new version; of blanks, those alone that `isTelling` takes. */
+function betweenStayed(before: WordedDocument, range: Range, after: WordedDocument, same: readonly CommonRun[], isTelling = (_word: DocumentWord): boolean => true): Range {
+  const stayed = (index: number): boolean => newPlaceOf(same, index) !== undefined && isTelling(before.words[index]!);
+  let start = range.start - 1;
+  while (start >= 0 && !stayed(start)) start -= 1;
+  let end = range.end;
+  while (end < before.words.length && !stayed(end)) end += 1;
+  return { start: start < 0 ? 0 : newPlaceOf(same, start)! + 1, end: end >= before.words.length ? after.words.length : newPlaceOf(same, end)! };
+}
+
+/** What stayed around a locked text and in it, in a version the User changed it in. A word that the text around it accounts
+ *  for as well is not one of its own: with "Pay 5 euro." taken out before "Pay 6 euro.", nothing of it is left. */
+export function stayedWords(before: WordedDocument, { start, end }: Range, after: WordedDocument): CommonRun[] {
+  const all = sameWords(before.words, after.words);
+  const around = sameWords([...before.words.slice(0, start), ...before.words.slice(end)], after.words);
+  const countOf = (runs: readonly CommonRun[]): number => runs.reduce((sum, run) => sum + after.words.slice(run.after, run.after + run.length).filter(({ blank }) => !blank).length, 0);
+  if (countOf(around) < countOf(all)) return all;
+  return around.flatMap((run) => {
+    const over = Math.min(run.length, Math.max(0, start - run.before));
+    return [{ ...run, length: over }, { before: run.before + over + end - start, after: run.after + over, length: run.length - over }].filter(({ length }) => length > 0);
+  });
+}
+
+/** Where the User moved a locked text in a version of hers: the same words, where others of the old version did not stand. */
+export function movedPlace(before: WordedDocument, range: Range, after: WordedDocument, same: readonly CommonRun[]): Range | undefined {
+  const wanted = before.words.slice(range.start, range.end);
+  const stoodElsewhere = (at: number): boolean => same.some((run) => at >= run.after && at < run.after + run.length && isApart({ start: run.before + at - run.after, end: run.before + at - run.after + 1 }, range));
+  const start = placesOf(after.words, wanted).find((at) => {
+    const read = wanted.flatMap(({ blank }, index) => (blank ? [] : [at + index]));
+    return read.filter(stoodElsewhere).length * 2 < read.length;
+  });
+  return start === undefined ? undefined : { start, end: start + wanted.length };
+}
+
+/** Where a locked text stands once the User changed it herself: what came in its place is all of it; a paragraph put
+ *  beside it is not, nor open text beside it that she changed too, while its own first or last word tells where it
+ *  ends. None when nothing is left of it. */
+export function rewordedPlace(before: WordedDocument, range: Range, after: WordedDocument, same: readonly CommonRun[]): Range | undefined {
+  // A space between new words is not the one that stood there.
+  const isTelling = ({ blank, key }: DocumentWord): boolean => !blank || key === "\n";
+  let { start, end } = betweenStayed(before, range, after, same, isTelling);
+  /** Whether the open word next to it on this side is another one now. */
+  const isChangedBeside = (from: number, step: 1 | -1): boolean => {
+    let index = from;
+    while (before.words[index] && !isTelling(before.words[index]!)) index += step;
+    return before.words[index] !== undefined && newPlaceOf(same, index) === undefined;
+  };
+  const [head, tail] = [newPlaceOf(same, range.start), newPlaceOf(same, range.end - 1)];
+  if (head !== undefined && isChangedBeside(range.start - 1, -1)) start = head;
+  if (tail !== undefined && isChangedBeside(range.end, 1)) end = tail + 1;
+  const edges = (words: readonly DocumentWord[], from: number, to: number): number => words.slice(from, to).filter(({ key }) => key === "\n").length;
+  const stayed = Array.from({ length: range.end - range.start }, (_, index) => range.start + index).filter((word) => !before.words[word]!.blank && newPlaceOf(same, word) !== undefined);
+  if (stayed.length > 0) {
+    const [first, last] = [stayed[0]!, stayed.at(-1)!];
+    const [over, under] = [edges(before.words, range.start, first), edges(before.words, last, range.end)];
+    while (edges(after.words, start, newPlaceOf(same, first)!) > over) start += 1;
+    while (edges(after.words, newPlaceOf(same, last)!, end) > under) end -= 1;
+  }
+  return start < end ? wordsWithin(after.words, after.words[start]!.from, after.words[end - 1]!.to) : undefined;
+}
+
 /** What a version made of the locked text: its words with the changes in them. */
 export function lockedTextChange(before: WordedDocument, passage: Passage, after: WordedDocument): ChangedPiece[] {
   const range = rangeOf(before, passage);
   if (!range) return [];
-  const same = sameWords(before.words, after.words);
-  // Between the nearest words around it that stayed.
-  let start = range.start - 1;
-  while (start >= 0 && newPlaceOf(same, start) === undefined) start -= 1;
-  let end = range.end;
-  while (end < before.words.length && newPlaceOf(same, end) === undefined) end += 1;
-  const from = start < 0 ? 0 : newPlaceOf(same, start)! + 1;
-  const to = end >= before.words.length ? after.words.length : newPlaceOf(same, end)!;
+  const { start: from, end: to } = betweenStayed(before, range, after, sameWords(before.words, after.words));
   const next = from < to ? wordsWithin(after.words, after.words[from]!.from, after.words[to - 1]!.to) : undefined;
   return changedPieces(before, range, after, next ?? { start: from, end: from });
 }

@@ -89,8 +89,9 @@ export class PaperNotices {
   }
 
   private async requestsGone({ seq, effect }: HubFeedEntry, ended?: readonly HubFeedEntry[]): Promise<void> {
-    if (effect.kind !== "artifact.unlock") return;
+    if (effect.kind !== "artifact.unlock" && effect.kind !== "artifact.revise") return;
     const { artifactId, unasked = [] } = effect;
+    const isChanged = effect.kind === "artifact.revise";
     try {
       const earlier = (ended ?? await this.order.endedRequests()).filter((entry) => entry.seq < seq).map(endedBy);
       const paper = await this.ops.artifacts.store.getById(artifactId);
@@ -99,7 +100,7 @@ export class PaperNotices {
         const ids = asked.map(({ id }) => id);
         // Locked again with ⌘Z, a request can go once more: that is told too.
         const times = earlier.filter((gone) => gone.some(({ id }) => ids.includes(id))).length;
-        await this.write(paper!, { to, kind: "request-gone", seed: ["paper-request-gone", ...ids, ...(times ? [times] : [])], content: requestGoneText(paper!, asked), askedAt: asked.at(-1)!.at });
+        await this.write(paper!, { to, kind: "request-gone", seed: ["paper-request-gone", ...ids, ...(times ? [times] : [])], content: requestGoneText(paper!, asked, isChanged), askedAt: asked.at(-1)!.at });
       }
     } catch (error) {
       this.notTold(artifactId, messageOf(error));
@@ -126,8 +127,8 @@ export class PaperNotices {
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** The requests that went with an unlocking. */
-const endedBy = ({ effect }: HubFeedEntry): readonly LockedChangeAsked[] => (effect.kind === "artifact.unlock" ? effect.unasked ?? [] : []);
+/** The requests that went with an unlocking, or with the words the User changed herself. */
+const endedBy = ({ effect }: HubFeedEntry): readonly LockedChangeAsked[] => (effect.kind === "artifact.unlock" || effect.kind === "artifact.revise" ? effect.unasked ?? [] : []);
 
 /** What the turn in which the member asked was answering: it goes on with that, so its reply answers the same request and its task is at work. */
 function askedFor({ messages }: Conversation, participantId: string, at: string): string | undefined {

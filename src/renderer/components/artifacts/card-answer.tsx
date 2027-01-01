@@ -24,6 +24,7 @@ export interface CardAnswerState {
   typed?: string;
   /** It differs from the decision that stands. */
   notSent: boolean;
+  isApplying: boolean;
   problem?: string;
   /** Its field was asked for just now, and only then: one with words begun earlier takes no focus as the paper opens. */
   starts: boolean;
@@ -37,7 +38,7 @@ export function useCardAnswer(card: DecisionCard): CardAnswerState {
   const decisions = useContext(ArtifactDecisionsContext);
   const answering = decisions?.answering;
   const answer = decisions?.answerOf(card) ?? {};
-  const { made, waiting, draft } = answer;
+  const { made, waiting, draft, isApplying = false } = answer;
   const answered = chosenOf(card, answer);
   const written = draft && answered && answerText(answered).trim();
   // Pressed and on its way to the batch.
@@ -58,7 +59,7 @@ export function useCardAnswer(card: DecisionCard): CardAnswerState {
     }
   };
   return {
-    answering, asks: Boolean(answering && answer.asks), made, chosen, problem, starts, setStarts, act,
+    answering, asks: Boolean(answering && answer.asks), made, chosen, problem, starts, setStarts, act, isApplying,
     said: (draft || waiting || pressed !== undefined) && chosen && (chosen.option || chosen.words?.trim()) ? chosen : made,
     typed: asksWhy(card, chosen?.option) ? chosen?.why ?? "" : chosen?.words,
     notSent: Boolean(waiting || (written && written !== (made && answerText(offeredAnswer(card, made))))),

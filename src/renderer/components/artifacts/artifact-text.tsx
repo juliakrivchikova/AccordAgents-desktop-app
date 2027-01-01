@@ -6,18 +6,21 @@ import type { DocumentChange } from "../../../shared/documentChanges";
 import { documentText, locatePassage, type DocumentText } from "../../../shared/documentText";
 import { cutBlocks, type InPlace } from "../../../shared/documentRows";
 import { lockedWithin } from "../../../shared/lockedPieces";
+import { locksInPlace } from "../../../shared/lockedText";
 import { lockRequests } from "../../../shared/requestedChange";
 import type { ArtifactLock, PublishedArtifactReadResult } from "../../../shared/types";
 import { CommentItem } from "../comments/comment-item";
 import { PictureCommentsContext } from "../comments/commentable-picture";
-import { useUnderText, type UnderText } from "../comments/under-text";
+import { InlineHost, useUnderText, type UnderText } from "../comments/under-text";
 import { useArtifactComments } from "../comments/use-artifact-comments";
 import { CHANGE_STOP } from "./artifact-changes";
 import { ArtifactDecisionsContext } from "./artifact-decisions";
 import { PRESENCE_NAME, RestoredText, TextLock, UnlockQuestion, type ArtifactLocking, type UnlockedPiece } from "./artifact-locks";
 import { usePaperParts } from "./decision-card";
+import { EditedWordsField, LostWords } from "./edited-words";
 import { LockRequestView } from "./lock-request";
-import { COMMENT_ON_PICTURE, TEXT_ACTIONS, TextActionButton, UNLOCK_ACTION, useTextSelectedOnce } from "./text-actions";
+import { COMMENT_ON_PICTURE, EDIT_ACTION, TEXT_ACTIONS, TextActionButton, UNLOCK_ACTION, useTextSelectedOnce } from "./text-actions";
+import { useWordsEdit, type PaperEditing } from "./use-words-edit";
 import { TextSelectionMenu, useTextSelection, type TextSelection } from "./text-selection-menu";
 
 const lockMarks = (locks: readonly ArtifactLock[], { blocks }: DocumentText): Pick<MarkdownNotes, "marks" | "boxes"> => {
@@ -66,23 +69,27 @@ interface ArtifactTextProps {
   currentChange?: string;
   /** Only with the current version. */
   locking?: ArtifactLocking;
+  editing?: PaperEditing;
 }
 
 /** A version of an artifact as it is read: the User's comments on the words
  *  they are about, the text she locked, what changed since she read it, and
  *  the menu for what she selects. */
-export const ArtifactText = ({ detail, changes, currentChange, locking }: ArtifactTextProps): JSX.Element => {
+export const ArtifactText = ({ detail, changes, currentChange, locking, editing }: ArtifactTextProps): JSX.Element => {
   const { content } = detail.version;
   const parts = usePaperParts();
   const document = useMemo(() => documentText(content), [content]);
   const { text } = document;
   const comments = useArtifactComments(detail, text);
   const area = useRef<HTMLDivElement>(null);
-  const { selection, clear } = useTextSelection(area, comments || locking?.lock ? text : undefined);
+  const { selection, clear } = useTextSelection(area, comments || editing || locking?.lock ? text : undefined);
+  const { edit, ...words } = useWordsEdit(detail, text, editing);
+  const [wordsHost] = useState(() => window.document.createElement("span"));
+  const drawWords = useCallback(() => <InlineHost element={wordsHost} />, [wordsHost]);
   // A picture is commented on with no selection; the hint would lie over its box.
   useTextSelectedOnce(Boolean(selection || comments?.items.some(({ draft }) => draft)));
 
-  const { locks } = detail;
+  const locks = useMemo(() => detail.locks && locksInPlace(document, detail.locks), [document, detail.locks]);
   const { restored } = detail.summary;
   const changed = useMemo(() => changeMarks(changes, currentChange), [changes, currentChange]);
   const locked = useMemo(() => lockMarks(locks ?? [], document), [locks, document]);
@@ -98,8 +105,13 @@ export const ArtifactText = ({ detail, changes, currentChange, locking }: Artifa
 
   const answerOf = useContext(ArtifactDecisionsContext)?.answerOf;
   const asked = useMemo(() => lockRequests(content, locks, PRESENCE_NAME), [content, locks]);
-  // Once she has answered, the text itself is back in its place.
-  const inPlace = asked.flatMap(({ card, place }): InPlace[] => (place && !answerOf?.(card).made ? [place] : []));
+  const field = edit?.field;
+  // Once she has answered, the text itself is back in its place; while a change she let through is made, the next text takes it.
+  // Words she is changing herself stay text: the request about them stands under it meanwhile.
+  const inPlace = asked.flatMap(({ card, place }): InPlace[] => {
+    const { made, isApplying } = answerOf?.(card) ?? {};
+    return place && (!made || isApplying) && !(field && field.from < place.to && field.to > place.from) ? [place] : [];
+  });
   const parted = useMemo(() => (inPlace.length ? cutBlocks(document.blocks, inPlace) : undefined), [document, JSON.stringify(inPlace)]);
   // The sign of a lock in a line stands after its last word: of its requests, the last one that stands for that word has it.
   const signOf = (lockId: string): string | undefined => {
@@ -116,13 +128,15 @@ export const ArtifactText = ({ detail, changes, currentChange, locking }: Artifa
     ...changed.under,
     ...requests,
     ...(restoredCard && restoredLock ? [{ id: "restored", at: restoredLock.passage.to, node: restoredCard }] : []),
+    ...(edit?.isLost ? [{ id: "words", at: words.place, node: <LostWords edit={edit} onClose={words.close} /> }] : []),
     ...under.map(({ item, to }) => ({ id: item.id, at: to, node: comments && <CommentItem item={item} comments={comments} /> }))
   ];
 
   const { drawUnder, hosted } = useUnderText(all, comments?.items.find((item) => item.draft && !item.draft.text)?.id);
   const notes: MarkdownNotes = {
     marks: [...locked.marks, ...own.marks], boxes: locked.boxes, removed: own.removed,
-    under: all.filter(({ id }) => !inPlace.some((one) => one.id === id)).map(({ id, at }) => ({ id, at })), parts: parted, drawUnder, drawIn
+    under: all.filter(({ id }) => !inPlace.some((one) => one.id === id)).map(({ id, at }) => ({ id, at })), parts: parted, drawUnder, drawIn,
+    edited: field && { from: field.from, to: field.to, draw: drawWords }
   };
 
   const within = useMemo(() => (selection ? lockedWithin(content, locks ?? [], selection.from, selection.to) : undefined), [selection, content, locks]);
@@ -142,9 +156,13 @@ export const ArtifactText = ({ detail, changes, currentChange, locking }: Artifa
       {changed.over.length > 0 && <div className="artifact-text-over">{changed.over}</div>}
       <PictureCommentsContext.Provider value={comments?.startOnPicture}><NotedMarkdown content={content} parts={parts} notes={notes} /></PictureCommentsContext.Provider>
       {hosted}
-      {selection && (comments || canLock || canOpen) && (
+      {edit && field && (
+        <EditedWordsField key={`${edit.passage.from}-${edit.passage.to}`} edit={{ ...edit, field }} host={wordsHost} area={area} onType={words.type} onSave={() => void words.save()} onCancel={words.close} />
+      )}
+      {selection && (comments || editing || canLock || canOpen) && (
         <TextSelectionMenu selection={selection}>
           {comments && <TextActionButton action={selection.picture ? COMMENT_ON_PICTURE : TEXT_ACTIONS.comment} onPress={() => { comments.start(selection); clear(); }} />}
+          {editing && <TextActionButton action={EDIT_ACTION} onPress={() => { words.start(selection.letters ?? selection); clear(); }} />}
           {canLock && <LockAction selection={selection} lock={locking!.lock!} onLocked={clear} />}
           {canOpen && (
             <TextActionButton action={UNLOCK_ACTION} disabled={opening?.isConfirming}

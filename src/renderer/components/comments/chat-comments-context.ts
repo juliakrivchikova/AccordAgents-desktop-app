@@ -25,6 +25,8 @@ export interface ChatCommentsView {
   keepsAnswers: (artifactId: string) => boolean;
   /** The papers that sending it all now also publishes and signs; none, it only sends. */
   signs: readonly PaperSent[];
+  /** What is on its way, by its ids: until the chat has it, or she called her finger off. */
+  sending?: readonly string[];
   /** `takesBack`: it is ⌘Z itself, which is not taken back. */
   save: (comment: ChatComment, takesBack?: boolean) => Promise<void>;
   remove: (id: string, takesBack?: boolean) => Promise<void>;

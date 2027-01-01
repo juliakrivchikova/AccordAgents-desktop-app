@@ -3,6 +3,7 @@
    Approved mockup: docs/design/comments-and-decisions, 11. */
 
 .paper-picture {
+  position: relative;
   display: block;
   box-sizing: border-box;
   max-width: 100%;
@@ -26,6 +27,13 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+/* While it loads, in the middle of its place. */
+.paper-picture > .aa-spinner {
+  position: absolute;
+  inset: 0;
+  margin: auto;
 }
 
 /* A mark on the words of a picture is a frame around it. */
