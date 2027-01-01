@@ -31,10 +31,7 @@ export interface StayedOn {
   told?: NewerText["kind"];
 }
 
-type ListedText = Pick<ArtifactVersionMeta, "version" | "author" | "note" | "draft"> & {
-  /** Who made it a version, where this device knows. */
-  publishedBy?: string;
-};
+type ListedText = Pick<ArtifactVersionMeta, "version" | "author" | "note" | "draft" | "publishedBy">;
 
 /** The version on screen, and its paper as it stands now. */
 export interface PaperOnScreen {

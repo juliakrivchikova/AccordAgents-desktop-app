@@ -80,7 +80,7 @@ export const zhCNChatApprovalsAndCards = {
   "What should the members agree on? Each one answers on its own first, then they settle on one resolution that everyone signs.": "希望成员就什么问题达成一致？每位成员会先独立作答，随后共同敲定一份由全员签署的最终决议。",
   "Decision or topic to resolve": "需要达成决议的事项或议题",
   "Led by": "主持人",
-  "Collects the drafts, writes the resolution and asks everyone to sign. It can ask the chosen members without your approval.": "负责汇总草稿、起草决议并邀请全员签署，期间可无需你逐次批准直接询问所选成员。",
+  "Collects the proposals, writes the resolution and asks everyone to sign. It can ask the chosen members without your approval.": "负责汇总提案、起草决议并邀请全员签署，期间可无需你逐次批准直接询问所选成员。",
   "Choose who leads": "选择主持人",
   "Accord lead": "Accord 主持人",
   "Select {name}": "选择 {name}",
