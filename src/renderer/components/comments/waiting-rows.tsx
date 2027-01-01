@@ -19,7 +19,7 @@ import { ChatCommentsContext, type CommentMember } from "./chat-comments-context
 import { CommentBox } from "./comment-box";
 import { useCommentRemoval } from "./comment-card";
 import { commentWords, placeLabel } from "./comment-words";
-import { draftedComment, useCommentDrafts } from "./use-comment-drafts";
+import { canSend, draftedComment, useCommentDrafts, wordsToEdit } from "./use-comment-drafts";
 import { hasUnsent, type WaitingRow } from "./waiting-rows-model";
 
 interface WaitingRowsProps {
@@ -101,7 +101,7 @@ const Batch = ({ head, state: { open = false, sending = false, problem }, change
       // One being edited goes as it reads now.
       for (const { id, to } of waiting) {
         const edit = drafts.find((draft) => draft.id === id);
-        if (edit?.text.trim()) await chat.save(draftedComment(edit, edit.to ?? to));
+        if (edit && canSend(edit)) await chat.save(draftedComment(edit, edit.to ?? to));
         if (edit) close(id);
       }
       await chat.send();
@@ -125,9 +125,10 @@ const Batch = ({ head, state: { open = false, sending = false, problem }, change
             <h4 className="comment-batch-member"><ChatProviderMark member={to.provider} /> {to.name}</h4>
             {comments.map((comment) => {
               const draft = drafts.find(({ id, editing }) => id === comment.id && editing === "batch");
+              const words = wordsToEdit(comment);
               return draft
                 ? <CommentBox key={comment.id} draft={draft} onChange={(next) => change(draft.id, next)} onClose={() => close(draft.id)} />
-                : <WaitingComment key={comment.id} comment={comment} onEdit={() => openDraft({ ...comment, editing: "batch" })} />;
+                : <WaitingComment key={comment.id} comment={comment} onEdit={words === undefined ? undefined : () => openDraft({ ...comment, text: words, editing: "batch" })} />;
             })}
           </div>
         ))}
@@ -156,7 +157,7 @@ function commentsByMember(waiting: readonly ChatComment[], recipient: (to: strin
   return [...groups.values()];
 }
 
-const WaitingComment = ({ comment, onEdit }: { comment: ChatComment; onEdit: () => void }): JSX.Element => {
+const WaitingComment = ({ comment, onEdit }: { comment: ChatComment; /** Absent: nothing of it was written. */ onEdit?: () => void }): JSX.Element => {
   useLocale();
   const { remove, removing, problem } = useCommentRemoval(comment.id);
   const Icon = isDecisionComment(comment) ? QuestionIcon : ChatTextIcon;
@@ -166,7 +167,7 @@ const WaitingComment = ({ comment, onEdit }: { comment: ChatComment; onEdit: () 
       <span className="comment-batch-place">{placeLabel(comment.place)}</span>
       <span className="comment-batch-text">{problem ? tMessage(problem) : commentWords(comment)}</span>
       <span className="comment-batch-tools">
-        <IconButton size="xs" label={t("Edit")} tooltip={t("Edit")} icon={PencilSimpleIcon} disabled={removing} onClick={onEdit} />
+        {onEdit && <IconButton size="xs" label={t("Edit")} tooltip={t("Edit")} icon={PencilSimpleIcon} disabled={removing} onClick={onEdit} />}
         <IconButton size="xs" label={t("Delete")} tooltip={t("Delete")} icon={TrashIcon} disabled={removing} onClick={remove} />
       </span>
     </div>

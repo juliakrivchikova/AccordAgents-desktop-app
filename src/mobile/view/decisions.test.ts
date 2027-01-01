@@ -90,3 +90,21 @@ test("two pieces of one locked text are two cards: one is allowed, with both wor
   const [message] = answersMessages(decisions, PAPER, () => "drew-id", { deviceId: "phone" } as PhoneConfirmation);
   assert.deepEqual(message!.comments!.map(({ place, confirmation }) => [(place as DecisionPlace).replaces, (place as DecisionPlace).wording, confirmation?.deviceId]), [["One", "Two", "phone"], ["five", "", undefined]]);
 });
+
+test("what is wrong with a change she keeps out goes with the refusal; an empty field is the plain one, and allowing it leaves the words behind", () => {
+  const asked = { id: "a1", to: "Two", by: "drew", at: "" };
+  const [change] = lockedChangeCards([{ id: "l", setAt: "", passage: { from: 0, to: 3, quote: "One", before: "", after: "" }, asked }]) as [DecisionCard];
+  const KEEP = { options: ["Keep as it is"], isOwn: false };
+  const text = (draft: Draft, known?: ArtifactDecision[]) => answersMessages(decisionsIn([change], known, draft, []), PAPER, () => "drew-id")[0]?.comments![0]!.text;
+  const why = picked(picked(undefined, change, KEEP), change, { own: " Too long " });
+  assert.deepEqual([text(picked(undefined, change, KEEP)), text(why), text(picked(why, change, { options: ["Allow this change"] }))], ["Keep as it is", "Keep as it is:\n\nToo long", "Allow this change"]);
+  // Begun in the app of before, in words of her own; without words nothing was answered.
+  assert.deepEqual([text(picked(undefined, change, { options: [], isOwn: true, own: "Too long" })), text(picked(undefined, change, { options: [], isOwn: true }))], ["Keep as it is:\n\nToo long", undefined]);
+  // Decided: the same words leave nothing to send, others do, also where she gave them as her own answer before.
+  for (const answer of [{ option: "Keep as it is", why: "Too long" }, { words: "Too long" }]) {
+    const known = [{ id: change.id, question: change.question, answer: { ...answer, at: at(1), messageId: "m" } }];
+    const [decision] = decisionsIn([change], known, undefined, []);
+    assert.deepEqual([decision!.pick.options, decision!.pick.own, decision!.given], [["Keep as it is"], "Too long", undefined]);
+    assert.deepEqual([text(why, known), text(picked(undefined, change, { ...KEEP, own: "" }), known)], [undefined, "Keep as it is"]);
+  }
+});

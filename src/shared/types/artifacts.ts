@@ -146,6 +146,8 @@ export interface DecisionAnswer {
   /** The option's label; none, the words are her own. */
   option?: string;
   words?: string;
+  /** What she wrote about the option, where it asks for that (asksWhy, lockedChange.ts). */
+  why?: string;
   at: string;
   /** Her message that carried it: taken back with that message. */
   messageId: string;

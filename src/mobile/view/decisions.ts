@@ -1,6 +1,7 @@
 import { commentsText, isDecisionComment } from "../../shared/chatComments";
-import { answerOf, isAnswerTo, laterAnswer } from "../../shared/decisionCards";
-import { ALLOW_LOCKED_CHANGE, changeOfPlace } from "../../shared/lockedChange";
+import { answerOf, answerText, isAnswerTo, laterAnswer, type AnswerWords } from "../../shared/decisionCards";
+import { asksWhy, changeOfPlace, offeredAnswer } from "../../shared/lockedChange";
+import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "../../shared/lockedChangeWords";
 import type { ArtifactDecision, ChatComment, DecisionAnswer, DecisionCard, DecisionPlace, LockedChangeAsked, PhoneConfirmation } from "../../shared/types";
 import type { Draft, Pick as Picked } from "../data/drafts";
 import { isKind, type Payloads, type QueueEntry } from "../queue/entry";
@@ -14,7 +15,7 @@ export interface Decision {
   isOnItsWay?: true;
   pick: Picked;
   /** What is picked, while it is something she has not sent. */
-  given?: Pick<DecisionAnswer, "option" | "words">;
+  given?: AnswerWords;
 }
 
 /** Her answers on this phone that the document as it was read cannot have yet, oldest first. */
@@ -40,25 +41,33 @@ export const decisionsIn = (cards: readonly DecisionCard[], known: readonly Arti
   cards.map((card) => {
     const sent = unread.filter(({ decisionId, question, answer }) => decisionId === card.id && isAnswerTo(card, question, answer)).at(-1);
     const made = laterAnswer(known?.find(({ id }) => id === card.id)?.answer, sent?.answer);
-    const pick = pickOf(card, draft, made);
-    const [option] = pick.options;
-    const words = pick.isOwn ? pick.own?.trim() : undefined;
-    const isNew = (option !== undefined && option !== made?.option) || (Boolean(words) && words !== made?.words);
+    const stands = made && offeredAnswer(card, made);
+    const pick = pickOf(card, draft, stands);
+    const given = answerBy(card, pick);
     return {
       card,
       ...(made ? { made } : {}),
       ...(made && made === sent?.answer && sent.isOnItsWay ? { isOnItsWay: true } : {}),
       pick,
-      ...(isNew ? { given: option !== undefined ? { option } : { words } } : {})
+      ...(given && answerText(given) !== (stands && answerText(stands)) ? { given } : {})
     };
   });
 
+/** What she answers with a pick: nothing while she has not picked, or has written no words of her own yet. */
+const answerBy = (card: DecisionCard, { options: [option], isOwn, own }: Picked): AnswerWords | undefined => {
+  const words = own?.trim();
+  if (option !== undefined) return { option, ...(words && asksWhy(card, option) ? { why: words } : {}) };
+  return isOwn && words ? { words } : undefined;
+};
+
 /** What she picked and has not sent, else what she decided. An option the card has no more is no pick. */
-const pickOf = (card: DecisionCard, draft: Draft | undefined, made: DecisionAnswer | undefined): Picked => {
+const pickOf = (card: DecisionCard, draft: Draft | undefined, made: AnswerWords | undefined): Picked => {
   const begun = draft?.picks?.[questionKey(card)];
-  if (begun && (begun.isOwn || card.options.some(({ label }) => label === begun.options[0]))) return begun;
+  // Words of her own, begun while a change of locked text still took them, say what is wrong with it.
+  if (card.lock && begun?.isOwn && begun.own?.trim()) return { options: [KEEP_LOCKED_TEXT], own: begun.own };
+  if (begun && ((begun.isOwn && !card.lock) || card.options.some(({ label }) => label === begun.options[0]))) return begun;
   if (!made) return { options: [], own: begun?.own };
-  return made.option !== undefined ? { options: [made.option] } : { options: [], isOwn: true, own: made.words };
+  return made.option !== undefined ? { options: [made.option], own: made.why } : { options: [], isOwn: true, own: made.words };
 };
 
 /** The picks with one of them changed. Her own words stay while an option is picked instead. */
@@ -79,7 +88,7 @@ export const answersMessages = (
     return given ? [{
       id: crypto.randomUUID(),
       to: recipient(card),
-      text: given.option ?? given.words!,
+      text: answerText(given),
       createdAt: new Date().toISOString(),
       place: {
         kind: "decision", ...document, decisionId: card.id, question: card.question,

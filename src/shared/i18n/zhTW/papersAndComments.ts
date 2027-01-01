@@ -58,6 +58,7 @@ export const zhTWPapersAndComments = {
   "Change locked text?": "變更鎖定文字？",
   "Allow this change": "允許這次變更",
   "Keep as it is": "保持原樣",
+  "What's wrong? (optional)": "哪裡有問題？（選填）",
   "Allowed change of locked text": "已允許的鎖定文字變更",
   "Touch ID": "Touch ID",
   "Select the text to lock.": "請選取要鎖定的文字。",

@@ -1,6 +1,8 @@
 import { useCallback } from "react";
 
 import { draftKey, isEmptyDraftList, useStoredDraft } from "../../app/composer-draft-store";
+import { answerWords } from "../../../shared/decisionCards";
+import { allowsLockedChange, isLockedChange, refusal } from "../../../shared/lockedChange";
 import type { ChatComment } from "../../../shared/types";
 
 /** A comment being written: a new one, or (`editing`) the new text of one
@@ -12,12 +14,24 @@ export interface CommentDraft extends Omit<ChatComment, "to"> {
   editing?: "place" | "batch";
 }
 
-/** What a draft becomes once it is added or sent. An option put in other words is an answer of her own. */
+/** Whether what is written can be sent: what is wrong with a change of locked text is up to her to say. */
+export const canSend = ({ text, place }: Pick<CommentDraft, "text" | "place">): boolean => text.trim() !== "" || (place.kind === "decision" && isLockedChange(place));
+
+/** What a draft becomes once it is added or sent. An option put in other words is an answer of her own;
+ *  on a change of locked text she writes only what is wrong with it, or nothing. */
 export function draftedComment({ id, text, createdAt, place }: CommentDraft, to: string): ChatComment {
   const words = text.trim();
-  if (place.kind !== "decision" || !place.option || place.option.label === words) return { id, to, text: words, createdAt, place };
+  if (place.kind !== "decision" || place.option?.label === words) return { id, to, text: words, createdAt, place };
+  if (isLockedChange(place)) return { id, to, createdAt, ...refusal(place, words) };
   const { option: _, ...question } = place;
   return { id, to, text: words, createdAt, place: question };
+}
+
+/** The words of a waiting comment that can be edited; none where she lets locked text change, as she wrote nothing there. */
+export function wordsToEdit({ place, text }: ChatComment): string | undefined {
+  if (place.kind !== "decision" || !isLockedChange(place)) return text;
+  const { why, words } = answerWords({ place, text });
+  return allowsLockedChange(place) ? undefined : why ?? words ?? "";
 }
 
 const NONE: readonly CommentDraft[] = [];

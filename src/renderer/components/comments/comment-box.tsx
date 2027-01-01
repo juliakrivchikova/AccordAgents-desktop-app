@@ -2,13 +2,15 @@ import { useContext, useEffect, useRef, useState, type KeyboardEvent } from "rea
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { isLockedChange } from "../../../shared/lockedChange";
+import { WHY_KEPT } from "../../../shared/lockedChangeWords";
 import type { ChatComment } from "../../../shared/types";
 import { t, tc, tMessage, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { ChatProviderMark } from "../chat/chat-member-mark";
 import { AppSelect } from "../primitives";
 import { ChatCommentsContext } from "./chat-comments-context";
-import { draftedComment, type CommentDraft } from "./use-comment-drafts";
+import { canSend, draftedComment, type CommentDraft } from "./use-comment-drafts";
 
 interface CommentBoxProps {
   draft: CommentDraft;
@@ -38,8 +40,10 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
   const to = chat?.recipient(draft.to ?? defaultTo);
   if (!chat || !to) return null;
   const empty = !draft.text.trim();
+  const sendable = canSend(draft);
+  const isRefusal = draft.place.kind === "decision" && isLockedChange(draft.place);
   const finish = async (act: (comment: ChatComment) => Promise<void>): Promise<void> => {
-    if (empty || busy) return;
+    if (!sendable || busy) return;
     setBusy(true);
     setError(undefined);
     try {
@@ -62,8 +66,8 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
     <div className="comment-box" data-testid="comment-box">
       <Textarea
         ref={field}
-        aria-label={t("Comment")}
-        placeholder={t("Write a comment")}
+        aria-label={t(isRefusal ? WHY_KEPT : "Comment")}
+        placeholder={t(isRefusal ? WHY_KEPT : "Write a comment")}
         className="max-h-60 min-h-10 resize-none rounded-none border-0 bg-transparent p-0 focus-visible:ring-0"
         value={draft.text}
         readOnly={busy}
@@ -88,8 +92,8 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
         />
         <span className="flex-1" />
         <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onClose}>{t("Cancel")}</Button>
-        <Button type="button" variant="outline" size="sm" disabled={empty || busy} onClick={() => void finish(chat.send)}>{t("Send now")}</Button>
-        <Button type="button" size="sm" disabled={empty || busy} onClick={() => void finish(chat.save)}>{t(draft.editing ? "Save" : "Add comment")}</Button>
+        <Button type="button" variant="outline" size="sm" disabled={!sendable || busy} onClick={() => void finish(chat.send)}>{t("Send now")}</Button>
+        <Button type="button" size="sm" disabled={!sendable || busy} onClick={() => void finish(chat.save)}>{t(draft.editing ? "Save" : "Add comment")}</Button>
       </div>
     </div>
   );

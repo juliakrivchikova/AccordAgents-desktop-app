@@ -216,11 +216,11 @@ export async function led(t: test.TestContext, turns: Record<string, (prompt: st
   const cards = async (device: "desktop" | "machine" = "desktop"): Promise<ChatAppToolApproval[]> =>
     ((await local(device)).metadata.pendingAppToolApprovals as ChatAppToolApproval[] | undefined ?? []).filter((approval) => taskBlockOf(approval));
   const pending = async () => (await cards()).filter((approval) => approval.status === "pending");
-  const answer = async (approval: ChatAppToolApproval, words: string, by?: { participantId: string; handle: string }) => {
+  const answer = async (approval: ChatAppToolApproval, words: string, by?: { participantId: string; handle: string }, note?: string) => {
     const set = (approval.request as { userQuestion: { questions: Array<{ id: string; options: Array<{ label: string }> }> } }).userQuestion;
     const picked = set.questions[0]!.options.some((option) => option.label === words);
     return chatParts(context.desktopChat).approvalDecisions.answerAppToolApprovalCard({ conversationId: CHAT_E, approvalId: approval.id, approve: true,
-      questionAnswers: { [set.questions[0]!.id]: { selected: picked ? [words] : [], ...(picked ? {} : { other: words }) } }, ...(by ? { answeredBy: by } : {}) } as never);
+      questionAnswers: { [set.questions[0]!.id]: { selected: picked ? [words] : [], ...(picked ? {} : { other: words }), ...(note ? { note } : {}) } }, ...(by ? { answeredBy: by } : {}) } as never);
   };
   const asked = async (text: string): Promise<ChatAppToolApproval> =>
     (await until(cards, (all) => all.some((approval) => approval.status === "pending" && approval.summary.includes(text)))).find((approval) => approval.summary.includes(text))!;

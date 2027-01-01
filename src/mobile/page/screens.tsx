@@ -1,4 +1,5 @@
-import { lazy, Suspense } from "react";
+import { useEffect, useState, type ComponentType } from "react";
+import { Bar } from "../app/bar";
 import type { Place } from "../app/places";
 import { Body, Header } from "../app/screen";
 import { ChatScreen } from "../chat/chat-screen";
@@ -9,10 +10,29 @@ import { AccordScreen } from "../documents/accord-screen";
 import { Loading } from "../kit/status";
 import { NewChatScreen } from "../new-chat/new-chat-screen";
 import { SessionScreen } from "../sessions/session-screen";
-import { SettingsScreen } from "../settings/settings-screen";
 
-const loadDocuments = () => import("../documents/document-screen");
-const DocumentScreen = lazy(async () => ({ default: (await loadDocuments()).DocumentScreen }));
+/**
+ * A screen the app starts without. Once `take` has brought it, it is drawn at
+ * once; opened before that, `waiting` stands for it. One that did not come is
+ * asked for again when it is drawn anew (Try again, app/stack.tsx).
+ */
+const later = <Props extends object>(waiting: JSX.Element, load: () => Promise<ComponentType<Props>>): { Screen: ComponentType<Props>; take: () => Promise<void> } => {
+  let taken: ComponentType<Props> | undefined;
+  const take = async (): Promise<void> => { taken ??= await load(); };
+  const Screen = (props: Props): JSX.Element => {
+    const [state, setState] = useState<{ failure?: unknown }>();
+    useEffect(() => {
+      if (!taken) void take().then(() => setState({}), (failure: unknown) => setState({ failure }));
+    }, []);
+    if (state?.failure) throw state.failure;
+    const Taken = taken;
+    return Taken ? <Taken {...props} /> : waiting;
+  };
+  return { Screen, take };
+};
+
+const Paper = later(<><Header title="Paper" /><Body><Loading label="Loading paper" /></Body></>, async () => (await import("../documents/document-screen")).DocumentScreen);
+const Settings = later(<><Header title="Settings" /><Body><Loading label="Loading settings" /></Body><Bar current="settings" /></>, async () => (await import("../settings/settings-screen")).SettingsScreen);
 
 /**
  * What the app starts without, taken in once it has: an app can stay open for
@@ -20,7 +40,10 @@ const DocumentScreen = lazy(async () => ({ default: (await loadDocuments()).Docu
  * and from the site.
  */
 export const loadTheRest = (): void => {
-  setTimeout(() => loadDocuments().catch((error: unknown) => console.warn("The screen of a document is loaded when it is opened.", error)), 2_000);
+  const failed = (error: unknown): void => console.warn("A screen the app starts without is loaded when it is opened.", error);
+  // One tap from the first screen, and small.
+  Settings.take().catch(failed);
+  setTimeout(() => Paper.take().catch(failed), 2_000);
 };
 
 /** The screen of every place. */
@@ -31,7 +54,7 @@ export const screenOf = (place: Place): JSX.Element => {
     case "search":
       return <SearchScreen />;
     case "settings":
-      return <SettingsScreen />;
+      return <Settings.Screen />;
     case "new-chat":
       return <NewChatScreen />;
     case "chat":
@@ -41,11 +64,7 @@ export const screenOf = (place: Place): JSX.Element => {
     case "session":
       return <SessionScreen chatId={place.chatId} memberId={place.memberId} messageId={place.messageId} />;
     case "document":
-      return (
-        <Suspense fallback={<><Header title="Paper" /><Body><Loading label="Loading paper" /></Body></>}>
-          <DocumentScreen chatId={place.chatId} documentId={place.documentId} />
-        </Suspense>
-      );
+      return <Paper.Screen chatId={place.chatId} documentId={place.documentId} />;
     case "accord":
       return <AccordScreen chatId={place.chatId} launchId={place.launchId} />;
   }

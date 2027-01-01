@@ -14,6 +14,8 @@ export interface Question {
   options: { id: string; label: string; description?: string; isRecommended?: boolean }[];
   takesOwn: boolean;
   isSecret?: boolean;
+  /** With this option alone it takes a note: what is wrong with a change of locked text that she does not allow. */
+  asksWhy?: string;
 }
 
 type Picks = Readonly<Record<string, Pick>>;
@@ -23,11 +25,14 @@ export const questionsOf = (card: Card): Question[] => {
     const options = card.options.map((option) => ({ ...option, isRecommended: option.id === card.recommendedOptionId }));
     return [{ id: card.id, question: card.summary || card.title, many: false, options, takesOwn: card.allowsCustomAnswer }];
   }
+  // To a change of locked text she says yes or no, whatever a server from before 2027 offers too.
+  const allows = card.blocksTask?.lockedChange?.option;
   return (card.questions ?? []).map(({ id, header, question, multiSelect, options, allowsOther, secret }) => ({
     // A CLI knows its options by their words.
     id, header, question, many: multiSelect, options: options.map((option) => ({ ...option, id: option.label })),
     // Without options there is nothing else to answer with.
-    takesOwn: allowsOther || options.length === 0,
+    takesOwn: (allowsOther && !allows) || options.length === 0,
+    ...(allows ? { asksWhy: options.find(({ label }) => label !== allows)?.label } : {}),
     ...(secret ? { isSecret: true } : {})
   }));
 };
@@ -61,13 +66,14 @@ export const withPick = (card: Card, draft: Draft | undefined, { id, isSecret }:
 };
 
 /** Whether a question is answered in her own words: picked, or without options the only way. */
-export const isInOwnWords = ({ options }: Question, pick: Pick): boolean => options.length === 0 || pick.isOwn === true;
+export const isInOwnWords = ({ options, takesOwn }: Question, pick: Pick): boolean => options.length === 0 || (takesOwn && pick.isOwn === true);
 
 export const isAnswered = (question: Question, pick: Pick): boolean =>
   pick.options.length > 0 || (isInOwnWords(question, pick) && Boolean(pick.own?.trim()));
 
 /** A note goes with an answer, never alone. */
-export const takesNote = (question: Question, pick: Pick): boolean => isAnswered(question, pick) || pick.isOwn === true;
+export const takesNote = (question: Question, pick: Pick): boolean =>
+  question.asksWhy === undefined ? isAnswered(question, pick) || pick.isOwn === true : pick.options.includes(question.asksWhy);
 
 /** What Submit sends, without the questions she left; undefined while nothing is answered. */
 export const givenBy = (card: Card, picks: Picks): CardAnswer | undefined => {
@@ -77,7 +83,7 @@ export const givenBy = (card: Card, picks: Picks): CardAnswer | undefined => {
   const answers = questionsOf(card).filter((question) => isAnswered(question, picks[question.id]!)).map((question) => {
     const pick = picks[question.id]!;
     const own = isInOwnWords(question, pick) ? wordsOf(pick.own) : undefined;
-    const note = wordsOf(pick.note);
+    const note = takesNote(question, pick) ? wordsOf(pick.note) : undefined;
     return {
       id: question.id,
       selected: question.options.map(({ id }) => id).filter((id) => pick.options.includes(id)),

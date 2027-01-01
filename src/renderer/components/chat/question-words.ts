@@ -1,4 +1,5 @@
-import { isLockedChange, ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "../../../shared/lockedChange";
+import { isLockedChange } from "../../../shared/lockedChange";
+import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "../../../shared/lockedChangeWords";
 import { TASK_CONTINUE_BUTTON, TASK_STEP_BUTTON, TASK_STEP_DECLINE, taskBlockOf, taskCardKind, type TaskCardKind } from "../../../shared/taskCards";
 import { RECOMMENDED } from "../../../shared/taskPapers";
 import type { ChatAppToolApproval, ChatUserQuestionSet, DecisionPlace } from "../../../shared/types";

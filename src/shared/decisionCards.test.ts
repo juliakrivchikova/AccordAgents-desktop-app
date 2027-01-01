@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decisionCards, decisionCardsProblem, decisionsOf, decisionsWith, looseOptionsProblem, madeDecisionsTouched } from "./decisionCards";
+import { answerText, answerWords, decisionCards, decisionCardsProblem, decisionsOf, decisionsWith, looseOptionsProblem, madeDecisionsTouched } from "./decisionCards";
 import { documentText } from "./documentText";
 import { documentWords, sameWords } from "./documentWords";
 
@@ -50,6 +50,15 @@ test("an answer stays with its question while that is asked the same way and sti
   assert.deepEqual(madeDecisionsTouched(card(FORMAT), made, decisionCards(card(FORMAT.replace("| Reads anywhere", "")))), ["Which format?"]);
   assert.deepEqual(madeDecisionsTouched(card(FORMAT), made, decisionCards(card(FORMAT.replace("recommended: 1", "")))), []);
   assert.deepEqual(madeDecisionsTouched(card(FORMAT), decisionsOf(cards, undefined), []), []);
+});
+
+test("what she wrote about an option is one text with it, and read from that text again", () => {
+  const place = { kind: "decision", artifactId: "a", name: "Plan", version: 1, decisionId: "lock l", question: "Change locked text?", option: { label: "Keep as it is" } } as const;
+  const why = "Too vague:\n\nname the day.";
+  for (const answer of [{ option: "Keep as it is" }, { option: "Keep as it is", why }]) assert.deepEqual(answerWords({ place, text: answerText(answer) }), answer);
+  assert.equal(answerText({ option: "Keep as it is", why: " \n" }), "Keep as it is");
+  const { option: _, ...own } = place;
+  assert.deepEqual(answerWords({ place: own, text: answerText({ words: why }) }), { words: why });
 });
 
 test("a question's lines without the block around them are named to the agent; a card, a list of words and an example are not", () => {

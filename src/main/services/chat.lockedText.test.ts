@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { openAgreedText } from "../desktopApp/agreedTextFile";
 import { documentWords } from "../../shared/documentWords";
-import { ALLOW_LOCKED_CHANGE } from "../../shared/lockedChange";
+import { ALLOW_LOCKED_CHANGE } from "../../shared/lockedChangeWords";
 import type { ArtifactReadResult, ArtifactResult, ChangedPiece, DecisionPlace, PublishedArtifactReadResult } from "../../shared/types";
 import { APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL } from "./appMcp";
 import { phoneConfirmed } from "./artifacts/test/phoneConfirmed";

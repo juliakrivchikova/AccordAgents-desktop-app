@@ -1,8 +1,9 @@
 import { pieceChange } from "./askedPiece";
-import { decisionCards, decisionsOf } from "./decisionCards";
+import { answerText, decisionCards, decisionsOf, type AnswerWords } from "./decisionCards";
 import { documentWords } from "./documentWords";
+import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "./lockedChangeWords";
 import { wordingChange } from "./lockedText";
-import type { ArtifactDecision, ArtifactLock, ChangedPiece, ChatComment, DecisionAnswer, DecisionCard, DecisionPlace, LockedChangeAsked } from "./types";
+import type { ArtifactDecision, ArtifactLock, ChangedPiece, ChatComment, DecisionAnswer, DecisionCard, DecisionComment, DecisionPlace, LockedChangeAsked } from "./types";
 import type { MobileLockedChange } from "./mobileControlCards";
 
 /**
@@ -16,8 +17,6 @@ import type { MobileLockedChange } from "./mobileControlCards";
  * the text is made by its member, in one version. The lock stays on the new text.
  */
 export const LOCKED_CHANGE_QUESTION = "Change locked text?";
-export const ALLOW_LOCKED_CHANGE = "Allow this change";
-export const KEEP_LOCKED_TEXT = "Keep as it is";
 /** The note of the version the server makes of it. */
 export const ALLOWED_CHANGE_NOTE = "Allowed change of locked text";
 
@@ -61,6 +60,17 @@ export const isUnanswered = (lock: AskedLock, decisions: readonly ArtifactDecisi
 /** What each locked text may become now, by its lock: the changes of all of it, which its member makes. */
 export const allowedWordings = (locks: readonly ArtifactLock[] | undefined, decisions: readonly ArtifactDecision[] | undefined): Map<string, string> =>
   new Map((locks ?? []).flatMap((lock) => (lock.asked && lockedChangeAnswer(lock, decisions)?.option === ALLOW_LOCKED_CHANGE ? [[lock.id, lock.asked.to]] : [])));
+
+/** Whether picking this option opens a field for what is wrong with the change. */
+export const asksWhy = ({ lock }: Pick<DecisionCard, "lock">, option: string | undefined): boolean => lock !== undefined && option === KEEP_LOCKED_TEXT;
+
+/** An answer as its card offers it: words of her own, which a change of locked text took until 2027-01-01, kept the text too. */
+export const offeredAnswer = <T extends AnswerWords>({ lock }: Pick<DecisionCard, "lock">, answer: T): T =>
+  (lock && answer.option === undefined ? { ...answer, option: KEEP_LOCKED_TEXT, words: undefined, why: answer.words } : answer);
+
+/** Her answer that keeps the locked text as it is, with what she wrote is wrong with the change. */
+export const refusal = (place: DecisionPlace, why: string): Pick<DecisionComment, "place" | "text"> =>
+  ({ place: { ...place, option: { label: KEEP_LOCKED_TEXT } }, text: answerText({ option: KEEP_LOCKED_TEXT, why }) });
 
 /** Whether an answer is to a change of locked text, and lets it through. */
 export const isLockedChange = ({ wording }: DecisionPlace): boolean => wording !== undefined;

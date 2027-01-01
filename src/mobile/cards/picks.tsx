@@ -1,5 +1,6 @@
 import { NotePencilIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef } from "react";
+import { WHY_KEPT } from "../../shared/lockedChangeWords";
 import type { Draft, Pick } from "../data/drafts";
 import { Button, IconButton } from "../kit/button";
 import { Field } from "../kit/field";
@@ -40,7 +41,7 @@ interface GroupProps {
 }
 
 const Group = ({ question: asked, pick, isChoice, isBegun, onChange }: GroupProps): JSX.Element => {
-  const { header, question, many, options, takesOwn, isSecret } = asked;
+  const { header, question, many, options, takesOwn, isSecret, asksWhy } = asked;
   const isShown = useRef(false);
   useEffect(() => { isShown.current = true; }, []);
   /** A field that a tap brings out comes into view; one that was there as the request opened stays where it is. */
@@ -51,8 +52,8 @@ const Group = ({ question: asked, pick, isChoice, isBegun, onChange }: GroupProp
   const isOwn = isInOwnWords(asked, pick);
   const canNote = isChoice ? pick.options.length > 0 : takesNote(asked, pick);
   // Under the pick it belongs to; of several, under them all.
-  const note = canNote && pick.hasNoteOpen && (
-    <div ref={reveal} className="px-2 pb-2"><Field kind={isSecret ? "secret" : "lines"} label="Note" value={pick.note ?? ""} onChange={(text) => onChange({ note: text })} /></div>
+  const note = canNote && (asksWhy || pick.hasNoteOpen) && (
+    <div ref={reveal} className="px-2 pb-2"><Field kind={isSecret ? "secret" : "lines"} label={asksWhy ? WHY_KEPT : "Note"} value={pick.note ?? ""} onChange={(text) => onChange({ note: text })} /></div>
   );
   const hint = !pick.own?.trim() && (isBegun ? "Optional" : "Type your answer to send it.");
   return (
@@ -64,8 +65,8 @@ const Group = ({ question: asked, pick, isChoice, isBegun, onChange }: GroupProp
             <h3 className="text-row whitespace-pre-wrap">{question}</h3>
             {many && <p className="text-caption text-quiet">Select all that apply</p>}
           </div>
-          <IconButton icon={NotePencilIcon} label={`Note: ${question}`} weight={pick.note ? "fill" : "regular"} className="-me-3" disabled={!canNote}
-            aria-expanded={canNote && pick.hasNoteOpen === true} onClick={() => onChange({ hasNoteOpen: !pick.hasNoteOpen })} />
+          {!asksWhy && <IconButton icon={NotePencilIcon} label={`Note: ${question}`} weight={pick.note ? "fill" : "regular"} className="-me-3" disabled={!canNote}
+            aria-expanded={canNote && pick.hasNoteOpen === true} onClick={() => onChange({ hasNoteOpen: !pick.hasNoteOpen })} />}
         </div>
       )}
       <Options label={question} many={many}>
