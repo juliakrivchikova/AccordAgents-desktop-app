@@ -249,7 +249,11 @@ test("pressed again before her server has the message, Send and sign sends nothi
   pick("Saturday");
   await h.change({ action: "send", runId: "run-3" });
   await h.settle(2);
-  assert.deepEqual(h.own().map(({ metadata }) => [metadata?.comments?.map(({ text }) => text), metadata?.papersSent]), [[["Friday"], papers], [["Saturday"], undefined]]);
+  // Publish after Send all publishes, though the answers went out with the other.
+  await h.change({ action: "send", runId: "run-4", papers: [{ artifactId: "a1", versionEventId: "v-2" }] });
+  await h.settle(3);
+  assert.deepEqual(h.own().map(({ metadata }) => [metadata?.comments?.map(({ text }) => text), metadata?.papersSent]),
+    [[["Friday"], papers], [["Saturday"], undefined], [["Saturday"], [{ artifactId: "a1", versionEventId: "v-2" }]]]);
 });
 
 test("pressed again while her message waits in the queue, Send all leaves one message with her last answers; the cross gives her comments back", async () => {

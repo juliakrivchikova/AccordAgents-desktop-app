@@ -16,7 +16,7 @@ import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "../../shared/lockedChange
 import { sha256Hex } from "../../main/services/hubAuth";
 import { isConfirmedOnPhone } from "../../main/services/phoneConfirmation";
 import { lockedChangeLine } from "../../shared/confirmedChange";
-import { canTakeBack, unsentDecisions, withQuestion } from "../../shared/paperStatus";
+import { canTakeBack, withQuestion } from "../../shared/paperStatus";
 import { paperAsked, TASK_CARD_QUESTION_ID, taskBlockOf } from "../../shared/taskCards";
 import { paperNoteMessage } from "../../shared/paperNoteMessage";
 import { paperAnswer, signAnswer } from "../../shared/taskPapers";
@@ -262,8 +262,11 @@ export class PaperAnswers {
     if (sent && (!same.includes(sent.versionEventId) || record.paper.head !== "draft")) return { refused: `"${name}" was changed since you opened it, so nothing was sent. Look at it again, then send.` };
     const cards = askedCards(head.content, record.locks);
     const known = askedDecisions(head.content, record.locks, record.decisions);
-    // Picked on another device since this message was written: the version would hold an answer she did not see there.
-    const other = sent && unsentDecisions(known).find(({ id, answer }) => !answers.some((one) => one.place.decisionId === id && answerText(answerOf(one, messageId)) === answerText(answer)));
+    // Picked, or taken back, on another device since this message was written: the version would hold an answer she did not see there, or one she gave up.
+    const other = sent && known.find(({ id, answer }) => {
+      const carried = answers.filter(({ place: about }) => about.decisionId === id).at(-1);
+      return carried ? !answer || answerText(answer) !== answerText(answerOf(carried, messageId)) : answer?.unsent;
+    });
     if (other) return { refused: `Your answer to "${other.question}" in "${name}" was changed on another device, so nothing was sent. Look at it again, then send.` };
     let decisions = known;
     // A member that wrote under her former answer writes again under this one.

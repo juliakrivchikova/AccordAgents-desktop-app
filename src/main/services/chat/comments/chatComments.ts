@@ -146,15 +146,16 @@ export class ChatComments {
   }
 
   private async send(
-    { conversationId, runId, comment: one, onlyPaper, papers = [] }: Extract<ChatCommentsRequest, { action: "send" }>, signal?: AbortSignal, progress?: ProgressCallback
+    { conversationId, runId, comment: one, onlyPaper, papers: asked = [] }: Extract<ChatCommentsRequest, { action: "send" }>, signal?: AbortSignal, progress?: ProgressCallback
   ): Promise<ChatCommentsResult> {
     const conversation = await this.chat.store.requireChat(conversationId);
     if (one && wasSent(conversation, one)) return commentsOf(conversation);
     const members = chatParticipants(conversation);
     const all = one ? [one] : batchOf(waitingCommentsOf(conversation.metadata), await this.answeredPapers?.(conversationId) ?? [], members, onlyPaper);
-    const batch = leftToSend(all, conversation.messages);
-    // Pressed again while her server cannot be reached: it has all gone into a message, with what it publishes.
-    if (all.length > 0 && batch.length === 0) return commentsOf(conversation);
+    // Pressed again before her server has the message: what is in it, with the paper it publishes, does not go twice.
+    const papers = asked.filter((paper) => !isOnItsWay(paper, conversation.messages)), left = leftToSend(all, conversation.messages);
+    const batch = all.filter((comment) => left.includes(comment) || isOn(papers)(comment));
+    if (all.length > 0 && batch.length === 0 && papers.length === 0) return commentsOf(conversation);
     if (papers.length > 0 && batch.length === 0) throw new Error("Nothing is left to send with it: your answers went out from another device. Publish or sign the paper itself.");
     const groups = new Map<string, CommentGroup>();
     for (const comment of batch) {
@@ -298,6 +299,10 @@ interface CommentGroup { to: string; thread?: CommentThread; comments: ChatComme
 
 type IsAbout = (comment: ChatComment) => boolean;
 const isOn = (papers: readonly PaperSent[]): IsAbout => ({ place }) => "artifactId" in place && papers.some(({ artifactId }) => artifactId === place.artifactId);
+
+/** Whether a message of hers that her server does not have yet publishes the paper, and signs it if that is asked. */
+const isOnItsWay = (paper: PaperSent, messages: readonly ChatMessage[]): boolean => messages.some((message) => messageDelivery(message)?.state === "unsent" &&
+  message.metadata?.papersSent?.some(({ artifactId, versionEventId, sign }) => artifactId === paper.artifactId && versionEventId === paper.versionEventId && (sign || !paper.sign)));
 
 /** What publishes a paper goes before all else, her answers first: no member is at work on the paper by then, and refused, nothing was sent. */
 function papersFirst<T extends { part: number; comments: readonly ChatComment[] }>(messages: readonly T[], papers: readonly PaperSent[]): T[] {

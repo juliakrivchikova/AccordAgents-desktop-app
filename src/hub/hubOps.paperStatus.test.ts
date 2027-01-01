@@ -185,6 +185,10 @@ test("an answer she picked on another device meanwhile does not get into the ver
   const late = await sendAll({ papers: now, meanwhile: () => pick("place", "Cafe", h.phone) });
   assert.match(late.refused!, /"Which place\?" in "Plan" was changed on another device, so nothing was sent/);
   assert.deepEqual([await stands(), await answers()], ["Draft beside v1", { day: "Saturday?/Friday", place: "Cafe?/Office" }]);
+  // Back at the answer she had sent, it is not among the unsent ones: this message still has the one she gave up.
+  const back = await sendAll({ papers: now, meanwhile: () => pick("day", "Friday", h.phone) });
+  assert.match(back.refused!, /"Which day\?" in "Plan" was changed on another device/);
+  assert.deepEqual([await stands(), await answers()], ["Draft beside v1", { day: "Friday", place: "Cafe?/Office" }]);
 });
 
 test("a version is what was said as it was published, alone; else what the edits of its Draft said", async (t) => {

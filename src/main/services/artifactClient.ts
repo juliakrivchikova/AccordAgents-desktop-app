@@ -66,6 +66,7 @@ import { ArtifactService, artifactCreateMixedFieldError } from "./artifacts";
 import { serverStateProblem, type ArtifactStore } from "./artifactStore";
 import type { AnsweredPaper } from "./chat/comments/batch";
 import { newOpId } from "./chatServerOps";
+import { HubTransientError } from "./hubClient";
 import { type AgreedTextFile, LockedTextGuard, type Releasing } from "./lockedTextGuard";
 import type { HubOpOutcome } from "./hubOpsClient";
 
@@ -580,6 +581,7 @@ export class ArtifactClient implements ArtifactOperations {
       const link = this.requireLink();
       const state = await link.artifact(artifactId);
       const bodies = state ? await this.bodiesFor(link, [state]) : new Map<string, HubArtifactRevision>();
+      this.assertLinked(link);
       try {
         if (state) await this.deps.store.applyServerStates(state.record.conversationId, [state], bodies);
         else await this.deps.store.forgetArtifact(artifactId);
@@ -595,18 +597,27 @@ export class ArtifactClient implements ArtifactOperations {
   }
 
   /** Reads again the chats whose papers this copy holds from before statuses: this program, or the server, was updated
-   *  after the other, and no change of a paper tells of it. Stops at a server that has no statuses yet.
+   *  after the other, and no change of a paper tells of it. Stops at a server that has no statuses yet, or is not there.
    *  `mayRead`: not a chat whose papers are still to move to the server. */
   async readStatuses(mayRead: (conversationId: string) => boolean): Promise<void> {
-    for (const conversationId of (await this.deps.store.chatsWithoutStatuses()).filter(mayRead)) {
-      const states = await this.reloadConversation(conversationId);
-      if (states.length > 0 && !states.some(({ record }) => record.paper)) return;
+    const { link } = this;
+    for (const conversationId of await this.deps.store.chatsWithoutStatuses()) {
+      const still = (): boolean => this.link === link && mayRead(conversationId);
+      if (!still()) continue;
+      try {
+        const states = await this.reloadConversation(conversationId, still);
+        if (states.length > 0 && !states.some(({ record }) => record.paper)) return;
+      } catch (error) {
+        if (error instanceof HubTransientError) throw error;
+        this.log("artifact.server.statuses-unread", { conversationId, message: error instanceof Error ? error.message : String(error) });
+      }
     }
   }
 
   /** Replaces this copy of a chat's documents with the server's, which it
-   *  answers: what the server does not have goes. */
-  reloadConversation(conversationId: string): Promise<HubArtifactState[]> {
+   *  answers: what the server does not have goes. `still`: whether that is
+   *  still asked once the server answered. */
+  reloadConversation(conversationId: string, still = (): boolean => true): Promise<HubArtifactState[]> {
     return this.serially(async () => {
       const link = this.requireLink();
       const all = await link.conversationArtifacts(conversationId);
@@ -618,11 +629,19 @@ export class ArtifactClient implements ArtifactOperations {
         this.log("artifact.server.copy-failed", { conversationId, artifactId, message: serverStateProblem(all.find((state) => state.record.id === artifactId)!) });
       }
       const bodies = await this.bodiesFor(link, held);
+      this.assertLinked(link);
+      if (!still()) return [];
       await this.deps.store.applyServerStates(conversationId, held, bodies, { replaceConversation: true, keep: kept });
       void this.settleLocks(conversationId);
       this.notify(conversationId);
       return all;
     });
+  }
+
+  /** The User may have moved to another server while this one answered: what
+   *  it has, or has not, says nothing of the documents here any more. */
+  private assertLinked(link: ArtifactServerLink): void {
+    if (this.link !== link) throw new Error("This device is linked to another server now.");
   }
 
   /** The bodies of the revisions this copy does not hold yet, or holds without what

@@ -11,7 +11,7 @@ import {
 import { ArtifactStore } from "./artifactStore";
 import { runCommand } from "./command";
 import { signHubRequest } from "./hubAuth";
-import { desk, remote, localChat, until, value, published, setup } from "./chat/test/serverArtifactsFixtures";
+import { desk, remote, localChat, save, until, value, published, setup } from "./chat/test/serverArtifactsFixtures";
 
 const ASK = "```decision\nid: day\nquestion: Which day?\noption: Friday | Friday it is\noption: Saturday | Saturday it is\n```";
 
@@ -362,44 +362,83 @@ test("a device that lost its place in the feed reads every chat's documents agai
   assert.equal(published(read).version.content, "Two");
 });
 
+const DAY_ASKED = { decisionId: "day", question: "Which day?" };
+/** Her answer as a message of hers, as this computer sends it. */
+const answerFrom = async ({ hubUrl, desktopIdentity }: Awaited<ReturnType<typeof setup>>, conversationId: string, artifactId: string): Promise<string> => {
+  const createdAt = new Date().toISOString(), id = randomUUID(), pathWithQuery = "/v3/ops";
+  const comment = { id: randomUUID(), to: desk.id, text: "Friday", createdAt, place: { kind: "decision", artifactId, name: "Plan", version: 1, draft: true, ...DAY_ASKED, option: { label: "Friday" } } };
+  const body = JSON.stringify({ ops: [{ opId: randomUUID(), kind: "message.create", conversationId, message: { id, role: "user", content: "", createdAt, status: "done", metadata: { comments: [comment] } } }] });
+  const answer = await fetch(`${hubUrl}${pathWithQuery}`, { method: "POST", body, headers: { "content-type": "application/json", authorization: signHubRequest(desktopIdentity, { method: "POST", pathWithQuery, body }) } });
+  assert.equal(answer.status, 200);
+  return id;
+};
+const sql = (dbPath: string, input: string) => runCommand("sqlite3", ["-bail", dbPath], { input, primeLoginShellEnv: false });
+
 test("her answer is in this computer's copy of the paper before her message reads as taken by the server", async (t) => {
   const h = await setup(t, localChat("chat-t"));
   const { summary: { id: artifactId } } = published(await h.desktopArtifacts.create("user", { conversationId: "chat-t", name: "Plan", content: ASK }));
-  const picked = published(await h.desktopArtifacts.answerDecision("user", { conversationId: "chat-t", artifactId, decisionId: "day", question: "Which day?", answer: { option: "Friday" } }));
+  const at = { conversationId: "chat-t", artifactId };
+  const picked = published(await h.desktopArtifacts.answerDecision("user", { ...at, ...DAY_ASKED, answer: { option: "Friday" } }));
   assert.equal(picked.decisions?.[0]?.answer?.unsent, true);
-  const comment = { id: randomUUID(), to: desk.id, text: "Friday", createdAt: new Date().toISOString(), place: { kind: "decision", artifactId, name: "Plan", version: 1, draft: true, decisionId: "day", question: "Which day?", option: { label: "Friday" } } };
-  const message = { id: randomUUID(), role: "user", content: "", createdAt: comment.createdAt, status: "done", metadata: { comments: [comment] } };
-  const pathWithQuery = "/v3/ops", body = JSON.stringify({ ops: [{ opId: randomUUID(), kind: "message.create", conversationId: "chat-t", message }] });
-  const here = () => h.desktopStorage.conversationMessageById("chat-t", message.id);
+  const taken = async () => (await h.desktopStorage.getConversation("chat-t"))?.messages.some(({ metadata }) => metadata?.comments?.length && metadata.serverSeq !== undefined) ?? false;
   // The paper is read again, for the first time, while the message is not here yet.
   const refresh = h.desktopArtifacts.refresh.bind(h.desktopArtifacts), wasHere: boolean[] = [];
-  h.desktopArtifacts.refresh = async (...paper) => { wasHere.push(Boolean(await here())); return refresh(...paper); };
-  await fetch(`${h.hubUrl}${pathWithQuery}`, { method: "POST", body, headers: { "content-type": "application/json", authorization: signHubRequest(h.desktopIdentity, { method: "POST", pathWithQuery, body }) } });
-  await until(here, (one) => one?.metadata?.serverSeq !== undefined);
+  h.desktopArtifacts.refresh = async (...paper) => { wasHere.push(await taken()); return refresh(...paper); };
+  await answerFrom(h, "chat-t", artifactId);
+  await until(taken, (is) => is);
   assert.equal(wasHere[0], false);
-  const [answered] = published(await h.desktopArtifacts.read("user", { conversationId: "chat-t", artifactId })).decisions ?? [];
+  const [answered] = published(await h.desktopArtifacts.read("user", at)).decisions ?? [];
   assert.deepEqual([answered?.answer?.option, answered?.answer?.unsent], ["Friday", undefined]);
+  // A paper that cannot be read holds no message back, and one the server does not have yet stays here.
+  h.desktopArtifacts.refresh = async () => { throw new Error("Could not be read."); };
+  const messageHere = async (id: string) => until(() => h.desktopStorage.conversationMessageById("chat-t", id), (one) => one?.metadata?.serverSeq !== undefined);
+  await messageHere(await answerFrom(h, "chat-t", artifactId));
+  h.desktopArtifacts.refresh = refresh;
+  // All the server had so far is here.
+  assert.ok((await h.desktopArtifacts.rename("user", { ...at, newName: "The plan" })).ok);
+  (h.desktopLink as unknown as { pendingArtifactMoves: Set<string> }).pendingArtifactMoves.add("chat-t");
+  await sql(h.hubDb, `update artifacts set id = 'another', name_key = 'another' where id = '${artifactId}';`);
+  await messageHere(await answerFrom(h, "chat-t", artifactId));
+  assert.ok((await h.desktopArtifacts.read("user", at)).ok);
 });
 
 test("papers held from before statuses get theirs when the program is updated after the server, and when the server is updated under it", async (t) => {
   const h = await setup(t, localChat("chat-s"));
-  const { summary: { id: artifactId } } = published(await h.desktopArtifacts.create("user", { conversationId: "chat-s", name: "Plan", content: ASK }));
-  const status = (papers: typeof h.desktopArtifacts) => async () => { const read = await papers.read("user", { conversationId: "chat-s", artifactId }); return read.ok ? read.value.summary.paper?.status : undefined; };
-  await until(status(h.machineArtifacts), (is) => is === "draft");
-  const forget = (dbPath: string) => runCommand("sqlite3", ["-bail", dbPath], { input: "update artifacts set paper_json = null;", primeLoginShellEnv: false });
+  await save(h.desktopChat, { ...localChat("chat-u"), updatedAt: new Date().toISOString() });
+  const paper = async (conversationId: string) => published(await h.desktopArtifacts.create("user", { conversationId, name: "Plan", content: ASK })).summary.id;
+  await until(() => h.machineStorage.getConversation("chat-u"), Boolean);
+  const at = [{ conversationId: "chat-s", artifactId: await paper("chat-s") }, { conversationId: "chat-u", artifactId: await paper("chat-u") }];
+  const statuses = (papers: typeof h.desktopArtifacts) => () => Promise.all(at.map(async (one) => { const read = await papers.read("user", one); return read.ok ? read.value.summary.paper?.status : undefined; }));
+  const areDrafts = (is: unknown[]) => is.every((status) => status === "draft");
+  await until(statuses(h.machineArtifacts), areDrafts);
+  const forget = (dbPath: string) => sql(dbPath, "update artifacts set paper_json = null;");
   await h.machineLink.stop();
   await forget(path.join(h.dir, "machine.sqlite3"));
-  assert.equal(await status(h.machineArtifacts)(), undefined);
+  assert.deepEqual(await statuses(h.machineArtifacts)(), [undefined, undefined]);
   await h.machineLink.start();
-  await until(status(h.machineArtifacts), (is) => is === "draft");
-  // An older server has none to give: the computer shows the paper as it was.
+  await until(statuses(h.machineArtifacts), areDrafts);
+  // A chat whose papers cannot be read holds no other one back; nor is one read before its papers moved to the server.
+  await forget(h.desktopDb);
+  const { link } = h.desktopArtifacts as unknown as { link: { conversationArtifacts: (id: string) => Promise<unknown> } }, ask = link.conversationArtifacts;
+  link.conversationArtifacts = (id) => (id === "chat-u" ? Promise.reject(new Error("Could not be read.")) : ask(id));
+  await h.desktopArtifacts.readStatuses((id) => id !== "chat-s");
+  assert.deepEqual(await statuses(h.desktopArtifacts)(), [undefined, undefined]);
+  await h.desktopArtifacts.readStatuses(() => true);
+  assert.deepEqual(await statuses(h.desktopArtifacts)(), ["draft", undefined]);
+  // She moved to another server while this one answered: what it lacks stays here.
+  link.conversationArtifacts = async () => { h.desktopArtifacts.setServerLink({ ...link } as never); return []; };
+  await h.desktopArtifacts.readStatuses(() => true);
+  for (const one of at) assert.ok((await h.desktopArtifacts.read("user", one)).ok);
+  link.conversationArtifacts = ask;
+  h.desktopArtifacts.setServerLink(link as never);
+  // An older server has none to give: the computer shows the papers as they were.
   for (const dbPath of [h.hubDb, h.desktopDb]) await forget(dbPath);
   await h.desktopArtifacts.readStatuses(() => true);
-  assert.equal(await status(h.desktopArtifacts)(), undefined);
+  assert.deepEqual(await statuses(h.desktopArtifacts)(), [undefined, undefined]);
   await h.stopHub();
   await new ArtifactStore(h.hubDb, "sqlite3", undefined, true).init();
   await h.startHub();
-  await until(status(h.desktopArtifacts), (is) => is === "draft");
+  await until(statuses(h.desktopArtifacts), areDrafts);
 });
 
 test("a server not updated yet never makes the computer lose its documents: the chats link, and the documents move once it is", async (t) => {

@@ -653,7 +653,11 @@ export class ServerTurns {
       let seq = serverSeqOf(stored);
       if (seq === undefined) {
         const answer = await link.messageAccepted(conversation.id, triggerMessage.id, signal);
-        if (answer?.status === "rejected") throw new Error(`The server did not accept the message this turn answers: ${answer.reason}`);
+        if (answer?.status === "rejected") {
+          // A message of hers says it itself, with the reason (messageDelivery.ts).
+          if (triggerMessage.role === "user") return { kind: "skip", serverRunId, reason: answer.reason };
+          throw new Error(`The server did not accept the message this turn answers: ${answer.reason}`);
+        }
         seq = answer?.seq;
       }
       await takePaperOutcomes(conversation.id, triggerMessage, seq, link, this.deps.storage);

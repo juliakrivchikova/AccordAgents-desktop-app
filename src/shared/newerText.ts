@@ -1,3 +1,4 @@
+import { ALLOWED_CHANGE_NOTE } from "./lockedChange";
 import { ARTIFACT_USER_MEMBER, type ArtifactSummary, type ArtifactVersionMeta } from "./types";
 
 /**
@@ -19,6 +20,8 @@ export interface NewerText {
   version: number;
   /** What changed, in its author's words. */
   note?: string;
+  /** She made it herself: nobody has to tell her. */
+  isHers?: true;
 }
 
 /** The version on screen was in force when the User opened it: what came out since is told once of each kind. */
@@ -28,20 +31,29 @@ export interface StayedOn {
   told?: NewerText["kind"];
 }
 
+type ListedText = Pick<ArtifactVersionMeta, "version" | "author" | "note" | "draft"> & {
+  /** Who made it a version, where this device knows. */
+  publishedBy?: string;
+};
+
 /** The version on screen, and its paper as it stands now. */
 export interface PaperOnScreen {
   summary: Pick<ArtifactSummary, "id" | "headVersion" | "paper" | "archivedAt">;
-  version: Pick<ArtifactVersionMeta, "version" | "author">;
-  history?: readonly Pick<ArtifactVersionMeta, "version" | "note">[];
+  version: ListedText;
+  history?: readonly ListedText[];
 }
+
+/** Her own edit, a Draft that her answer began or her Allow changed, a version she published: what she means to read. */
+const isHers = ({ author, draft, note, publishedBy }: ListedText): boolean =>
+  author === ARTIFACT_USER_MEMBER || publishedBy === ARTIFACT_USER_MEMBER || (draft === true && note === ALLOWED_CHANGE_NOTE);
 
 /** None of a paper from a server of before statuses, which shows its newest text by itself. */
 export function newerThan({ summary: { headVersion, paper, archivedAt }, version: { version }, history }: PaperOnScreen): NewerText | undefined {
   if (!paper || archivedAt || version >= headVersion) return undefined;
   const inForce = paper.inForce?.version ?? 0;
   const newer = version < inForce ? { kind: "version" as const, version: inForce } : { kind: "draft" as const, version: headVersion };
-  const note = history?.find((one) => one.version === newer.version)?.note;
-  return { ...newer, ...(note ? { note } : {}) };
+  const listed = history?.find((one) => one.version === newer.version);
+  return { ...newer, ...(listed?.note ? { note: listed.note } : {}), ...(listed && isHers(listed) ? { isHers: true } : {}) };
 }
 
 /** Which version she stays on while another is written: the one in force, from when she opened it. The same object while nothing changes. */
@@ -56,12 +68,11 @@ export function stayedOn(before: StayedOn | undefined, shown: PaperOnScreen | un
   return version === paper.inForce?.version ? { artifactId, version, ...(told ? { told } : {}) } : undefined;
 }
 
-/** Whether the window asks her. After one about a version there is no other: v3 only changes the line. */
+/** Whether the window asks her: never of what is hers, and after one about a version there is no other, v3 only changes the line. */
 export const isAskedOf = (stayed: StayedOn | undefined, newer: NewerText | undefined): boolean =>
-  newer !== undefined && newer.kind !== stayed?.told && stayed?.told !== "version";
+  newer !== undefined && !newer.isHers && newer.kind !== stayed?.told && stayed?.told !== "version";
 
 /** The version that stays on screen as `next` comes; none, that takes its place. */
-export function keptVersion(stayed: StayedOn | undefined, { version: { version, author }, summary: { id, paper } }: PaperOnScreen): number | undefined {
-  // Her own edit, or an answer of hers, is what she means to read.
-  return stayed && stayed.artifactId === id && paper && version > stayed.version && author !== ARTIFACT_USER_MEMBER ? stayed.version : undefined;
+export function keptVersion(stayed: StayedOn | undefined, { version, summary: { id, paper } }: PaperOnScreen): number | undefined {
+  return stayed && stayed.artifactId === id && paper && version.version > stayed.version && !isHers(version) ? stayed.version : undefined;
 }

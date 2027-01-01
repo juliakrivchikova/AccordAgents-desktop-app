@@ -54,27 +54,28 @@ export const useStillText = (scroller: () => HTMLElement | null | undefined, tex
   const blocks = mayMove ? blocksIn(text.current) : [];
   const first = blocks.findIndex((block) => block.getBoundingClientRect().bottom > edge);
   const anchor = blocks[first];
-  const top = anchor?.getBoundingClientRect().top;
+  const was = anchor?.getBoundingClientRect();
   // There the text goes down under a strip that comes, or its title would be behind it.
   const isAtStart = scroller()?.scrollTop === 0;
   const wasFolded = anchor?.hasAttribute("data-folded");
   // Should it be drawn anew, or go: the block with the first words from it on, which are found again.
   const worded = blocks.slice(Math.max(0, first)).find(wordsOf);
-  const [at, read, wordedTop] = [worded && wordsOf(worded)?.dataset.at, worded && wordsOf(worded)?.textContent, worded?.getBoundingClientRect().top];
+  const [at, read, wordedWas] = [worded && wordsOf(worded)?.dataset.at, worded && wordsOf(worded)?.textContent, worded?.getBoundingClientRect()];
   const room = useRef<ReturnType<typeof makeRoom>>();
   useLayoutEffect(() => {
     const box = scroller();
     if (!anchor || !box || isAtStart) return;
     const isHere = anchor.isConnected;
     const held = isHere ? anchor : at !== undefined && blocksIn(text.current).find((block) => block.querySelector(`[data-at="${at}"]`)?.textContent === read);
-    const from = isHere ? top : wordedTop;
-    if (!held || from === undefined) return;
+    const before = isHere ? was : wordedWas;
+    if (!held || !before) return;
+    const from = before.top;
     const now = held.getBoundingClientRect();
     const newEdge = box.getBoundingClientRect().top;
-    // Folded just now, it would lie above the edge with its line or its answer unseen.
+    // Folded just now, it would lie above the edge with its line or its answer unseen. One that a line over the text only covers stays where it is.
     const isFolding = held.hasAttribute("data-folded") && !(isHere && wasFolded);
     const beganAbove = from < newEdge || wordsOf(held)?.dataset.at !== at;
-    const place = isFolding ? (beganAbove ? newEdge + clear : from) : from + now.height > newEdge ? from : newEdge;
+    const place = isFolding ? (beganAbove ? newEdge + clear : from) : now.height < before.height && from + now.height <= newEdge ? newEdge : from;
     const by = now.top - place;
     if (by === 0 && !isMoving) return;
     const to = box.scrollTop + by;

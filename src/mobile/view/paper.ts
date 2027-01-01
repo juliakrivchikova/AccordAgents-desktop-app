@@ -92,16 +92,18 @@ export type Foot =
 
 interface PaperOnScreen extends Pick<PaperAsRead, "content" | "locks" | "files"> {
   paper: PaperSummary;
+  /** The one on screen: the newest, or an earlier one she stays on. */
+  version: number;
   headVersion: number;
   decisions: readonly Decision[];
 }
 
 /** What her button does now; nothing where nothing is left to do. `signed`: the version she signed last, as it was read. */
-export const footOf = ({ paper, headVersion, decisions, ...read }: PaperOnScreen, signed: Pick<PaperAsRead, "content" | "files"> | undefined): Foot | undefined => {
+export const footOf = ({ paper, version, headVersion, decisions, ...read }: PaperOnScreen, signed: Pick<PaperAsRead, "content" | "files"> | undefined): Foot | undefined => {
   const asRead = { ...read, decisions: answersOf(decisions), change: paper.change, signable: paper.signable };
   if (decisions.some(({ given }) => given)) return { act: sendsAndSigns(asRead, signed, []) ? "send-and-sign" : "send" };
-  if (paper.status === "draft") return { act: "publish", missing: publishBlockers(asRead, "user") };
-  return paper.signable && paper.signedByUser?.version !== headVersion ? { act: "sign" } : undefined;
+  if (paper.status === "draft" && version === headVersion) return { act: "publish", missing: publishBlockers(asRead, "user") };
+  return paper.signable && paper.inForce?.version === version && paper.signedByUser?.version !== version ? { act: "sign" } : undefined;
 };
 
 /** What she sends, and the turns of earlier messages it replaces, which nobody has taken. No `message`: she is back at what its member knows. */
