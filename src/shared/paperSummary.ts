@@ -73,7 +73,7 @@ export function versionMeta(record: PaperRecord, version: ListedVersion, signatu
     version: number, versionEventId, contentHash, author, note: published?.note ?? version.note ?? (isDraft ? whyAsked(record) : undefined), createdAt: published?.at ?? version.createdAt,
     // Off, a paper's signatures are kept and shown nowhere; nobody signs a Draft.
     signatures: isDraft || paper?.signable === false ? [] : signaturesOf(signatures.filter((signature) => signature.contentHash === contentHash), versionEventId),
-    ...(isDraft ? { draft: true } : {})
+    ...(isDraft ? { draft: true } : {}), ...(published ? { publishedBy: published.by } : {})
   };
 }
 

@@ -42,6 +42,8 @@ export interface ArtifactVersionMeta {
   signatures: ArtifactSignature[];
   /** It is the Draft: shown as "Draft", without its number. */
   draft?: true;
+  /** Who made it a version, where that is known: a member by handle, or the User. */
+  publishedBy?: string;
 }
 
 export interface ArtifactVersionContent extends ArtifactVersionMeta {

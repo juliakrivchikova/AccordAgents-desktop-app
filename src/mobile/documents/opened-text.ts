@@ -15,12 +15,9 @@ interface Opened {
 
 /** A text as the rules shared with the computer read it. */
 const onScreen = ({ state, reading: { paper, head }, version }: FoundDocument): PaperOnScreen | undefined => {
-  const { record, revisions } = state;
-  const listed = versionsOfState(state).map((one) => ({
-    ...one, publishedBy: (one.version === record.headVersion ? record.paper : revisions.find(({ versionEventId }) => versionEventId === one.versionEventId))?.published?.by
-  }));
+  const listed = versionsOfState(state);
   const shown = head && listed.find((one) => one.version === version);
-  return shown && { summary: { ...record, paper }, version: shown, history: listed };
+  return shown && { summary: { ...state.record, paper }, version: shown, history: listed };
 };
 
 const showing = (of: FoundDocument, { version, content, marks }: PaperText, stayed?: StayedOn): Opened => {
