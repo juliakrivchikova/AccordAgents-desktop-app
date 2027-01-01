@@ -393,3 +393,24 @@ test("a machine swapped back to an older copy of its state reads the feed again 
   assert.deepEqual(forgotten.applied, [8], "then the feed goes on from the head it resynced to");
   assert.equal(forgotten.cursor, "8");
 });
+
+test("after a move to a server with a shorter order, what it accepts is waited for until it is here", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-ops-client-moved-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  let cursor = "40";
+  const client = new HubOpsClient({
+    store: new StorageService({ dbPath: path.join(dir, "device.sqlite3") }).hubClientOps(),
+    cursor: { get: async () => cursor, set: async (value) => { cursor = value; } },
+    client: () => ({ feed: async (after: number, _waitMs: number, signal?: AbortSignal) => {
+      if (after > 7) throw new HubHttpError(410, "another server");
+      await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
+      return { entries: [], head: 7, more: false };
+    } }) as never,
+    apply: async () => undefined, resync: async () => 7, log: () => undefined
+  });
+  client.start();
+  for (let i = 0; i < 300 && cursor !== "7"; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(await client.waitApplied(7, 1_000), true);
+  assert.equal(await client.waitApplied(8, 50), false, "the eighth is not here, though the old server's fortieth was");
+  await client.stop();
+});

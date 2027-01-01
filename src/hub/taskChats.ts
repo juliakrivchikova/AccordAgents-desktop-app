@@ -1,6 +1,7 @@
 import type { ChatMessage, Conversation } from "../shared/types";
 import { isServerCard, type HubCardOutcome } from "../shared/hubCards";
 import type { HubCard } from "../shared/hubOps";
+import { paperNoticeOf } from "../shared/paperNotices";
 import { TASK_APP_ACTOR, appMoveColumn, workColumn, type TaskBoard } from "../shared/tasks";
 import type { HubOpApplied } from "./hubOps/types";
 import { quote } from "./memoryRows";
@@ -58,7 +59,13 @@ export class TaskChats {
       if (ends.length) return { does: () => this.turnsEnded(conversation.id, ends), failed: "hub.tasks.turn-ended-error" };
       // It began one: a task whose cards are answered is at work again.
       const began = isTurnReply(message) && message.status !== "error" && !(previous && isTurnReply(previous as ChatMessage));
-      return began && cards.mayHold(conversation.id) ? { does: () => cards.started(conversation, message), failed: "hub.tasks.turn-began-error" } : undefined;
+      if (!began) return undefined;
+      const paper = paperNoticeOf(conversation.messages.find(({ id }) => id === message.metadata?.sourceMessageId) ?? {});
+      if (!paper && !cards.mayHold(conversation.id)) return undefined;
+      return { does: async () => {
+        await cards.started(conversation, message);
+        if (paper) await cards.startedByPaper(conversation, message, paper.artifactId);
+      }, failed: "hub.tasks.turn-began-error" };
     }
     if (effect.kind === "card.settle") {
       const card = effect.card;

@@ -112,6 +112,9 @@ export function artifactApprovalShortLabel(approval: ArtifactApproval): string {
 /** How many of a paper's questions wait for the User. */
 export const decisionsNeeded = (open: number): AppText => appSentence(`${open} ${open === 1 ? "decision" : "decisions"} needed`);
 
+/** How much of a paper's text the User approved (approvedPercent). */
+export const textApproved = (percent: number): AppText => appSentence(`${percent}% approved`);
+
 export function artifactSummaryStatusLabel(
   summary: Pick<ArtifactSummary, "lifecycle" | "submittedDraftCount" | "requiredDraftCount" | "headVersion" | "approval">
 ): AppText {

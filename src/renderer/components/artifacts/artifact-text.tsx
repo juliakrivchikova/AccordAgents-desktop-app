@@ -5,15 +5,16 @@ import type { MarkdownMark, MarkdownNotes, MarkdownRemoved } from "@/components/
 import type { DocumentChange } from "../../../shared/documentChanges";
 import { documentText, locatePassage, type DocumentText } from "../../../shared/documentText";
 import { lockedChangeCards } from "../../../shared/lockedChange";
+import { lockedWithin } from "../../../shared/lockedPieces";
 import type { ArtifactLock, PublishedArtifactReadResult } from "../../../shared/types";
 import { CommentItem } from "../comments/comment-item";
 import { PictureCommentsContext } from "../comments/commentable-picture";
 import { useUnderText, type UnderText } from "../comments/under-text";
 import { useArtifactComments } from "../comments/use-artifact-comments";
 import { STOP_ID } from "./artifact-changes";
-import { LockedChange, PRESENCE_NAME, RestoredText, TextLock, type ArtifactLocking } from "./artifact-locks";
+import { LockedChange, PRESENCE_NAME, RestoredText, TextLock, UnlockQuestion, type ArtifactLocking, type UnlockedPiece } from "./artifact-locks";
 import { DecisionCardView, usePaperParts } from "./decision-card";
-import { TEXT_ACTIONS, TextActionButton, useTextSelectedOnce } from "./text-actions";
+import { TEXT_ACTIONS, TextActionButton, UNLOCK_ACTION, useTextSelectedOnce } from "./text-actions";
 import { TextSelectionMenu, useTextSelection, type TextSelection } from "./text-selection-menu";
 
 const lockMarks = (locks: readonly ArtifactLock[], { blocks }: DocumentText): Pick<MarkdownNotes, "marks" | "boxes"> => {
@@ -101,25 +102,40 @@ export const ArtifactText = ({ detail, changes, currentChange, locking }: Artifa
   const unlock = useRef(locking?.unlock);
   unlock.current = locking?.unlock;
   const canUnlock = Boolean(locking?.unlock);
-  const drawIn = useCallback((id: string) => <TextLock onUnlock={canUnlock ? async () => unlock.current?.(id) : undefined} />, [canUnlock]);
+  const drawIn = useCallback((id: string) => <TextLock onUnlock={canUnlock ? async () => unlock.current?.({ lockId: id }) : undefined} />, [canUnlock]);
   const notes: MarkdownNotes = {
     marks: [...locked.marks, ...changed.marks, ...commented], boxes: locked.boxes, removed: changed.removed,
     under: all.map(({ id, at }) => ({ id, at })), drawUnder, drawIn
   };
 
-  const isLocked = selection && locks?.some(({ passage }) => passage.from <= selection.from && passage.to >= selection.to);
+  const within = useMemo(() => (selection ? lockedWithin(content, locks ?? [], selection.from, selection.to) : undefined), [selection, content, locks]);
+  const canLock = Boolean(locking?.lock && within?.unlocked);
+  const canOpen = Boolean(locking?.unlock && within?.locked);
+  const [opening, setOpening] = useState<UnlockedPiece & { isConfirming?: boolean }>();
+  const open = (piece: UnlockedPiece): void => {
+    setOpening({ ...piece, isConfirming: true });
+    void locking?.unlock?.(piece).then((done) => {
+      setOpening(undefined);
+      if (done) clear();
+    });
+  };
   return (
     <div ref={area} className="artifact-text">
       {restoredCard && !restoredLock && <div className="artifact-text-over">{restoredCard}</div>}
       {changed.over.length > 0 && <div className="artifact-text-over">{changed.over}</div>}
       <PictureCommentsContext.Provider value={comments?.startOnPicture}><NotedMarkdown content={content} parts={parts} notes={notes} /></PictureCommentsContext.Provider>
       {hosted}
-      {selection && (comments || (locking?.lock && !isLocked)) && (
+      {selection && (comments || canLock || canOpen) && (
         <TextSelectionMenu selection={selection}>
           {comments && <TextActionButton action={TEXT_ACTIONS.comment} onPress={() => { comments.start(selection); clear(); }} />}
-          {locking?.lock && !isLocked && <LockAction selection={selection} lock={locking.lock} onLocked={clear} />}
+          {canLock && <LockAction selection={selection} lock={locking!.lock!} onLocked={clear} />}
+          {canOpen && (
+            <TextActionButton action={UNLOCK_ACTION} disabled={opening?.isConfirming}
+              onPress={() => setOpening({ versionEventId: detail.version.versionEventId, from: selection.from, to: selection.to })} />
+          )}
         </TextSelectionMenu>
       )}
+      <UnlockQuestion open={opening !== undefined && !opening.isConfirming} onClose={() => setOpening(undefined)} onUnlock={() => opening && open(opening)} />
     </div>
   );
 };

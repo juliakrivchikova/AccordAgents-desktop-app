@@ -112,6 +112,7 @@ export const APP_SENTENCES: readonly Template[] = [
   // Questions, places and locked text of papers.
   "{count} decision needed",
   "{count} decisions needed",
+  "{percent}% approved",
   "removed line {count}",
   "removed lines {min}-{max}",
   "line {count}",

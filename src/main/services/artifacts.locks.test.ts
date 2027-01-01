@@ -61,6 +61,21 @@ test("text around a piece a member asks to change is locked once the User answer
   assert.deepEqual(quotes(expectOk(await lock("one action: messages and"))), ["one action: messages and"]);
 });
 
+test("the User unlocks a part of locked text: the rest stays locked, and what was asked about it is asked no more", async (t) => {
+  const { h, at, lock, revise } = await documentWith(t);
+  const { version, locks } = expectPublished(expectOk(await lock("one action: messages and pictures.")));
+  expectOk(await h.service.askLockedChange("gera", { ...at, lockId: locks![0].id, to: "two steps" }));
+  const from = documentWords(CONTENT).text.indexOf("messages");
+  const part = { ...at, versionEventId: version.versionEventId, from, to: from + "messages".length };
+  expectError(await h.service.unlock("gera", part), "access_denied");
+  const open = expectOk(await h.service.unlock("user", part));
+  assert.deepEqual([quotes(open), open.summary.openDecisions, open.summary.headVersion], [["one action:", "and pictures."], undefined, 1]);
+  expectError(await revise("gera", 1, CONTENT.replace("one action", "two steps")), "text_locked");
+  assert.deepEqual(quotes(expectOk(await revise("gera", 1, CONTENT.replace("messages", "words, files")))), ["one action:", "and pictures."]);
+  expectError(await h.service.unlock("user", part), "stale_version");
+  assert.deepEqual(quotes(expectOk(await lock("words, files"))), ["one action: words, files and pictures."]);
+});
+
 test("text selected in a version that is no longer the current one is not locked", async (t) => {
   const { h, at, revise } = await documentWith(t);
   const { version } = expectPublished(expectOk(await h.service.read("user", at)));

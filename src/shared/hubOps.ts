@@ -13,7 +13,7 @@
  * device any more (Д10), only the request that carries it.
  */
 
-import type { ArtifactDecision, ArtifactFile, ArtifactLock, ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor, PhoneConfirmation } from "./types";
+import type { ArtifactDecision, ArtifactFile, ArtifactLock, ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor, LockedChangeAsked, PhoneConfirmation } from "./types";
 import { MAX_AGENT_TOOL_SURFACE_JSON } from "./agentToolSurface";
 import { isArtifactFile } from "./paperFiles";
 import { isRecord } from "./stableJson";
@@ -345,8 +345,10 @@ export type HubOpEffect =
   | { kind: "card.answer"; card: HubCard }
   | { kind: "card.settle"; card: HubCard }
   /** A document changed: every device reads it again (HUB_ARTIFACT_PATH).
-   *  `note` is the chat note the device that acted writes into the chat. */
-  | { kind: HubArtifactOpKind; artifactId: string; note?: HubArtifactNote }
+   *  `note` is the chat note the device that acted writes into the chat;
+   *  `unasked`, the changes of locked text asked no more as their lock went,
+   *  of which the server tells their members (hub/paperNotices.ts). */
+  | { kind: HubArtifactOpKind; artifactId: string; note?: HubArtifactNote; unasked?: LockedChangeAsked[] }
   /** Documents moved to the server, or a message of the User answered their
    *  questions (or was taken back): every device reads these again. */
   | { kind: "artifact.import"; artifactIds: string[] };

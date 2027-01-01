@@ -32,7 +32,7 @@ export const zhCNPapersAndComments = {
   "Signed by you": "由你签署",
   "{name} (Recommended)": "{name}（推荐）",
   "Locked": "已锁定",
-  "Lock": "锁定",
+  "Approve & lock": "批准并锁定",
   "Unlock": "解锁",
   "Unlock this text?": "解锁这段文本？",
   "Agents will be able to change it without your permission.": "代理将无需你的允许即可更改它。",
@@ -64,6 +64,7 @@ export const zhCNPapersAndComments = {
   // The system's window that asks for Touch ID, Windows Hello or the password.
   "AccordAgents is trying to {reason}.": "AccordAgents 正尝试{reason}。",
   "remove a lock in “{name}”": "移除“{name}”中的一处锁定",
+  "unlock text in “{name}”": "解锁“{name}”中的文本",
   "allow a change of locked text in “{name}”": "允许更改“{name}”中的锁定文本",
   "allow {count} changes of locked text": "允许 {count} 处锁定文本更改",
   "This system has no way to confirm that it is you.": "此系统无法确认是你本人。",
@@ -91,6 +92,7 @@ export const zhCNPapersAndComments = {
   // Sentences the app builds of its words and values (../sentences.ts).
   "{count} decision needed": "{count} 项待决定",
   "{count} decisions needed": "{count} 项待决定",
+  "{percent}% approved": "已批准 {percent}%",
   "removed line {count}": "已删除的第 {count} 行",
   "removed lines {min}-{max}": "已删除的第 {min}-{max} 行",
   "line {count}": "第 {count} 行",

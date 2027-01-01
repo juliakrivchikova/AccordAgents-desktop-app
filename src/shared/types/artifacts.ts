@@ -65,6 +65,8 @@ export interface ArtifactLock {
   asked?: LockedChangeAsked;
   /** It reads as it does because the User allowed that from her phone: her computer checks it. */
   allowed?: LockedChangeAllowed;
+  /** How many letters beside its ends the User unlocked out of the same lock: locked again, they are one lock with it. */
+  opened?: { before?: number; after?: number };
 }
 
 /** One change of a locked text that a member asks the User for. What she
@@ -403,9 +405,8 @@ export interface LockArtifactTextRequest extends ArtifactReferenceRequest {
   to: number;
 }
 
-export interface UnlockArtifactTextRequest extends ArtifactReferenceRequest {
-  lockId: string;
-}
+/** Takes a whole lock off, or unlocks `from`..`to` of a version's text and leaves the rest of what was locked there locked. */
+export type UnlockArtifactTextRequest = ArtifactReferenceRequest & ({ lockId: string } | { versionEventId: string; from: number; to: number });
 
 /** Puts a file whose bytes this device holds into a paper. */
 export interface AddArtifactFileRequest extends ArtifactReferenceRequest {

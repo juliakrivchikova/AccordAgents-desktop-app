@@ -7,7 +7,8 @@ const progressRingArcVariants = cva("fill-none", {
     tone: {
       neutral: "stroke-ui-text-2",
       warning: "stroke-ui-warning",
-      danger: "stroke-ui-danger"
+      danger: "stroke-ui-danger",
+      success: "stroke-ui-success"
     }
   },
   defaultVariants: {

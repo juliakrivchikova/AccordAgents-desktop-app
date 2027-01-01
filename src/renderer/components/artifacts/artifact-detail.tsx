@@ -2,7 +2,8 @@ import { useId, useMemo, useRef } from "react";
 import { CaretDownIcon, CaretUpIcon, ClockCounterClockwiseIcon } from "@phosphor-icons/react";
 
 import type { ArtifactDraftContent, ArtifactDraftView, ArtifactError, ArtifactVersionMeta, PublishedArtifactReadResult } from "../../../shared/types";
-import { artifactMemberLabel, decisionsNeeded, versionSigners } from "../../../shared/artifacts";
+import { artifactMemberLabel, decisionsNeeded, textApproved, versionSigners } from "../../../shared/artifacts";
+import { approvedPercent } from "../../../shared/lockedPieces";
 import { useArtifactChanges, useArtifactShown, useTextStops, type ArtifactChanges, type OpenedArtifact } from "./artifact-changes";
 import { ArtifactContentSurface } from "./artifact-content-surface";
 import type { ArtifactLocking } from "./artifact-locks";
@@ -17,6 +18,7 @@ import type { PaperFiles } from "./use-paper-files";
 import { AppSelect } from "../primitives/app-select";
 import { IconButton } from "../primitives/icon-button";
 import { Delayed } from "@/components/ui/delayed";
+import { ProgressRing } from "@/components/ui/progress-ring";
 import { Switch } from "@/components/ui/switch";
 import { appSentence, t, tc, tOwn, useLocale } from "@/renderer/lib/i18n";
 
@@ -78,9 +80,11 @@ const ChangesSince = ({ changes: { list, since, compareWith }, earlier }: { chan
   );
 };
 
-/** What the text under it asks of the User and what is new in it, and the way through both. */
-const TextStrip = ({ decisions, changes, earlier, onStep }: {
+/** What the text under it asks of the User, how much of it she approved and what is new in it, and the way through both. */
+const TextStrip = ({ decisions, approved, changes, earlier, onStep }: {
   decisions: number;
+  /** In percent, once she approved any of it. */
+  approved?: number;
   changes?: ArtifactChanges;
   /** The versions the current one can be compared with, newest first. */
   earlier: readonly ArtifactVersionMeta[];
@@ -95,11 +99,16 @@ const TextStrip = ({ decisions, changes, earlier, onStep }: {
       <IconButton size="xs" icon={CaretDownIcon} label={tc("text", "Next")} tooltip={tc("text", "Next")} disabled={!hasStops} onClick={() => onStep(false)} />
       <div className="artifact-text-strip-words">
         {decisions > 0 && <strong role="status">{t(decisionsNeeded(decisions))}</strong>}
-        {changes && <ChangesSince changes={changes} earlier={earlier} />}
+        {approved !== undefined && <span role="status" className="artifact-text-strip-approved"><ProgressRing value={approved} tone="success" />{t(textApproved(approved))}</span>}
+        {changes && (
+          <div className="artifact-text-strip-changes">
+            <ChangesSince changes={changes} earlier={earlier} />
+            {/* Beside "3 decisions needed" or "41% approved" the words give way in a narrow panel: the switch says them itself. */}
+            <label htmlFor={switchId}>{t("Show changes")}</label>
+            <Switch id={switchId} aria-label={t("Show changes")} title={decisions > 0 || approved !== undefined ? t("Show changes") : undefined} checked={!changes.isHidden} disabled={!hasChanges} onChange={changes.toggle} />
+          </div>
+        )}
       </div>
-      {/* Beside "3 decisions needed" the words give way in a narrow panel: the switch says them itself. */}
-      {changes && <label htmlFor={switchId}>{t("Show changes")}</label>}
-      {changes && <Switch id={switchId} aria-label={t("Show changes")} title={decisions > 0 ? t("Show changes") : undefined} checked={!changes.isHidden} disabled={!hasChanges} onChange={changes.toggle} />}
     </div>
   );
 };
@@ -148,12 +157,13 @@ export function ArtifactDetailView(props: {
   useArtifactShown(detail.summary.id, reading ? headVersion : undefined);
   const earlier = useMemo(() => (detail.history ?? []).filter(({ version }) => version < headVersion).sort((left, right) => right.version - left.version), [detail.history, headVersion]);
   const decisions = useArtifactDecisions(detail);
+  const approved = useMemo(() => approvedPercent(detail.version.content, detail.locks), [detail.version.content, detail.locks]);
   const body = useRef<HTMLDivElement>(null);
   const stops = useTextStops(body);
 
   return (
     <PaperFilesContext.Provider value={paper}>
-    {reading && (changes || decisions.open > 0) && <TextStrip decisions={decisions.open} changes={changes} earlier={earlier} onStep={stops.step} />}
+    {reading && (changes || decisions.open > 0 || approved !== undefined) && <TextStrip decisions={decisions.open} approved={approved} changes={changes} earlier={earlier} onStep={stops.step} />}
     <div ref={body} className="artifacts-panel-body artifact-detail" tabIndex={0} aria-label={t("Paper details")}>
       {selectedDraft || viewingOlder ? (
         <div className="artifact-view-notice" role="status" data-testid="artifact-view-notice">

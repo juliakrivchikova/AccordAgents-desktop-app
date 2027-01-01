@@ -22,7 +22,7 @@ const SETTLED_FIELDS = [
   "participantRequestDepth", "participantRequestBatchId", "participantRequestChainRootId", "combinedRequestMessageIds",
   "nativeCommand", "workedMs", "sessionCut", "importNotice", "turnStartedAt", "turnBeganAt", "takenAt", "appMessageSource", "scriptId",
   "scriptName", "artifactEventId", "accordLaunchMessageId", "interimPosts", "processingTranscript", "fileChanges", "openedSites", "activityEvents", "terminalReason",
-  "editedAt", "compaction", "memberStop", "accordResolution", "askedParticipantIds", "continuesRunIds", "taskNotice", "crossChat",
+  "editedAt", "compaction", "memberStop", "accordResolution", "askedParticipantIds", "continuesRunIds", "taskNotice", "crossChat", "paperNotice",
   "accordLaunch", "accordLaunchByMainSession", "providerSwitch", "scriptFollowUpOf", "comments"
 ] as const satisfies ReadonlyArray<keyof ChatMessageMetadata>;
 const REQUEST_FIELDS = ["id", "requesterParticipantId", "requesterHandle", "source", "resumeRequester", "depth", "requesterDepth", "chainRootId", "createdAt", "triggerMessageId",
