@@ -1,6 +1,6 @@
 import type { AppBridge, ArtifactDraftView, ArtifactError, ArtifactReadResult } from "../../../shared/types";
 import type { OpenedArtifact } from "./artifact-changes";
-import { comparedText, type PaperTextId } from "./paper-memory";
+import { comparedText, isNewestOpened, type PaperTextId } from "./paper-memory";
 
 interface ArtifactDetailLoadCallbacks {
   onReadError: (error: ArtifactError) => void;
@@ -23,13 +23,13 @@ export async function readPaperText(bridge: Pick<AppBridge, "readArtifact" | "re
 
 /** The text what is new in the newest one is marked against. */
 async function readBefore(bridge: ReadBridge, detail: ArtifactReadResult): Promise<OpenedArtifact["read"]> {
-  if (detail.lifecycle !== "published" || detail.version.version !== detail.summary.headVersion) return undefined;
-  const { id: artifactId, conversationId, headVersion, paper } = detail.summary;
+  if (detail.lifecycle !== "published" || !isNewestOpened(detail)) return undefined;
+  const { summary: { id: artifactId, conversationId, paper }, version: { version: current } } = detail;
   const compared = comparedText(detail);
   if (!compared) return undefined;
-  if (compared === `version:${headVersion}`) return { id: compared, content: detail.version.content };
+  if (compared === `version:${current}`) return { id: compared, content: detail.version.content };
   // Without it (damaged around the app, a Draft as it was long ago) the one in force or the one just before: the line she picks another in stays.
-  const others = [paper?.inForce?.version, headVersion - 1].flatMap((version): PaperTextId[] => (version && version < headVersion ? [`version:${version}`] : []));
+  const others = [paper?.inForce?.version, current - 1].flatMap((version): PaperTextId[] => (version && version < current ? [`version:${version}`] : []));
   for (const id of new Set([compared, ...others])) {
     const content = await readPaperText(bridge, { conversationId, artifactId }, id);
     if (content !== undefined) return { id, content };
@@ -43,6 +43,8 @@ export async function loadArtifactDetail(options: {
   artifactId: string;
   version?: number;
   isCurrent: () => boolean;
+  /** What is on screen stays there instead of this, the newest text. */
+  staysFor?: (newest: ArtifactReadResult) => boolean;
   callbacks: ArtifactDetailLoadCallbacks;
 }): Promise<ArtifactReadResult | undefined> {
   const result = await options.bridge.readArtifact({
@@ -56,6 +58,7 @@ export async function loadArtifactDetail(options: {
     options.callbacks.onReadError(result.error);
     return undefined;
   }
+  if (options.version === undefined && options.staysFor?.(result.value)) return undefined;
   const read = await readBefore(options.bridge, result.value);
   if (!options.isCurrent()) return undefined;
   options.callbacks.onDetail(read ? { ...result.value, read } : result.value);

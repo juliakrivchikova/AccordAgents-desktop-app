@@ -68,6 +68,6 @@ test("collecting artifact header shows draft progress instead of a version", () 
     updatedLabel: appSentence("Updated 3d ago")
   });
   // The state matters: a withdrawn or superseded draft must not read as the live one.
-  assert.equal(`${parts.prefix}${parts.strong}${parts.suffix}`, "2 of 2 proposals · Proposal by @drew · Submitted");
+  assert.equal(`${parts.prefix}${parts.strong}${parts.suffix}`, "2 of 2 proposals · Proposal by Drew · Submitted");
   assert.doesNotMatch(`${parts.prefix}${parts.strong}${parts.suffix}`, /v0/);
 });

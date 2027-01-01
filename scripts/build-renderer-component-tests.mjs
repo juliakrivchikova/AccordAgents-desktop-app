@@ -133,6 +133,7 @@ await build({
     "renderer/components/artifacts/artifact-drafts.loading.test.tsx",
     "renderer/components/artifacts/artifacts-panel-selection.test.tsx",
     "renderer/components/artifacts/artifact-focus.test.tsx",
+    "renderer/components/artifacts/newer-paper.test.tsx",
     "renderer/components/artifacts/use-artifacts-panel-resize.test.tsx",
     "renderer/components/artifacts/artifact-navigation.test.ts",
     "renderer/components/artifacts/artifact-revise-preview.test.tsx",

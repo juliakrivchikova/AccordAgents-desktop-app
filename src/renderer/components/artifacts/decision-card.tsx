@@ -14,6 +14,38 @@ import { CARD_STOP } from "./artifact-changes";
 import { AnswerField, MadeAnswer, useCardAnswer } from "./card-answer";
 import { PaperPicture } from "./paper-picture";
 
+/** An option of a question: its number, its name and what it means. */
+const OptionWords = ({ card: { options, recommended }, index }: { card: DecisionCard; index: number }): JSX.Element => {
+  const { label, description } = options[index]!;
+  return (
+    <>
+      <span className="chat-choice-num" aria-hidden="true">{index + 1}.</span>
+      <span className="chat-choice-option-body">
+        <span className="chat-choice-option-title">
+          <strong>{label}</strong>
+          {recommended === index && <small className="chat-choice-recommended-chip">{t("Recommended")}</small>}
+        </span>
+        {description && <span className="chat-choice-option-description">{description}</span>}
+      </span>
+    </>
+  );
+};
+
+/** A question as it is only read, with what the User chose and a word on how it stands: one that a change takes out or brings. */
+export const ReadQuestion = ({ card, chosen, state }: { card: DecisionCard; chosen?: string; state?: string }): JSX.Element => (
+  <section className="chat-choice-card decision-card" aria-label={card.question}>
+    <div className="decision-card-head">
+      <h5>{card.question}</h5>
+      {state && <small>{state}</small>}
+    </div>
+    <div className="chat-choice-options decision-card-body">
+      {card.options.map(({ label }, index) => (
+        <div key={label} className={`chat-choice-option is-read${label === chosen ? " selected" : ""}`}><OptionWords card={card} index={index} /></div>
+      ))}
+    </div>
+  </section>
+);
+
 /**
  * A question to the User under the text it is about: the chat's question
  * card, amber until something is chosen. Choosing puts the answer into the
@@ -60,14 +92,7 @@ export const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element 
           {card.options.map((option, index) => (
             <label key={option.label} className={`chat-choice-option ${chosen?.option === option.label ? "selected" : ""}`}>
               <input type="radio" name={name} checked={chosen?.option === option.label} disabled={!answering || sending} onChange={() => void pick(option)} />
-              <span className="chat-choice-num" aria-hidden="true">{index + 1}.</span>
-              <span className="chat-choice-option-body">
-                <span className="chat-choice-option-title">
-                  <strong>{option.label}</strong>
-                  {card.recommended === index && <small className="chat-choice-recommended-chip">{t("Recommended")}</small>}
-                </span>
-                {option.description && <span className="chat-choice-option-description">{option.description}</span>}
-              </span>
+              <OptionWords card={card} index={index} />
             </label>
           ))}
           {answering && (

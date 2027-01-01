@@ -67,7 +67,7 @@ export const zhTWChatApprovalsAndCards = {
   // Accord launcher, dock, panel, launch card & closed line
   "Accord:": "Accord：",
   "Fold": "收合",
-  "Open the draft of": "開啟草稿：",
+  "Open the proposal of": "開啟提案：",
   "Show the Accord's steps": "展開 Accord 步驟",
   "Fold into one line": "收合為單行",
   "Accord progress": "Accord 進度",
@@ -92,7 +92,6 @@ export const zhTWChatApprovalsAndCards = {
   "Choose at least one member.": "請至少選擇一名成員。",
   "Close Accord": "關閉 Accord",
   "This Accord's notes are not loaded yet. Scroll up in the chat to load older messages.": "此 Accord 的紀錄尚未載入，請在對話中向上捲動以載入較早的訊息。",
-  "Drafts": "草稿",
   "Publish": "發佈決議",
   "Signatures": "簽署",
   "Accord reached": "已達成 Accord",
@@ -364,8 +363,8 @@ export const zhTWChatApprovalsAndCards = {
   // Artifact note cards
   "Open “{name}”: {status}": "開啟「{name}」：{status}",
   "Open “{name}”": "開啟「{name}」",
-  "Drafts {done} of {total}: {given}": "草稿 {done}/{total}：{given}",
-  "Drafts {done} of {total}": "草稿 {done}/{total}",
+  "Proposals {done} of {total}: {given}": "提案 {done}/{total}：{given}",
+  "Proposals {done} of {total}": "提案 {done}/{total}",
   "Signed {done} of {total}: {given}": "已簽署 {done}/{total}：{given}",
   "Signed {done} of {total}": "已簽署 {done}/{total}",
   "You": "你",
@@ -392,7 +391,6 @@ export const zhTWChatApprovalsAndCards = {
   "Published": "發佈了",
   "no signers required": "無需簽署",
   "fully approved": "已全數簽署核准",
-  "Collecting drafts": "正在收集草稿",
 
   // Awaiting dock, choice cards, user questions & proposals
   "Collapse": "收合",

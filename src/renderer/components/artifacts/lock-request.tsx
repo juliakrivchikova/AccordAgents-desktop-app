@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { CheckIcon } from "@phosphor-icons/react";
 
-import { DocumentComparisonView, type ComparisonWords, type OwnMarks } from "@/components/content/document-comparison";
+import { DocumentComparisonView, type OwnMarks } from "@/components/content/document-comparison";
 import type { MarkdownParts } from "@/components/content/markdown";
 import { Button } from "@/components/ui/button";
 import { Fold } from "@/components/ui/fold";
@@ -15,7 +15,7 @@ import { useDrawnPlace } from "../comments/drawn-places";
 import { FileChangeCounts } from "../files/file-change-parts";
 import { CARD_STOP } from "./artifact-changes";
 import { AnswerField, MadeAnswer, useCardAnswer, type CardAnswerState } from "./card-answer";
-import { LockRequestWindow } from "./lock-request-window";
+import { ComparisonWindow, comparisonWords } from "./comparison-window";
 
 interface LockRequestProps {
   request: LockRequest;
@@ -25,12 +25,6 @@ interface LockRequestProps {
   /** What is marked on the words it stands for: what is new in them, what is commented on. */
   own?: OwnMarks;
 }
-
-const comparisonWords = (): ComparisonWords => ({
-  before: t("Before"), after: t("After"), open: t("Open full comparison"),
-  unchanged: (count) => t(count === 1 ? "{count} unchanged line" : "{count} unchanged lines", { count }),
-  removed: (count) => t(count === 1 ? "{count} removed line" : "{count} removed lines", { count })
-});
 
 /**
  * A member's request to change locked text. It stands in the place of the text
@@ -93,9 +87,9 @@ const RequestBody = ({ request: { card, change, comparison }, parts, paperName, 
       {/* They are compared, not commented on. */}
       <PictureCommentsContext.Provider value={undefined}>
         {comparison.places.length > 0 && <DocumentComparisonView comparison={comparison} parts={parts} words={comparisonWords()} own={own} onOpen={() => setWhole(true)} />}
-        <LockRequestWindow open={isWhole} onClose={() => setWhole(false)} title={title} paperName={paperName} why={why} change={change} parts={parts} words={comparisonWords()} notSent={answer.notSent}>
+        <ComparisonWindow open={isWhole} onClose={() => setWhole(false)} title={title} paperName={paperName} why={why} change={change} parts={parts} notSent={answer.notSent}>
           <RequestAnswer card={card} answer={answer} onAllow={() => setWhole(false)} />
-        </LockRequestWindow>
+        </ComparisonWindow>
       </PictureCommentsContext.Provider>
       {!isWhole && <RequestAnswer card={card} answer={answer} />}
     </>

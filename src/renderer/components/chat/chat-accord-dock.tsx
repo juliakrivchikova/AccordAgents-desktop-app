@@ -80,12 +80,12 @@ function Stage(props: { stage: AccordStage; participants?: ChatParticipant[]; ma
               const content = (
                 <MemberChipContent handle={member.handle} participants={props.participants} machines={props.machines} done={member.given} />
               );
-              // A submitted draft opens in the document's panel (the User, 2026-11-26).
+              // A submitted proposal opens in the document's panel (the User, 2026-11-26).
               const openDraft = stage.key === "drafts" && member.given ? open.draft : undefined;
               return openDraft
                 ? (
                   <button key={member.handle} type="button" className={`${className} is-link`} onClick={() => openDraft(member.handle)}>
-                    <span className="sr-only">{`${t("Open the draft of")} `}</span>
+                    <span className="sr-only">{`${t("Open the proposal of")} `}</span>
                     {content}
                   </button>
                 )
@@ -128,7 +128,7 @@ export function ChatAccordCard(props: {
   const folded = props.folded;
   const appText = useSessionsViewText();
   const machines = useMachineList();
-  // A member's draft and the published version open in the document's panel
+  // A member's proposal and the published version open in the document's panel
   // (the User, 2026-11-26).
   const open: StageOpeners = artifacts && artifactId
     ? {
@@ -176,7 +176,7 @@ export function ChatAccordCard(props: {
               </span>
               <button
                 type="button"
-                className="chat-accord-progress-open"
+                className="open-pill"
                 title={t('Open "{title}"', { title })}
                 onClick={() => artifacts?.openArtifact(artifactId)}
               >

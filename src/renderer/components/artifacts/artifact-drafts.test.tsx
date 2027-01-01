@@ -23,7 +23,7 @@ test("one selector contains every version and draft with author labels", () => {
     drafts: [publishedDraft()]
   });
   assert.deepEqual(entries.versions.map((entry) => entry.value), ["version:5", "version:1"]);
-  assert.equal(entries.drafts[0]?.title, "Proposal by @author-two");
+  assert.equal(entries.drafts[0]?.title, "Proposal by Author-two");
   selectArtifactPickerEntry("version:1", (version) => selected.push(version), (draftId) => shownDrafts.push(draftId));
   selectArtifactPickerEntry("draft:draft-a", (version) => selected.push(version), (draftId) => shownDrafts.push(draftId));
   assert.deepEqual(selected, [1]);

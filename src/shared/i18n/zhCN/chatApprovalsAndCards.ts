@@ -67,7 +67,7 @@ export const zhCNChatApprovalsAndCards = {
   // Accord launcher, dock, panel, launch card & closed line
   "Accord:": "Accord：",
   "Fold": "折叠",
-  "Open the draft of": "打开草稿：",
+  "Open the proposal of": "打开提案：",
   "Show the Accord's steps": "展开 Accord 步骤",
   "Fold into one line": "折叠为单行",
   "Accord progress": "Accord 进度",
@@ -92,7 +92,6 @@ export const zhCNChatApprovalsAndCards = {
   "Choose at least one member.": "请至少选择一名成员。",
   "Close Accord": "关闭 Accord",
   "This Accord's notes are not loaded yet. Scroll up in the chat to load older messages.": "此 Accord 的记录尚未加载，请在对话中向上滚动以加载更早的消息。",
-  "Drafts": "草稿",
   "Publish": "发布决议",
   "Signatures": "签署",
   "Accord reached": "已达成 Accord",
@@ -364,8 +363,8 @@ export const zhCNChatApprovalsAndCards = {
   // Artifact note cards
   "Open “{name}”: {status}": "打开“{name}”：{status}",
   "Open “{name}”": "打开“{name}”",
-  "Drafts {done} of {total}: {given}": "草稿 {done}/{total}：{given}",
-  "Drafts {done} of {total}": "草稿 {done}/{total}",
+  "Proposals {done} of {total}: {given}": "提案 {done}/{total}：{given}",
+  "Proposals {done} of {total}": "提案 {done}/{total}",
   "Signed {done} of {total}: {given}": "已签署 {done}/{total}：{given}",
   "Signed {done} of {total}": "已签署 {done}/{total}",
   "You": "你",
@@ -392,7 +391,6 @@ export const zhCNChatApprovalsAndCards = {
   "Published": "发布了",
   "no signers required": "无需签署",
   "fully approved": "已全部签署批准",
-  "Collecting drafts": "正在收集草稿",
 
   // Awaiting dock, choice cards, user questions & proposals
   "Collapse": "收起",

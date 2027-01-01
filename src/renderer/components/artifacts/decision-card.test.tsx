@@ -44,7 +44,7 @@ async function mount(decisions?: ArtifactDecision[], paper: { version?: number; 
       conversationId, members, ...state, recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
       save: async (item) => { state.waiting = withWaitingComment(state.waiting, item); draw(); },
       remove: async (id) => { state.waiting = state.waiting.filter((item) => item.id !== id); draw(); },
-      send: async (item) => { state.sent = [{ ...item!, messageId: `m${state.sent.length + 1}` }]; state.waiting = []; draw(); }
+      send: async ({ comment } = {}) => { state.sent = [{ ...comment!, messageId: `m${state.sent.length + 1}` }]; state.waiting = []; draw(); }
     };
     root.render(<ChatCommentsContext.Provider value={chat}><Paper /></ChatCommentsContext.Provider>);
   };

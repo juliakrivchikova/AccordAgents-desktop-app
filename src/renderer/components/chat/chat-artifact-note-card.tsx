@@ -63,7 +63,7 @@ function artifactNoteHint(name: string, status: string | undefined, progress: Ar
     const done = progress.done.length;
     const total = progress.total;
     lines.push(progress.kind === "drafts"
-      ? given ? t("Drafts {done} of {total}: {given}", { done, total, given }) : t("Drafts {done} of {total}", { done, total })
+      ? given ? t("Proposals {done} of {total}: {given}", { done, total, given }) : t("Proposals {done} of {total}", { done, total })
       : given ? t("Signed {done} of {total}: {given}", { done, total, given }) : t("Signed {done} of {total}", { done, total }));
   }
   return lines;
@@ -75,7 +75,7 @@ function ArtifactNoteMarks(props: { progress: ArtifactNoteProgress }): JSX.Eleme
   const Icon = progress.kind === "drafts" ? FileTextIcon : SealCheckIcon;
   const slots = Array.from({ length: progress.total }, (_, index) => progress.done[index]);
   const summary = progress.kind === "drafts"
-    ? t("Drafts {done} of {total}", { done: progress.done.length, total: progress.total })
+    ? t("Proposals {done} of {total}", { done: progress.done.length, total: progress.total })
     : t("Signed {done} of {total}", { done: progress.done.length, total: progress.total });
   return (
     <span className={`chat-artifact-note-marks${progress.total > 4 ? " is-many" : ""}`} role="img" aria-label={summary}>

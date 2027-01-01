@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
+import { useId, useMemo, useRef } from "react";
 import { ClockCounterClockwiseIcon } from "@phosphor-icons/react";
 
 import type { ArtifactDraftContent, ArtifactDraftView, ArtifactError, PublishedArtifactReadResult } from "../../../shared/types";
@@ -11,6 +11,9 @@ import type { ArtifactLocking } from "./artifact-locks";
 import { ArtifactDecisionsContext, useArtifactDecisions } from "./artifact-decisions";
 import { ArtifactRevisionSurface } from "./artifact-revision";
 import { ArtifactText } from "./artifact-text";
+import { NewerPaperLine, NewerPaperWindow } from "./newer-paper";
+import type { NewerTextState } from "./newer-text";
+import { PaperChangeWindow } from "./paper-change-window";
 import { PaperFilesList } from "./paper-files-list";
 import { PaperFilesContext } from "./paper-picture";
 import { comparedName, comparedOptions, type ComparedOption } from "./paper-versions";
@@ -18,7 +21,8 @@ import { StepArrows } from "./step-arrows";
 import { TextHint } from "./text-actions";
 import type { PaperActs } from "./use-paper-acts";
 import type { PaperFiles } from "./use-paper-files";
-import { scrollerOf } from "./use-paper-search";
+import { useTextStays } from "./use-text-stays";
+import { useGoneWords } from "../comments/use-gone-words";
 import { AppSelect } from "../primitives/app-select";
 import { Delayed } from "@/components/ui/delayed";
 import { ProgressRing } from "@/components/ui/progress-ring";
@@ -86,26 +90,6 @@ const ChangesSince = ({ changes: { list, since, compareWith }, earlier }: { chan
   );
 };
 
-/** A line that comes over the text or goes moves nothing of what is read; only at its very start the text goes down. */
-function useTextStays(over: RefObject<HTMLElement>, area: RefObject<HTMLElement | null>): void {
-  useLayoutEffect(() => {
-    let height = 0;
-    const follow = (now: number): void => {
-      const scroller = now === height ? undefined : scrollerOf(area.current);
-      if (scroller?.scrollTop) scroller.scrollTop += now - height;
-      height = now;
-    };
-    const line = over.current!;
-    follow(line.offsetHeight);
-    const sizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => follow(line.offsetHeight));
-    sizes?.observe(line);
-    return () => {
-      sizes?.disconnect();
-      follow(0);
-    };
-  }, [over, area]);
-}
-
 /** What the text under it asks of the User and how much of it she approved, and what is new in it: each with a way of its own through it (the User, 2027-01-01). */
 const TextStrip = ({ decisions, approved, changes, earlier, cardStops, changeStops }: {
   decisions: number;
@@ -163,6 +147,8 @@ export function ArtifactDetailView(props: {
   files: PaperFiles;
   /** Of a Draft on screen. */
   publish?: PaperActs["publish"];
+  /** Absent: a newer text takes its place by itself. */
+  newerText?: NewerTextState;
   onStartRevise: () => void;
   onSubmitRevise: (content: string, note: string | undefined) => Promise<boolean>;
   onCancelForm: () => void;
@@ -186,22 +172,32 @@ export function ArtifactDetailView(props: {
   // until the panel's recompute lands.
   const staleDiff = props.compare !== undefined && props.compare.toVersion !== detail.version.version;
   const diffPair = staleDiff ? undefined : props.compare;
-  // The current version is on screen as it is read.
-  const reading = !selectedDraft && !viewingOlder && props.mode !== "revise" && !props.showDiff;
+  // The newest text she opened is on screen as it is read; a newer one may wait for her.
+  const reading = !selectedDraft && (!viewingOlder || detail.read !== undefined) && props.mode !== "revise" && !props.showDiff;
   const changes = useArtifactChanges(detail, props.onReload);
   useArtifactShown(detail.summary.id, reading ? detail.version.versionEventId : undefined);
-  const earlier = comparedOptions(detail.summary, detail.history ?? [], props.drafts);
+  const earlier = comparedOptions({ ...detail.summary, headVersion: detail.version.version }, detail.history ?? [], props.drafts);
   const decisions = useArtifactDecisions(detail);
   const approved = useMemo(() => approvedPercent(detail.version.content, detail.locks), [detail.version.content, detail.locks]);
   const body = useRef<HTMLDivElement>(null);
   const changeStops = useTextStops(body, CHANGE_STOP);
   const cardStops = useTextStops(body, CARD_STOP);
+  useGoneWords(detail);
+  const { newer, isAsked, stay } = props.newerText ?? {};
+  const change = reading && !viewingOlder ? detail.summary.paper?.change : undefined;
+  const openNewer = (): void => {
+    stay!();
+    props.onShowVersion(newer!.version);
+  };
 
   return (
     <PaperFilesContext.Provider value={paper}>
+    {change && <PaperChangeWindow key={change.id} detail={detail} change={change} onDecided={props.onReload} />}
+    {newer && isAsked && <NewerPaperWindow name={detail.summary.name} newer={newer} version={detail.version.version} onOpen={openNewer} onStay={stay!} />}
+    {newer && !selectedDraft && <NewerPaperLine area={body} newer={newer} version={detail.version.version} onOpen={openNewer} />}
     {reading && (changes || decisions.open > 0 || approved !== undefined) && <TextStrip decisions={decisions.open} approved={approved} changes={changes} earlier={earlier} cardStops={cardStops} changeStops={changeStops} />}
     <div ref={body} className="artifacts-panel-body artifact-detail" tabIndex={0} aria-label={t("Paper details")}>
-      {selectedDraft || viewingOlder ? (
+      {selectedDraft || (viewingOlder && !newer) ? (
         <div className="artifact-view-notice" role="status" data-testid="artifact-view-notice">
           <ClockCounterClockwiseIcon size={14} aria-hidden />
           <span>
@@ -301,7 +297,7 @@ export function ArtifactDetailView(props: {
         </>
       )}
     </div>
-    {reading && props.locking?.lock && <TextHint />}
+    {reading && !viewingOlder && props.locking?.lock && <TextHint />}
     </PaperFilesContext.Provider>
   );
 }

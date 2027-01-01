@@ -1,11 +1,9 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import type {
   ArtifactError,
-  ArtifactDraftView,
   ArtifactVersionContent
 } from "../../../shared/types";
 import { isDraft } from "../../../shared/paperStatus";
-import type { OpenedArtifact } from "./artifact-changes";
 import { ArtifactDetailView, type ArtifactCompareState } from "./artifact-detail";
 import { PaperSearch } from "./paper-search";
 import { usePaperUndo } from "./use-paper-undo";
@@ -13,7 +11,6 @@ import { deriveArtifactPanelView } from "./artifact-panel-view";
 import { useArtifactFocus } from "./use-artifact-focus";
 import { AccessArtifactForm, CreateArtifactForm } from "./artifact-forms";
 import { useArtifactsPanelResize } from "./use-artifacts-panel-resize";
-import { loadArtifactDetail } from "./artifact-detail-loader";
 import { ArtifactDraftInbox } from "./draft-inbox";
 import { ArtifactsList } from "./artifacts-list";
 import type { ArtifactsPanelProps } from "./artifacts-panel-props";
@@ -27,6 +24,7 @@ import { shownApproval } from "./paper-status";
 import { SignableRow } from "./signable-row";
 import { useArtifactAccessDismiss } from "./use-artifact-access-dismiss";
 import { useArtifactMutations, type PanelMode } from "./use-artifact-mutations";
+import { useOpenedPaper } from "./use-opened-paper";
 import { usePaperActs } from "./use-paper-acts";
 import { usePaperFiles } from "./use-paper-files";
 import { usePaperView } from "./use-paper-view";
@@ -44,14 +42,8 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
   const resizeWithKeyboard = props.sharedResize?.resizeWithKeyboard ?? ownResize.resizeWithKeyboard;
   const resetWidth = props.sharedResize?.resetWidth ?? ownResize.resetWidth;
   const [mode, setMode] = useState<PanelMode>("view");
-  const [detail, setDetail] = useState<OpenedArtifact | undefined>(undefined);
-  const [drafts, setDrafts] = useState<ArtifactDraftView[]>([]);
-  const [draftError, setDraftError] = useState<ArtifactError | undefined>(undefined);
   const [viewVersion, setViewVersion] = useState<number | undefined>(undefined);
   const [selectedDraftId, setSelectedDraftId] = useState<string | undefined>(undefined);
-  // Which artifact the loaded `drafts` list belongs to. The published-lifecycle list
-  // arrives one IPC round trip after `detail`, so an id alone cannot say "loaded".
-  const [draftsFor, setDraftsFor] = useState<string | undefined>(undefined);
   const [reviseBase, setReviseBase] = useState(1);
   const [reviseIdentity, setReviseIdentity] = useState<{ versionEventId: string; contentHash: string }>();
   const [busy, setBusy] = useState(false);
@@ -65,7 +57,6 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
   const [accessOpen, setAccessOpen] = useState(false);
   const [listStatus, setListStatus] = useState<ArtifactListStatus>("active");
   const accessButtonRef = useRef<HTMLButtonElement>(null);
-  const loadGeneration = useRef(0);
   const compareGeneration = useRef(0);
   const mountedRef = useRef(true);
   const conversationIdRef = useRef(props.conversationId);
@@ -74,39 +65,13 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
     setError(undefined);
     setStaleCurrent(undefined);
   }, []);
-  const loadDetail = useCallback(async (artifactId: string, version?: number): Promise<OpenedArtifact | undefined> => {
-    const generation = ++loadGeneration.current;
-    return loadArtifactDetail({
-      bridge: window.consensus,
-      conversationId: props.conversationId,
-      artifactId,
-      version,
-      isCurrent: () => generation === loadGeneration.current,
-      callbacks: {
-        onReadError: (nextError) => {
-          setDetail(undefined);
-          setDrafts([]);
-          setDraftsFor(undefined);
-          setDraftError(undefined);
-          setError(nextError);
-        },
-        onDetail: setDetail,
-        onDrafts: (nextDrafts, nextError) => {
-          // A failed list arrives as an empty array. Keeping the drafts already on hand
-          // means the reader does not lose the draft they are reading to a transient IPC
-          // failure; the error banner reports it and Retry reloads the list.
-          setDrafts((current) => nextError ? current : nextDrafts);
-          setDraftsFor(artifactId);
-          setDraftError(nextError);
-        }
-      }
-    });
-  }, [props.conversationId]);
+  const { detail, setDetail, drafts, draftsFor, draftError, loadDetail, dropReads, forgetDrafts, newerText } = useOpenedPaper({
+    conversationId: props.conversationId, isRead: mode === "view" && !selectedDraftId, setViewVersion, setError
+  });
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      loadGeneration.current += 1;
     };
   }, []);
   useArtifactAccessDismiss({ accessOpen, panelRef: ownResize.panelRef, accessButtonRef, setAccessOpen });
@@ -123,14 +88,12 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
     setDiffBusy(false);
     setRenaming(false);
     setAccessOpen(false);
-    setDrafts([]);
-    setDraftsFor(undefined);
-    setDraftError(undefined);
+    forgetDrafts();
     clearTransient();
     if (props.selectedId) {
       void loadDetail(props.selectedId);
     } else {
-      loadGeneration.current += 1;
+      dropReads();
       setDetail(undefined);
     }
   }, [props.selectedId, clearTransient, loadDetail]);
@@ -165,7 +128,10 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
     cancelFocusWait: () => focusWait.cancel(),
     loadDetail,
     setSelectedDraftId,
-    setViewVersion,
+    setViewVersion: (version) => {
+      if (version === undefined) newerText.release();
+      setViewVersion(version);
+    },
     setShowDiff,
     setCompare,
     setDiffBusy,
@@ -385,6 +351,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
           locking={locking}
           files={files}
           publish={publish}
+          newerText={newerText}
           onStartRevise={() => void startRevise()}
           onSubmitRevise={submitRevise}
           onCancelForm={() => { setMode("view"); clearTransient(); }}

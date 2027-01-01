@@ -145,7 +145,7 @@ test("the Accord in the right panel is the whole card, members by provider logo;
   const panel = renderIn(true, rightPanelElement({ kind: "accord", launchId: "launch-1" }, calls, latest));
   const section = panel.root.find(byTestId("chat-accord-panel"));
   assert.equal(section.props["data-launch-id"], "launch-1");
-  assert.deepEqual(panel.root.findAll(hasClass("chat-accord-progress-label")).map(textOf), ["Drafts", "v1 published", "Signatures", "Accord reached"]);
+  assert.deepEqual(panel.root.findAll(hasClass("chat-accord-progress-label")).map(textOf), ["Proposals", "v1 published", "Signatures", "Accord reached"]);
   assert.equal(panel.root.findAll((node) => node.type === "button" && hasClass("chat-accord-dock-toggle")(node)).length, 0, "nothing to fold in the panel");
   assert.equal(panel.root.findAll(hasClass("member-chip-avatar")).length, 0, "no avatar pictures");
   assert.deepEqual(
@@ -183,7 +183,7 @@ test("the members panel lists the chat's Accords first, a row each, which opens 
   const [first, second] = body.findAll((node) => node.type === "button");
   assert.equal(first?.props["data-testid"], "chat-members-accord", "the Accord comes first");
   assert.match(textOf(first!), /AccordShip or waitv1, 1\/2 signed/);
-  assert.equal(textOf(second!), "AccordWhich license?Drafts 0/2");
+  assert.equal(textOf(second!), "AccordWhich license?Draft, 0 of 2 proposals");
   act(() => first!.props.onClick());
   act(() => second!.props.onClick());
   assert.deepEqual(opened, ["launch-1", "launch-0"]);

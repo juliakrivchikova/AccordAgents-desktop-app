@@ -48,7 +48,7 @@ export function useArtifactShown(artifactId: string, versionEventId: string | un
   }, [artifactId, versionEventId]);
 }
 
-/** An artifact as the panel holds it: with the text its newest one is compared with. */
+/** An artifact as the panel holds it: the newest text of it the User opened comes with the one that is compared with. */
 export type OpenedArtifact = ArtifactReadResult & { read?: { id: PaperTextId; content: string } };
 
 /** What is new in the current version since an earlier one. */
@@ -65,13 +65,12 @@ export interface ArtifactChanges {
 }
 
 /** `reload` reads the artifact again, with the text it is now compared with. */
-export function useArtifactChanges({ summary: { id, headVersion }, version, read }: PublishedArtifactReadResult & Pick<OpenedArtifact, "read">, reload: () => void): ArtifactChanges | undefined {
-  const isHidden = hiddenVersions.use()[id] === headVersion;
-  const before = version.version === headVersion ? read : undefined;
+export function useArtifactChanges({ summary: { id }, version, read: before }: PublishedArtifactReadResult & Pick<OpenedArtifact, "read">, reload: () => void): ArtifactChanges | undefined {
+  const isHidden = hiddenVersions.use()[id] === version.version;
   const list = useMemo(() => (before ? documentChanges(documentWords(before.content), documentWords(version.content)) : []), [before, version.content]);
   if (!before) return undefined;
   // Only whether the marks are drawn: which version this one or the next is compared with never depends on it (the User, 2027-01-01).
-  const hide = (hidden: boolean): void => keepVersion(hiddenVersions, id, hidden ? headVersion : undefined);
+  const hide = (hidden: boolean): void => keepVersion(hiddenVersions, id, hidden ? version.version : undefined);
   const compareWith = (text: PaperTextId): void => {
     hide(false);
     comparePaperWith(id, text);

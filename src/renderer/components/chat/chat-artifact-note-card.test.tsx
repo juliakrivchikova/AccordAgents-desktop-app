@@ -72,7 +72,7 @@ test("the card names the artifact as it is now, says who did what, and opens it"
 });
 
 test("only the newest note of a paper's Draft is of the Draft as it is, and none once it is published", () => {
-  const notes = ["created [Plan](#artifact:a) · Draft", "revised [Plan](#artifact:a) · Draft — shorter", "created [Report](#artifact:b) · Draft", "signed [Plan](#artifact:a) v1", "published [Report](#artifact:b) · v1"]
+  const notes = ["created paper [Plan](#artifact:a) · Draft", "revised [Plan](#artifact:a) · Draft — shorter", "created paper [Report](#artifact:b) · Draft", "signed [Plan](#artifact:a) v1", "published [Report](#artifact:b) · v1"]
     .map((text, index) => ({ id: String(index), content: `@taylor ${text}` }));
   assert.deepEqual([[...newestDraftNotes(notes)], [...newestDraftNotes(notes.slice(0, 4))]], [["1"], ["1", "2"]]);
 });

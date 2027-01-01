@@ -128,7 +128,7 @@ test("an open lands once: a panel drawn again later shows what she went to since
   const takeFocus = (seq: number): boolean => seq > taken && (taken = seq) > 0;
   const first = await mount(bridge, takeFocus);
   await first.render(toDraft("taylor", 1));
-  assert.match(first.text(), /Proposal by @taylor/);
+  assert.match(first.text(), /Proposal by Taylor/);
   const back = [...first.container.querySelectorAll<HTMLButtonElement>("button")].find((button) => /Back to v3/.test(button.textContent ?? ""));
   assert.ok(back, "the draft offers the way back to the document");
   await act(async () => { back.click(); });
@@ -192,7 +192,7 @@ test("a row of the batch lands on its comment or question, in the version it sta
   };
   const member = { id: "main", handle: "main", name: "Main session", provider: { kind: "claude-code" } } as ChatCommentsView["members"][number];
   const nothing = async (): Promise<void> => undefined;
-  const chat: ChatCommentsView = { conversationId: "chat-1", members: [member], recipient: () => member, waiting: [comment], sent: [], save: nothing, remove: nothing, send: nothing };
+  const chat: ChatCommentsView = { conversationId: "chat-1", members: [member], recipient: () => member, waiting: [comment], sent: [], signs: [], keepsAnswers: () => false, save: nothing, remove: nothing, send: nothing };
   const shown: string[] = [];
   const { scrollIntoView } = Element.prototype;
   Element.prototype.scrollIntoView = function show() { shown.push(`${/Version \d/.exec(panel.text())?.[0]}: ${this.textContent?.includes("Why two?") ? "comment" : this.textContent?.includes("Which format?") ? "question" : "?"}`); };

@@ -1,0 +1,151 @@
+// The User reads a paper while a member goes on with it (the User, 2027-01-01):
+// a version stays on screen until she opens the newer text, and a change of
+// the Draft she has open waits for her.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+
+import { TooltipProvider } from "@/components/ui/tooltip";
+import type { ArtifactSummary, DecidePaperChangeRequest, PaperChange, PublishedArtifactReadResult } from "../../../shared/types";
+import { draftsOnGoneText } from "../comments/use-gone-words";
+import { ArtifactsPanel } from "./artifacts-panel";
+
+const NOW = "2027-01-01T12:00:00.000Z";
+
+/** A server with one paper: its published versions, and the Draft after them. */
+function server() {
+  const texts: { id: string; author: string; content: string }[] = [{ id: "v1", author: "main", content: "First" }];
+  const at = { isDraft: false, change: undefined as PaperChange | undefined, decided: [] as DecidePaperChangeRequest[] };
+  const summary = (): ArtifactSummary => {
+    const inForce = texts.length - (at.isDraft ? 1 : 0);
+    const approval = { state: "none-required" as const, requiredSigners: [], signedCurrent: [] };
+    return {
+      id: "p", conversationId: "chat", name: "Plan", owner: "main", contributors: [], labels: [], lifecycle: "published", headVersion: texts.length, draftRosterRevision: 0,
+      requiredDraftCount: 0, submittedDraftCount: 0, createdAt: NOW, updatedAt: NOW, approval,
+      paper: {
+        status: at.isDraft ? "draft" : "published", signable: false, ...(inForce ? { inForce: { version: inForce, versionEventId: texts[inForce - 1]!.id, approval } } : {}),
+        ...(at.change ? { change: at.change } : {})
+      }
+    };
+  };
+  const meta = (index: number) => ({
+    version: index + 1, versionEventId: texts[index]!.id, contentHash: texts[index]!.id, author: texts[index]!.author, createdAt: NOW, signatures: [],
+    ...(at.isDraft && index === texts.length - 1 ? { draft: true as const } : {})
+  });
+  const read = ({ version = texts.length, versionEventId }: { version?: number; versionEventId?: string }): PublishedArtifactReadResult => ({
+    lifecycle: "published", summary: summary(), history: texts.map((_text, index) => meta(index)),
+    version: { ...meta(version - 1), content: versionEventId === "changed" ? "Changed" : texts[version - 1]!.content }
+  });
+  Object.defineProperty(window, "consensus", {
+    configurable: true,
+    value: {
+      readArtifact: async (request: { version?: number; versionEventId?: string }) => ({ ok: true, value: read(request) }),
+      listArtifactDrafts: async () => ({ ok: true, value: [] }),
+      paperView: async () => undefined,
+      decidePaperChange: async (request: DecidePaperChangeRequest) => {
+        at.decided.push(request);
+        at.change = undefined;
+        return { ok: true, value: read({}) };
+      }
+    }
+  });
+  return { texts, at, summary };
+}
+
+const settled = (ms = 0): Promise<void> => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
+
+async function open({ summary }: Pick<ReturnType<typeof server>, "summary">) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  /** The list of papers is read again, as after every change on the server. */
+  const changed = async (): Promise<void> => {
+    await act(async () => root.render(<TooltipProvider><ArtifactsPanel conversationId="chat" members={["main"]} artifacts={[summary()]} selectedId="p" onSelect={() => undefined} onClose={() => undefined} /></TooltipProvider>));
+    await settled();
+  };
+  await changed();
+  return {
+    changed,
+    text: () => host.querySelector('[data-testid="artifact-version-content"] .markdown-text')?.textContent,
+    line: () => host.querySelector(".newer-paper-line")?.textContent,
+    window: () => document.querySelector('[role="dialog"] h2')?.textContent,
+    press: async (name: string) => {
+      // What is pressed as the window comes answers nothing.
+      await settled(650);
+      const button = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button, .newer-paper-line button')].find(({ textContent }) => textContent === name);
+      assert.ok(button, name);
+      await act(async () => button.click());
+      await settled();
+    },
+    close: async () => {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  };
+}
+
+test("a version stays on screen while the next one is written, and each kind of news is told once", async () => {
+  const paper = server();
+  const panel = await open(paper);
+  paper.texts.push({ id: "d1", author: "main", content: "Second" });
+  paper.at.isDraft = true;
+  await panel.changed();
+  assert.deepEqual([panel.text(), panel.window()], ["First", "A new draft has just been created"]);
+  await panel.press("Stay on v1");
+  paper.texts[1] = { id: "d2", author: "main", content: "Second, again" };
+  await panel.changed();
+  assert.deepEqual([panel.text(), panel.window(), panel.line()], ["First", undefined, "A new draft has been createdOpen draft"], "the same Draft goes on");
+
+  paper.at.isDraft = false;
+  await panel.changed();
+  assert.equal(panel.window(), "v2 has just been published");
+  await panel.press("Stay on v1");
+  paper.texts.push({ id: "v3", author: "main", content: "Third" });
+  await panel.changed();
+  assert.deepEqual([panel.text(), panel.window(), panel.line()], ["First", undefined, "v1 is outdatedOpen v3"], "only the number changes");
+  await panel.press("Open v3");
+  assert.deepEqual([panel.text(), panel.line()], ["Third", undefined]);
+  await panel.close();
+});
+
+test("the Draft the User began herself takes the place of the version", async () => {
+  const paper = server();
+  const panel = await open(paper);
+  paper.texts.push({ id: "d1", author: "user", content: "Hers" });
+  paper.at.isDraft = true;
+  await panel.changed();
+  assert.deepEqual([panel.text(), panel.window()], ["Hers", undefined]);
+  await panel.close();
+});
+
+test("a change of the Draft she has open waits for her answer, with what is wrong", async () => {
+  const paper = server();
+  paper.at.isDraft = true;
+  paper.at.change = { id: "c", by: "main", at: NOW, from: "v1", to: "changed" };
+  const panel = await open(paper);
+  assert.deepEqual([panel.text(), panel.window()], ["First", "This paper has changed"]);
+  await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  await panel.press("Decline");
+  assert.equal(paper.at.decided.length, 0, "she may say what is wrong first");
+  const field = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, " Too short ");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await panel.press("Decline");
+  assert.deepEqual(paper.at.decided.map(({ accept, words }) => [accept, words]), [[false, "Too short"]]);
+  assert.equal(panel.window(), undefined);
+  await panel.close();
+});
+
+test("only what she writes on words or a question that are gone goes to the composer", () => {
+  const question = "```decision\nid: day\nquestion: Which day?\noption: Friday\noption: Monday\n```";
+  const on = (quote: string, from: number) => ({ kind: "artifact" as const, artifactId: "p", name: "Plan", version: 1, passage: { from, to: from + quote.length, quote, before: "", after: "" } });
+  const draft = (id: string, place: Parameters<typeof draftsOnGoneText>[0][number]["place"], more = {}) => ({ id, text: "Hm", createdAt: NOW, place, ...more });
+  const day = { kind: "decision" as const, artifactId: "p", name: "Plan", version: 1, decisionId: "day", question: "Which day?" };
+  const gone = draftsOnGoneText([
+    draft("stays", on("Bring", 0)), draft("gone", on("a laptop", 6)), draft("waits", on("a laptop", 6), { editing: "batch" }), draft("own", day), draft("other", { ...day, artifactId: "q" })
+  ], "p", `Bring a laptop\n\n${question}`, "Bring a pen");
+  assert.deepEqual(gone.map(({ draft: { id }, words }) => [id, words]), [["gone", "a laptop"], ["own", "Which day?"]]);
+});

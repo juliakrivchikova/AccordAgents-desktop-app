@@ -52,20 +52,24 @@ function readingOf(detail: PublishedArtifactReadResult): Reading {
 }
 
 /**
- * What the newest revision of a paper is compared with: what she picked; by
+ * What the newest text she opened is compared with: what she picked; by
  * itself the version she signed last, else what she saw last (the User,
  * 2027-01-01). None: it is read as it is.
  */
 export function comparedText(detail: PublishedArtifactReadResult): PaperTextId | undefined {
-  const { summary: { paper, headVersion }, history } = detail;
+  const { summary: { paper }, version: { version: current }, history } = detail;
   const { head, since, picked } = readingOf(detail);
   if (picked) return picked;
   const signed = paper?.signable ? paper.signedByUser?.version : undefined;
-  if (signed !== undefined && headVersion > 1) return `version:${signed}`;
+  if (signed !== undefined && current > 1) return `version:${signed}`;
   if (since === undefined || since === head) return undefined;
   const version = history?.find(({ versionEventId }) => versionEventId === since)?.version;
   return version === undefined ? `revision:${since}` : `version:${version}`;
 }
+
+/** Whether this is the newest text of the paper she has opened: a version she reads on while a newer one waits for her is. */
+export const isNewestOpened = ({ summary: { id, headVersion }, version: { version, versionEventId } }: PublishedArtifactReadResult): boolean =>
+  version === headVersion || readings.read()[id]?.head === versionEventId;
 
 /** She wrote this text herself: nothing in it is new to her. */
 export function markPaperWritten({ summary: { id }, version: { version, versionEventId: head } }: PublishedArtifactReadResult): void {

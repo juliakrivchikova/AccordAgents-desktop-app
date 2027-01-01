@@ -1,6 +1,7 @@
 /** Where a paper stands, its signatures and its members' proposals (src/shared/paperStatus.ts). */
 export const zhCNPaperStatuses = {
   // Sentences the app builds (../sentences.ts).
+  "Draft · {submitted} of {required} proposals": "草稿 · 提案 {submitted}/{required}",
   "v{version} · Published": "v{version} · 已发布",
   "v{version} · Signed": "v{version} · 已签署",
   // Signing and publishing.
@@ -25,6 +26,19 @@ export const zhCNPaperStatuses = {
   "{count} difference from {version}": "与 {version} 有 {count} 处差异",
   "{count} differences from {version}": "与 {version} 有 {count} 处差异",
   "No differences from {version}": "与 {version} 没有差异",
+  // A newer text than the one on screen, and a member's change of the Draft.
+  "This paper has changed": "此文档已更改",
+  "Accept": "接受",
+  "New question": "新问题",
+  "You chose «{answer}»": "你选择了“{answer}”",
+  "Could not read the change": "无法读取此更改",
+  "A new draft has just been created": "刚刚创建了新草稿",
+  "{version} has just been published": "{version} 刚刚发布",
+  "A new draft has been created": "已创建新草稿",
+  "{version} is outdated": "{version} 已过时",
+  "Stay on {version}": "留在 {version}",
+  "Open {version}": "打开 {version}",
+  "Open draft": "打开草稿",
   // Members' proposals.
   "Proposals": "提案",
   "Proposal by {author}": "{author} 的提案",

@@ -106,7 +106,7 @@ test("a Draft is compared with the version she signed last, else with the Draft 
 
 test("artifact status labels never describe collecting artifacts as v0", () => {
   const collecting = collectingDetail().summary;
-  assert.equal(artifactSummaryStatusLabel(collecting), "Collecting drafts · 2/2 submitted");
+  assert.equal(artifactSummaryStatusLabel(collecting), "Draft · 2 of 2 proposals");
   assert.doesNotMatch(artifactSummaryStatusLabel(collecting), /v0|no signers/i);
   assert.equal(artifactSummaryStatusLabel({ ...collecting, lifecycle: "published", headVersion: 1 }), "v1 · no signers required");
 });

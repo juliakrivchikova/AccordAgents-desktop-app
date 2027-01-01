@@ -11,7 +11,7 @@ interface ArtifactViewActionsArgs {
   cancelFocusWait: () => void;
   loadDetail: (artifactId: string, version?: number) => Promise<ArtifactReadResult | undefined>;
   setSelectedDraftId: Dispatch<SetStateAction<string | undefined>>;
-  setViewVersion: Dispatch<SetStateAction<number | undefined>>;
+  setViewVersion: (version: number | undefined) => void;
   setShowDiff: Dispatch<SetStateAction<boolean>>;
   setCompare: Dispatch<SetStateAction<ArtifactCompareState | undefined>>;
   setDiffBusy: Dispatch<SetStateAction<boolean>>;

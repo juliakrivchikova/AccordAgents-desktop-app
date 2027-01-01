@@ -57,9 +57,9 @@ test("DET-1: an Accord starts as a card, shows how far it is above the composer,
       // Of an Accord whose start is not on this page of the chat.
       step("n-away", "@taylor created draft collection [Elsewhere](#artifact:art-7) · Drafts 0/2", 48, "u-not-loaded")
     ]);
-    await eventually(async () => assert.match((await phone.accord.pinned()).says, /^Launch shape .*Drafts 1\/2/));
+    await eventually(async () => assert.match((await phone.accord.pinned()).says, /^Launch shape .*Draft · 1 of 2 proposals/));
     const stages = async () => (await phone.accord.stages()).map(({ label, state }) => [label, state]);
-    assert.deepEqual(await stages(), [["Drafts", "active"], ["Publish", "todo"], ["Signatures", "todo"], ["Accord reached", "todo"]]);
+    assert.deepEqual(await stages(), [["Proposals", "active"], ["Publish", "todo"], ["Signatures", "todo"], ["Accord reached", "todo"]]);
     assert.deepEqual((await phone.accord.stages())[0].who, [["@taylor", true], ["@drew", false]], "who has drafted and who has not");
     assert.doesNotMatch((await phone.chat.message("Old wording")).words, /Drafts|Publish/, "its steps stand above the composer, not on its start too");
     const onlyTheOther = () => eventually(async () =>
@@ -72,7 +72,7 @@ test("DET-1: an Accord starts as a card, shows how far it is above the composer,
       step("n-5", `@taylor published ${SHAPE} · v1 — One short round, then ship.`, 45), step("n-6", `@taylor signed ${SHAPE} v1 (1/3 signed)`, 44)
     ]);
     await eventually(async () => assert.match((await phone.accord.pinned()).says, /v1, 1\/3 signed .*One short round, then ship\. Open paper$/));
-    assert.deepEqual(await stages(), [["Drafts", "done"], ["v1 published", "done"], ["Signatures", "active"], ["Accord reached", "todo"]]);
+    assert.deepEqual(await stages(), [["Proposals", "done"], ["v1 published", "done"], ["Signatures", "active"], ["Accord reached", "todo"]]);
     await onlyTheOther();
     await phone.accord.fold();
     await eventually(async () => assert.equal((await phone.accord.pinned()).says, "Launch shape v1, 1/3 signed", "folded, one line"));

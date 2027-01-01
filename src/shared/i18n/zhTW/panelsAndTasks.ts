@@ -354,7 +354,6 @@ export const zhTWPanelsAndTasks = {
   "Viewing a draft by {author}": "正在檢視 {author} 的草稿",
   "Viewing {version} · not the current version": "正在檢視 {version} · 非目前版本",
   "Back to v{version}": "返回 v{version}",
-  "Drafts could not be loaded: {message}": "無法載入草稿：{message}",
   "Draft content is unavailable.": "無法取得草稿內容。",
   "No drafts yet.": "尚無草稿。",
   "Paper edit mode": "文件編輯模式",
@@ -383,12 +382,9 @@ export const zhTWPanelsAndTasks = {
   "Show all ({total})": "顯示全部 ({total})",
   "Version": "版本",
   "Versions": "版本清單",
-  "Drafts": "草稿",
   "No versions or drafts yet": "尚無版本或草稿",
   "Draft by {author}": "{author} 的草稿",
   "v{version} · Current": "v{version} · 目前版本",
-  "Collecting drafts {submitted}/{required}": "正在收集草稿 {submitted}/{required}",
-  "Drafts {submitted}/{required}": "草稿 {submitted}/{required}",
   "by {author}": "作者 {author}",
   "Editing": "撰寫中",
   "Submitted": "已提交",
@@ -407,7 +403,6 @@ export const zhTWPanelsAndTasks = {
 
   // Side panel sections (Files, Background tasks, Changes, MCP, Pull requests)
   "Loading {section}": "正在載入{section}",
-  "{name} (Drafts {submitted}/{required})": "{name}（草稿 {submitted}/{required}）",
   "{name} (v{version}, {updated})": "{name}（v{version}，{updated}）",
   "Attachments": "附件",
   "Open {filename}": "開啟 {filename}",
