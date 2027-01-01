@@ -305,11 +305,11 @@ machines and members reach them through it; nothing keeps a copy.
     member that raised it (the main session's cards stand on the main
     timeline only); on the phone, above the chat's composer. It is one card:
     the first answer, from the User or the main session, closes it
-    everywhere and leaves a row with the question, the answer and who gave
-    it. "Open in chat" on the board goes where it was asked. The board's card
-    shows the question itself under "Waits for answer", how long it waits
-    and how many more there are; of a paper's questions, "Meeting plan: 3
-    decisions needed", which counts as one.
+    everywhere and leaves a row with the question, the answer and who gave it
+    (a paper's question leaves none, see below). "Open in chat" on the board
+    goes where it was asked. The board's card shows the question itself under
+    "Waits for answer", how long it waits and how many more there are; of a
+    paper's questions, "Meeting plan: 3 decisions needed", which counts as one.
   - **Folding** (`chat-awaiting-fold.tsx`, `chat-card-folds.ts`): the first
     card is open, the others are rows. A message of the User's in that chat
     which answers nothing folds the cards that block a task; it closes the
@@ -370,18 +370,20 @@ machines and members reach them through it; nothing keeps a copy.
     (`docs/design/comments-and-decisions/README.md`): the paper's name and
     "3 decisions needed", on the task (`taskWaits`, `TaskPaperRows`), above
     the composer (`awaitingPapers`) and on the phone (`askedOnce` in
-    `src/mobile/view/cards.ts`), never a card for each. It opens the paper
-    beside its chat, where all of them are answered and sent together. A
-    paper on two tasks of a chat asks each question once there.
-    Answers that come in one message are settled together
-    (`TaskCards.answeredInPapers`): the member is started once. When that
-    message was hers to another member, or went to another chat, one notice
-    brings it all of them. One message that answers the papers of two tasks
-    delegated to a member ends both with the reply to it
+    `src/mobile/view/cards.ts`), never a card for each, and no line for each
+    once answered or closed (`usedApprovalInTimeline`): the paper, the task's
+    history and her message with the answers keep them (an answer given on the
+    card itself has no message). It opens the paper beside its chat, where all
+    of them are answered and sent together. A paper on two tasks of a chat asks
+    each question once there. Answers that come in one message are settled
+    together (`TaskCards.answeredInPapers`): the member is started once. When
+    that message was hers to another member, or went to another chat, one
+    notice brings it all of them. One message that answers the papers of two
+    tasks delegated to a member ends both with the reply to it
     (`replyToCardAnswer`), and a decision she changes later is an ordinary
-    message to the member, no work on the task. The cards stay what devices and the server
-    exchange, so an app older than the row shows them one by one and its
-    answers count. A phone is told of a paper of another chat in a field of
+    message to the member, no work on the task. The cards stay what devices and
+    the server exchange, so an app older than the row shows them one by one and
+    its answers count. A phone is told of a paper of another chat in a field of
     its own (`otherChatPaper`), which an older phone app does not read: it
     keeps the card. A phone that does not know that chat keeps it too.
   - **Tasks blocked before cards**: once a computer or machine runs a program

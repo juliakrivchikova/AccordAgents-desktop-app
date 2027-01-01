@@ -7,7 +7,6 @@ import { CLAUDE_PLAN_APPROVAL_TITLE, CLAUDE_PLAN_KEEP_PLANNING_ID, claudePlanApp
 import { compactionCardEnding, selfCompactionRequestOf } from "./compactionCard";
 import { connectorSignInEnding, isConnectorSignInRequest } from "./connectorSignIn";
 import { MEMBER_CLI_CODEX_APPROVAL_TOOL, memberApprovalChoices } from "./memberApprovalChoices";
-import { isLockedChange } from "./lockedChange";
 import { controlCardFromApproval, type MobileControlCard } from "./mobileControlCards";
 import { taskBlockOf } from "./taskCards";
 import { usedQuestions, type UsedCardView } from "./usedCards";
@@ -28,13 +27,12 @@ const APP_CARD_TOOLS: ReadonlySet<string> = new Set([
  * before, Claude Code's plan approval ("Approved Claude's plan" / "Rejected
  * Claude's plan:"), a question card of any CLI; a Claude Code permission
  * leaves none (its tool step says it), unless the chat's main session
- * answered it: the User sees what it decided for her member. A request to
- * change locked text has no card in the chat, waiting or answered (issue
- * #49): her message with the answer says it.
+ * answered it: the User sees what it decided for her member. What a paper
+ * asks has no card in the chat, waiting or answered (the User, issue #49):
+ * the paper keeps the answers, and her message with them.
  */
 export function usedApprovalInTimeline(approval: ChatAppToolApproval): boolean {
-  const paper = taskBlockOf(approval)?.paper;
-  if (approval.status === "pending" || (paper && isLockedChange(paper))) return false;
+  if (approval.status === "pending" || taskBlockOf(approval)?.paper) return false;
   if (APP_CARD_TOOLS.has(approval.toolName)) return true;
   if (approval.toolName !== APP_TOOL_PERMISSION_TOOL) return false;
   return Boolean(approval.answeredBy) || chatUserQuestionSet(approval.request) !== undefined || isClaudePlanApprovalRequest(approval.request);

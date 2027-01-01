@@ -15,6 +15,7 @@ import { usedApprovalCard } from "../shared/usedCardView";
 import { buildMobileChatList, buildMobileTimelinePage, mobileChatMembers, mobileListedChats } from "../main/services/mobileChatCatalog";
 import { timelineEventsFromSnapshot, type MobileChatListItem, type MobileTimelineEvent, type MobileTimelineTurn } from "../main/services/mobileTimeline";
 import { TURN_FINISHED_NOTE_ID_PREFIX, TURN_FINISHED_NOTE_REMOVALS_PER_PAGE } from "../shared/turnFinishedNote";
+import { OPEN_CARDS_MAX } from "../main/services/hubOpsStore";
 import type { StorageService } from "../main/services/storage";
 import { newestRequests } from "./phoneRequests";
 import { liveTimelineEvents, scopeCovers, withAnsweredMessages, withSettledApprovals, type HubProgress, type HubWaker } from "./hubPhoneState";
@@ -148,9 +149,6 @@ const PHONE_CARDS_MAX = 30;
 /** Cards a page carries at most, used ones included (a page's messages and
  *  the approvals asked in them). */
 const PHONE_USED_CARDS_MAX = 40;
-/** Open cards read at once; for the chat list a read that fills it states
- *  no chat's set (the phone keeps what it holds). */
-const OPEN_CARDS_READ_MAX = 1_000;
 
 /** The server's cards as the phone shows them; a choice names its member as
  *  the chat does. */
@@ -303,8 +301,8 @@ export class HubPhoneApi {
       // names each chat's whole set, and the phone drops a card it leaves
       // out. A set the read could not hold whole is not stated at all.
       // Mention approvals are not the phone's to show: they never count.
-      const open = await this.options.store.hubOps().openCards(undefined, OPEN_CARDS_READ_MAX, { exceptKinds: ["mention"] });
-      const whole = open.length < OPEN_CARDS_READ_MAX;
+      const open = await this.options.store.hubOps().openCards(undefined, OPEN_CARDS_MAX, { exceptKinds: ["mention"] });
+      const whole = open.length < OPEN_CARDS_MAX;
       const byChat = new Map<string, HubCard[]>();
       for (const card of open) {
         if (card.state !== "pending" || !stale.has(card.conversationId)) continue;
@@ -510,7 +508,7 @@ export class HubPhoneApi {
       message.role === "system" && typeof message.metadata?.rosterChange?.approvalId === "string" ? [message.metadata.rosterChange.approvalId] : []));
     // The newest the phone shows (it shows no mention approvals): many old
     // cards waiting in a chat never hide a new one.
-    const open = (await this.options.store.hubOps().openCards(conversationId, OPEN_CARDS_READ_MAX, { newestFirst: true, exceptKinds: ["mention"] }))
+    const open = (await this.options.store.hubOps().openCards(conversationId, OPEN_CARDS_MAX, { newestFirst: true, exceptKinds: ["mention"] }))
       .filter((card) => !(card.state === "answered" && card.cardKind === "roster" && made.has(card.cardId)));
     const machineNames = await this.options.machineNames().catch(() => new Map<string, string>());
     const { cards: asking, requests } = newestRequests(phoneCards(open, conversation, machineNames), PHONE_CARDS_MAX);
