@@ -310,7 +310,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Revise Paper",
-      "description": "Create the next version of a paper with new full content. You MUST pass baseVersion = the version your edit is based on; if someone else already revised it you get a stale_version error carrying the current version and its content — redo your edit on top of that and retry. Nothing is ever silently overwritten. Only the owner and contributors can revise. Text the User locked (lockedText in a read) stays exactly as it is and in its place: a revision that changes, moves out or removes it is refused with text_locked, which names it. If it really has to change, ask her first with app_artifact_request_change. A question to the User (a decision block, see app_artifact_create) may be added, changed or removed while it is open; one she has answered stays as it is, or the revision is refused with decision_made. New versions start unsigned.",
+      "description": "Create the next version of a paper. Change only what has to change, with edits: each replaces one piece of the text, several in one call, and everything else stays as it is. Pass content, the complete new text, only when most of it changes. You MUST pass baseVersion = the version your edit is based on; if someone else already revised it you get a stale_version error carrying the current version and its content — redo your edit on top of that and retry. Nothing is ever silently overwritten. Only the owner and contributors can revise. Text the User locked (lockedText in a read) stays exactly as it is and in its place: a revision that changes, moves out or removes it is refused with text_locked, which names it. If it really has to change, ask her first with app_artifact_request_change. A question to the User (a decision block, see app_artifact_create) may be added, changed or removed while it is open; one she has answered stays as it is, or the revision is refused with decision_made. New versions start unsigned. The answer names the new version without repeating its text.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -329,9 +329,29 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
             "type": "string",
             "description": "SHA-256 hash of the base revision you read; guards against renumbered offline revisions."
           },
+          "edits": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "oldText": {
+                  "type": "string",
+                  "description": "The piece to replace, exactly as it is written in the content of baseVersion (Markdown marks and line breaks too), with enough of the text around it to stand there only once. Otherwise nothing is saved and the answer says which piece and why."
+                },
+                "newText": {
+                  "type": "string",
+                  "description": "What comes in its place; empty takes the piece out. To add text, repeat oldText with the new text beside it."
+                }
+              },
+              "required": ["oldText", "newText"]
+            },
+            "description": "The pieces of the text to change. Each oldText is looked for in baseVersion itself, not in what another edit of this call makes of it; two edits never share text. Use this or content, not both." + CONTENT_QUESTIONS
+          },
           "content": {
             "type": "string",
-            "description": "Complete new content for the next version." + CONTENT_QUESTIONS
+            "description": "The complete new text of the next version, instead of edits." + CONTENT_QUESTIONS
           },
           "note": {
             "type": "string",
@@ -339,8 +359,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
           }
         },
         "required": [
-          "baseVersion",
-          "content"
+          "baseVersion"
         ]
       },
       "annotations": {

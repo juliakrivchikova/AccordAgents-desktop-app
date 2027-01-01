@@ -82,6 +82,35 @@ test("a member that writes a paper with a question is told, before all else, to 
   }
 });
 
+test("a member changes pieces of a paper, on the computer and on a machine: the server takes the whole text, and the answer does not repeat it", async (t) => {
+  const h = await setup(t, localChat("chat-a"));
+  const text = `# Plan\n\nThe day is Monday.\n\n${"A long line of the plan. ".repeat(2_000)}\n\nThe place is the office.`;
+  const created = published(await h.desktopTool("taylor", "chat-a", APP_ARTIFACT_CREATE_TOOL, { name: "Plan", content: text, contributors: ["drew"] }));
+  const artifactId = created.summary.id;
+  const edits = (oldText: string, newText: string) => [{ oldText, newText }];
+  const revise = (tool: typeof h.desktopTool, member: string, request: Record<string, unknown>) => tool(member, "chat-a", APP_ARTIFACT_REVISE_TOOL, { artifactId, ...request }) as Promise<ArtifactResult<PublishedArtifactReadResult>>;
+  const problem = async (answer: Promise<ArtifactResult<unknown>>) => { const { ok, ...rest } = await answer as { ok: boolean; error?: { code: string; message: string } }; return ok ? "accepted" : `${rest.error!.code}: ${rest.error!.message}`; };
+
+  const second = await revise(h.desktopTool, "taylor", { baseVersion: 1, baseVersionEventId: created.version.versionEventId, edits: [...edits("Monday", "Friday"), ...edits("the office", "the garden")] });
+  assert.ok(JSON.stringify(created).length + JSON.stringify(second).length < 4_000, "no answer repeats the text");
+  assert.deepEqual([published(second).version.version, published(second).version.content], [2, undefined]);
+  const onMachine = await until(() => h.machineArtifacts.read("drew", { conversationId: "chat-a", artifactId }), (read) => read.ok && read.value.summary.headVersion === 2);
+  const { version } = published(onMachine);
+  assert.equal(version.content, text.replace("Monday", "Friday").replace("the office", "the garden"));
+  published(await revise(h.machineTool, "drew", { baseVersion: 2, edits: edits("Friday", "Sunday") }));
+
+  // The version it names is not the current one any more, or not the text it read.
+  await until(() => h.desktopArtifacts.read("taylor", { conversationId: "chat-a", artifactId }), (read) => read.ok && read.value.summary.headVersion === 3);
+  assert.match(await problem(revise(h.desktopTool, "taylor", { baseVersion: 2, edits: edits("Friday", "Tuesday") })), /^stale_version: .*now at v3/);
+  assert.match(await problem(revise(h.desktopTool, "taylor", { baseVersion: 3, baseContentHash: version.contentHash, edits: edits("Sunday", "Tuesday") })), /^stale_version: Version 3 is not the text you read/);
+  assert.match(await problem(revise(h.desktopTool, "taylor", { baseVersion: 3, edits: edits("Friday", "Tuesday") })), /^invalid_request: Nothing was saved.*version 3:\n- Edit 1: "Friday" is not in the text/);
+  assert.match(await problem(revise(h.desktopTool, "taylor", { baseVersion: 9, edits: edits("a", "b") })), /^not_found: Version 9 /);
+  for (const wrong of [{ edits: [] }, { edits: [{ oldText: "a" }] }, { edits: "a" }, { edits: edits("Sunday", "Friday"), content: "All of it" }, {}]) {
+    assert.match(await problem(revise(h.desktopTool, "taylor", { baseVersion: 3, ...wrong })), /^invalid_request/);
+  }
+  assert.match(await problem(revise(h.desktopTool, "taylor", { edits: edits("Sunday", "Friday") })), /^invalid_request: baseVersion must be/);
+});
+
 test("an Accord's collection records its launch: every device's copy and every note of it name the launch, and a member cannot set it", async (t) => {
   const conversation = localChat("chat-accord");
   const launchId = "chat-accord-launch";

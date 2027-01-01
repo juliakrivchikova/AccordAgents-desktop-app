@@ -376,6 +376,12 @@ export interface ReviseArtifactRequest {
   note?: string;
 }
 
+/** One piece of a paper's text, as it is written, and what comes in its place (paperEdits.ts). */
+export interface PaperEdit {
+  oldText: string;
+  newText: string;
+}
+
 /** Locks `from`..`to` of a version's text as it reads. */
 export interface LockArtifactTextRequest extends ArtifactReferenceRequest {
   versionEventId: string;

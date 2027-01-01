@@ -23,6 +23,7 @@ import type {
 } from "../shared/types";
 import type { ArtifactOperations } from "./services/artifactClient";
 import { validateArtifactCreateToolRequest } from "./services/artifactToolRequest";
+import { wholeRevision } from "./services/paperRevision";
 import type { ChatService } from "./services/chat";
 import { paperFileForTool } from "./services/chat/attachments/paperFiles";
 import { callMemoryTool, memoryAccessNow, OtherChatReadError, readOtherChatArtifactsViaServer, type MemoryServerAccess, type OwnCliMemoryPlaces } from "./services/memoryTools";
@@ -299,14 +300,28 @@ function asMemberReads(answer: unknown): unknown {
   } };
 }
 
+/** The tools a member changes a paper with. */
+const WRITES: readonly string[] = [APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SET_RATIONALE_TOOL];
+
+/** What a member gets once it changed a paper: how the paper stands now, without the text, which it has already. */
+function asMemberWrote(answer: unknown): unknown {
+  const wrote = asMemberReads(answer) as ArtifactResult<{ version?: { content?: string }; lockedText?: unknown } | undefined>;
+  if (!wrote.ok || !wrote.value?.version) return wrote;
+  const { version: { content: _content, ...version }, lockedText: _locked, ...value } = wrote.value;
+  return { ok: true, value: { ...value, version } };
+}
+
 export function createArtifactToolDispatcher(artifactService: ArtifactOperations): ArtifactToolDispatcher {
   const dispatch = artifactToolCalls(artifactService);
-  return async (...call) => {
-    const [, , toolName, request] = call;
+  return async (member, conversationId, toolName, asked, context) => {
+    const whole = toolName === APP_ARTIFACT_REVISE_TOOL ? await wholeRevision(artifactService, member, conversationId, asked) : { ok: true as const, value: asked };
+    if (!whole.ok) return whole;
+    const request = whole.value;
     const written = toolName === APP_ARTIFACT_CREATE_TOOL || toolName === APP_ARTIFACT_REVISE_TOOL ? artifactToolString((request as { content?: unknown } | null)?.content) ?? "" : "";
     const loose = looseOptionsProblem(written);
     if (loose) return { ok: false, error: { code: "invalid_request", message: loose } };
-    const answer = asMemberReads(await dispatch(...call));
+    const given = await dispatch(member, conversationId, toolName, request, context);
+    const answer = WRITES.includes(toolName) ? asMemberWrote(given) : asMemberReads(given);
     // Said when the paper is there, before its text: read long before, it was forgotten.
     const asks = toolName === APP_ARTIFACT_CREATE_TOOL && (answer as { ok?: boolean }).ok === true && decisionCards(written).length > 0;
     return asks ? { next: PAPER_NEXT_STEP, ...answer as object } : answer;
