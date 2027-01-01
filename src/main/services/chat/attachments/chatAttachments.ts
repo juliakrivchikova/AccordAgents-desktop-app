@@ -14,7 +14,7 @@ import type {
 } from "../../../../shared/types";
 import {
   CHAT_ATTACHMENT_STORAGE_KEY_RE, CHAT_ATTACHMENTS_MAX_TOTAL_BYTES, CHAT_FILE_MAX_ATTACHMENTS, CHAT_FILE_MAX_BYTES,
-  inferChatAttachmentMimeType, normalizeChatFileFilename, orderChatListedAttachments, sanitizeChatAttachmentExtension
+  inferChatAttachmentMimeType, normalizeChatFileFilename, normalizeChatImageFilename, orderChatListedAttachments, sanitizeChatAttachmentExtension
 } from "../../../../shared/chatAttachments";
 import { normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { isDeviceEventBlobReference, type DeviceEventBlobReference } from "../../../../shared/deviceEventBlobs";
@@ -28,7 +28,7 @@ import {
 } from "./fileRecords";
 import {
   chatImageAttachmentForTool, chatImageDimensions, decodeImageInputBase64, detectChatImageMimeType,
-  formatBytes, imageAttachments, normalizeChatImageFilename, normalizeChatImageMimeType
+  formatBytes, imageAttachments, normalizeChatImageMimeType
 } from "./imageRecords";
 import { readFileWithMaxBytes, resolveImportSource } from "./importSource";
 import { attachmentsOf } from "./serverFiles";
@@ -748,7 +748,7 @@ export class ChatAttachments {
       filePath,
       attachment: {
         id: attachmentId,
-        filename: normalizeChatImageFilename(input.filename, extension, index),
+        filename: normalizeChatImageFilename(input.filename, mimeType, index),
         mimeType,
         sizeBytes: bytes.length,
         width: dimensions.width,

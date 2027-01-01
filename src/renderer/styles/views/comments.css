@@ -373,6 +373,11 @@
   border-radius: var(--ui-radius-8);
 }
 
+/* A picture is narrow: the words follow it. */
+.comment-batch-item:has(> .comment-batch-picture) {
+  grid-template-columns: 16px 26px minmax(0, 1fr) auto;
+}
+
 .comment-batch-item:is(:hover, :focus-within) {
   background: var(--ui-row-hover);
 }
@@ -417,4 +422,20 @@
   color: var(--ui-text-3);
   font-size: 12px;
   line-height: 18px;
+}
+
+/* A picture of a comment in her message: the preview of an attached one, without the words under it. */
+.sent-comments .chat-image-attachment {
+  grid-template-rows: 96px;
+  align-items: center;
+  margin: 2px 0 6px;
+}
+
+/* It cannot be read: its name. */
+.sent-comments .chat-image-attachment > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

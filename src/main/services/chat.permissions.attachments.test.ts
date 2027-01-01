@@ -23,7 +23,7 @@ test("app_chat_send_message imports image attachments and exposes them in the sa
   const repoPath = path.join(tempRoot, "repo");
   const storageRoot = path.join(tempRoot, "storage");
   await mkdir(path.join(repoPath, "assets"), { recursive: true });
-  const sourcePath = path.join(repoPath, "assets", "shot.png");
+  const sourcePath = path.join(repoPath, "assets", "Правишь строку сама.png");
   await writeFile(sourcePath, Buffer.from(ONE_BY_ONE_PNG_BASE64, "base64"));
 
   const participant = chatParticipant("codex-cli");
@@ -51,8 +51,7 @@ test("app_chat_send_message imports image attachments and exposes them in the sa
       parentMessageId: "user-message",
       attachments: [{
         kind: "image",
-        sourcePath: "assets/shot.png",
-        filename: "qa-shot.png",
+        sourcePath: "assets/Правишь строку сама.png",
         mimeType: "image/png"
       }]
     });
@@ -65,7 +64,7 @@ test("app_chat_send_message imports image attachments and exposes them in the sa
     const attachment = message.metadata.imageAttachments[0];
     assert.equal(message.role, "participant");
     assert.equal(message.content, "");
-    assert.equal(attachment.filename, "qa-shot.png");
+    assert.equal(attachment.filename, "Правишь строку сама.png");
     assert.equal(attachment.mimeType, "image/png");
     assert.equal(attachment.width, 1);
     assert.equal(attachment.height, 1);

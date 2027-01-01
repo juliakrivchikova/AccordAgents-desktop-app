@@ -1,4 +1,3 @@
-import path from "node:path";
 import { isSafeChatAttachmentId } from "../../../../shared/chatAttachments";
 import type { ChatAgentPermissions, ChatImageAttachment, ChatImageMimeType, ChatMessage, Conversation } from "../../../../shared/types";
 import type { ChatAttachmentImportSource } from "./types";
@@ -176,17 +175,6 @@ function webpImageDimensions(bytes: Buffer): { width: number; height: number } |
     };
   }
   return undefined;
-}
-
-export function normalizeChatImageFilename(filename: string | undefined, extension: string, index: number): string {
-  const fallback = `image-${index + 1}.${extension}`;
-  const base = typeof filename === "string" && filename.trim()
-    ? path.basename(filename.trim()).replace(/[^\w .@()-]/g, "_").replace(/\s+/g, " ").slice(0, 120)
-    : fallback;
-  if (base.toLowerCase().endsWith(`.${extension}`) || (extension === "jpg" && base.toLowerCase().endsWith(".jpeg"))) {
-    return base;
-  }
-  return `${base.replace(/\.[^.]+$/, "")}.${extension}`;
 }
 
 function isStoredChatImageAttachment(value: unknown): value is ChatImageAttachment {

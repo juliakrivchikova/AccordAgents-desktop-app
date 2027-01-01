@@ -486,7 +486,7 @@ test("a picture a machine member sends goes up to the User's server before its m
   const project = await mkdtemp(path.join(tmpdir(), "accord-picture-project-"));
   t.after(() => rm(project, { recursive: true, force: true }));
   const bytes = pictureBytes(900_000);
-  await writeFile(path.join(project, "mockup.png"), bytes);
+  await writeFile(path.join(project, "Чат 图 é.png"), bytes);
   const h = await linked(t, localChat("chat-pic", { repoPath: project }));
   await ownPictureFolders(t, h);
   const order = watchPictureOrder(t, h);
@@ -496,10 +496,11 @@ test("a picture a machine member sends goes up to the User's server before its m
   const sent = await h.machineChat.sendChatMessageFromTool({
     conversationId: "chat-pic", participantId: remote.id, roleConfigId: remote.roleConfigId, roleConfigVersion: 1, capabilities: [], snapshotMaxSequence: 0,
     runPermissions: normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), repoRead: true })
-  } as never, { content: "Three options.", attachments: [{ kind: "image", sourcePath: "mockup.png" }] });
+  } as never, { content: "Three options.", attachments: [{ kind: "image", sourcePath: "Чат 图 é.png" }] });
   const page = await until(() => h.page("chat-pic"), (current) => current.messages.some((message) => message.id === sent.messageId));
   const named = page.messages.find((message) => message.id === sent.messageId)!.metadata?.imageAttachments?.[0];
   assert.ok(named && isDeviceEventBlobReference(named.hubBlob), "the server's copy names the picture's bytes");
+  assert.equal(named.filename, "Чат 图 é.png");
   assert.deepEqual(order, [{ messageId: sent.messageId, held: true }], "the server held the picture when its message was written");
   assert.ok((await h.desktopHub.downloadBytes(named.hubBlob)).equals(bytes));
   await until(() => h.desktopStorage.getConversation("chat-pic"), (chat) => Boolean(chat?.messages.some((message) => message.id === sent.messageId)));
@@ -518,10 +519,11 @@ test("a picture the User attaches on the computer goes up to her server before i
   h.machineChat.setHubBlobReader((reference) => h.machineHub.downloadBytes(reference));
   const bytes = pictureBytes(120_000);
   await h.desktopChat.sendMessage({ conversationId: "chat-up", content: "look",
-    imageAttachments: [{ dataBase64: bytes.toString("base64"), mimeType: "image/png", filename: "shot.png" }] } as never);
+    imageAttachments: [{ dataBase64: bytes.toString("base64"), mimeType: "image/png", filename: "Снимок.png" }] } as never);
   const page = await until(() => h.page("chat-up"), (current) => current.messages.some((message) => message.role === "user" && message.metadata?.imageAttachments?.length));
   const user = page.messages.find((message) => message.role === "user")!;
   const named = user.metadata!.imageAttachments![0];
+  assert.equal(named.filename, "Снимок.png");
   assert.ok(isDeviceEventBlobReference(named.hubBlob), "the server's copy names the picture's bytes");
   assert.deepEqual(order, [{ messageId: user.id, held: true }], "the server held the picture when its message was written");
   await until(() => h.machineStorage.getConversation("chat-up"), (chat) => Boolean(chat?.messages.some((message) => message.metadata?.imageAttachments?.length)));

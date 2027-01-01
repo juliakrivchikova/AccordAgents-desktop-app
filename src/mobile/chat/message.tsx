@@ -9,7 +9,7 @@ import { authorOf } from "../view/names";
 import type { Row } from "../view/rows";
 import { clockOf } from "../view/time";
 import { filesOf, isAtWork } from "../view/turn";
-import { MessageFiles } from "./message-files";
+import { FilePicture, MessageFiles } from "./message-files";
 import { Author, MessageHead } from "./message-head";
 import { MessageLayer } from "./message-layer";
 import { LiveReply } from "./message-live";
@@ -47,9 +47,10 @@ const Own = ({ row, chatId }: { row: Row; chatId: string }): JSX.Element => {
   return (
     <article aria-label={row.sending?.status === "queued" ? "You, on its way" : "You"} className={cn("ms-auto flex w-fit max-w-6/7 flex-col gap-2 rounded-ui-12 border px-3 pt-2.5 pb-2 text-reading",
       row.sending?.status === "queued" ? "border-ui-border bg-ui-panel text-ui-text-2" : "border-transparent bg-ui-subtle")}>
-      {row.comments ? row.comments.map(({ id, place, text: said }) => (
+      {row.comments ? row.comments.map(({ id, place, text: said, picture }) => (
         <div key={id}>
-          <p className="text-caption wrap-anywhere text-quiet">{place}</p>
+          {(!picture || picture.paper) && <p className="text-caption wrap-anywhere text-quiet">{picture ? picture.paper : place}</p>}
+          {picture && <div className="py-1"><FilePicture place="among" file={picture} chatId={chatId} messageId={picture.messageId} commentId={id} /></div>}
           <MessageText chatId={chatId} text={said} />
         </div>
       )) : text.trim() && <MessageText chatId={chatId} text={text} />}

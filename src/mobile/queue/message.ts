@@ -1,4 +1,4 @@
-import { chatAttachmentExtension, inferChatAttachmentMimeType, isRasterChatImageMimeType, normalizeChatFileFilename, sanitizeChatAttachmentExtension } from "../../shared/chatAttachments";
+import { chatAttachmentExtension, inferChatAttachmentMimeType, isRasterChatImageMimeType, normalizeChatFileFilename, normalizeChatImageFilename, sanitizeChatAttachmentExtension } from "../../shared/chatAttachments";
 import { CHAT_DELIVERY_POLICY_OPTIONS, chatParticipantForMentionHandle, resolveChatDeliveryTargets } from "../../shared/chatDeliveryPolicy";
 import { compactCommandText } from "../../shared/compactCommand";
 import { base64ToBytes } from "../../shared/hubDeviceClient";
@@ -113,7 +113,7 @@ export const uploadFiles = async (server: Pick<Server, "health" | "upload">, ent
     };
     if (isPicture(file)) {
       const extension = sanitizeChatAttachmentExtension(undefined, file.mimeType);
-      uploaded.imageAttachments.push({ ...kept, mimeType: file.mimeType, filename: file.filename || `photo.${extension}`, width: file.width ?? 0, height: file.height ?? 0, storageKey: `attachments/${id}.${extension}` });
+      uploaded.imageAttachments.push({ ...kept, mimeType: file.mimeType, filename: normalizeChatImageFilename(file.filename, file.mimeType, uploaded.imageAttachments.length), width: file.width ?? 0, height: file.height ?? 0, storageKey: `attachments/${id}.${extension}` });
     } else {
       // A browser names no type for many files (`.md`, `.log`).
       const mimeType = inferChatAttachmentMimeType(file.filename, file.mimeType);

@@ -279,43 +279,56 @@ const KNOWN_BINARY_MIME_EXACT = new Set([
   "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 ]);
 
-/** Strips control chars, path separators, angle brackets, trailing dots/spaces,
- *  and Windows reserved device names while keeping Unicode letters/numbers and
- *  preserving any file extension when clamping long stems to 120 characters. */
-export function normalizeChatFileFilename(filename: string | undefined, mimeType: string, index: number): string {
-  const maxLen = 120;
-  const ext = sanitizeChatAttachmentExtension(filename, mimeType);
-  const fallback = ext ? `file-${index + 1}.${ext}` : `file-${index + 1}`;
-  if (typeof filename !== "string" || !filename.trim()) {
-    return fallback;
+/** As long as a name can be: in characters as it is shown, in bytes as a Linux disk takes it. */
+const FILENAME_MAX_CHARS = 120;
+const FILENAME_MAX_BYTES = 255;
+const encoder = new TextEncoder();
+
+/** The beginning of a text that has room, cut between what reads as characters: an emoji or an accented letter stays whole. */
+function cutToRoom(text: string, chars: number, bytes: number): string {
+  const hasRoom = (part: string): boolean => part.length <= chars && encoder.encode(part).length <= bytes;
+  if (hasRoom(text)) return text;
+  let kept = "";
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
+    if (!hasRoom(kept + segment)) break;
+    kept += segment;
   }
-  const base = filename.trim().split(/[\\/]/).pop() ?? "";
-  let cleaned = base
-    .replace(/[\u0000-\u001f\u007f/\\<>:"|?*]/g, "_")
+  return kept;
+}
+
+/** The one rule for the name of a picture or a file, as it is shown, sent and
+ *  written to a disk: it keeps its letters in any language. Taken out is only
+ *  what is unsafe: the folders before it, control characters (those that turn
+ *  the reading direction could show another extension), what no name on
+ *  Windows can have, dots and spaces at its end. Too long a name is cut, its
+ *  extension kept. Undefined: nothing is left of it. */
+function safeFilename(filename: string | undefined): string | undefined {
+  const name = (typeof filename === "string" ? filename : "").trim().split(/[\\/]/).pop()!.trim()
+    .replace(/[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069<>:"|?*]/gu, "_")
     .replace(/\s+/g, " ")
-    .trim()
     .replace(/[. ]+$/, "");
-  if (!cleaned || cleaned === "." || cleaned === "..") {
-    return fallback;
-  }
-  const origExt = chatAttachmentExtension(cleaned);
-  const suffix = origExt ? cleaned.slice(cleaned.length - origExt.length - 1) : "";
-  let stem = suffix ? cleaned.slice(0, cleaned.length - suffix.length).replace(/[. ]+$/, "") : cleaned;
-  if (!stem || stem === "." || stem === "..") {
-    return fallback;
-  }
-  if (WINDOWS_RESERVED_NAME_RE.test(`${stem}${suffix}`)) {
-    stem = `_${stem}`;
-  }
-  const maxStemLen = Math.max(1, maxLen - suffix.length);
-  if (stem.length > maxStemLen) {
-    stem = stem.slice(0, maxStemLen).replace(/[. ]+$/, "") || `file-${index + 1}`;
-  }
-  cleaned = `${stem}${suffix}`;
-  if (!cleaned || cleaned === "." || cleaned === "..") {
-    return fallback;
-  }
-  return cleaned;
+  const extension = chatAttachmentExtension(name);
+  const suffix = extension ? name.slice(-extension.length - 1) : "";
+  const stem = name.slice(0, name.length - suffix.length).replace(/[. ]+$/, "");
+  const allowed = WINDOWS_RESERVED_NAME_RE.test(`${stem}${suffix}`) ? `_${stem}` : stem;
+  const kept = cutToRoom(allowed, FILENAME_MAX_CHARS - suffix.length, FILENAME_MAX_BYTES - suffix.length).replace(/[. ]+$/, "");
+  return kept ? `${kept}${suffix}` : undefined;
+}
+
+export function normalizeChatFileFilename(filename: string | undefined, mimeType: string, index: number): string {
+  const extension = sanitizeChatAttachmentExtension(filename, mimeType);
+  return safeFilename(filename) ?? `file-${index + 1}${extension ? `.${extension}` : ""}`;
+}
+
+/** A picture's name ends as its bytes are, whatever it was called. */
+export function normalizeChatImageFilename(filename: string | undefined, mimeType: ChatImageMimeType, index: number): string {
+  const extension = EXTENSION_BY_MIME[mimeType];
+  const fallback = `image-${index + 1}.${extension}`;
+  const name = safeFilename(filename) ?? fallback;
+  const named = inferChatAttachmentMimeType(name);
+  if (named === mimeType) return name;
+  const stem = named === "application/octet-stream" ? name : name.slice(0, -chatAttachmentExtension(name).length - 1);
+  return safeFilename(`${stem}.${extension}`) ?? fallback;
 }
 
 export function isKnownBinaryChatAttachment(filename: string, mimeType: string): boolean {
