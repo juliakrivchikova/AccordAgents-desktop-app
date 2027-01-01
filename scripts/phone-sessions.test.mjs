@@ -19,7 +19,7 @@ const SPLIT = "I split this: @drew restyles it, @taylor tests it and @sam reads 
 const loginPage = (hub) => hub.createChat("login", ledByMain("Login page", [DREW, TAYLOR, SAM], [
   mine("u0", 50, "Look at the old report"),
   reply("r0", 49.5, MAIN, "I asked a member to read it.", { sourceMessageId: "u0", workedMs: 20_000 }),
-  asks("req-old", 49, MAIN, [task(OLGA, "Summarise the old report", "answered", 49, { replyMessageId: "olga-reply", doneAt: 48 })], { from: "u0" }),
+  asks("req-old", 49, MAIN, [task(OLGA, "Summarise the old report", "answered", 49, { replyMessageId: "olga-reply", doneAt: 48 })], { from: "u0", delegation: { start: "clean" } }),
   reply("olga-reply", 48, OLGA, "The old report is about logins.", { sourceMessageId: "req-old" }),
   mine("u1", 30, "@main Fix the login page"),
   reply("r1", 29.5, MAIN, SPLIT, { sourceMessageId: "u1", workedMs: 54_000 }),
@@ -28,7 +28,7 @@ const loginPage = (hub) => hub.createChat("login", ledByMain("Login page", [DREW
     // Titled by the main session; the others go by their task's first sentence.
     task(TAYLOR, "Run the login tests", "answered", 28, { replyMessageId: "taylor-reply", doneAt: 5, title: "Login tests" }),
     task(SAM, "Check the server logs for every failed login since Monday and group them by reason. Report the counts.", "running", 28)
-  ], { from: "u1" }),
+  ], { from: "u1", delegation: { start: "clean" } }),
   reply("taylor-reply", 6, TAYLOR, "All 42 login tests pass.\nDetails below.", { sourceMessageId: "req" }),
   note("taylor-note", 5.5, "All 42 login tests pass.", { appMessageSource: "app_turn_finished_note", turnFinishedNote: { messageId: "taylor-reply", participantId: TAYLOR.id, participantLabel: "@taylor" } }),
   mine("u2", 4, "Drew, keep the old colour for now", DREW),
@@ -91,6 +91,34 @@ test("SESS-1: the main timeline is her and the main session: the tasks of a turn
     const [button] = (await phone.sessions.work("I split this")).tasks;
     assert.deepEqual([button.status, button.result], ["done", "Restyled the button."], "its reply says it is done, whatever the request says");
   });
+}));
+
+test("SESS-1: what the main session only writes to a member is a row of its own kind: to whom, how it begins, and the answer", () => withPhone({
+  seed: (hub) => hub.createChat("told", ledByMain("Told", [{ ...DREW, taskTitle: "Login button" }, TAYLOR], [
+    mine("u1", 30, "Go"),
+    reply("r1", 29.5, MAIN, "Told them both.", { sourceMessageId: "u1", workedMs: 54_000 }),
+    asks("given", 29, MAIN, [task(TAYLOR, "Run the login tests", "running", 29, { title: "Login tests" })], { from: "u1" }),
+    asks("told", 28, MAIN, [
+      task(DREW, "@drew For your information. No reply needed.\nThe colour is settled.", "running", 28),
+      task(TAYLOR, "Does dark mode count?", "answered", 28, { replyMessageId: "counts", doneAt: 27 })
+    ], { from: "u1" }),
+    reply("counts", 27, TAYLOR, "Yes, both themes.\nMore below.", { sourceMessageId: "told" }),
+    reply("drew-run", 27, DREW, "Restyling", { runId: "run-drew", sourceMessageId: "told" }, "pending")
+  ]))
+}, async ({ phone }) => {
+  await phone.openChat("Told");
+  await phone.chat.says("Told them both.");
+  await phone.sessions.unfold("Told them both.");
+  await eventually(async () => {
+    const { summary, tasks } = await phone.sessions.work("Told them both.");
+    assert.equal(summary, "Delegated 1 task, sent 2 messages");
+    assert.deepEqual(tasks.map(({ title, status, provider, result, time }) => [title, status, provider, result, time !== ""]), [
+      ["Login tests", "running", "codex-cli", "", true],
+      ["Message to", "", "claude-code", "Login button For your information. No reply needed.", false],
+      ["Message to", "", "codex-cli", "Login tests Does dark mode count? Yes, both themes.", false]
+    ]);
+  });
+  assert.equal(await phone.chat.message("Told them both.").then(({ stop }) => stop), undefined, "a message has no Stop: it would end the member's own work");
 }));
 
 test("SESS-2: a task and a member's name in the text lead to that member's session at the message meant, and what she writes there goes to that member only", () => onLoginPage(async ({ phone, hub }) => {

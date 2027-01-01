@@ -25,16 +25,15 @@ import {
   sessionsMemberTitle,
   sessionsRunningCount,
   sessionsReplyEntry,
-  sessionsTaskEntries,
   titleTaskByMember,
   type SessionsMemberActivity,
   type SessionsMemberRow,
   type SessionsMemberTask,
   type SessionsOwnRequestWait,
   type SessionsReplyEntry,
-  type SessionsTaskEntry,
   type SessionsWorkStatus
 } from "../../../shared/mainSessionView";
+import { sessionsTaskEntries, type SessionsTaskEntry } from "../../../shared/sessionsTaskEntries";
 import { sessionsMentionText, sessionsViewNames, sessionsViewText } from "../../../shared/sessionsViewText";
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatViewMode, Conversation } from "../../../shared/types";
 import type { ChatParticipantRosterStatus } from "./chat-roster-status";
@@ -154,7 +153,7 @@ function replySignature(entry: SessionsReplyEntry): string {
 
 function entriesSignature(entries: readonly SessionsTaskEntry[]): string {
   return entries.map((entry) =>
-    [entry.messageId, entry.item.targetParticipantId, entry.item.replyMessageId, entry.title, entry.status, entry.since, entry.durationMs, entry.line, entry.followUpLine].join("\u0001")
+    [entry.messageId, entry.item.targetParticipantId, entry.item.replyMessageId, entry.title, entry.messageText, entry.status, entry.since, entry.durationMs, entry.line, entry.followUpLine].join("\u0001")
   ).join("\u0002");
 }
 
@@ -284,7 +283,7 @@ export function useChatSessionsView(input: {
     const usedTaskKeys = new Set<string>();
     for (const message of placement.requestMessages) {
       const batch = message.metadata!.participantRequest!;
-      const entries = sessionsTaskEntries(message, batch, participantStatusById, activity, placement.messagesById, appText, wordsText, waitingForUser);
+      const entries = sessionsTaskEntries(message, batch, participantStatusById, activity, placement.messagesById, memberTitle, appText, wordsText, waitingForUser);
       usedTaskKeys.add(message.id);
       taskEntriesByMessageId.set(message.id, cached.getOrCompute(message.id, entriesSignature(entries), () => entries));
     }

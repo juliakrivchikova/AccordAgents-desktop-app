@@ -65,7 +65,7 @@ export function sessionsMessages(): ChatMessage[] {
       participantId: MAIN.id,
       participantLabel: "main",
       content: "@drew Task\n@gera Task",
-      metadata: { sourceMessageId: "ask", participantRequest: requestBatch("b1", MAIN, [requestItem(DREW, "running", 3), requestItem(GERA, "answered", 3, { replyMessageId: "gera-reply" })]) }
+      metadata: { sourceMessageId: "ask", participantRequest: requestBatch("b1", MAIN, [requestItem(DREW, "running", 3), requestItem(GERA, "answered", 3, { replyMessageId: "gera-reply" })], { delegation: { start: "clean" } }) }
     }),
     chatMessage("drew-question", "participant", 4, {
       participantId: DREW.id,

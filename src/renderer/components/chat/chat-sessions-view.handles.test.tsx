@@ -62,7 +62,7 @@ test("a member whose task title names a handle is named without the \"@\": its c
   const participants = PARTICIPANTS.map((participant) => participant.id === DREW.id ? { ...participant, taskTitle: "First, ask @main (with the tool)" } : participant);
   const messages = sessionsMessages().map((message) => message.id !== "tasks" ? message : {
     ...message,
-    metadata: { ...message.metadata, participantRequest: requestBatch("b1", MAIN, [requestItem(DREW, "running", 3, { prompt: "Ask @gera before you start. Then fix it." }), requestItem(GERA, "answered", 3, { replyMessageId: "gera-reply", title: "Ask @drew to check @types/node" })]) }
+    metadata: { ...message.metadata, participantRequest: requestBatch("b1", MAIN, [requestItem(DREW, "running", 3, { prompt: "Ask @gera before you start. Then fix it." }), requestItem(GERA, "answered", 3, { replyMessageId: "gera-reply", title: "Ask @drew to check @types/node" })], { delegation: { start: "clean" } }) }
   });
   const sessions = sessionsOf(sessionsConversation({ participants }, messages))!;
   assert.equal(sessions.memberTitle(DREW.id), "First, ask main (with the tool)");

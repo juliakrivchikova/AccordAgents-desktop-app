@@ -1,6 +1,7 @@
 import { CalendarBlankIcon } from "@phosphor-icons/react";
 import { memo } from "react";
-import { sessionsDelegationSummary, SESSIONS_REPLIED_SUMMARY } from "../../shared/mainSessionView";
+import { SESSIONS_REPLIED_SUMMARY } from "../../shared/mainSessionView";
+import { sessionsDelegationSummary } from "../../shared/sessionsTaskEntries";
 import { usePhone } from "../app/nav";
 import { CardRow } from "../cards/card-row";
 import { useNote } from "../chat/chat-notes";
@@ -22,7 +23,7 @@ const useFold = (id: string): { open: boolean; onToggle: () => void } => {
   return { open: useStore(folds.opened, (opened) => opened[id] === true), onToggle: () => folds.toggle(id) };
 };
 
-const Tasks = ({ rows, chat }: { rows: readonly WorkRow[]; chat: Chat }): JSX.Element => <WorkRows label={sessionsDelegationSummary(rows.length)} rows={rows} chatId={chat.id} />;
+const Tasks = ({ rows, chat }: { rows: readonly WorkRow[]; chat: Chat }): JSX.Element => <WorkRows label={sessionsDelegationSummary(rows)} rows={rows} chatId={chat.id} />;
 
 type ItemOf<K extends SessionItem["is"]> = Extract<SessionItem, { is: K }>;
 

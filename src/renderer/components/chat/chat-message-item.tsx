@@ -33,7 +33,7 @@ import { WorkedRow } from "./chat-worked-row";
 import { ChatDelegationRows, ChatWorkedFold } from "./chat-delegation-fold";
 import { ChatHandledFrom } from "./chat-handled-from";
 import { mainSessionMemberOf, sessionsCompactionLineOf } from "../../../shared/mainSession";
-import { type SessionsTaskEntry } from "../../../shared/mainSessionView";
+import { type SessionsTaskEntry } from "../../../shared/sessionsTaskEntries";
 import { useSessionsViewLabel, useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import type { ChatParticipant } from "../../../shared/types";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
