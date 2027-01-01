@@ -7,7 +7,7 @@ import { sessionsMentionText, sessionsViewLabel, sessionsViewSummaryText, type S
 import { toolPermissionFields, type ToolPermissionField } from "../../shared/toolPermissionInput";
 import { browserPermissionUse } from "../../shared/toolPermissionScope";
 import { taskAge } from "../../shared/taskView";
-import type { ChatToolPermissionRequest } from "../../shared/types";
+import type { ChatToolPermissionRequest, OpenSignRequest } from "../../shared/types";
 import { proposalParts } from "../../shared/userQuestions";
 import type { ChatPage } from "../data/page";
 import type { ChatList } from "../data/server";
@@ -18,6 +18,7 @@ import { isKind, isOwed, type OfKind, type QueueEntry } from "../queue/entry";
 import { memberNamed } from "./names";
 import type { Row } from "./rows";
 import { visible } from "./visible";
+import { notYetIn } from "./waiting";
 
 /** An answer nobody applied stops holding its card after so long: on its way, and once her server has taken it. */
 const OWED_MS = 10 * 60_000;
@@ -104,6 +105,7 @@ const inAskedOrder = (left: Card, right: Card): number => left.createdAt.localeC
 
 /** She answered it in its paper: that goes out as a message, and her server settles the card when it takes it. */
 const isAnsweredInPaper = ({ blocksTask, createdAt }: Card, entries: readonly QueueEntry[], now: number): boolean => {
+  if (blocksTask?.signs) return isSignAnswered(blocksTask.signs.artifactId, createdAt, entries, (entry) => (isOwed(entry) || entry.status === "acked") && !isLate(entry, now));
   const paper = blocksTask?.paper ?? blocksTask?.otherChatPaper;
   return paper !== undefined && entries.some((entry) => isKind(entry, "message.created") && (isOwed(entry) || entry.status === "acked") && entry.createdAt > createdAt && !isLate(entry, now)
     && entry.payload.comments?.some((comment) => isDecisionComment(comment) && comment.place.artifactId === paper.artifactId && comment.place.decisionId === paper.decisionId));
@@ -128,30 +130,77 @@ const paperOf = ({ blocksTask, conversationId }: Card, chats: readonly Chat[]): 
   return blocksTask?.paper && { ...blocksTask.paper, chatId: conversationId };
 };
 
-/** What waits as she takes it: a card, or a paper that asks, once for all its questions (the User, 2026-12-31). They are answered in it. */
-export interface Asked {
-  /** The first of a paper's. */
-  card: Card;
-  /** `asks`: how much it asks. */
-  paper?: AskingPaper & { asks: string };
+/** A version of a paper a member asks her to sign. */
+export interface ToSign {
+  /** The request's. */
+  id: string;
+  artifactId: string;
+  name: string;
+  chatId: string;
+  version: number;
+  /** The member, by handle. */
+  by: string;
+  at: string;
 }
 
-export const askedOnce = (asking: readonly Card[], chats: readonly Chat[]): Asked[] => asking.flatMap((card): Asked[] => {
+/** What waits as she takes it: a card, a paper that asks, once for all its questions (the User, 2026-12-31), which are answered in it, or one to sign. */
+export type Asked = { id: string; at: string } & (
+  /** `card`: the first of a paper's. `asks`: how much it asks. */
+  | { card: Card; paper?: AskingPaper & { asks: string }; sign?: undefined }
+  | { sign: ToSign; card?: undefined; paper?: undefined }
+);
+
+/** She signed here, said Not now or answered in the paper after `at`: a request to sign it is over before her server says so. */
+const isSignAnswered = (artifactId: string, at: string, entries: readonly QueueEntry[], isUnread: (entry: QueueEntry) => boolean): boolean =>
+  entries.some((entry) => isKind(entry, "paper.act") && entry.payload.artifactId === artifactId && entry.createdAt > at && isUnread(entry));
+
+/** What the papers of a chat still ask her to sign, as last heard: its page and the list of chats both name it, as they do the cards (cardsOf). */
+export const signRequestsOf = (chatId: string, list: ChatList, page: ChatPage | undefined, entries: readonly QueueEntry[]): OpenSignRequest[] | undefined => {
+  const listed = list.chats?.find((chat) => chat.id === chatId);
+  const isPage = page && (!listed || page.askedAt >= (list.askedAt ?? ""));
+  // The page is the later word also where it names none any more.
+  const signRequests = isPage ? page.signRequests ?? (listed?.signRequests && []) : listed?.signRequests;
+  const askedAt = (isPage ? page.askedAt : list.askedAt) ?? "";
+  return signRequests?.filter(({ artifactId, request }) => !isSignAnswered(artifactId, request.at, entries, (entry) => notYetIn(entry, askedAt)));
+};
+
+const signsIn = ({ id: chatId, signRequests = [] }: Chat): ToSign[] =>
+  signRequests.map(({ artifactId, name, request: { id, version, by, at } }) => ({ id, artifactId, name, chatId, version, by, at }));
+
+/** The same request as a task's card asks it. None for a paper of a chat this phone does not know: as with a question (paperOf), it is answered on the card. */
+const signOf = ({ blocksTask, conversationId, createdAt }: Card, chats: readonly Chat[]): ToSign | undefined => {
+  const signs = blocksTask?.signs;
+  if (!signs || (signs.conversationId && !chats.some(({ id }) => id === signs.conversationId))) return undefined;
+  return { id: signs.requestId, artifactId: signs.artifactId, name: signs.name, chatId: signs.conversationId ?? conversationId, version: signs.version, by: blocksTask.handle, at: createdAt };
+};
+
+/** All that asks, in the order it was asked: cards, and what the papers of `chat` ask her to sign. That stands once, however many tasks ask it too. */
+export const askedOnce = (asking: readonly Card[], chats: readonly Chat[], chat?: Chat): Asked[] => {
+  const signs = new Map([...asking.flatMap((card) => signOf(card, chats) ?? []), ...(chat ? signsIn(chat) : [])].map((sign) => [sign.id, sign]));
+  return [...asking.filter((card) => !signOf(card, chats)).flatMap((card) => askedByCard(card, asking, chats)), ...[...signs.values()].map((sign) => ({ id: sign.id, at: sign.at, sign }))]
+    .sort((left, right) => left.at.localeCompare(right.at));
+};
+
+const askedByCard = (card: Card, asking: readonly Card[], chats: readonly Chat[]): Asked[] => {
+  const as = { id: card.id, at: card.createdAt, card };
   const paper = paperOf(card, chats);
-  if (!paper) return [{ card }];
+  if (!paper) return [as];
   const own = asking.filter((one) => paperOf(one, chats)?.artifactId === paper.artifactId);
   // On two tasks it asks by a card for each: that is one question.
   const questions = new Set(own.map((one) => paperOf(one, chats)?.decisionId));
-  return own[0] === card ? [{ card, paper: { ...paper, asks: decisionsNeeded(questions.size) } }] : [];
-});
+  return own[0] === card ? [{ ...as, paper: { ...paper, asks: decisionsNeeded(questions.size) } }] : [];
+};
 
 /** The same where nothing else is said of it: in the list of chats. */
-export const askedLabel = ({ card, paper }: Asked, names: Names): string => paper ? `${visible(paper.name)}: ${paper.asks}` : cardLabel(card, names);
+export const askedLabel = (asked: Asked, names: Names): string => {
+  if (asked.sign) return `${visible(asked.sign.name)} v${asked.sign.version}`;
+  return asked.paper ? `${visible(asked.paper.name)}: ${asked.paper.asks}` : cardLabel(asked.card, names);
+};
 
 /** What waits for her in the other chats, the one with the newest activity first. */
 export const waitingElsewhere = (chatId: string | undefined, chats: readonly Chat[], entries: readonly QueueEntry[], now: number): { chat: Chat; asked: Asked }[] =>
   chats.filter(({ id }) => id !== chatId).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
-    .flatMap((chat) => askedOnce(openCards(chat.pendingCards ?? [], entries, now), chats).map((asked) => ({ chat, asked })));
+    .flatMap((chat) => askedOnce(openCards(chat.pendingCards ?? [], entries, now), chats, chat).map((asked) => ({ chat, asked })));
 
 /** Answered, cancelled or expired, and kept with what was asked. */
 export const isRecord = (card: Card): boolean => card.status === "answered" && !card.waiting && (card.kind === "choice" || card.used !== undefined);
@@ -261,7 +310,8 @@ export const proposalOf = (card: Card): { about?: string; ask: string; question:
 };
 
 /** How long a card that blocks a task has waited. The others go with her next message. */
-export const waitsOf = (card: Card, now: number): string | undefined => card.blocksTask && `waits ${taskAge(Math.max(0, now - Date.parse(card.createdAt)))}`;
+export const waitsOf = (card: Card, now: number): string | undefined => card.blocksTask && waitsSince(card.createdAt, now);
+export const waitsSince = (at: string, now: number): string => `waits ${taskAge(Math.max(0, now - Date.parse(at)))}`;
 
 /** A request in a few words, where the card itself is not drawn. */
 export const cardLabel = (card: Card, names: Names): string => {

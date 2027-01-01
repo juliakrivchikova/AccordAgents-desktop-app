@@ -58,7 +58,7 @@ test("DET-1: an Accord starts as a card, shows how far it is above the composer,
       // Of an Accord whose start is not on this page of the chat.
       step("n-away", "@taylor created draft collection [Elsewhere](#artifact:art-7) · Drafts 0/2", 48, "u-not-loaded")
     ]);
-    await eventually(async () => assert.match((await phone.accord.pinned()).says, /^Launch shape .*Draft · 1 of 2 proposals/));
+    await eventually(async () => assert.match((await phone.accord.pinned()).says, /^Launch shape .*Draft, 1 of 2 proposals/));
     const stages = async () => (await phone.accord.stages()).map(({ label, state }) => [label, state]);
     assert.deepEqual(await stages(), [["Proposals", "active"], ["Publish", "todo"], ["Signatures", "todo"], ["Accord reached", "todo"]]);
     assert.deepEqual((await phone.accord.stages())[0].who, [["@taylor", true], ["@drew", false]], "who has drafted and who has not");
@@ -172,7 +172,7 @@ test("DET-2: a document opens from its link and from its note at its current ver
     note("m-note", `User revised [Plan](#artifact:${artifactId}) · v2`, 4),
     reply("m-plain", TAYLOR, `Also [Notes](#artifact:${unsigned})`, 3), reply("m-pointing", TAYLOR, `Then [Second round](#artifact:${pointing})`, 2)
   ]);
-  const now = { title: "Plan", state: "v2 by User, 0/1 signed", subject: "Review PR #41 at abc123", stage: "Signed 0/1", signers: ["@taylor"], words: "Plan v2 Step one", details: "Because of the logs." };
+  const now = { title: "Plan", state: "v2 · Published", subject: "Review PR #41 at abc123", stage: "Signed 0/1", signers: ["@taylor"], words: "Plan v2 Step one", details: "Because of the logs." };
   const reads = (expected, why) => eventually(async () => assert.deepEqual(await phone.documents.read(), expected, why));
 
   await phone.openChat("Docs");
@@ -187,7 +187,7 @@ test("DET-2: a document opens from its link and from its note at its current ver
   await reads(now);
   await sign(artifactId, (await hub.call("GET", `/v3/artifact?artifactId=${artifactId}`)).artifact.revisions[1]);
   await hub.addMessages("conv-doc", [note("m-signed", `@taylor signed [Plan](#artifact:${artifactId}) v2 (fully approved)`, 1)]);
-  const approved = { ...now, state: "v2 by User, fully approved", stage: "Signed 1/1" };
+  const approved = { ...now, state: "v2 · Signed", stage: "Signed 1/1" };
   await reads(approved, "signed while it is open");
   await act("artifact.rationale", "user", { artifactId, rationale: "Checked again." });
   await reads({ ...approved, details: "Checked again." }, "no note is written of this, the open document follows it all the same");
@@ -260,7 +260,7 @@ test("DET-7: text approved on the computer is one line here, opens as she left i
   await page.tap((see) => see.control("Collapse"));
   await stands(folded);
   await act("artifact.ask", "taylor", { artifactId, lockId, piece: { oldText: "First step.", newText: "The very first step." } });
-  await stands({ ...open, folds: 0, locks: 3 }, "what waits for her is not folded away, and stands between two frames");
+  await stands({ ...open, folds: 0 }, "what waits for her is not folded away: it stands in the place of its text, in the same frame");
   await act("artifact.ask", "taylor", { artifactId, lockId, withdraw: true });
   await stands(open);
 }));

@@ -1,5 +1,8 @@
 import type { HubConversationFields, HubOp } from "../../shared/hubOps";
-import type { ChatComment, ChatMessage, ChatSkillMention, ChatViewMode } from "../../shared/types";
+import type {
+  AnswerDecisionRequest, ChatComment, ChatMessage, ChatSkillMention, ChatViewMode, DecidePaperChangeRequest, DeclinePaperSignatureRequest, PaperSent, PublishPaperRequest,
+  SetPaperSignableRequest, SignArtifactRequest
+} from "../../shared/types";
 
 /** A picture or a file that waits to go up with its message. */
 export interface PendingFile {
@@ -20,6 +23,18 @@ export interface TurnName {
   participantId: string;
 }
 
+interface PaperRequests {
+  "artifact.answer": AnswerDecisionRequest;
+  "artifact.publishDraft": PublishPaperRequest;
+  "artifact.sign": SignArtifactRequest;
+  "artifact.signable": SetPaperSignableRequest;
+  "artifact.declineSign": DeclinePaperSignatureRequest;
+  "artifact.decide": DecidePaperChangeRequest;
+}
+
+/** What she does to a paper, by the server's name for it. */
+export type PaperAct = { [Op in keyof PaperRequests]: { op: Op; artifactId: string; request: Omit<PaperRequests[Op], "conversationId" | "artifactId" | "name"> } }[keyof PaperRequests];
+
 /** What each kind of entry says. `conversation.view` is written no more; an earlier app may have left one waiting. */
 export interface Payloads {
   "message.created": {
@@ -30,6 +45,10 @@ export interface Payloads {
     attachments?: PendingFile[];
     /** Her answers to a document's questions: `content` says the same in words (commentsText). */
     comments?: ChatComment[];
+    /** All she had to send, not one answer by itself. */
+    sentAll?: true;
+    /** The papers her server publishes and signs as it takes this message. */
+    papersSent?: PaperSent[];
   };
   "message.system": { message: ChatMessage };
   "conversation.create": { conversation: HubConversationFields };
@@ -39,6 +58,7 @@ export interface Payloads {
   /** `label`: what she chose, in words; an answer from before 1.11.4, converted by the old app, has none. */
   "card.answer": { cardId: string; cardKind: "permission" | "choice"; answer: Record<string, unknown>; label?: string };
   "message.remove": { messageId: string };
+  "paper.act": PaperAct;
   "conversation.pin": { pinned: boolean; pinnedAt?: string };
   "conversation.view": { view: ChatViewMode };
 }

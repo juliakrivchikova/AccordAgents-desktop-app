@@ -1,5 +1,5 @@
 import { artifactReading, type ArtifactReading } from "../../shared/artifactReading";
-import type { HubArtifactState } from "../../shared/hubOps";
+import type { HubArtifactRevision, HubArtifactState } from "../../shared/hubOps";
 import { AnswerError } from "../protocol/failures";
 import type { Server } from "../protocol/server";
 
@@ -21,14 +21,15 @@ export const readDocument = async (server: Pick<Server, "artifact" | "artifactRe
   if (reading.head) {
     const { versionEventId } = reading.head;
     const isHeld = held && held !== "gone" && held.reading.head?.versionEventId === versionEventId;
-    return { state, reading, readAt, content: isHeld ? held.content : await readVersion(server, documentId, versionEventId) };
+    return { state, reading, readAt, content: isHeld ? held.content : (await readRevision(server, documentId, versionEventId)).content };
   }
   if (state.record.lifecycle !== "collecting_drafts") throw new AnswerError("Your server does not have its current version yet.");
   return { state, reading, readAt };
 };
 
-export const readVersion = async (server: Pick<Server, "artifactRevision">, documentId: string, versionEventId: string): Promise<string> => {
+/** One version, with what stood with it when it was published, where the server kept that. */
+export const readRevision = async (server: Pick<Server, "artifactRevision">, documentId: string, versionEventId: string): Promise<HubArtifactRevision> => {
   const { revision } = await server.artifactRevision(documentId, versionEventId);
   if (!revision) throw new AnswerError("Your server does not have this version.");
-  return revision.content;
+  return revision;
 };

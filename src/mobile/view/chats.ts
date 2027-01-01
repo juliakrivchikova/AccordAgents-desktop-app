@@ -79,9 +79,9 @@ export const listChats = (chats: readonly Chat[], entries: readonly QueueEntry[]
   const pins = new Map(entries.filter((entry) => isKind(entry, "conversation.pin")).sort((left, right) => left.order - right.order).map((entry) => [entry.conversationId, entry]));
   return chats.map((chat) => {
     const asked = chat.pendingCards?.filter((card) => card.status === "pending") ?? [];
-    const requests = askedOnce(openCards(asked, entries, now), chats);
+    const requests = askedOnce(openCards(asked, entries, now), chats, chat);
     // A request this app cannot draw has no card, only the chat's word that it waits.
-    const waits = asked.length > 0 ? requests.length > 0 : Boolean(chat.waitingChoice || chat.waitsForUser);
+    const waits = asked.length > 0 || chat.signRequests ? requests.length > 0 : Boolean(chat.waitingChoice || chat.waitsForUser);
     const pin = pins.get(chat.id);
     return {
       chat,
@@ -108,7 +108,7 @@ const PASSES: Record<ChatFilter, (listed: ListedChat) => boolean> = {
   unread: ({ unread }) => unread
 };
 
-const askedAt = ({ alerts, requests, chat }: ListedChat): string => (alerts[0] ?? requests[0]?.card)?.createdAt ?? chat.updatedAt;
+const askedAt = ({ alerts, requests, chat }: ListedChat): string => alerts[0]?.createdAt ?? requests[0]?.at ?? chat.updatedAt;
 
 const byLatest = (left: ListedChat, right: ListedChat): number =>
   right.chat.updatedAt.localeCompare(left.chat.updatedAt) || left.chat.title.localeCompare(right.chat.title) || left.chat.id.localeCompare(right.chat.id);

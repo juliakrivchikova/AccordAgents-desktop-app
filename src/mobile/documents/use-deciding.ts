@@ -23,20 +23,20 @@ export interface Deciding {
 /** The questions of the document on screen, for its cards. An earlier version has none: its cards only show what was asked. */
 export const DecidingContext = createContext<Deciding | undefined>(undefined);
 
-interface Answers {
+/** What she can do with the questions of a document, whatever her server makes of it. */
+export interface Answering {
   deciding: Deciding;
   /** How many questions wait for her. */
-  open: number;
-  /** How many answers she has not sent; absent where there is nothing to answer. */
-  unsent?: number;
+  open?: number;
+  /** Once she picked something: how many of the questions not sent have an answer. */
+  answered?: { done: number; of: number };
   problem?: string;
-  /** From the tap until her answers are in the queue, the system's question to her included. */
-  isSending: boolean;
-  send: () => Promise<void>;
+  /** The one button under the document; absent while there is nothing for it to do. `busy`: from the tap until that is done, the system's question to her included; then a tap does nothing. */
+  foot?: { label: string; busy?: boolean; disabled: boolean; note?: string; press: () => Promise<void> };
 }
 
-/** The questions of a document's current version, what she picks, and the way to send it. */
-export const useDeciding = ({ state, content = "", readAt }: FoundDocument, chat: Chat): Answers => {
+/** The questions of a document on a server of before papers kept her answers: what she picks stays on this phone until she sends it. */
+export const useDeciding = ({ state, content = "", readAt }: FoundDocument, chat: Chat): Answering => {
   const { drafts, presence, queue, rows } = usePhone();
   const { record } = state;
   const place: DraftPlace = `document:${record.id}`;
@@ -80,5 +80,6 @@ export const useDeciding = ({ state, content = "", readAt }: FoundDocument, chat
       setSending(false);
     }
   };
-  return { deciding, open, ...(to && open + unsent > 0 ? { unsent } : {}), problem: draft?.problem, isSending, send };
+  const label = unsent === 0 ? "Send" : unsent === 1 ? "Send 1 answer" : `Send ${unsent} answers`;
+  return { deciding, open, problem: draft?.problem, ...(to && open + unsent > 0 ? { foot: { label, busy: isSending, disabled: unsent === 0, press: send } } : {}) };
 };

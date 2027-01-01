@@ -10,7 +10,7 @@ import { writeMeta, type Database } from "../storage/database";
 import type { LocalStore, Pairing } from "../storage/local";
 import { readPairing, serverName, signingIdentity } from "../storage/pairing";
 import { withClosedAlerts } from "../view/alerts";
-import { cardsOf, isDone, openCards, recordsOf, type CardRecords, type HeardCards } from "../view/cards";
+import { cardsOf, isDone, openCards, recordsOf, signRequestsOf, type CardRecords, type HeardCards } from "../view/cards";
 import { chatsOnScreen, openChatOf } from "../view/chats";
 import { documentsOf, type ChatDocuments } from "../view/documents";
 import { releaseOf, type QueueEdit } from "../view/queue-edit";
@@ -131,15 +131,22 @@ export const openPhone = async ({ database, local }: { database: Database; local
   });
   const live = createLive({ server, isVisible, kept: readLive(local.read("live")), openPage: () => data.opened.get()[data.openId.get() ?? ""]?.page });
   const alerts = createAlerts(server);
+  const withSigns = (one: Chat): Chat => {
+    const signRequests = signRequestsOf(one.id, data.list.get(), data.opened.get()[one.id]?.page, entries());
+    return signRequests || one.signRequests ? { ...one, signRequests } : one;
+  };
   const chats = derive([data.list, data.opened, queue.state, alerts.closed], () => chatsOnScreen(data.list.get(), entries(), openedAt).map((one) => {
     const page = data.opened.get()[one.id]?.page;
     return {
-      ...one,
+      ...withSigns(one),
       ...(one.activity ? { activity: withClosedAlerts(one.activity, alerts.closed.get()) } : {}),
       ...(page ? { pendingCards: cardsOf(one.id, data.list.get(), page)?.cards.filter(({ status }) => status === "pending") } : {})
     };
   }));
-  const chat = derive([data.openId, data.opened, chats, queue.state], () => chatOf(data.openId.get() ?? ""));
+  const chat = derive([data.openId, data.opened, chats, queue.state], () => {
+    const open = chatOf(data.openId.get() ?? "");
+    return open && withSigns(open);
+  });
   const rows = derive([data.openId, data.opened, live.answers, queue.state, alerts.closed], () => {
     const id = data.openId.get() ?? "";
     return withClosedAlerts(rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries(), openedAt), alerts.closed.get());

@@ -4,7 +4,7 @@ import type { ChatPage } from "../data/page";
 import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import type { QueueEntry } from "../queue/entry";
-import { answerLabel, askedLabel, askedOnce, askerOf, cardsOf, isDone, openCards, recordsOf, recordsUnder, standingAs, standingOf, startingOption, textOf, type Standing } from "./cards";
+import { answerLabel, askedLabel, askedOnce, askerOf, cardsOf, isDone, openCards, recordsOf, recordsUnder, signRequestsOf, standingAs, standingOf, startingOption, textOf, type Standing } from "./cards";
 import { namesIn } from "./names";
 import type { Row } from "./rows";
 
@@ -52,7 +52,7 @@ test("the questions of another chat's paper are one thing too, read in that chat
   const cards = [inPaper("day", "plan", "other"), inPaper("size"), inPaper("place", "plan", "other")];
   const asked = (chats: Chat[]) => askedOnce(cards, chats).map((one) => [askedLabel(one, undefined), one.paper?.chatId]);
   assert.deepEqual(asked(CHATS), [["plan: 3 decisions needed", "other"]]);
-  assert.deepEqual(askedOnce(cards, [CHATS[0]!]).map(({ card: { id }, paper }) => [id, paper?.asks]), [["day", undefined], ["size", "1 decision needed"], ["place", undefined]]);
+  assert.deepEqual(askedOnce(cards, [CHATS[0]!]).map(({ id, paper }) => [id, paper?.asks]), [["day", undefined], ["size", "1 decision needed"], ["place", undefined]]);
 });
 
 test("the questions of one paper are asked once, without those she answered in it", () => {
@@ -62,7 +62,7 @@ test("the questions of one paper are asked once, without those she answered in i
     ...answer(), kind: "message.created", createdAt: at(1), updatedAt: at(1), ...more,
     payload: { content: "", comments: [{ id: "c", to: "main", text: "Yes", createdAt: at(1), place: { kind: "decision", artifactId: "plan", name: "plan", version: 1, decisionId: "day", question: "?" } }] }
   } as unknown as QueueEntry];
-  const asked = (entries: QueueEntry[], minute = 2): string[] => askedOnce(openCards(cards, entries, Date.parse(at(minute))), CHATS).map((one) => one.paper ? askedLabel(one, undefined) : one.card.id);
+  const asked = (entries: QueueEntry[], minute = 2): string[] => askedOnce(openCards(cards, entries, Date.parse(at(minute))), CHATS).map((one) => one.paper ? askedLabel(one, undefined) : one.id);
   const all = ["card", "plan: 2 decisions needed", "draft: 1 decision needed"];
   assert.deepEqual(asked([]), all);
   for (const status of ["queued", "acked"] as const) assert.deepEqual(asked(said({ status })), ["card", "draft: 1 decision needed", "plan: 1 decision needed"]);
@@ -100,6 +100,19 @@ test("the later of the list and the page says which cards ask, and a list withou
   const ids = (pendingCards: Card[] | undefined, askedAt: string, held?: ChatPage): string[] | undefined =>
     cardsOf("chat", { chats: [{ id: "chat", pendingCards } as Chat], askedAt, load: { state: "idle" } }, held)?.cards.map(({ id }) => id);
   assert.deepEqual([ids([card({ id: "new" })], at(6), page), ids([card({ id: "new" })], at(4), page), ids(undefined, at(6), page), ids(undefined, at(6))], [["used", "new"], ["used", "gone"], ["used", "gone"], undefined]);
+});
+
+test("a request to sign is the same one on a task and in the chat; the later of the list and the page says whether it still stands", () => {
+  const request = { artifactId: "plan", name: "Plan", request: { id: "s", version: 2, versionEventId: "v", by: "lead", at: at(1) } };
+  const list = { chats: [{ id: "chat", signRequests: [request] } as unknown as Chat], askedAt: at(4), load: { state: "idle" } } as const;
+  const standing = (askedAt: string, signRequests?: (typeof request)[]): number | undefined => signRequestsOf("chat", list, { askedAt, signRequests } as unknown as ChatPage, [])?.length;
+  assert.deepEqual([standing(at(3)), standing(at(5), [request]), standing(at(5))], [1, 1, 0]);
+
+  const signs = { requestId: "s", artifactId: "plan", name: "Plan", version: 2, conversationId: "other" };
+  const asks = card({ id: "sign", blocksTask: { taskId: "t", title: "T", participantId: "main", handle: "lead", signs } });
+  const asked = (chats: Chat[], chat?: Chat) => askedOnce([asks], chats, chat).map((one) => one.sign?.chatId ?? one.id);
+  assert.deepEqual(asked(CHATS, { ...CHATS[1]!, signRequests: [request] }), ["other"]);
+  assert.deepEqual(asked([CHATS[0]!]), ["sign"], "where this phone does not know the paper's chat, it is answered on its card");
 });
 
 test("a record stands under its message, unless the turn holds it among its steps", () => {

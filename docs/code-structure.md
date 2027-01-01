@@ -262,6 +262,13 @@ it, is in `public/`.
 - `chats/`, `chat/`, `sessions/`, `composer/`, `cards/`, `documents/`, `alerts/`,
   `members/`, `new-chat/`, `settings/`, `pairing/`: the screens, one folder for
   each part of the app. What they show is worked out in `view/`, without React.
+- `documents/` is loaded after the start, by `papers.ts`, so it does not count
+  into the start script; another part opens something of it with `later`
+  (`app/later.tsx`). A paper with a status (`record.paper`) is `use-paper.ts`:
+  an answer goes into the paper as she picks it, as a `paper.act` of the queue,
+  and `view/paper.ts` says what stands now and what the one button does. From a
+  server of before statuses it is `use-deciding.ts`: answers stay on the phone
+  until they are sent.
 - `styles/phone.css`: the phone's sizes and type over the desktop's tokens.
 - `worker/`: the service worker. `page/`: the page's entry, and which screen
   stands for which place (`screens.tsx`).

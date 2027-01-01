@@ -20,7 +20,7 @@ const NextRequest = ({ listed, now }: { listed: ListedChat; now: number }): JSX.
       caption={first && (
         <span className="flex justify-between gap-x-3 text-note text-ui-warning">
           <span dir="auto" className="min-w-0 max-w-full truncate font-medium">{askedLabel(first, namesIn(chat))}</span>
-          <time dateTime={first.card.createdAt} className="shrink-0">{formatCompactRelativeTime(first.card.createdAt, now)}</time>
+          <time dateTime={first.at} className="shrink-0">{formatCompactRelativeTime(first.at, now)}</time>
         </span>
       )}
       title={<span dir="auto" className="line-clamp-1">{chat.title}</span>}

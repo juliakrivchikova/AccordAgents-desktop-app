@@ -15,6 +15,10 @@ export interface Pick {
   isOwn?: boolean;
   note?: string;
   hasNoteOpen?: boolean;
+  /** A paper's: what its answer reads ("" for none) now that it has this pick. Absent while she is still at it. */
+  saved?: string;
+  /** And what it read as she began: another answer since then counts more than a pick that never got there (leftOver). */
+  over?: string;
 }
 
 /** What she typed or picked and has not sent. */

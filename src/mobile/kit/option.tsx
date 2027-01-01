@@ -26,15 +26,16 @@ interface OptionProps {
   badge?: string;
   note?: ReactNode;
   checked: boolean;
-  onSelect: () => void;
+  /** Without it the option only shows what there was to choose from. */
+  onSelect?: () => void;
   disabled?: boolean;
 }
 
 export const Option = ({ title, badge, note, checked, onSelect, disabled }: OptionProps): JSX.Element => {
   const many = useContext(ManyContext);
   return (
-    <button type="button" role={many ? "checkbox" : "radio"} aria-checked={checked} disabled={disabled} onClick={onSelect}
-      className={cn("flex min-h-11 w-full gap-2.5 rounded-ui-8 px-2 py-2.5 text-start active:bg-ui-row-active disabled:text-ui-text-2", checked && "bg-ui-select")}>
+    <button type="button" role={many ? "checkbox" : "radio"} aria-checked={checked} disabled={disabled || !onSelect} onClick={onSelect}
+      className={cn("flex min-h-11 w-full gap-2.5 rounded-ui-8 px-2 py-2.5 text-start active:bg-ui-row-active", onSelect && "disabled:text-ui-text-2", checked && "bg-ui-select")}>
       <span aria-hidden className="flex h-[1lh] shrink-0 items-center text-row">
         <span className={cn(
           "grid size-4.5 place-items-center border border-ui-text-3 bg-ui-bg",

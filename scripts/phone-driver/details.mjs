@@ -9,12 +9,12 @@ export function details(page, { shows, turnTo, tapThere }) {
       return {
         title, state: title.nextElementSibling, details, subject: see.all("button[aria-expanded]", front).find((node) => see.pieces(node)[0] === "Subject"),
         // Written as messages are: a box of paragraphs. What stands over it folds, or says who has signed.
-        text: see.all("div:not([id])", front).find((node) => !details?.contains(node) && !see.one("[role=status], [aria-expanded], h2", node) && [...node.children].some((part) => part.matches("p, h4, ol, ul, table, pre, blockquote"))) ?? see.one("h2", front)
+        text: see.all("div:not([id])", front).find((node) => !details?.contains(node) && !see.one("[role=status], [role=switch], [aria-expanded], h2", node) && [...node.children].some((part) => part.matches("p, h4, ol, ul, table, pre, blockquote"))) ?? see.one("h2", front)
       };
     },
     /** Whose signature or draft it waits for: each has a sign whether it is given. */
     contributors: (see, root) => see.all("li", root).flatMap((node) => {
-      const sign = see.all("[role=img]", node).map((one) => see.name(one)).find((name) => ["Signed", "Draft in", "Waiting"].includes(name));
+      const sign = see.all("[role=img]", node).map((one) => see.name(one)).find((name) => ["Signed", "Proposal in", "Waiting"].includes(name));
       return sign && !see.one("li", node) ? [{ name: see.words(node), given: sign !== "Waiting" }] : [];
     }),
     /** A line about a document: a button that is all of its row, in no group and with nothing to unfold. */
@@ -49,7 +49,8 @@ export function details(page, { shows, turnTo, tapThere }) {
       read: () => page.run((see) => {
         if (see.front().getAttribute("aria-label") !== "Paper") return undefined;
         const { title, state, subject, text, details } = see.document();
-        const stage = see.all("[role=status]", see.front()).map((node) => see.words(node)).find((said) => /^Signed \d/.test(said));
+        // Under the switch that says it is there to be signed; from a server of before that, on a line of its own.
+        const stage = see.all("[role=switch], [role=status]", see.front()).flatMap((node) => /Signed \d+\/\d+$/.exec(see.words(node)) ?? [])[0];
         const about = !subject ? "" : subject.getAttribute("aria-expanded") === "true" ? see.words(document.getElementById(subject.getAttribute("aria-controls"))) : see.words(subject).replace(/^Subject /, "");
         return { title: see.words(title), state: see.words(state), subject: about, stage: stage ?? "", signers: see.contributors(see.front()).map(({ name }) => name), words: see.words(text),
           details: details ? see.words(details).slice(see.words(see.one("h2", details)).length).trim() : "" };

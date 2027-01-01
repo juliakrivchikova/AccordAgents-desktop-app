@@ -28,7 +28,7 @@ export interface ArtifactNoteCard {
   artifactId: string;
   /** The name when the note was written; a screen that knows the current name shows that instead. */
   label: string;
-  /** Short facts after the verb, in order: "v4", "fully approved", "was \"Old\"", "Drafts 0/2". */
+  /** Short facts after the verb, in order: "v4", "fully approved", "was \"Old\"", "Proposals 0/2". */
   details: string[];
   /** What the member wrote about a revision. */
   note?: string;
@@ -88,7 +88,8 @@ function noteTail(action: ArtifactNoteAction, tail: string): Pick<ArtifactNoteCa
     case "created":
     case "created-collection": {
       const match = /^ · (v\d+|Draft|(?:Drafts|Proposals) \d+\/\d+)$/.exec(tail);
-      return match ? { details: [match[1]!] } : undefined;
+      // Written as "Drafts 0/2", which an app of before that name reads too.
+      return match ? { details: [match[1]!.replace(/^Drafts /, "Proposals ")] } : undefined;
     }
     case "signed": {
       const match = /^ (v\d+)(?: \(([^()]+)\))?$/.exec(tail);

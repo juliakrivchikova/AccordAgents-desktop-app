@@ -1,5 +1,8 @@
 import { artifactApprovalShortLabel, artifactMemberLabel, artifactSummaryStatusLabel, computeArtifactApproval, versionSigners } from "./artifacts";
 import type { HubArtifactState } from "./hubOps";
+import { paperStatusLabel } from "./paperStatus";
+import { paperSummary, standingOfState, versionsOfState } from "./paperSummary";
+import type { PaperSummary } from "./types";
 
 /** A document as a device that only reads it shows it (the phone): its name,
  *  its status line, its subject and who signs the current version, read
@@ -12,7 +15,9 @@ export interface ArtifactReading {
   /** What the document answers or is about, fixed when it was created. */
   subject?: string;
   /** The current version, whose body is read by its id; none while drafts are collected. */
-  head?: { versionEventId: string };
+  head?: { versionEventId: string; contentHash: string };
+  /** Where the paper stands; absent, its server is older than that. */
+  paper?: PaperSummary;
   /** What the content rests on: shown apart, nobody signed it. */
   rationale?: string;
   /** The document asks for signatures, so its rationale is marked as not signed. */
@@ -21,15 +26,13 @@ export interface ArtifactReading {
 
 export function artifactReading(state: HubArtifactState): ArtifactReading {
   const record = state.record;
-  const headId = record.lifecycle === "published"
-    ? state.projection.find((row) => row.version === record.headVersion)?.versionEventId : undefined;
-  const head = headId ? state.revisions.find((revision) => revision.versionEventId === headId) : undefined;
-  const signatures = head
-    ? state.signatures.filter((signature) => signature.versionEventId === head.versionEventId && signature.contentHash === head.contentHash) : [];
-  const approval = computeArtifactApproval(record.requiredSigners, signatures);
+  const paper = paperSummary(record, standingOfState(state));
+  const head = record.lifecycle === "published" ? versionsOfState(state).find(({ version }) => version === record.headVersion) : undefined;
+  const approval = computeArtifactApproval(paper?.signable === false ? [] : record.requiredSigners, head?.signatures ?? []);
   const submitted = new Set(state.drafts.filter((draft) => draft.state === "submitted").map((draft) => draft.author));
   const status = head
-    ? `v${record.headVersion} by ${artifactMemberLabel(head.author)}${approval.state === "none-required" ? "" : ` · ${artifactApprovalShortLabel(approval)}`}`
+    ? paper ? paperStatusLabel({ headVersion: record.headVersion, paper })
+      : `v${record.headVersion} by ${artifactMemberLabel(head.author)}${approval.state === "none-required" ? "" : ` · ${artifactApprovalShortLabel(approval)}`}`
     : artifactSummaryStatusLabel({
       lifecycle: record.lifecycle, headVersion: record.headVersion, approval,
       requiredDraftCount: record.requiredDraftAuthors.length,
@@ -41,7 +44,8 @@ export function artifactReading(state: HubArtifactState): ArtifactReading {
     status: `${record.archivedAt ? "Archived · " : ""}${status}`,
     signers,
     ...(record.subject ? { subject: record.subject } : {}),
-    ...(head ? { head: { versionEventId: head.versionEventId } } : {}),
+    ...(head ? { head: { versionEventId: head.versionEventId, contentHash: head.contentHash } } : {}),
+    ...(paper ? { paper } : {}),
     ...(head && record.rationale ? { rationale: record.rationale, asksSignatures: signers.length > 0 } : {})
   };
 }

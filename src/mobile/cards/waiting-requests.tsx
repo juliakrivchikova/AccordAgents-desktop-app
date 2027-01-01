@@ -4,6 +4,7 @@ import { machineStartTitle } from "../../shared/machineStartTexts";
 import { sessionsViewSummaryText, type SessionsViewNames } from "../../shared/sessionsViewText";
 import { useNav, usePhone } from "../app/nav";
 import { Layer } from "../app/layer";
+import { later } from "../app/later";
 import { NOTIFIED, type OpenLayer } from "../app/places";
 import { MACHINE_START, type MachineStart } from "../data/machine-starts";
 import { useStore } from "../data/store";
@@ -11,16 +12,19 @@ import { Button } from "../kit/button";
 import { ProviderMark, SignalMark } from "../kit/marks";
 import { Row, Rows } from "../kit/row";
 import { Sheet, type Reading } from "../kit/sheet";
+import { Loading } from "../kit/status";
 import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import { sentence } from "../protocol/failures";
-import { answerLabel, askerOf, cardLabel, requesterOf, waitsOf, type Asked, type Standing } from "../view/cards";
+import { answerLabel, askedLabel, askerOf, cardLabel, requesterOf, waitsOf, waitsSince, type Asked, type Standing } from "../view/cards";
 import { MachineSheet } from "./machine-sheet";
-import { openAsked } from "./open-asked";
+import { openAsked, TO_SIGN } from "./open-asked";
 import { ClosedSheet, RequestSheet } from "./request-sheet";
 import { useNames } from "../app/use-names";
 import { useRequests, type Requests } from "./use-requests";
 import { ownWordsOf, WordsSheet } from "./words-sheet";
+
+const Sign = later(<Sheet title="Sign a paper"><Loading label="Loading" /></Sheet>, async () => (await import("../documents/papers")).SignSheet);
 
 interface WaitingRequestsProps {
   /** None on New chat: only the machines that ask to be started. */
@@ -50,7 +54,8 @@ const cardItem = (card: Card, chat: Chat, names: SessionsViewNames | undefined, 
 };
 
 const askedItem = (asked: Asked, chat: Chat, names: SessionsViewNames | undefined, now: number): Item => {
-  const { paper, card } = asked;
+  const { paper, card, sign } = asked;
+  if (sign) return { id: sign.id, label: askedLabel(asked, names), note: waitsSince(sign.at, now), isHolding: true, asked, start: <FileTextIcon size={18} aria-hidden className="text-ui-warning" /> };
   if (!paper) return { ...cardItem(card, chat, names, now), asked };
   return { id: card.id, label: paper.name, note: waitsOf(card, now), isHolding: true, asked, start: <FileTextIcon size={18} aria-hidden className="text-ui-warning" /> };
 };
@@ -87,6 +92,7 @@ export const WaitingRequests = ({ chat, memberId }: WaitingRequestsProps): JSX.E
       return <MachineRequest key={id} id={id.slice(MACHINE_START.length)} removes={name === "machine-remove"} chat={chat} requests={requests} onOpen={review} />;
     }
     if (chat && id.startsWith(NOTIFIED)) return <NotifiedRequest key={id} id={id.slice(NOTIFIED.length)} chat={chat} requests={requests} draw={(found) => draw({ name, id: found })} />;
+    if (chat && id.startsWith(TO_SIGN)) return <Sign.Screen key={id} id={id.slice(TO_SIGN.length)} chat={chat} requests={requests} />;
     const card = requests.card(id);
     // Forward of the browser leads to words for a request that is answered too.
     const words = name === "request-words" && standing(id).kind === "open" && card && ownWordsOf(card);
@@ -182,8 +188,8 @@ const NotifiedRequest = ({ id, chat, requests, draw }: NotifiedRequestProps): JS
   const [held, hold] = useState<string>();
   const { asking } = requests;
   // A paper that asks has no sheet: it stands as a row among what waits.
-  const only = isHeard && asking.length === 1 && !asking[0]!.paper ? asking[0]!.card.id : undefined;
-  const found = id ? requests.card(id)?.id : only;
+  const only = isHeard && asking.length === 1 && !asking[0]!.paper ? asking[0]! : undefined;
+  const found = id ? requests.card(id)?.id : only && (only.sign ? TO_SIGN : "") + only.id;
   if (!held && found) hold(found);
   if (!held && !found && !isHeard && (id || asking.length === 0)) return <ClosedSheet title="Request" chat={chat} requests={requests} isReading />;
   return draw(held ?? found ?? (id || undefined));

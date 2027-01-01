@@ -70,7 +70,7 @@ export const messageRefusal = (entries: readonly NewEntry[], members?: ReadonlyA
 
 /** Her message as the server keeps it. `handles`: of the members it goes to, one for each, which a goal's text leaves out. */
 export const messageOf = (entry: MessageEntry, handles: readonly string[], files?: UploadedFiles): ChatMessage => {
-  const { content, threadRootId, skillMentions, comments } = entry.payload;
+  const { content, threadRootId, skillMentions, comments, sentAll, papersSent } = entry.payload;
   const { nativeCommand } = nativeGoalOf(content, handles);
   const metadata = {
     appMessageSource: "mobile-relay" as const,
@@ -80,6 +80,8 @@ export const messageOf = (entry: MessageEntry, handles: readonly string[], files
     deliveryTargets: entry.hubDelivery?.targets ?? [],
     ...(skillMentions?.length ? { skillMentions } : {}),
     ...(comments?.length ? { comments } : {}),
+    ...(sentAll ? { sentAll } : {}),
+    ...(papersSent?.length ? { papersSent } : {}),
     ...(files?.imageAttachments.length ? { imageAttachments: files.imageAttachments } : {}),
     ...(files?.fileAttachments.length ? { fileAttachments: files.fileAttachments } : {}),
     ...(nativeCommand ? { nativeCommand } : {})
