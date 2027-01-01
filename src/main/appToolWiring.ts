@@ -17,7 +17,7 @@ import type {
 import type { ArtifactOperations } from "./services/artifactClient";
 import { signersOfNewPaper, validateArtifactCreateToolRequest, validateArtifactPublishToolRequest } from "./services/artifactToolRequest";
 import { askedChangeFromTool } from "./services/lockedChangeTool";
-import { asMemberReads, asMemberWrote, partAskedIn } from "./services/paperReadTool";
+import { asMemberReads, asMemberSigned, asMemberWrote, partAskedIn } from "./services/paperReadTool";
 import { artifactToolNumber, draftToPublish, wholeRevision } from "./services/paperRevision";
 import type { ChatService } from "./services/chat";
 import { callMemoryTool, memoryAccessNow, OtherChatReadError, readOtherChatArtifactsViaServer, type MemoryServerAccess, type OwnCliMemoryPlaces } from "./services/memoryTools";
@@ -284,7 +284,7 @@ export function createArtifactToolDispatcher(artifactService: ArtifactOperations
     const loose = looseOptionsProblem(written);
     if (loose) return { ok: false, error: { code: "invalid_request", message: loose } };
     const given = await dispatch(member, conversationId, toolName, request, context);
-    const answer = WRITES.includes(toolName) ? asMemberWrote(given, member) : asMemberReads(given, part);
+    const answer = WRITES.includes(toolName) ? asMemberWrote(given, member) : toolName === APP_ARTIFACT_SIGN_TOOL ? asMemberSigned(given, member) : asMemberReads(given, part);
     // Said when the paper is there, before its text: read long before, it was forgotten.
     const asks = toolName === APP_ARTIFACT_CREATE_TOOL && (answer as { ok?: boolean }).ok === true && decisionCards(written).length > 0;
     return asks ? { next: PAPER_NEXT_STEP, ...answer as object } : answer;

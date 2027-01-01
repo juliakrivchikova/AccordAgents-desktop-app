@@ -4,6 +4,7 @@ import { documentWords } from "../../shared/documentWords";
 import { createArtifactToolDispatcher } from "../appToolWiring";
 import { CONVERSATION_ID, expectOk, harness, SQLITE_EXECUTABLE } from "./artifacts/test/artifactFixtures";
 import { ArtifactStore } from "./artifactStore";
+import { unsentAnswersNote } from "./chat/turns/unsentAnswersNote";
 import { runCommand } from "./command";
 
 type Answer = { ok: boolean; error?: { code: string; message: string }; value?: Record<string, unknown> & { summary: Record<string, unknown> & { id: string }; version: { versionEventId: string; content?: string; version?: number } } };
@@ -121,4 +122,28 @@ test("papers of before statuses: one with an open question is a Draft, any other
   const shown = async (artifactId: string) => { const { paper, approval } = expectOk(await service.read("user", { conversationId: CONVERSATION_ID, artifactId })).summary; return [paper?.status, approval.signedCurrent.length, approval.requiredSigners.length]; };
   for (const artifactId of [signed, unasked, alone]) assert.deepEqual(await shown(artifactId), ["signed", 1, 1]);
   assert.deepEqual(await shown(members), ["published", 1, 2]);
+});
+
+test("a member that signed is told to ask the User for her signature, unless she signed, is asked already or signs nothing", async (t) => {
+  const { call } = await tools(t, "Nothing.");
+  const signed = async (more: Record<string, unknown>, member = "gera") => {
+    const { summary } = (await call("create", { name: `Meeting ${JSON.stringify(more)}${member}`, content: "Friday.", publish: true, note: "Friday", ...more })).value!;
+    return { at: { artifactId: summary.id }, next: ((await call("sign", { artifactId: summary.id }, member)).value as { next?: string }).next };
+  };
+  const both = await signed({ signable: true });
+  assert.match(both.next ?? "", /app_paper_request_signature/);
+  assert.ok((await call("request_signature", both.at)).ok);
+  assert.equal(((await call("sign", both.at)).value as { next?: string }).next, undefined, "she has the card");
+  assert.equal((await signed({ requiredSigners: ["gera", "codex"] })).next, undefined, "signed by members alone");
+});
+
+test("a message User writes while her answers are not sent says which paper holds them", async (t) => {
+  const { h, at } = await tools(t);
+  const note = (message: object = {}) => unsentAnswersNote(h.service as never, { id: CONVERSATION_ID }, { id: "gera" } as never, { role: "user", content: "Can all come that day?", ...message } as never);
+  assert.equal(await note(), undefined, "she has picked nothing");
+  expectOk(await h.service.answerDecision("user", { conversationId: CONVERSATION_ID, ...at, decisionId: "day", question: "Which day?", answer: { option: "Friday" } }));
+  const named = await note();
+  assert.ok([at.artifactId, '"Which day?" → "Friday"'].every((words) => named?.includes(words)), named);
+  assert.deepEqual([await note({ role: "participant" }), await note({ metadata: { comments: [{ place: { kind: "artifact", ...at } }] } })], [undefined, undefined], "another member's words, and what she sends from the paper itself");
+  assert.ok(await note({ metadata: { comments: [{ place: { kind: "file", path: "a.ts" } }] } }), "a comment on a file says nothing of the paper");
 });

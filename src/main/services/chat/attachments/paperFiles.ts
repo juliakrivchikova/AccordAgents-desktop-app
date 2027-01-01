@@ -26,7 +26,7 @@ const refused = <T>(error: unknown): ArtifactResult<T> => ({ ok: false, error: {
  *  (serverFiles.ts); which file is in which paper the server decides. */
 export class PaperFiles {
   /** Set where the papers of this device are made; none in a program that has no papers. */
-  papers?: Pick<ArtifactClient, "addFile" | "file" | "read">;
+  papers?: Pick<ArtifactClient, "addFile" | "file" | "list" | "read">;
 
   constructor(
     private readonly chat: Pick<ChatModules, "attachments" | "chatReadTools" | "memberSessions" | "store">,

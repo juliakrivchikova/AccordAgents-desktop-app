@@ -80,6 +80,8 @@ interface ChatPromptBuildOptions {
   /** Its tasks still In progress though its turns on them ended
    *  (ChatTasks.leftInWork). */
   taskReminderNote?: string;
+  /** Answers User has picked in papers and not sent (unsentAnswersNote). */
+  unsentAnswersNote?: string;
   /** Post-compaction reminder for active selected skill(s). */
   skillRestateNote?: string;
   /** The main session is told that this turn may end without a message (nothingNewTurns). */
@@ -211,7 +213,7 @@ export class TurnPrompt {
       promptContextBlock,
       appNotesBlock(nonce, [closedChoicesNote, options.taskReminderNote ?? "", combinedNote]),
       triggerBlock,
-      appNotesBlock(nonce, [sentNote, skillsBlock, mentionsBlock, unavailableImagesBlock, readOnlyNote, continuationNote, stagesNote, nothingNewNote, autoTitleBlock]),
+      appNotesBlock(nonce, [sentNote, options.unsentAnswersNote ?? "", skillsBlock, mentionsBlock, unavailableImagesBlock, readOnlyNote, continuationNote, stagesNote, nothingNewNote, autoTitleBlock]),
       memoryBlock
     ].filter(Boolean);
     const prompt = notAsCliCommand(orderedBlocks.join("\n\n"));
