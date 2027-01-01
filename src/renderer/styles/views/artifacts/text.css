@@ -227,6 +227,7 @@
 .removed-text[data-removed]:not([data-gap="before"])::before,
 .removed-text[data-gap="before"]::after,
 .removed-text.is-block,
+.artifact-text del.is-answer,
 .restored-text del {
   border-radius: 3px;
   background: color-mix(in srgb, var(--ui-danger) 16%, transparent);
@@ -361,13 +362,14 @@
     margin-right: 7px;
   }
 
-  .artifact-text-strip-since > button {
+  .artifact-text-strip-compared {
     flex: 1 1 72px;
+    min-width: 0;
     max-width: max-content;
     margin-left: -7px;
   }
 
-  .artifact-text-strip-changes:not([data-long]) .artifact-text-strip-since > button {
+  .artifact-text-strip-changes:not([data-long]) .artifact-text-strip-compared {
     flex-basis: auto;
   }
 

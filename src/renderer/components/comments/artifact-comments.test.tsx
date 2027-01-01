@@ -3,11 +3,13 @@ import test from "node:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
-import type { ArtifactResult, ArtifactSummary, ChatComment, Conversation, DecisionComment, PublishedArtifactReadResult } from "../../../shared/types";
+import type { ArtifactResult, ArtifactSummary, ChatComment, ChatParticipant, Conversation, DecisionComment, PublishedArtifactReadResult } from "../../../shared/types";
+import { draftKey, isEmptyDraftList, setStoredDraft, storedDraft } from "../../app/composer-draft-store";
 import { ChatCommentsContext, type ChatCommentsView } from "./chat-comments-context";
 import { CommentItem } from "./comment-item";
 import { useArtifactComments, type ArtifactComments } from "./use-artifact-comments";
 import { useChatComments } from "./use-chat-comments";
+import type { CommentDraft } from "./use-comment-drafts";
 
 const TEXT = "Saved as a file.";
 const members = [{ id: "main", handle: "main", name: "Main session", provider: { kind: "claude-code" } }, { id: "ann", handle: "ann", name: "Export", provider: { kind: "codex-cli" } }, { id: "bo", handle: "bo", name: "Review", provider: { kind: "codex-cli" } }] as ChatCommentsView["members"];
@@ -25,7 +27,7 @@ test("a comment on a paper is for its owner whoever saved the last version, for 
   const show = (version: number, author: string, owner = "@Ann") => act(async () => {
     const view: ChatCommentsView = {
       conversationId: "paper-chat", members, waiting, sent: [], signs: [], keepsAnswers: () => false, recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
-      save: async (comment) => { waiting = [...waiting, comment]; }, remove: async () => undefined, send: async ({ comment } = {}) => { sent.push(comment!); }
+      save: async (comment) => { waiting = [...waiting, comment]; }, remove: async () => undefined, send: async ({ comment } = {}) => { sent.push(comment!); return true; }
     };
     root.render(<ChatCommentsContext.Provider value={view}><Paper owner={owner} author={author} version={version} /></ChatCommentsContext.Provider>);
   });
@@ -86,4 +88,48 @@ test("Send all pressed before her answer is in the paper waits for it, and sends
   void chat!.remove("answer paper day");
   assert.deepEqual(answers.slice(-2), [{ words: "Friday" }, null], "taken back while it is on its way");
   await act(async () => root.unmount());
+});
+
+/** The chat as the app has it, over what the computer answers. */
+async function mountChat(conversation: object, papers: object[], bridge: object): Promise<{ chat: () => ChatCommentsView; unmount: () => Promise<void> }> {
+  Object.assign(window, { consensus: bridge });
+  let chat: ChatCommentsView | undefined;
+  const participants = [{ id: "main", handle: "main", roleConfigId: "main-session" }] as ChatParticipant[];
+  const Chat = (): null => { chat = useChatComments({ conversation: conversation as Conversation, participants, names: undefined, papers: papers as ArtifactSummary[] }); return null; };
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<Chat />));
+  return { chat: () => chat!, unmount: () => act(async () => root.unmount()) };
+}
+
+test("Publish takes what she is still changing of that paper as it reads now, and a finger called off sends nothing", async () => {
+  const on = (id: string): ChatComment => ({ id, to: "main", text: "Old", createdAt: "", place: { kind: "artifact", artifactId: id, name: id, version: 1, passage: { from: 0, to: 1, quote: "S", before: "", after: "" } } });
+  const edited = draftKey("comments", "files:publish-chat");
+  setStoredDraft<readonly CommentDraft[]>(edited, ["plan", "other"].map((id) => ({ ...on(id), text: "New", editing: "batch" })), [], isEmptyDraftList);
+  const requests: unknown[] = [];
+  let declined: true | undefined = true;
+  const { chat, unmount } = await mountChat({ id: "publish-chat", metadata: { waitingComments: ["plan", "other"].map(on) }, messages: [] }, [], {
+    chatComments: async ({ action, comment, onlyPaper }: { action: string; comment?: ChatComment; onlyPaper?: string }) => { requests.push([action, comment?.text ?? onlyPaper]); return action === "send" ? { declined } : {}; }
+  });
+  assert.equal(await chat().send({ paper: "plan" }), false);
+  assert.deepEqual([requests, storedDraft<readonly CommentDraft[]>(edited, []).map(({ id }) => id)], [[["save", "New"], ["send", "plan"]], ["other"]]);
+  declined = undefined;
+  assert.equal(await chat().send({ paper: "plan" }), true);
+  await unmount();
+});
+
+test("an answer in a message that waits for her server is sent, and waits again when the message does not carry it", async () => {
+  const place = { kind: "decision", artifactId: "paper", name: "Plan", version: 2, decisionId: "day", question: "Which day?", option: { label: "Friday" } };
+  const content = "```decision\nid: day\nquestion: Which day?\noption: Friday\noption: Saturday\n```";
+  const summary = { id: "paper", name: "Plan", owner: "main", conversationId: "away-chat", paper: { unsentAnswers: 1 } };
+  const stands = async (option: string): Promise<unknown[]> => {
+    const message = { id: "m", role: "user", metadata: { comments: [{ id: "a", to: "main", text: option, createdAt: "2026-12-30T20:00:00.000Z", place: { ...place, option: { label: option } } }] } };
+    const { chat, unmount } = await mountChat({ id: "away-chat", metadata: {}, messages: [message] }, [summary], {
+      readArtifact: async () => ({ ok: true, value: { lifecycle: "published", summary, version: { version: 2, content }, decisions: [{ id: "day", question: "Which day?", answer: { option: "Friday", at: "2026-12-30T20:00:00.000Z", unsent: true } }] } })
+    });
+    await act(async () => undefined);
+    const seen = [chat().waiting.length, chat().underway?.length];
+    await unmount();
+    return seen;
+  };
+  assert.deepEqual([await stands("Friday"), await stands("Saturday")], [[0, 1], [1, 0]]);
 });

@@ -14,7 +14,7 @@ import { MessageLinkContext } from "../content/markdown-links";
 import { FileChangesPanelContext } from "../files/file-panel-context";
 import { ChatCommentsContext, type ChatCommentsView } from "./chat-comments-context";
 import { goToPlace, useDrawnPlace } from "./drawn-places";
-import { draftedComment } from "./use-comment-drafts";
+import { draftedComment, keepEdits } from "./use-comment-drafts";
 import { useFileComments } from "./use-file-comments";
 import { WaitingRows } from "./waiting-rows";
 import { waitingRows } from "./waiting-rows-model";
@@ -44,7 +44,7 @@ async function mount(waiting: ChatComment[], editor: { text: string; original?: 
       conversationId, members, waiting: batch, sent: [], signs: [], keepsAnswers: () => false, recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
       save: async (item) => { calls.push(["save", item]); batch = [...batch.filter(({ id }) => id !== item.id), item]; },
       remove: async (id) => { calls.push(["remove", id]); batch = batch.filter((item) => item.id !== id); },
-      send: async ({ comment } = {}) => { calls.push(["send", comment?.id ?? "all"]); }
+      send: async ({ comment } = {}) => { if (!comment) await keepEdits(conversationId, batch, view.save); calls.push(["send", comment?.id ?? "all"]); return true; }
     };
     root.render(
       <ChatCommentsContext.Provider value={view}><ArtifactsContext.Provider value={papers}>

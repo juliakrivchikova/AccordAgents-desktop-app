@@ -45,7 +45,7 @@ async function mount(decisions?: ArtifactDecision[], paper: { version?: number; 
       conversationId, members, ...state, recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
       save: async (item) => { state.waiting = withWaitingComment(state.waiting, item); draw(); },
       remove: async (id) => { state.taken.push(id); state.waiting = state.waiting.filter((item) => item.id !== id); draw(); },
-      send: async ({ comment } = {}) => { state.sent = [{ ...comment!, messageId: `m${state.sent.length + 1}` }]; state.waiting = []; draw(); }
+      send: async ({ comment } = {}) => { state.sent = [{ ...comment!, messageId: `m${state.sent.length + 1}` }]; state.waiting = []; draw(); return true; }
     };
     root.render(<ChatCommentsContext.Provider value={chat}><Paper /></ChatCommentsContext.Provider>);
   };
@@ -224,12 +224,13 @@ test("an answer of her own begun without a word before refuses nothing", async (
   await unmount();
 });
 
-test("a question asked instead of another is a change of the paper, one that stayed is not", async () => {
-  const newSince = async (content: string): Promise<unknown[]> => {
+test("a question asked instead of another and an answer she changed are changes of the paper, what stayed is not", async () => {
+  const newSince = async (content: string, had = "PDF"): Promise<unknown[]> => {
+    const answered = (option: string): ArtifactDecision[] => [{ id: "format", question: "Which format?", answer: { option, at: "", messageId: "m" } }];
     let seen: unknown[] = [];
     const Paper = (): null => {
-      const changes = useArtifactChanges({ summary: { id: "paper" }, version: { versionEventId: "draft", content }, read: { id: "version:1", content: CONTENT } } as never, () => undefined)!;
-      seen = [changes.count, ...changes.questions];
+      const changes = useArtifactChanges({ summary: { id: "paper" }, version: { versionEventId: "draft", content }, decisions: answered("PDF"), read: { id: "version:1", content: CONTENT, decisions: answered(had) } } as never, () => undefined)!;
+      seen = [changes.count, ...changes.questions, ...[...changes.answers].map(([id, { option }]) => `${id} was ${option}`)];
       return null;
     };
     const root = createRoot(document.createElement("div"));
@@ -239,4 +240,5 @@ test("a question asked instead of another is a change of the paper, one that sta
   };
   assert.deepEqual(await newSince(CONTENT), [0]);
   assert.deepEqual(await newSince(CONTENT.replace("id: format", "id: format-2")), [1, "format-2"]);
+  assert.deepEqual(await newSince(CONTENT, "Markdown"), [1, "format was Markdown"]);
 });

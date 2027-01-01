@@ -1,4 +1,4 @@
-import type { AppBridge, ArtifactDraftView, ArtifactError, ArtifactReadResult } from "../../../shared/types";
+import type { AppBridge, ArtifactDecision, ArtifactDraftView, ArtifactError, ArtifactReadResult } from "../../../shared/types";
 import type { OpenedArtifact } from "./artifact-changes";
 import { comparedText, isNewestOpened, type PaperTextId } from "./paper-memory";
 
@@ -10,15 +10,21 @@ interface ArtifactDetailLoadCallbacks {
 
 type ReadBridge = Pick<AppBridge, "readArtifact" | "listArtifactDrafts" | "readArtifactDraft">;
 
+/** A text of a paper, and what the User answered in it where that is known. */
+export interface ReadText {
+  content: string;
+  decisions?: readonly ArtifactDecision[];
+}
+
 /** One text of a paper; none when it is gone. */
-export async function readPaperText(bridge: Pick<AppBridge, "readArtifact" | "readArtifactDraft">, paper: { conversationId: string; artifactId: string }, id: PaperTextId): Promise<string | undefined> {
+export async function readPaperText(bridge: Pick<AppBridge, "readArtifact" | "readArtifactDraft">, paper: { conversationId: string; artifactId: string }, id: PaperTextId): Promise<ReadText | undefined> {
   const [kind, name] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
   if (kind === "proposal") {
     const draft = await bridge.readArtifactDraft({ ...paper, draftId: name }).catch(() => undefined);
-    return draft?.ok ? draft.value.content : undefined;
+    return draft?.ok ? { content: draft.value.content } : undefined;
   }
   const read = await bridge.readArtifact({ ...paper, ...(kind === "version" ? { version: Number(name) } : { versionEventId: name }) }).catch(() => undefined);
-  return read?.ok && read.value.lifecycle === "published" ? read.value.version.content : undefined;
+  return read?.ok && read.value.lifecycle === "published" ? { content: read.value.version.content, decisions: read.value.decisions } : undefined;
 }
 
 /** The text what is new in the newest one is marked against. */
@@ -27,12 +33,12 @@ async function readBefore(bridge: ReadBridge, detail: ArtifactReadResult): Promi
   const { summary: { id: artifactId, conversationId, paper }, version: { version: current } } = detail;
   const compared = comparedText(detail);
   if (!compared) return undefined;
-  if (compared === `version:${current}`) return { id: compared, content: detail.version.content };
+  if (compared === `version:${current}`) return { id: compared, content: detail.version.content, decisions: detail.decisions };
   // Without it (damaged around the app, a Draft as it was long ago) the one in force or the one just before: the line she picks another in stays.
   const others = [paper?.inForce?.version, current - 1].flatMap((version): PaperTextId[] => (version && version < current ? [`version:${version}`] : []));
   for (const id of new Set([compared, ...others])) {
-    const content = await readPaperText(bridge, { conversationId, artifactId }, id);
-    if (content !== undefined) return { id, content };
+    const text = await readPaperText(bridge, { conversationId, artifactId }, id);
+    if (text) return { id, ...text };
   }
   return undefined;
 }

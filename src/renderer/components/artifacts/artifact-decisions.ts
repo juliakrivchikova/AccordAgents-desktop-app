@@ -7,6 +7,7 @@ import { ALLOW_LOCKED_CHANGE } from "../../../shared/lockedChangeWords";
 import { isDecisionComment } from "../../../shared/chatComments";
 import type { ChatComment, DecisionAnswer, DecisionCard, DecisionComment, DecisionOption, DecisionPlace, PublishedArtifactReadResult } from "../../../shared/types";
 import { ChatCommentsContext } from "../comments/chat-comments-context";
+import type { ArtifactChanges } from "./artifact-changes";
 import { useArtifactAddressee } from "../comments/use-artifact-comments";
 import { answerId } from "../comments/use-paper-answers";
 import { asideId, canSend, draftedComment, putAside, typedOf, useCommentDrafts, type CommentDraft } from "../comments/use-comment-drafts";
@@ -57,8 +58,8 @@ export interface ArtifactDecisions {
   answerOf: (card: DecisionCard) => CardAnswer;
   /** How many still ask her (CardAnswer.asks). */
   open: number;
-  /** Those marked as new, by DecisionCard.id (ArtifactChanges.questions). */
-  fresh?: ReadonlySet<string>;
+  /** What is marked as new in them (ArtifactChanges). */
+  marks?: Pick<ArtifactChanges, "questions" | "answers">;
   /** Absent where they only read: an older version, an archived artifact, no chat to send to. */
   answering?: CardAnswering;
 }
@@ -182,8 +183,7 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
         const { draft } = answerOfCard(card);
         const comment = given(card);
         if (!comment) return;
-        await chat.send({ comment });
-        if (draft) close(draft.id);
+        if (await chat.send({ comment }) && draft) close(draft.id);
       } })
     };
     return { answerOf: answerOfCard, open, answering };

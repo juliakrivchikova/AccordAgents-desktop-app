@@ -15,6 +15,8 @@ export interface CardAnswerState {
   /** Absent where it is only read. */
   answering: ArtifactDecisions["answering"];
   isNew: boolean;
+  /** What she had answered before, where that is marked as changed. */
+  before?: string;
   asks: boolean;
   made?: DecisionAnswer;
   /** What is picked now: in the batch, being written, or pressed a moment ago. */
@@ -60,9 +62,11 @@ export function useCardAnswer(card: DecisionCard): CardAnswerState {
       return false;
     }
   };
+  const said = (draft || waiting || pressed !== undefined) && chosen && (chosen.option || chosen.words?.trim()) ? chosen : made;
+  const had = decisions?.marks?.answers.get(card.id);
   return {
-    answering, isNew: decisions?.fresh?.has(card.id) ?? false, asks: Boolean(answering && answer.asks), made, chosen, problem, starts, setStarts, act, isApplying,
-    said: (draft || waiting || pressed !== undefined) && chosen && (chosen.option || chosen.words?.trim()) ? chosen : made,
+    answering, isNew: decisions?.marks?.questions.has(card.id) ?? false, before: had && said && answerText(had) !== answerText(said) ? had.option ?? had.words : undefined, asks: Boolean(answering && answer.asks), made, chosen, problem, starts, setStarts, act, isApplying,
+    said,
     typed: asksWhy(card, chosen?.option) ? chosen?.why ?? "" : chosen?.words,
     notSent: Boolean(waiting || (saying && saying !== (made && answerText(offeredAnswer(card, made))))),
     pick: async (option) => {
@@ -120,6 +124,7 @@ interface MadeAnswerProps {
   question: string;
   /** What she decided, and what she wrote with it while the line alone says it. */
   words?: string;
+  before?: string;
   why?: string;
   at: string;
   notSent: boolean;
@@ -129,14 +134,14 @@ interface MadeAnswerProps {
 }
 
 /** A decision she made: one line, which opens to what was asked. */
-export const MadeAnswer = ({ question, words, why, at, notSent, isNew, isOpen, onOpenChange }: MadeAnswerProps): JSX.Element => {
+export const MadeAnswer = ({ question, words, before, why, at, notSent, isNew, isOpen, onOpenChange }: MadeAnswerProps): JSX.Element => {
   useLocale();
   return (
     <button type="button" className="decision-card-made" aria-expanded={isOpen} onClick={() => onOpenChange(!isOpen)}>
       <CheckIcon size={16} aria-hidden data-sent={!notSent || undefined} />
       <span>
         <small>{question}</small>
-        <strong>{words}</strong>
+        <strong>{before === undefined ? words : <><del className="is-answer">{before}</del> <ins>{words}</ins></>}</strong>
         {why && <span>{why}</span>}
       </span>
       {notSent || isNew ? <small>{t(notSent ? "Not sent" : "New question")}</small> : <ChatTime at={at} />}

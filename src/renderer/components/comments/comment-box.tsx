@@ -54,7 +54,7 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
   // An answer that its paper keeps goes with Send all, to the paper's author.
   const isKept = draft.place.kind === "decision" && chat.keepsAnswers(draft.place.artifactId);
   const isRefusal = draft.place.kind === "decision" && isLockedChange(draft.place);
-  const finish = async (act: (comment: ChatComment) => Promise<void>): Promise<void> => {
+  const finish = async (act: (comment: ChatComment) => Promise<unknown>): Promise<void> => {
     if (!sendable || busy) return;
     setBusy(true);
     setError(undefined);

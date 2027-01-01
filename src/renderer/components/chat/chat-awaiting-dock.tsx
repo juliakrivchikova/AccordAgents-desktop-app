@@ -58,7 +58,7 @@ export const ChatAwaitingDockSlot = (props: ChatAwaitingDockSlotProps): JSX.Elem
   const comments = useContext(ChatCommentsContext);
   const known = useContext(ArtifactsContext)?.byId;
   const batch = props.onCommentsSent && comments?.waiting;
-  const rows = useMemo(() => waitingRows(papers, batch ?? [], comments?.sent ?? [], known), [papers, batch, comments?.sent, known]);
+  const rows = useMemo(() => waitingRows(papers, batch ?? [], comments?.sent ?? [], known, comments?.underway), [papers, batch, comments?.sent, known, comments?.underway]);
   const pinned = cards.length > 0 || rows.length > 0;
   const { open, toggle } = useAwaitingFolds(cards, props.messages);
   useEffect(() => {
