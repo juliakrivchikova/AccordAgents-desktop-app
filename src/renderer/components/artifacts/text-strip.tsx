@@ -20,15 +20,17 @@ const ChangesSince = ({ changes: { count, since, compareWith }, earlier }: { cha
   return (
     <span className="artifact-text-strip-since">
       <span role="status">{before.trim()}</span>
-      <AppSelect
-        variant="ghost"
-        value={since}
-        valueLabel={comparedName(since, earlier)}
-        options={earlier}
-        placeholder={t("Compare with")}
-        testId="artifact-changes-since"
-        onValueChange={(value) => compareWith(value as ComparedOption["value"])}
-      />
+      <span className="artifact-text-strip-compared">
+        <AppSelect
+          variant="ghost"
+          value={since}
+          valueLabel={comparedName(since, earlier)}
+          options={earlier}
+          placeholder={t("Compare with")}
+          testId="artifact-changes-since"
+          onValueChange={(value) => compareWith(value as ComparedOption["value"])}
+        />
+      </span>
       {after.trim() && <span>{after.trim()}</span>}
     </span>
   );
