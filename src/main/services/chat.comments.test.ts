@@ -119,6 +119,21 @@ test("an answer that lets locked text change is sent only once the User confirme
   assert.match(h.runs[0]!.prompt, /The new text you asked for:\n\nTwo steps\.\n[^]+Make the change now: revise the paper with `app_artifact_revise`/);
 });
 
+test("a change of a piece that she lets through is the app's to make: its member is told so, and to make nothing", async () => {
+  const h = harness();
+  const asked = { kind: "decision", artifactId: "a1", name: "Plan", version: 2, decisionId: "lock l1", question: "Change locked text?", wording: "Two steps.", replaces: "One step." } as const;
+  h.service.comments.confirmLockedChanges = async () => true;
+  await h.change({ action: "save", comment: { ...comment("d1", ann.id, "Allow this change"), place: { ...asked, option: { label: "Allow this change" } } } });
+  await h.change({ action: "save", comment: { ...comment("d2", bob.id, "Keep as it is"), place: { ...asked, decisionId: "lock l2", option: { label: "Keep as it is" } } } });
+  await h.change({ action: "send", runId: "run-1" });
+  await h.settle(2);
+  const promptOf = (id: string) => h.runs.find((run) => run.id === id)!.prompt;
+  assert.match(promptOf(ann.id), /you asked about:\n\nOne step\.\n\nWhat you asked to put in its place:\n\nTwo steps\.\n[^]+The app makes the change itself/);
+  assert.doesNotMatch(promptOf(ann.id), /Make the change now/);
+  assert.match(promptOf(bob.id), /did not let the locked text change/);
+  assert.match(h.own().find(({ metadata }) => metadata?.comments?.[0]?.id === "d1")!.content, /Now: One step\.\n[^]*New: Two steps\./);
+});
+
 test("a comment sent at once that could not be sent waits with the others", async () => {
   const h = harness();
   chatParts(h.service).messageSending.sendMessage = async () => { throw new Error("Codex is turned off."); };

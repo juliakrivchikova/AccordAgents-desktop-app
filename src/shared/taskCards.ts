@@ -10,7 +10,7 @@
  * a short line of each card (TaskCard) for the board. Shared by the devices
  * and the server; nothing here imports Node.
  */
-import type { ChatAppToolApproval, ChatTaskBlock, ChatUserQuestionAnswers, ChatUserQuestionOption, ChatUserQuestionSet, DecisionPlace } from "./types";
+import type { ChatAppToolApproval, ChatTaskBlock, ChatUserQuestionAnswers, ChatUserQuestionOption, ChatUserQuestionSet, DecisionPlace, LockedChangeOutcome } from "./types";
 import { paperAnswersNote, paperOf } from "./paperAnswerNote";
 import { asRecord } from "./stableJson";
 import type { TaskColumnKind } from "./tasks";
@@ -81,6 +81,12 @@ export function taskBlockOf(approval: { request?: unknown } | undefined): ChatTa
   const block = asRecord(request.blocksTask);
   return block && typeof block.taskId === "string" && typeof block.participantId === "string" && typeof block.handle === "string" && typeof block.title === "string"
     ? block as unknown as ChatTaskBlock : undefined;
+}
+
+/** The card of a paper's question with what came of the change of locked text its answer let through. */
+export function withChangeOutcome<T extends { request?: unknown }>(approval: T, outcome: LockedChangeOutcome | undefined): T {
+  const block = taskBlockOf(approval);
+  return outcome && block?.paper ? { ...approval, request: { ...asRecord(approval.request), blocksTask: { ...block, paper: { ...block.paper, outcome } } } } : approval;
 }
 
 export function shortened(value: string, max = TASK_CARD_LINE_MAX_CHARS): string {
@@ -227,7 +233,7 @@ function when(at: string): string {
 
 /** What an answer to a paper's question means beside it. */
 const paperQuestionNote = (place: DecisionPlace): string =>
-  [`It asks a question of ${paperOf(place)}.`, ...(place.wording === undefined ? [] : [`The new text, whole: "${place.wording}"`]), ...paperAnswersNote([place])].join(" ");
+  [`It asks a question of ${paperOf(place)}.`, ...(place.wording === undefined ? [] : [place.replaces === undefined ? `The new text, whole: "${place.wording}"` : `The change, word for word: "${place.replaces}" ${place.wording ? `becomes "${place.wording}"` : "is taken out"}.`]), ...paperAnswersNote([place])].join(" ");
 
 /** What the member is told with an answer; the answer itself comes after it,
  *  as the words of whoever gave it. */

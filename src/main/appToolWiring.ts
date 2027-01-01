@@ -10,7 +10,7 @@ import { UrgentAlertOutbox, type UrgentAlertCardHost, type UrgentAlertOutboxStor
 import type { UrgentAlertView } from "../shared/urgentAlerts";
 import { decisionCards, looseOptionsProblem } from "../shared/decisionCards";
 import { documentWords } from "../shared/documentWords";
-import { askedLockOf, lockedChangeAnswer } from "../shared/lockedChange";
+import { askedLockOf } from "../shared/lockedChange";
 import { lockedTextOf } from "../shared/lockedText";
 import { missingPictures } from "../shared/paperFiles";
 import { PAPER_NEXT_STEP } from "../shared/taskPapers";
@@ -18,11 +18,11 @@ import type {
   ArtifactDraftAudiencePolicyByAuthor,
   ArtifactResult,
   PublishArtifactSourceRequest,
-  DecisionAnswer,
   PublishedArtifactReadResult
 } from "../shared/types";
 import type { ArtifactOperations } from "./services/artifactClient";
 import { validateArtifactCreateToolRequest } from "./services/artifactToolRequest";
+import { askedChangeFromTool, changesAsked, questionState } from "./services/lockedChangeTool";
 import { wholeRevision } from "./services/paperRevision";
 import type { ChatService } from "./services/chat";
 import { paperFileForTool } from "./services/chat/attachments/paperFiles";
@@ -283,25 +283,21 @@ function asMemberReads(answer: unknown): unknown {
   const { locks, decisions, files, ...value } = read.value;
   const { content } = read.value.version;
   const document = locks && documentWords(content);
-  const stateOf = (made: DecisionAnswer | undefined) => ({
-    state: made ? "decided" : "open", ...(made ? { answer: made.option ?? made.words, inHerOwnWords: made.option === undefined, decidedAt: made.at } : {})
-  });
+  const asked = changesAsked(locks, decisions);
   const inText = decisions?.filter(({ id }) => !askedLockOf(locks, { decisionId: id }));
   const missing = missingPictures(content, files);
   return { ok: true, value: {
     ...value,
-    ...(document ? { lockedText: locks!.map((lock) => ({
-      id: lock.id, text: lockedTextOf(document, lock.passage),
-      ...(lock.asked ? { changeAsked: { newText: lock.asked.to, askedBy: lock.asked.by, ...stateOf(lockedChangeAnswer(lock, decisions)) } } : {})
-    })) } : {}),
-    ...(inText?.length ? { decisions: inText.map(({ id, question, answer }) => ({ id, question, ...stateOf(answer) })) } : {}),
+    ...(document ? { lockedText: locks!.map((lock) => ({ id: lock.id, text: lockedTextOf(document, lock.passage) })) } : {}),
+    ...(asked.length ? { lockedTextRequests: asked } : {}),
+    ...(inText?.length ? { decisions: inText.map(({ id, question, answer }) => ({ id, question, ...questionState(answer) })) } : {}),
     ...(files ? { files: files.map(paperFileForTool) } : {}),
     ...(missing.length ? { missingPictures: { names: missing, note: `The text names these pictures and the paper does not have them, so the User sees an empty place: add each with ${APP_ARTIFACT_ADD_FILE_TOOL} under this name.` } } : {})
   } };
 }
 
 /** The tools a member changes a paper with. */
-const WRITES: readonly string[] = [APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SET_RATIONALE_TOOL];
+const WRITES: readonly string[] = [APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_SET_RATIONALE_TOOL];
 
 /** What a member gets once it changed a paper: how the paper stands now, without the text, which it has already. */
 function asMemberWrote(answer: unknown): unknown {
@@ -456,14 +452,7 @@ function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDis
           note: artifactToolString(args.note)
         });
       case APP_ARTIFACT_REQUEST_CHANGE_TOOL:
-        return artifactService.askLockedChange(member, {
-          conversationId,
-          ...ref,
-          lockId: artifactToolString(args.lockedTextId) ?? "",
-          to: artifactToolString(args.newText),
-          why: artifactToolString(args.reason),
-          withdraw: args.withdraw === true
-        });
+        return askedChangeFromTool(artifactService, member, { conversationId, ...ref }, args);
       case APP_ARTIFACT_RENAME_TOOL:
         return artifactService.rename(member, {
           conversationId,

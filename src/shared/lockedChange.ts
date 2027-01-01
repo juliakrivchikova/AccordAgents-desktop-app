@@ -1,26 +1,36 @@
+import { pieceChange } from "./askedPiece";
 import { decisionCards, decisionsOf } from "./decisionCards";
 import { documentWords } from "./documentWords";
 import { wordingChange } from "./lockedText";
-import type { ArtifactDecision, ArtifactLock, ChangedPiece, ChatComment, DecisionCard, DecisionPlace, LockedChangeAsked } from "./types";
+import type { ArtifactDecision, ArtifactLock, ChangedPiece, ChatComment, DecisionAnswer, DecisionCard, DecisionPlace, LockedChangeAsked } from "./types";
 import type { MobileLockedChange } from "./mobileControlCards";
 
 /**
  * A member asks the User to let locked text change (app_artifact_request_change).
- * The request lies with its lock (ArtifactLock.asked) and is answered as
- * every question of a paper is: as a decision, on any of her devices, at
- * once or with the batch. Allowing it needs her finger or face, lets one new
- * version put this very wording in the place of the locked text, and leaves
- * the lock on it.
+ * The request lies with its lock (ArtifactLock.asks; about all of its text,
+ * from a program that asks no other way, ArtifactLock.asked) and is answered
+ * as every question of a paper is: as a decision, on any of her devices, at
+ * once or with the batch. Allowing it needs her finger or face. The server
+ * then puts this very wording in the place of the old one itself, in the
+ * commit that takes her answer (hub/hubOps/paperAnswers.ts); a change of all
+ * the text is made by its member, in one version. The lock stays on the new text.
  */
 export const LOCKED_CHANGE_QUESTION = "Change locked text?";
 export const ALLOW_LOCKED_CHANGE = "Allow this change";
 export const KEEP_LOCKED_TEXT = "Keep as it is";
 
+/** One request: `passage` is what it is about, a piece of the locked text or all of it. */
 export type AskedLock = ArtifactLock & { asked: LockedChangeAsked };
+
+/** Every request about these locks, each by itself. */
+export const askedLocks = (locks: readonly ArtifactLock[] | undefined): AskedLock[] => (locks ?? []).flatMap((lock) => [
+  ...(lock.asked ? [{ ...lock, asked: lock.asked }] : []),
+  ...(lock.asks ?? []).map((asked) => ({ ...lock, passage: asked.passage, asked }))
+]);
 
 /** No card in a paper's text has such an id: theirs hold no spaces. */
 const CARD_ID = "lock ";
-const cardIdOf = ({ id }: LockedChangeAsked): string => `${CARD_ID}${id}`;
+const cardIdOf = ({ id }: Pick<LockedChangeAsked, "id">): string => `${CARD_ID}${id}`;
 
 /** `confirmedWith`: how this device makes sure that it is the User. */
 export const lockedChangeCard = (lock: AskedLock, confirmedWith = ""): DecisionCard => ({
@@ -29,7 +39,7 @@ export const lockedChangeCard = (lock: AskedLock, confirmedWith = ""): DecisionC
 });
 
 export const lockedChangeCards = (locks: readonly ArtifactLock[] | undefined, confirmedWith?: string): DecisionCard[] =>
-  (locks ?? []).flatMap((lock) => (lock.asked ? lockedChangeCard({ ...lock, asked: lock.asked }, confirmedWith) : []));
+  askedLocks(locks).map((lock) => lockedChangeCard(lock, confirmedWith));
 
 /** Every question of a version: those in its text, and the changes of its locked text that are asked for. */
 export const askedCards = (content: string, locks: readonly ArtifactLock[] | undefined, confirmedWith?: string): DecisionCard[] =>
@@ -43,7 +53,10 @@ export const askedDecisions = (content: string, locks: readonly ArtifactLock[] |
 export const lockedChangeAnswer = ({ asked }: ArtifactLock, decisions: readonly ArtifactDecision[] | undefined): ArtifactDecision["answer"] =>
   asked && decisions?.find(({ id }) => id === cardIdOf(asked))?.answer;
 
-/** What each locked text may become now, by its lock. */
+/** Whether a request still waits for her. */
+export const isUnanswered = (lock: AskedLock, decisions: readonly ArtifactDecision[] | undefined): boolean => !lockedChangeAnswer(lock, decisions);
+
+/** What each locked text may become now, by its lock: the changes of all of it, which its member makes. */
 export const allowedWordings = (locks: readonly ArtifactLock[] | undefined, decisions: readonly ArtifactDecision[] | undefined): Map<string, string> =>
   new Map((locks ?? []).flatMap((lock) => (lock.asked && lockedChangeAnswer(lock, decisions)?.option === ALLOW_LOCKED_CHANGE ? [[lock.id, lock.asked.to]] : [])));
 
@@ -51,13 +64,25 @@ export const allowedWordings = (locks: readonly ArtifactLock[] | undefined, deci
 export const isLockedChange = ({ wording }: DecisionPlace): boolean => wording !== undefined;
 export const allowsLockedChange = (place: DecisionPlace): boolean => isLockedChange(place) && place.option?.label === ALLOW_LOCKED_CHANGE;
 
+/** Whether an answer lets one piece of locked text change: the server makes that change itself. */
+export const letsPieceChange = ({ place }: ChatComment): boolean => place.kind === "decision" && allowsLockedChange(place) && place.replaces !== undefined;
+
 /** What a phone confirms (confirmedChange.ts) when the User gives `option` to such a question; nothing for any other. */
-export const phoneConfirms = ({ artifactId, decisionId, wording }: DecisionPlace): MobileLockedChange | undefined =>
-  (wording === undefined ? undefined : { artifactId, id: decisionId.slice(CARD_ID.length), to: wording, option: ALLOW_LOCKED_CHANGE });
+export const phoneConfirms = ({ artifactId, decisionId, wording, replaces }: DecisionPlace): MobileLockedChange | undefined =>
+  (wording === undefined ? undefined : { artifactId, id: decisionId.slice(CARD_ID.length), to: wording, ...(replaces === undefined ? {} : { from: replaces }), option: ALLOW_LOCKED_CHANGE });
+
+/** What an answer's place (DecisionPlace) says of the change it is about. */
+export const changeOfPlace = ({ asked }: AskedLock): Pick<DecisionPlace, "wording" | "replaces"> => ({ wording: asked.to, ...(asked.from === undefined ? {} : { replaces: asked.from }) });
 
 /** The lock such an answer is about, while that is still asked. */
 export const askedLockOf = (locks: readonly ArtifactLock[] | undefined, { decisionId }: Pick<DecisionPlace, "decisionId">): AskedLock | undefined =>
-  locks?.find((lock): lock is AskedLock => lock.asked !== undefined && cardIdOf(lock.asked) === decisionId);
+  askedLocks(locks).find(({ asked }) => cardIdOf(asked) === decisionId);
+
+/** Her answer to a request the server has carried out: the change is made, so nothing asks for it any more. */
+export const madeChangeAnswer = (locks: readonly ArtifactLock[] | undefined, { decisionId }: Pick<DecisionPlace, "decisionId">): (DecisionAnswer & { version: number }) | undefined => {
+  const made = locks?.flatMap((lock) => lock.made ?? []).find((change) => cardIdOf(change) === decisionId);
+  return made && { option: ALLOW_LOCKED_CHANGE, at: made.at, messageId: made.messageId, version: made.version, ...(made.confirmation ? { confirmation: made.confirmation } : {}) };
+};
 
 /** The asked wording as it is kept: for a place inside a code block, as code. */
 export function askedWording(content: string, lock: ArtifactLock, to: string): string {
@@ -72,15 +97,19 @@ const words = (text: string): string => text.replace(/\s+/g, " ");
 const endOf = (text: string): string => (text.length > AROUND ? `…${text.slice(-AROUND).replace(/^\S*\s+/, "")}` : text);
 const startOf = (text: string): string => (text.length > AROUND ? `${text.slice(0, AROUND).replace(/\s+\S*$/, "")}…` : text);
 
+/** The request's words with the change in them: the lines its piece stands in, or all of the locked text. */
+const changeOf = (content: string, { passage, asked: { from, to } }: AskedLock): ChangedPiece[] =>
+  (from === undefined ? wordingChange(content, passage, to) : pieceChange(content, { from, to, passage }));
+
 /** A change as its card shows it: what goes and what comes, with a little of the text that stays around it. */
-export const askedChange = (content: string, { passage, asked }: AskedLock): ChangedPiece[] => shortChange(wordingChange(content, passage, asked.to));
+export const askedChange = (content: string, lock: AskedLock): ChangedPiece[] => shortChange(changeOf(content, lock));
 
 /** The same change as two texts: how it reads now, and how it would. */
-export function askedWordings(content: string, { passage, asked }: AskedLock): { now: string; next: string } {
-  const pieces = wordingChange(content, passage, asked.to);
+export function askedWordings(content: string, lock: AskedLock): { now: string; next: string } {
+  const pieces = changeOf(content, lock);
   const side = (without: ChangedPiece["kind"]): string => words(pieces.map(({ kind, text }, index) =>
     (kind === without ? "" : kind ? text : cut(words(text), index, pieces.length))).join("")).trim();
-  return { now: side("added") || passage.quote, next: side("removed") || asked.to };
+  return { now: side("added") || lock.passage.quote, next: side("removed") || lock.asked.to };
 }
 
 /** A text that stays: whole, or a little of it next to what changes. */

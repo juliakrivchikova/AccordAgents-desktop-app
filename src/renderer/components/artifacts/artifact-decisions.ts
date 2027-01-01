@@ -2,7 +2,7 @@ import { createContext, useContext, useMemo } from "react";
 
 import { normalizeArtifactMember } from "../../../shared/artifacts";
 import { answerOf, isAnswerTo, laterAnswer } from "../../../shared/decisionCards";
-import { askedCards } from "../../../shared/lockedChange";
+import { askedCards, changeOfPlace } from "../../../shared/lockedChange";
 import { isDecisionComment } from "../../../shared/chatComments";
 import type { ChatComment, DecisionAnswer, DecisionCard, DecisionComment, DecisionOption, DecisionPlace, PublishedArtifactReadResult } from "../../../shared/types";
 import { ChatCommentsContext } from "../comments/chat-comments-context";
@@ -69,7 +69,7 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
     if (!isCurrent || archivedAt || !chat) return { answerOf: answerOfCard, open };
 
     const placeOf = ({ id: decisionId, question, lock }: DecisionCard): DecisionPlace =>
-      ({ kind: "decision", artifactId, name, version, decisionId, question, ...(lock ? { wording: lock.asked.to } : {}) });
+      ({ kind: "decision", artifactId, name, version, decisionId, question, ...(lock ? changeOfPlace(lock) : {}) });
     // Who asked to change locked text need not be who wrote the version.
     const askedBy = ({ lock }: DecisionCard): string | undefined => (lock && chat.members.find(({ handle }) => normalizeArtifactMember(handle) === lock.asked.by)?.id) ?? to;
     // The same answer under the same id for as long as it waits, whoever it was turned to.

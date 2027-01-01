@@ -8,7 +8,8 @@ import { accordLaunchCardForMessage } from "../../../../shared/accordLaunchCard"
 import { normalizeAccordProviderChoices } from "../../../../shared/accordLauncherSelection";
 import type { ArtifactNoteLinks } from "../../artifactClient";
 import { accordClosedLaunchIds, accordClosedLine } from "../../../../shared/accordProgress";
-import { ARTIFACT_NOTE_MESSAGE_SOURCE, normalizeArtifactMember } from "../../../../shared/artifacts";
+import { normalizeArtifactMember } from "../../../../shared/artifacts";
+import { paperNoteMessage } from "../../../../shared/paperNoteMessage";
 import {
   chatParticipantRequestPermissionRank, normalizeChatParticipantRequestPermission, normalizeChatAgentPermissions
 } from "../../../../shared/agentPermissions";
@@ -248,30 +249,17 @@ export class ChatAccord {
   ): Promise<void> {
     const conversation = await this.chat.store.requireChat(conversationId);
     const launchId = links?.originMessageId;
+    // Only an Accord's launch is recorded as a document's origin (see
+    // accordLaunchForActor), so the note is filed under it.
     const launch = launchId
-      ? accordLaunchCardForMessage(conversation.messages.find((message) => message.id === launchId)
+      ? conversation.messages.find((message) => message.id === launchId)
         ?? await this.deps.storage.conversationMessageById(conversationId, launchId).catch(() => undefined)
-        ?? { role: "", content: "" })
       : undefined;
     await this.chat.store.withChatMutation(conversation, async () => {
       if (conversation.messages.some((message) => message.metadata?.artifactEventId === eventId)) {
         return;
       }
-      const note = {
-        id: randomUUID(),
-        role: "system",
-        content,
-        createdAt: new Date().toISOString(),
-        status: "done",
-        metadata: {
-          appMessageSource: ARTIFACT_NOTE_MESSAGE_SOURCE,
-          artifactEventId: eventId,
-          // Only an Accord's launch is recorded as a document's origin (see
-          // accordLaunchForActor), so the note is filed under it.
-          ...(launchId ? { accordLaunchMessageId: launchId } : {}),
-          ...(launch ? { accordLaunch: { facilitator: launch.facilitator, members: launch.members } } : {})
-        }
-      } satisfies ChatMessage;
+      const note = paperNoteMessage({ id: randomUUID(), eventId, content, createdAt: new Date().toISOString() }, launchId, launch);
       const previousUpdatedAt = conversation.updatedAt;
       conversation.messages.push(note);
       conversation.updatedAt = new Date().toISOString();

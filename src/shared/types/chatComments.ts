@@ -1,4 +1,4 @@
-import type { DecisionOption, PhoneConfirmation } from "./artifacts";
+import type { DecisionOption, LockedChangeOutcome, PhoneConfirmation } from "./artifacts";
 
 /** One line a comment is about, as it stood when the User wrote it. */
 export interface CommentedLine {
@@ -60,6 +60,10 @@ export interface DecisionPlace {
   option?: DecisionOption;
   /** The question asks to change locked text: what that text would become. */
   wording?: string;
+  /** With `wording`: the piece of the locked text it takes the place of; absent, all of that text. */
+  replaces?: string;
+  /** She allowed that, and what came of it, as her server says it. */
+  outcome?: LockedChangeOutcome;
   /** The chat the paper was written in, where a task of another chat asks its question. */
   conversationId?: string;
 }

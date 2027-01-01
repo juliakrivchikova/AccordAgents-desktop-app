@@ -6,7 +6,10 @@ import type { LockedChangeAsked, PhoneConfirmation } from "./types";
  * check it. Apart from the rest: the phone app starts with it.
  */
 
-/** One change in it: which text, asked when, and what it becomes. */
+/** The words of a change: what comes, with the piece of the text it takes the place of when it is not all of it. */
+export const confirmedWords = ({ from, to }: Pick<LockedChangeAsked, "from" | "to">): string => (from === undefined ? to : JSON.stringify([from, to]));
+
+/** One change in it: which text, asked when, and its words (confirmedWords). */
 export const lockedChangeLine = (artifactId: string, { id }: Pick<LockedChangeAsked, "id">, wordingSha256Hex: string): string =>
   `${artifactId} ${id} sha256:${wordingSha256Hex}`;
 

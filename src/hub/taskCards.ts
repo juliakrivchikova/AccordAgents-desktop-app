@@ -175,13 +175,13 @@ export class TaskCards {
     const picked = entry.paper && set.questions[0]!.options.find(({ label }) => label === words?.selected[0]);
     await this.settle(found, entry, {
       answer: taskCardAnswer(set, approval.questionAnswers), whole: words?.other && !words.selected.length && !words.note ? words.other : userQuestionAnswerText(words),
-      by: approval.answeredBy ? `@${normalizeHandle(approval.answeredBy.handle)}` : "User", at: approval.updatedAt, noticeId: answerNoticeId(card.cardId), ...(picked ? { option: picked } : {})
+      by: approval.answeredBy ? `@${normalizeHandle(approval.answeredBy.handle)}` : "User", at: approval.updatedAt, noticeId: answerNoticeId(card.cardId), ...(picked ? { option: picked } : {}), ...(block.paper?.outcome ? { outcome: block.paper.outcome } : {})
     });
   }
 
   /** The User answered a card's question in its paper, with a message of hers:
    *  the card closes, and its member goes on with that answer. */
-  async answeredInPaper(found: TaskRow, entry: StoredTaskCard, answer: DecisionAnswer): Promise<TaskRow | undefined> {
+  async answeredInPaper(found: TaskRow, entry: StoredTaskCard, answer: DecisionAnswer & { version?: number }): Promise<TaskRow | undefined> {
     const chat = await this.chats?.chat(found.conversationId!);
     const message = chat?.messages.find(({ id }) => id === answer.messageId);
     const whole = answer.option ?? answer.words ?? "";
@@ -189,14 +189,14 @@ export class TaskCards {
     const told = Boolean(message && chatMessageAddressees(message).includes(entry.toId));
     return this.settle(found, entry, {
       answer: shortened(whole), whole, by: "User", at: answer.at, noticeId: told ? answer.messageId : answerNoticeId(entry.id),
-      ...(answer.option === undefined ? {} : { option: { label: answer.option } })
+      ...(answer.option === undefined ? {} : { option: { label: answer.option } }), ...(answer.version === undefined ? {} : { outcome: { version: answer.version } })
     }, { told, answers: answeredInPaper(entry.set, answer) });
   }
 
   /** The task has a card's answer, and the member whose work it holds goes on
    *  with it. `inPaper`: it was given there, so the card itself still waits, and closes with those answers. */
   private async settle(
-    found: TaskRow, entry: StoredTaskCard, given: { answer: string; whole: string; by: string; at: string; noticeId: string; option?: DecisionPlace["option"] }, inPaper?: { told: boolean; answers: ChatUserQuestionAnswers }
+    found: TaskRow, entry: StoredTaskCard, given: { answer: string; whole: string; by: string; at: string; noticeId: string } & Pick<DecisionPlace, "option" | "outcome">, inPaper?: { told: boolean; answers: ChatUserQuestionAnswers }
   ): Promise<TaskRow | undefined> {
     const { answer, whole, by, at } = given;
     const cards = rowCards(found);
@@ -209,7 +209,7 @@ export class TaskCards {
     const earlier = [...(entry.earlier ?? []), ...untaken.map(answeredOf)];
     const settled: StoredTaskCard = {
       ...entry, state: "answered", answer, ...(whole !== answer ? { answerWhole: whole } : {}), answeredBy: by, answeredAt: at, noticeId: given.noticeId,
-      ...(entry.paper && given.option ? { paper: { ...entry.paper, option: given.option } } : {}), ...(earlier.length ? { earlier } : {})
+      ...(entry.paper && given.option ? { paper: { ...entry.paper, option: given.option, ...(given.outcome ? { outcome: given.outcome } : {}) } } : {}), ...(earlier.length ? { earlier } : {})
     };
     // At work on it now, the member takes the answer into that turn (or right after it).
     const onIt = Boolean(chat && this.worksOn(chat, found, held, [...cards, settled]));

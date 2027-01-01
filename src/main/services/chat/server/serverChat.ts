@@ -273,9 +273,10 @@ export class ServerChat {
         const existing = index >= 0 ? conversation.messages[index] : undefined;
         let next: ChatMessage;
         if (existing && fromHere && !existing.metadata?.serverPlaceholder) {
-          // Written here: what this device holds may be newer; only the
-          // server's place and writer are taken.
-          next = { ...existing, metadata: { ...(existing.metadata ?? {}), serverSeq: incoming.metadata?.serverSeq, serverWriter: incoming.metadata?.serverWriter } };
+          // Written here: what this device holds may be newer; only what the
+          // server alone says is taken: its place and writer, and what came of the changes of locked text it allows.
+          const { serverSeq, serverWriter, lockedChanges } = incoming.metadata ?? {};
+          next = { ...existing, metadata: { ...(existing.metadata ?? {}), serverSeq, serverWriter, ...(lockedChanges ? { lockedChanges } : {}) } };
         } else {
           const local: Record<string, unknown> = {};
           // What this device showed while the member's turn waited (for its

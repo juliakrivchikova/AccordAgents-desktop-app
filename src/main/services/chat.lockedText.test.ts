@@ -1,54 +1,15 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { openAgreedText } from "../desktopApp/agreedTextFile";
-import { documentWords } from "../../shared/documentWords";
 import { ALLOW_LOCKED_CHANGE } from "../../shared/lockedChange";
-import type { ArtifactReadResult, ArtifactResult, ChangedPiece, DecisionPlace, PhoneConfirmation, PublishedArtifactReadResult } from "../../shared/types";
-import { APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL } from "./appMcp";
+import type { ArtifactReadResult, ArtifactResult, ChangedPiece, DecisionPlace, PublishedArtifactReadResult } from "../../shared/types";
+import { APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL } from "./appMcp";
 import { phoneConfirmed } from "./artifacts/test/phoneConfirmed";
 import type { ArtifactServerLink } from "./artifactClient";
-import { decisionsUpdateSql } from "./artifactStore";
-import { documents, localChat, published, setup, until } from "./chat/test/serverArtifactsFixtures";
-import { runCommand } from "./command";
-import { createDeviceIdentity } from "./deviceIdentity";
-import { systemSqliteExecutable } from "./sqliteCli";
+import { marksUpdateSql } from "./artifactStore";
+import { LOCKED_CHAT as chat, LOCKED_CONTENT as CONTENT, lockedDocument, rewrite, sql } from "./chat/test/lockedTextFixtures";
+import { published, until } from "./chat/test/serverArtifactsFixtures";
 
-const CONTENT = "Saved in one action: messages and pictures.\n\nIt stands in the menu.";
-const chat = "chat-locks";
-
-/** What a program with a terminal does around the app. */
-const sql = (dbPath: string, statements: string) => runCommand(systemSqliteExecutable(), ["-bail", "-cmd", ".timeout 5000", dbPath], { input: statements, primeLoginShellEnv: false });
-/** Writes other words into the current version's body, in place. */
-const rewrite = (dbPath: string, from: string, to: string) => sql(dbPath, `
-  drop trigger if exists artifact_revision_immutable;
-  update artifact_revisions set content = replace(content, '${from}', '${to}');`);
-
-/** A document of @drew's (a cloud member) with "one action" locked by the User. */
-async function lockedDocument(t: test.TestContext, desktopWaitMs?: number) {
-  const file: { text?: string; unread?: boolean } = {};
-  const phone = createDeviceIdentity("2026-12-31T01:00:00.000Z");
-  const agreedText = { load: async () => { if (file.unread) throw new Error("locked"); return file.text; }, save: async (text: string) => { file.text = text; } };
-  const h = await setup(t, localChat(chat), { phone, agreedText, desktopWaitMs });
-  const created = published(await h.desktopTool("taylor", chat, APP_ARTIFACT_CREATE_TOOL, { name: "Plan", content: CONTENT, contributors: ["drew"] }));
-  const at = { conversationId: chat, artifactId: created.summary.id };
-  const from = documentWords(CONTENT).text.indexOf("one action");
-  const locked = published(await h.desktopArtifacts.lock("user", { ...at, versionEventId: created.version.versionEventId, from, to: from + 10 }));
-  const lock = locked.locks![0];
-  await until(async () => file.text ?? "", (text) => text.includes(lock.id));
-  const read = async () => published(await h.desktopArtifacts.read("user", at));
-  const onServer = async () => (await h.ops.artifacts.store.heldHeads([at.artifactId]))[0];
-  /** The app started again: only the file and the databases are left of what it knew. */
-  let running = h.desktopArtifacts;
-  const restart = () => {
-    const before = running as unknown as { guard?: unknown; link: ArtifactServerLink };
-    before.guard = undefined;
-    const client = running = documents(h.desktopStorage, h.desktopDb, h.desktopChat, "desktop", undefined, agreedText, phone);
-    client.setServerLink(before.link);
-    return { check: () => client.checkLockedText(), seen: () => client.seenRestored(at), read: async () => published(await client.read("user", at)) };
-  };
-  return { h, at, lock, file, read, onServer, phone, restart };
-}
 const undone = [[{ kind: "removed", text: "one" }, { kind: "added", text: "two" }, { text: " action" }]];
 const undoneIn = ({ summary }: PublishedArtifactReadResult): ChangedPiece[][] | undefined => summary.restored?.changes.map(({ pieces }) => pieces);
 
@@ -238,12 +199,14 @@ test("the file with the agreed text counts only as this app sealed it", () => {
 });
 
 test("a change the User allowed here or on her phone stays, once; one allowed in the database alone is undone", async (t) => {
-  const { h, at, lock, read, onServer, phone } = await lockedDocument(t);
-  /** @drew asks from the machine; the place of the User's answer, as her card gives it. */
+  const { h, at, lock, read, onServer, phone, answer } = await lockedDocument(t);
+  /** @drew asks from the machine, as a program of before requests about pieces; the place of the User's answer, as her card gives it. */
   const ask = async (newText: string): Promise<DecisionPlace> => {
-    const asked = await h.machineTool("drew", chat, APP_ARTIFACT_REQUEST_CHANGE_TOOL, { ...at, lockedTextId: lock.id, newText }) as ArtifactResult<ArtifactReadResult & { lockedText: { changeAsked: unknown }[] }>;
+    const asked = await h.machineTool("drew", chat, APP_ARTIFACT_REQUEST_CHANGE_TOOL, { ...at, lockedTextId: lock.id, newText }) as ArtifactResult<{ lockedTextRequests: { requestId: string }[] }>;
     assert.ok(asked.ok);
-    assert.deepEqual(asked.value.lockedText[0].changeAsked, { newText, askedBy: "drew", state: "open" });
+    const [{ requestId, ...request }] = asked.value.lockedTextRequests;
+    assert.ok(requestId);
+    assert.deepEqual(request, { lockedTextId: lock.id, newText, askedBy: "drew", state: "open" });
     const [{ id, question }] = (await until(read, ({ locks }) => locks?.[0].asked?.to === newText)).decisions!;
     return { kind: "decision", artifactId: at.artifactId, name: "Plan", version: 1, decisionId: id, question, option: { label: ALLOW_LOCKED_CHANGE }, wording: newText };
   };
@@ -257,30 +220,22 @@ test("a change the User allowed here or on her phone stays, once; one allowed in
     assert.equal(server.revision.content, now.version.content);
     return [now.version.content.slice(0, 20), now.locks?.[0].passage.quote, Boolean(now.summary.restored)];
   };
-  const send = async (device: { originId: string; publicKeyDerBase64: string }, role: "owner" | "phone", place: DecisionPlace, confirmation?: PhoneConfirmation) => {
-    const comment = { id: `c-${place.decisionId}`, to: "drew-id", text: ALLOW_LOCKED_CHANGE, createdAt: "2026-12-31T01:00:00.000Z", place, ...(confirmation ? { confirmation } : {}) };
-    const message = { id: randomUUID(), role: "user", content: ALLOW_LOCKED_CHANGE, createdAt: comment.createdAt, status: "done", metadata: { comments: [comment] } };
-    const { results } = await h.ops.apply({ deviceId: device.originId, publicKeyDerBase64: device.publicKeyDerBase64, role, name: role, addedAt: "" } as never,
-      { ops: [{ opId: randomUUID(), kind: "message.create", conversationId: chat, message }] });
-    assert.deepEqual(results.map(({ status }) => status), ["accepted"], JSON.stringify(results));
-  };
-
   const first = await ask("two steps");
   assert.equal(await h.desktopArtifacts.answerLockedChanges([first], async () => false), false, "her finger was not given");
-  await sql(h.hubDb, decisionsUpdateSql(at.artifactId, [{ id: first.decisionId, question: first.question, answer: { option: ALLOW_LOCKED_CHANGE, at: "2026-12-31T01:00:00.000Z", messageId: "m" } }]));
+  await sql(h.hubDb, marksUpdateSql(at.artifactId, { decisions: [{ id: first.decisionId, question: first.question, answer: { option: ALLOW_LOCKED_CHANGE, at: "2026-12-31T01:00:00.000Z", messageId: "m" } }] }));
   assert.ok((await revise("one action", "two steps")).ok, "the server's database says so");
   assert.deepEqual(await settled(), ["Saved in one action:", "one action", true]);
   await h.desktopArtifacts.seenRestored(at);
 
   const second = await ask("three steps");
   assert.equal(await h.desktopArtifacts.answerLockedChanges([second], async (papers) => papers.join() === "Plan"), true);
-  await send(h.desktopIdentity, "owner", second);
+  await answer(h.desktopIdentity, "owner", [{ place: second }]);
   assert.ok((await revise("one action", "three steps")).ok);
   assert.deepEqual(await settled(), ["Saved in three steps", "three steps", false]);
   assert.ok(!(await revise("three steps", "two steps")).ok, "once");
 
   const third = await ask("four steps");
-  await send(phone, "phone", third, phoneConfirmed(phone, at.artifactId, { id: (await onServer()).record.locks![0].asked!.id, to: "four steps" }));
+  await answer(phone, "phone", [{ place: third, confirmation: phoneConfirmed(phone, at.artifactId, { id: (await onServer()).record.locks![0].asked!.id, to: "four steps" }) }]);
   assert.ok((await revise("three steps", "four steps")).ok);
   assert.deepEqual(await settled(), ["Saved in four steps:", "four steps", false]);
   // The phone's word is for these words alone.

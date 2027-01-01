@@ -2,10 +2,10 @@ import type { PaperEdit } from "./types";
 
 /** How much of a piece a refusal quotes: its beginning tells which one it is. */
 const QUOTED = 160;
-const quoted = (text: string): string => JSON.stringify(text.length > QUOTED ? `${text.slice(0, QUOTED)}…` : text);
+export const quoted = (text: string): string => JSON.stringify(text.length > QUOTED ? `${text.slice(0, QUOTED)}…` : text);
 
 /** Where `piece` stands in `text`, at every place, those that overlap too. */
-function placesOf(text: string, piece: string): number[] {
+export function placesOf(text: string, piece: string): number[] {
   const places: number[] = [];
   for (let at = text.indexOf(piece); at !== -1; at = text.indexOf(piece, at + 1)) places.push(at);
   return places;

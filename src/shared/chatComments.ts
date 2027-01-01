@@ -84,7 +84,10 @@ export function quotedPassage({ passage: { from, to, quote, before, after } }: P
 
 /** What a comment is on, in the words that stood there. */
 export function commentQuote(place: CommentPlace): string {
-  if (place.kind === "decision") return [place.question, ...(place.wording ? [place.wording] : [])].join("\n\n");
+  if (place.kind === "decision") {
+    const { question, replaces, wording } = place;
+    return [question, ...(replaces === undefined ? [] : [`Now: ${replaces}`]), ...(wording === undefined ? [] : [replaces === undefined ? wording : `New: ${wording || "(taken out)"}`])].join("\n\n");
+  }
   return place.kind === "file" ? quotedLines(place) : quotedPassage(place);
 }
 

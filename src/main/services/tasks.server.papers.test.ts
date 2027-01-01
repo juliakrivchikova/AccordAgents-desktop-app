@@ -168,6 +168,30 @@ test("a change of locked text is let by the User alone: on the computer, or with
   assert.match((await context.told("taylor", 1))[0]!, /The new text, whole: "The export is one zip file\."[\s\S]*Make the change now/);
 });
 
+test("a piece of locked text let change on the task's card is changed by the server, and the member is told the version", async (t) => {
+  const context = await stand(t);
+  const { answer, asked, answers, update, write, ops, open } = context;
+  const taskId = await context.started();
+  // Written in another chat of the project than the task's.
+  const created = await write("artifact.create", "taylor", { name: "Plan", content: "The export is a folder. It takes 5 minutes." }, CHAT_A);
+  const artifactId = created.value!.summary!.id;
+  ok(await update(taskId, { addPapers: [artifactId] }));
+  assert.ok((await write("artifact.lock", "user", { artifactId, versionEventId: created.value!.version!.versionEventId, from: 0, to: 43 }, CHAT_A)).ok);
+  for (const [oldText, newText] of [["a folder", "one zip file"], ["5 minutes", "a minute"]]) {
+    assert.ok((await write("artifact.ask", "taylor", { artifactId, lockId: "", piece: { oldText, newText } }, CHAT_A)).ok);
+  }
+  await until(() => open(taskId), (list) => list.length === 2);
+  const approval = await asked("a folder");
+  assert.match(setOf(approval).question, /^Change locked text in “Plan”\?\nNow: The export is a folder\.[^\n]*\nNew: The export is one zip file\./);
+  context.desktopChat.comments.confirmLockedChanges = async () => true;
+  await answer(approval, "Allow this change");
+  const record = (await ops.artifacts.store.getById(artifactId))!;
+  assert.equal(record.headVersion, 2);
+  assert.equal(record.locks![0]!.passage.quote, "The export is one zip file. It takes 5 minutes.");
+  assert.match((await context.told("taylor", 1))[0]!, /The change, word for word: "a folder" becomes "one zip file"\.[\s\S]*made the change itself[\s\S]*"a folder" is in version 2/);
+  assert.deepEqual([(await open(taskId)).length, (await answers(artifactId)).length], [1, 1], "the other one still waits");
+});
+
 test("only a published paper of the task's project is attached; a server that stopped midway raises the cards at its start, and a deleted paper leaves the task", async (t) => {
   const context = await stand(t);
   const { update, open, read, inColumn, hubStorage, ops } = context;

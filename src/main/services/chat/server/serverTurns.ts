@@ -24,6 +24,7 @@ import { deliveryTargetsOf } from "../turns/deliveryTargets";
 import type { ServerTurnOpen } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
+import { takeLockedChangeOutcomes } from "./lockedChangeOutcomes";
 
 /** How long the end of a turn run here waits for the save that writes its
  *  member's last bubble before it is sent anyway. */
@@ -649,10 +650,13 @@ export class ServerTurns {
       // member starts — with no server reachable, it waits, visibly unsent.
       await this.chat.store.waitForQueuedSave(conversation.id);
       const stored = conversation.messages.find((message) => message.id === triggerMessage.id) ?? triggerMessage;
-      if (serverSeqOf(stored) === undefined) {
+      let seq = serverSeqOf(stored);
+      if (seq === undefined) {
         const answer = await link.messageAccepted(conversation.id, triggerMessage.id, signal);
         if (answer?.status === "rejected") throw new Error(`The server did not accept the message this turn answers: ${answer.reason}`);
+        seq = answer?.seq;
       }
+      await takeLockedChangeOutcomes(conversation.id, triggerMessage, seq, link, this.deps.storage);
       if (!this.chat.host.runsHere(participant)) return { kind: "remote", serverRunId, canonical };
       const opId = newOpId();
       claimOpId = opId;

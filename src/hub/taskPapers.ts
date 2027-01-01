@@ -1,6 +1,6 @@
 import type { ArtifactRecord, ArtifactStore } from "../main/services/artifactStore";
 import { decisionsOf, openDecisionCount } from "../shared/decisionCards";
-import { askedCards } from "../shared/lockedChange";
+import { askedCards, madeChangeAnswer } from "../shared/lockedChange";
 import { TASK_PAPERS_MAX, paperQuestionPlace, paperQuestionSet, type TaskPaper } from "../shared/taskPapers";
 import { TASK_OPEN_CARDS_MAX } from "../shared/taskCards";
 import type { TaskError, TaskFieldsChange } from "../shared/tasks";
@@ -130,8 +130,12 @@ export class TaskPapers {
     // Nobody works on a task that is closed or has no assignee: nobody would get the answer.
     const works = Boolean(row.assigneeId) && board.columns.find((column) => column.id === columnId)?.kind !== "done";
     const asked = works ? await this.askedOf(rowPapers(row), conversationId) : [];
+    const answeredHere = new Set<string>();
     for (const card of rowCards(row).filter((item) => item.paper && item.state === "open")) {
-      const answer = asked.find(({ question }) => question.key === card.key && question.place.artifactId === card.paper!.artifactId)?.answer;
+      const answer = asked.find(({ question }) => question.key === card.key && question.place.artifactId === card.paper!.artifactId)?.answer
+        // A change of locked text is asked no more once the server has made it.
+        ?? madeChangeAnswer((await this.papers.getById(card.paper!.artifactId))?.locks, card.paper!);
+      if (answer?.messageId === card.id) answeredHere.add(card.id);
       // Answered on the task itself: the card's own answer says so (TaskCards.answered).
       if (answer && answer.messageId !== card.id) row = await this.deps.cards.answeredInPaper(row, card, answer) ?? row;
     }
@@ -142,7 +146,7 @@ export class TaskPapers {
     const passed = new Set(rowPapers(row).flatMap((paper) => (paper.passed ?? []).map((key) => `${paper.artifactId} ${key}`)));
     const cards = rowCards(row);
     const waiting = cards.filter((card) => card.paper && card.state === "open");
-    const gone = waiting.filter((card) => !open.some((item) => isOf(card, item)) && !asked.some((item) => isOf(card, item) && item.answer?.messageId === card.id));
+    const gone = waiting.filter((card) => !open.some((item) => isOf(card, item)) && !answeredHere.has(card.id));
     const room = Math.max(0, TASK_OPEN_CARDS_MAX - cards.filter((card) => card.state === "open").length + gone.length);
     const raised = open.filter((item) => !waiting.some((card) => isOf(card, item)) && !passed.has(`${item.question.place.artifactId} ${item.question.key}`))
       .slice(0, room).map((item): PaperQuestion => ({ ...item.question, held: this.heldBy(row!, item), ...askerOf(chat, item) }));

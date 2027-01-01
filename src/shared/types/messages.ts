@@ -1,5 +1,6 @@
 import type { DeviceEventBlobReference } from "../deviceEventBlobs";
 import type { UrgentAlertView } from "../urgentAlerts";
+import type { LockedChangeOutcome } from "./artifacts";
 import type { ChatCardRefusal, ChatPendingChoice, ChatPendingMention, ChatServerCardMark } from "./cards";
 import type { ChatImportNotice } from "./cliImport";
 import type { ChatParticipantRequestBatch, ChatRequestAnswer } from "./memberRequests";
@@ -285,6 +286,10 @@ export interface ChatMessageMetadata {
   /** Her edit of this queued message asked from another device: how each
    *  member's device answered it (only her server writes this; turn.edit). */
   queueEdit?: { editId: string; states: Record<string, "refused" | "saved">; reason?: string };
+  /** What came of the changes of locked text its answers (`comments`) let
+   *  through, by the answer's id: the server made them as it took the message
+   *  in, and only it writes this (hub/hubOps/allowedChanges.ts). */
+  lockedChanges?: Record<string, LockedChangeOutcome>;
   /** When a reply that waited behind its member's turn before it began its
    *  own turn: its "Working for …" counts from here, not from when it was
    *  queued (desktop and phone). */

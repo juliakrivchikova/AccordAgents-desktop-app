@@ -4,23 +4,18 @@ import type {
 } from "../../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import { APP_ARTIFACT_REQUEST_CHANGE_TOOL } from "../../../shared/appMcpToolContracts";
-import { decisionCardsProblem, decisionCards } from "../../../shared/decisionCards";
+import { documentWords } from "../../../shared/documentWords";
 import { type HubArtifactRestore, isArtifactLock, isArtifactRevision } from "../../../shared/hubOps";
-import { allowedWordings, askedDecisions, askedWording, lockedChangeAnswer } from "../../../shared/lockedChange";
-import { lockablePlace, locksIn, withLock, wordingChange } from "../../../shared/lockedText";
+import { allowedWordings, askedDecisions, askedLocks, isUnanswered, lockedChangeAnswer } from "../../../shared/lockedChange";
+import { lockablePlace, locksIn, withLock } from "../../../shared/lockedText";
+import { touchedWords } from "../../../shared/touchedWords";
 import type { ArtifactRecord } from "../artifactStore";
 import { archivedMutationError, requireContributor } from "./artifactRules";
+import { locksAsked } from "./lockedRequests";
 import { fail, invalid, ok } from "./results";
 import { isVersionNumber, validateContent } from "./validation";
 import type { ArtifactModules } from "./modules";
 import type { ArtifactServiceDeps } from "./dependencies";
-
-/** How much of a locked text a refusal quotes. */
-const QUOTED = 600;
-/** What a member may ask for: the User reads it on a card. */
-const [WORDING_MAX, WHY_MAX] = [8_000, 1_000];
-
-const quoted = (text: string): string => `"${text.length > QUOTED ? `${text.slice(0, QUOTED)}...` : text}"`;
 
 /** Text of the current version that only the User lets change. */
 export class ArtifactLocks {
@@ -39,8 +34,8 @@ export class ArtifactLocks {
       const locks = record.locks ?? [];
       if (locks.some(({ passage }) => passage.from <= place.from && passage.to >= place.to)) return ok(undefined);
       // What it meets becomes one lock with it: a question about the words of one of them would be lost.
-      const asking = locks.find((lock) => lock.asked && !lockedChangeAnswer(lock, record.decisions) && lock.passage.from < place.to && lock.passage.to > place.from);
-      if (asking) return invalid(`@${asking.asked!.by} asks to change a part of this text. Answer that first, then lock the rest.`);
+      const asking = askedLocks(locks.filter(({ passage }) => passage.from < place.to && passage.to > place.from)).find((lock) => isUnanswered(lock, record.decisions));
+      if (asking) return invalid(`@${asking.asked.by} asks to change a part of this text. Answer that first, then lock the rest.`);
       return ok(withLock(content, locks, { id: randomUUID(), setAt: this.artifacts.artifactMutations.now(), passage: place }));
     });
   }
@@ -52,32 +47,10 @@ export class ArtifactLocks {
     });
   }
 
-  /** A member asks the User to let one locked text change; asked again, the new wording stands instead of the old one. */
+  /** A member asks the User to let locked text change (lockedRequests.ts). */
   ask(actorRaw: string, request: AskLockedChangeRequest): Promise<ArtifactResult<ArtifactReadResult>> {
-    return this.change(actorRaw, false, request, "asking to change its text", async (record, content, _versionEventId, actor) => {
-      const locks = record.locks ?? [];
-      const lock = locks.find(({ id }) => id === request.lockId);
-      if (!lock) {
-        return invalid(locks.length === 0 ? `"${record.name}" has no locked text now: change it with a new version.`
-          : `"${record.name}" has no locked text with the id "${String(request.lockId)}". Read it again: lockedText names each with its id.`);
-      }
-      const withAsked = (asked: ArtifactLock["asked"]): ArtifactLock[] => locks.map((one) => {
-        if (one !== lock) return one;
-        const { asked: _before, ...rest } = one;
-        return { ...rest, ...(asked ? { asked } : {}) };
-      });
-      if (request.withdraw === true) {
-        if (lockedChangeAnswer(lock, record.decisions)) return fail({ code: "decision_made", message: "The User has answered this request: her decision stays." });
-        return ok(lock.asked ? withAsked(undefined) : undefined);
-      }
-      const [to, why] = [request.to, request.why].map((text) => (typeof text === "string" ? text.trim() : ""));
-      if (!to) return invalid("Pass newText: the whole locked text as it would read after the change. To ask no more, pass withdraw: true.");
-      if (to.length > WORDING_MAX || why!.length > WHY_MAX) return invalid(`Keep newText within ${WORDING_MAX} characters and reason within ${WHY_MAX}.`);
-      if (decisionCardsProblem(to) || decisionCards(to).length > 0) return invalid("A question to the User cannot stand in locked text: leave it out of newText.");
-      const wording = askedWording(content, lock, to);
-      if (!wordingChange(content, lock.passage, wording).some(({ kind }) => kind)) return invalid("newText reads the same as the locked text: there is nothing to ask for.");
-      return ok(withAsked({ id: randomUUID(), to: wording, ...(why ? { why } : {}), by: actor, at: this.artifacts.artifactMutations.now() }));
-    });
+    return this.change(actorRaw, false, request, "asking to change its text", async (record, content, _versionEventId, actor) =>
+      locksAsked(record, content, request, { by: actor, at: this.artifacts.artifactMutations.now() }));
   }
 
   /** Takes the version the User agreed to as the current one again, whatever
@@ -100,16 +73,19 @@ export class ArtifactLocks {
   /** Where the locked text stands in a new version, or why that version is
    *  not accepted. A change the User allowed is let through once. */
   carried(record: ArtifactRecord, actor: string, before: string, after: string): ArtifactResult<ArtifactLock[]> {
-    const { kept, changed, touched } = locksIn(before, record.locks ?? [], after, allowedWordings(record.locks, record.decisions));
+    const allowed = allowedWordings(record.locks, record.decisions);
+    const { kept, changed } = locksIn(before, record.locks ?? [], after, allowed);
+    const touched = (record.locks ?? []).filter(({ id }) => !kept.some((lock) => lock.id === id));
     if (touched.length === 0) return ok(kept.map((lock) => (changed.includes(lock.id) ? changedLock(lock, record) : lock)));
-    const texts = touched.map((text) => `- ${quoted(text)}`).join("\n");
-    const what = `Nothing was saved: this version of "${record.name}" changes, moves out or removes locked text:\n${texts}\n`;
+    const [old, next] = [documentWords(before), documentWords(after)];
+    const words = touched.flatMap(({ passage }) => touchedWords(old, passage, next));
+    const what = `Nothing was saved: this version of "${record.name}" changes locked words:\n${words.map((change) => `- ${change}`).join("\n")}\n`;
     return fail({
       code: "text_locked",
       message: actor === ARTIFACT_USER_MEMBER
-        ? `${what}Put it back as it was, or remove its lock first.`
-        : `${what}Only the User can let locked text change. Put it back exactly as it was and revise again; everything outside it may change. If the locked text really has to change, ask her with ${APP_ARTIFACT_REQUEST_CHANGE_TOOL}. ` +
-          "Once she allows a change, the new version holds exactly the wording she allowed in that place."
+        ? `${what}Put them back as they were, or remove the lock first.`
+        : `${what}Only User lets locked words change. Put exactly these words back as they were and revise again: the rest of your change is then published. If they really have to change, ask her for these words alone with ${APP_ARTIFACT_REQUEST_CHANGE_TOOL} (oldText: the locked words as they are written; newText: what comes in their place).` +
+          (allowed.size > 0 ? " Of the locked text she let change, a version may hold exactly the wording she allowed." : "")
     });
   }
 

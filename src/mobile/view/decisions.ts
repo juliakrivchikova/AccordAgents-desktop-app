@@ -1,6 +1,6 @@
 import { commentsText, isDecisionComment } from "../../shared/chatComments";
 import { answerOf, isAnswerTo, laterAnswer } from "../../shared/decisionCards";
-import { ALLOW_LOCKED_CHANGE } from "../../shared/lockedChange";
+import { ALLOW_LOCKED_CHANGE, changeOfPlace } from "../../shared/lockedChange";
 import type { ArtifactDecision, ChatComment, DecisionAnswer, DecisionCard, DecisionPlace, LockedChangeAsked, PhoneConfirmation } from "../../shared/types";
 import type { Draft, Pick as Picked } from "../data/drafts";
 import { isKind, type Payloads, type QueueEntry } from "../queue/entry";
@@ -84,7 +84,7 @@ export const answersMessages = (
       place: {
         kind: "decision", ...document, decisionId: card.id, question: card.question,
         ...(given.option !== undefined ? { option: card.options.find(({ label }) => label === given.option)! } : {}),
-        ...(card.lock ? { wording: card.lock.asked.to } : {})
+        ...(card.lock ? changeOfPlace(card.lock) : {})
       },
       ...(confirmation && allows(decision) ? { confirmation } : {})
     }] : [];
