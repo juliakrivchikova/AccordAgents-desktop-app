@@ -1,5 +1,6 @@
 import { ClockCounterClockwiseIcon, FileDashedIcon, FileXIcon } from "@phosphor-icons/react";
 import { useMemo, useRef, useState } from "react";
+import { useStillText } from "@/components/content/use-still-text";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { ProgressRing } from "@/components/ui/progress-ring";
 import { decisionsNeeded, textApproved } from "../../shared/artifacts";
@@ -32,10 +33,9 @@ import { readDocument, type FoundDocument } from "./read-document";
 import { DecidingContext, useDeciding, type Answering } from "./use-deciding";
 import { usePaper, type PaperAnswering } from "./use-paper";
 import { usePaperView } from "./use-paper-view";
-import { useStillText } from "./use-still-text";
 
 /** One whose locks are all gone still closes what was open over one of them. */
-const NO_LOCKS: readonly ArtifactLock[] = [];
+const NO_LOCKS: ArtifactLock[] = [];
 
 /** One paper: its current text, which it follows, and the earlier versions. She answers its questions here, publishes and signs it; it is written on the computer. */
 export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documentId: string }): JSX.Element => {
@@ -103,9 +103,11 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing, answering, sta
   const { reading, content, state } = document;
   const { deciding, open = 0, answered, problem, foot } = answering;
   const isSlow = useDelayedFlag(foot?.busy === true);
+  // Here, so that what she reads is kept in its place as a piece folds.
+  const pieces = useStore(usePhone().folds.pieces);
   const body = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLDivElement>(null);
-  useStillText(body, text);
+  useStillText(() => body.current, text);
   const versions = versionsOf(state, names);
   const { files, locks } = state.record;
   const approved = useMemo(() => (content === undefined ? undefined : approvedPercent(content, locks)), [content, locks]);
@@ -127,7 +129,7 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing, answering, sta
           <About document={document} chat={chat} signable={signable} />
           {content === undefined
             ? <Empty icon={FileDashedIcon} title={signable ? "Proposals are being collected" : "Drafts are being collected"} note={signable ? "The paper appears once its Draft is written." : "The paper appears once it is published."} />
-            : <><div ref={text}><DecidingContext.Provider value={deciding}><DocumentText text={content} chatId={chat.id} locks={locks ?? NO_LOCKS} /></DecidingContext.Provider></div><DocumentFiles text={content} /></>}
+            : <><div ref={text}><DecidingContext.Provider value={deciding}><DocumentText text={content} chatId={chat.id} locks={locks ?? NO_LOCKS} views={pieces} /></DecidingContext.Provider></div><DocumentFiles text={content} /></>}
           {reading.rationale && (
             <section className="border-t border-ui-border pt-3">
               <h2 className="pb-1 text-heading">Details{reading.asksSignatures && <span className="font-normal text-ui-text-2"> (not signed)</span>}</h2>

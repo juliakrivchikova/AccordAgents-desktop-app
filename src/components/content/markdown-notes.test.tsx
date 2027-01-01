@@ -5,8 +5,9 @@ import { createRoot } from "react-dom/client";
 
 import { DOCUMENT_INLINE, documentText } from "../../shared/documentText";
 import { sessionsMentionPieces } from "../../shared/mainSessionView";
-import { NotedMarkdown, type MarkdownParts } from "./markdown";
+import type { MarkdownParts } from "./markdown";
 import { selectedText, type MarkdownNotes } from "./markdown-notes";
+import { NotedMarkdown } from "./noted-markdown";
 
 const CONTENT = [
   "# A **plan** of `work`", "Ask @main and (@ann), or [the site](https://a.b/c), then `@ann --go` and stop.  \nA second line.",
@@ -16,7 +17,8 @@ const PARTS: MarkdownParts = {
   code: (content, _language, words) => <pre><code>{words ?? content}</code></pre>,
   card: ({ question }) => <div className="card">{question}</div>,
   piece: (piece) => piece.type === "code" ? <code>{piece.text}</code> : piece.type === "mention" ? <button>Member {piece.handle}</button> : <a>{"label" in piece ? piece.label : "piece"}</a>,
-  mentions: (text) => sessionsMentionPieces(text, (handle) => handle === "ann", (handle) => handle === "main")
+  mentions: (text) => sessionsMentionPieces(text, (handle) => handle === "ann", (handle) => handle === "main"),
+  inline: DOCUMENT_INLINE
 };
 
 async function draw(notes: Partial<MarkdownNotes> = {}, content = CONTENT, parts = PARTS) {
@@ -92,12 +94,12 @@ test("a picture is selected when the selection holds the picture itself, whereve
 test("a mark covers its words across bold and code, and what stands under them is under their block or item", async () => {
   const { text } = documentText(CONTENT);
   const mark = (id: string, words: string) => ({ id, from: text.indexOf(words), to: text.indexOf(words) + words.length, className: "m" });
-  const marks = [mark("a", "two *stars* bold x"), mark("b", "Ask @main and (@ann), or the"), mark("c", "= 1;\nconst")];
+  const marks = [mark("a", "two stars bold x"), mark("b", "Ask @main and (@ann), or the"), mark("c", "= 1;\nconst")];
   const { host, unmount } = await draw({ marks, under: marks.map(({ id, to }) => ({ id, at: to })) });
   const marked = (id: string): string => [...host.querySelectorAll(`[data-mark="${id}"]`)].map((item) => item.textContent).join("");
-  assert.deepEqual(["a", "b", "c"].map(marked), ["two *stars* bold x", "Ask main and (Member ann), or the site", "= 1;\nconst"]);
+  assert.deepEqual(["a", "b", "c"].map(marked), ["two stars bold x", "Ask main and (Member ann), or the site", "= 1;\nconst"]);
   const [first, last] = [host.querySelectorAll('[data-mark="a"][data-first]'), host.querySelectorAll('[data-mark="a"][data-last]')];
-  assert.deepEqual([first.length, first[0]!.textContent, last.length, last[0]!.textContent], [1, "two *stars* ", 1, "x"]);
+  assert.deepEqual([first.length, first[0]!.textContent, last.length, last[0]!.textContent], [1, "two ", 1, "x"]);
   assert.deepEqual([...host.querySelectorAll("aside")].map((item) => [item.textContent, item.parentElement!.tagName, item.previousElementSibling?.tagName]),
     [["b", "DIV", "P"], ["a", "LI", "STRONG"], ["c", "DIV", "PRE"]]);
   await unmount();
@@ -105,8 +107,8 @@ test("a mark covers its words across bold and code, and what stands under them i
 
 test("a frame goes around whole blocks and never around what stands under them; a mark's sign follows its last word", async () => {
   const { text, blocks } = documentText(CONTENT);
-  const box = { id: "box", from: blocks[0]!.at, to: blocks[3]!.end, className: "box" };
-  const sign = { id: "sign", from: text.indexOf("*stars*"), to: text.indexOf("bold x") + 4, className: "m", ends: true };
+  const box = { id: "box", from: blocks[0]!.at, to: blocks[3]!.end, className: "box", drawn: <i>box</i> };
+  const sign = { id: "sign", from: text.indexOf("stars"), to: text.indexOf("bold x") + 4, className: "m", ends: true };
   const { host, unmount } = await draw({ boxes: [box], marks: [sign], under: [{ id: "note", at: blocks[1]!.end }] });
   const frames = [...host.querySelectorAll(".box")];
   assert.deepEqual(frames.map((frame) => [...frame.children].map(({ tagName }) => tagName)), [["H4", "P", "I"], ["UL", "DIV", "I"]]);
@@ -119,8 +121,52 @@ test("a question to the User stands between the words: no frame goes around it a
   const content = "One\n\n```decision\nid: q\nquestion: Which?\noption: A\noption: B\n```\n\nTwo";
   const { text } = documentText(content);
   assert.equal(text, "One\n\nTwo");
-  const { host, unmount } = await draw({ boxes: [{ id: "box", from: 0, to: text.length, className: "box" }] }, content);
+  const { host, unmount } = await draw({ boxes: [{ id: "box", from: 0, to: text.length, className: "box", drawn: <i>box</i> }] }, content);
   assert.deepEqual([...host.querySelector(".markdown-text")!.children].map((item) => [item.className, item.textContent]), [["box", "Onebox"], ["card", "Which?"], ["box", "Twobox"]]);
+  await unmount();
+});
+
+test("a folded frame is one, with all that stands between its blocks, and a selection over it has their words", async () => {
+  const content = "Before\n\nOne\n\n```decision\nid: q\nquestion: Which?\noption: A\noption: B\n```\n\nTwo\n\nAfter";
+  const { text } = documentText(content);
+  const at = (words: string) => text.indexOf(words) + words.length;
+  const box = { id: "box", from: text.indexOf("One"), to: at("Two"), className: "box", drawn: <i className="folded-piece">line</i>, isFolded: true };
+  const { host, unmount } = await draw({ boxes: [box], under: [{ id: "inside", at: at("One") }, { id: "below", at: at("Two") }] }, content);
+  const shape = (root: Element) => [...root.children].map((item) => `${item.tagName} ${item.textContent}`);
+  assert.deepEqual(shape(host.querySelector(".markdown-text")!), ["P Before", "DIV OneinsideWhich?Twoline", "ASIDE below", "P After"]);
+  assert.deepEqual(shape(host.querySelector("[data-folded]")!), ["P One", "ASIDE inside", "DIV Which?", "P Two", "I line"]);
+  const [before, , , after] = [...host.querySelectorAll("[data-at]")].map((leaf) => leaf.firstChild!);
+  window.getSelection()!.setBaseAndExtent(before!, 2, after!, 3);
+  const { from, to } = selectedText(host, window.getSelection())!;
+  assert.equal(text.slice(from, to), "fore\n\nOne\n\nTwo\n\nAft");
+  const line = host.querySelector("[data-folded] > i")!.firstChild!;
+  for (const [end, words] of [[1, "One\n\nTwo\n\nAft"], [4, "Aft"]] as const) {
+    window.getSelection()!.setBaseAndExtent(after!, 3, line, end);
+    const up = selectedText(host, window.getSelection())!;
+    assert.equal(text.slice(up.from, up.to), words, "upwards: from within its line, and from its very end");
+  }
+  // A triple click on the paragraph over it, as Chrome ends one.
+  window.getSelection()!.setBaseAndExtent(before!, 0, host.querySelector("[data-folded] > i")!.firstChild!, 0);
+  assert.deepEqual(selectedText(host, window.getSelection()), { from: 0, to: "Before".length, picture: undefined });
+  await unmount();
+  // What stands under the last item of a list is in the item, and is none of the line.
+  const list = "Before\n\n- One\n- Two";
+  const all = documentText(list).text;
+  const second = await draw({ boxes: [{ ...box, from: all.indexOf("One"), to: all.length }], under: [{ id: "answered", at: all.length }] }, list);
+  window.getSelection()!.setBaseAndExtent(second.host.querySelector("[data-at]")!.firstChild!, 0, second.host.querySelector(".folded-piece")!.firstChild!, 0);
+  assert.deepEqual(selectedText(second.host, window.getSelection()), { from: 0, to: "Before".length, picture: undefined });
+  await second.unmount();
+});
+
+test("a mark stands on its words on the phone too, after what is drawn there its own way", async () => {
+  const content = "Read *first* the [plan](docs/plan.md:3), **then *all* of it**, now";
+  const { text } = documentText(content);
+  const from = text.indexOf("of it");
+  const { host, unmount } = await draw({ marks: [{ id: "lock", from, to: from + 5, className: "m", ends: true }, { id: "end", from: text.length - 3, to: text.length, className: "m" }] }, content, {
+    ...PARTS, mentions: undefined, piece: (piece) => piece.type === "fileLink" ? <>[{piece.label}]({piece.path})</> : null
+  });
+  assert.deepEqual([...host.querySelectorAll("mark")].map((mark) => mark.textContent), ["of itlock", "now"]);
+  assert.equal(host.textContent, "Read first the [plan](docs/plan.md), then all of itlock, now");
   await unmount();
 });
 
@@ -132,7 +178,7 @@ test("words taken out stand where they were, once, and are no part of the text o
     taken("word", after("A plan")), taken("line", text.indexOf("A second"), true), taken("chip", after("(@ann")), taken("item", text.indexOf("two"), true), taken("code", text.indexOf("const b"), true)
   ] });
   assert.deepEqual([...host.querySelectorAll("del")].map((item) => [item.dataset.removed, item.parentElement!.textContent, item.previousSibling?.textContent ?? "", item.dataset.gap]), [
-    ["word", "plan", "plan", "before"], ["chip", "Member ann", "Member ann", "before"], ["line", "A second line.", "", "after"], ["item", "two *stars* ", "", "after"],
+    ["word", "plan", "plan", "before"], ["chip", "Member ann", "Member ann", "before"], ["line", "A second line.", "", "after"], ["item", "two ", "", "after"],
     ["code", "const a = 1;\nconst b = 2;", "const a = 1;\n", "after"]
   ]);
   await unmount();

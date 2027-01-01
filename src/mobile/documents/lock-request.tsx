@@ -47,8 +47,8 @@ export const LockRequestView = (props: LockRequestProps): JSX.Element => {
   );
   if (decision.made && !decision.isApplying) return <DecidedCard question={title} decision={decision} canChange={change !== undefined}>{body}</DecidedCard>;
   return (
-    <section aria-label={title} className={cn("overflow-clip rounded-ui-12 border", change && !decision.given && !decision.made ? "border-ui-warning/50" : "border-ui-border")}>
-      <div className="flex items-baseline gap-3 px-3 pt-2.5">
+    <section aria-label={title} className={cn("lock-request overflow-clip rounded-ui-12 border", change && !decision.given && !decision.made ? "border-ui-warning/50" : "border-ui-border")}>
+      <div className="lock-request-head flex items-baseline gap-3 px-3 pt-2.5">
         <h3 className="text-row">{title}</h3>
         <span className="flex gap-1.5 text-note tabular-nums" aria-label={`${additions} lines added, ${deletions} removed`}>
           {additions > 0 && <span className="text-ui-success">+{additions}</span>}

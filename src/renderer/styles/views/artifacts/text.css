@@ -21,14 +21,14 @@
   border-end-end-radius: 4px;
 }
 
-/* Whole blocks: the frame lies around them. The lock stands beside the first
-   line, never over it. */
+/* Whole blocks: the frame lies around them, every one of the same width. Collapse
+   and the lock stand in its corner on one line (the User, 2027-01-01). */
 .locked-box {
   position: relative;
   z-index: 0;
 }
 
-.locked-box::before {
+.locked-box::after {
   position: absolute;
   z-index: -1;
   inset: -8px -28px -8px -10px;
@@ -37,10 +37,6 @@
   content: "";
   /* A drag that starts beside a picture selects it, in a lock too. */
   pointer-events: none;
-}
-
-.locked-box + .locked-box::before {
-  top: -2px;
 }
 
 /* What stands beside a frame stands clear of it, a heading over it too (the
@@ -52,6 +48,11 @@
 
 .artifact-text .markdown-text > .markdown-heading + .locked-box {
   margin-top: 16px;
+}
+
+/* Two frames in a row, folded or open: 8px between them. */
+.artifact-text .markdown-text > .locked-box + .locked-box {
+  margin-top: 24px;
 }
 
 /* A word joiner keeps the lock on the line of the last locked word; Chrome
@@ -91,12 +92,98 @@
   box-shadow: var(--focus-ring);
 }
 
-.locked-box > .text-lock {
+.artifact-text .locked-box > .text-lock {
   position: absolute;
   top: 2px;
   right: -23px;
   margin: 0;
   line-height: 18px;
+}
+
+/* No line of text holds them there. */
+.artifact-text .locked-box > .text-lock > * {
+  vertical-align: top;
+}
+
+.artifact-text .locked-box > .is-collapse {
+  right: -1px;
+}
+
+/* Only the first line goes round Collapse; what has a box of its own begins under it.
+   Its room stays while something there waits and Collapse is gone: no word moves
+   as the User begins to change one, or to write about it. */
+.locked-box.is-foldable:not(:has(> .comment-slot:first-child))::before {
+  float: right;
+  width: 22px;
+  height: 22px;
+  content: "";
+}
+
+.locked-box.is-foldable:has(> :is(.markdown-code-block, .markdown-table-wrap):first-child)::before {
+  display: block;
+  float: none;
+}
+
+/* Folded, a piece is its first words in one line, in the place where it
+   begins. The rest stays in the page, unseen, and is there to be copied. */
+.artifact-text [data-folded]:not([data-copying]) > :not(.folded-piece, .text-lock),
+.artifact-text [data-folded][data-copying] > .folded-piece {
+  display: none;
+}
+
+.locked-box[data-folded] {
+  height: 16px;
+}
+
+/* It fills the frame; the lock lies over its end. */
+.artifact-text [data-folded] > .folded-piece {
+  position: absolute;
+  inset: -8px -28px -8px -10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0 36px 0 10px;
+  border: 0;
+  border-radius: var(--ui-radius-8);
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+}
+
+.artifact-text [data-folded] > .folded-piece:hover {
+  background: var(--ui-row-hover);
+}
+
+.folded-piece:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.folded-piece > svg {
+  flex: none;
+  color: var(--ui-text-3);
+}
+
+.folded-piece > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folded-piece > small {
+  flex: none;
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-13);
+  font-weight: 400;
+}
+
+.artifact-text [data-folded] > .text-lock {
+  top: -1px;
 }
 
 /* What a version put in and took out, until the User has read it. */
@@ -166,7 +253,7 @@
 .artifact-text-over {
   display: grid;
   gap: 8px;
-  margin: 0 32px 16px 0;
+  margin-bottom: 16px;
 }
 
 /* Over the text: what it asks of the User, then what is new in it. A narrow
@@ -183,9 +270,7 @@
 
 /* Clipped: the line between the two is none where the second begins a row. */
 .artifact-text-strip-rows {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 25px;
+  display: flow-root;
   overflow: clip;
   overflow-clip-margin: 4px;
   white-space: nowrap;
@@ -193,21 +278,34 @@
 
 .artifact-text-strip-rows > div {
   display: flex;
-  flex: 1 1 auto;
   align-items: center;
   gap: 2px;
-  min-width: 0;
   min-height: 29px;
 }
 
-/* How much is approved goes under the decisions, whole, where the two do not fit beside each other. */
-.artifact-text-strip-rows > div:not(.artifact-text-strip-changes) {
-  flex-wrap: wrap;
+/* Floats: what is new stands between them where all of it fits, else under them all. */
+.artifact-text-strip-rows > :is(.artifact-text-strip-asks, .artifact-text-strip-approved) {
+  float: left;
+  margin-right: 25px;
+}
+
+.artifact-text-strip-rows > .artifact-text-strip-asks:has(+ .artifact-text-strip-approved) {
+  margin-right: 12px;
+}
+
+/* Under the signs of the arrows, which stand in from the edge of theirs. */
+.artifact-text-strip-rows > .artifact-text-strip-approved:first-child {
+  margin-left: 4px;
+}
+
+.artifact-text-strip-rows > .artifact-text-strip-actions {
+  float: right;
+  margin-left: 12px;
 }
 
 .artifact-text-strip-rows > .artifact-text-strip-changes {
   position: relative;
-  flex-grow: 1000;
+  min-width: max-content;
 }
 
 .artifact-text-strip-rows > div + .artifact-text-strip-changes::before {
@@ -221,23 +319,19 @@
 }
 
 .artifact-text-strip-since,
-.artifact-text-strip-approved {
+.artifact-text-strip-approved > [role="status"] {
   display: inline-flex;
   align-items: center;
 }
 
-.artifact-text-strip-approved {
+.artifact-text-strip-approved > [role="status"] {
   gap: 6px;
 }
 
 .artifact-text-strip strong {
-  margin: 0 auto 0 8px;
+  margin-left: 8px;
   color: var(--ui-warning);
   font-weight: inherit;
-}
-
-.artifact-text-strip strong + .artifact-text-strip-approved {
-  margin-left: 6px;
 }
 
 .artifact-text-strip-since {
@@ -247,6 +341,25 @@
 
 .artifact-text-strip-changes > label[for] {
   margin-right: 6px;
+}
+
+/* Too narrow for one row whatever it says: there the name it is compared with gives way, and the switch is never cut. */
+@container (width < 500px) {
+  .artifact-text-strip-rows > .artifact-text-strip-changes {
+    clear: both;
+    min-width: 0;
+  }
+
+  .artifact-text-strip-rows > :is(.artifact-text-strip-asks:not(:has(+ .artifact-text-strip-approved)), .artifact-text-strip-approved) {
+    margin-right: 0;
+  }
+}
+
+/* Its word is enough where three decisions, a percent and the buttons just fit one row. */
+@container (width < 420px) {
+  .artifact-text-strip-actions > .paper-act > svg {
+    display: none;
+  }
 }
 
 /* The switch says it itself (its hint). */

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type RefObject } from "react";
+import { flushSync } from "react-dom";
 
 import { documentChanges, type DocumentChange } from "../../../shared/documentChanges";
 import { documentWords } from "../../../shared/documentWords";
 import type { ArtifactReadResult, PublishedArtifactReadResult } from "../../../shared/types";
 import { cancelTrailingFrames, createTrailingFrames, runInNextFrames } from "../../lib/trailing-frames";
+import { foldedPieceOf, openPieceOf } from "./folded-piece";
 import { comparePaperWith, hidePaperMarks, markPaperShown, usePaperMarksHidden, type PaperTextId } from "./paper-memory";
 
 /** A version that only flashed by, before a newer one came or she left, is not read yet. */
@@ -71,6 +73,9 @@ function stopsIn(root: HTMLElement, kind: string): Map<string, HTMLElement> {
 
 type Stop = readonly [id: string, element: HTMLElement];
 
+/** In a folded piece it stands where the piece does. */
+const placeOf = (element: HTMLElement): DOMRect => (foldedPieceOf(element) ?? element).getBoundingClientRect();
+
 /** Which stop, from 1, the User stands on: the last one the arrows brought her
  *  to, while it is on screen. And where each arrow leads: nowhere past the first
  *  and the last one. Away from it, and before the first press, to the last stop
@@ -79,9 +84,9 @@ function wayFrom(root: HTMLElement, kind: string, current: string | undefined): 
   const stops = [...stopsIn(root, kind)];
   const { top, bottom } = root.getBoundingClientRect();
   const at = stops.findIndex(([id]) => id === current);
-  const box = stops[at]?.[1].getBoundingClientRect();
+  const box = stops[at] && placeOf(stops[at][1]);
   if (box && box.bottom > top && box.top < bottom) return { standing: at + 1, previous: stops[at - 1], next: stops[at + 1] };
-  const ahead = stops.findIndex(([, element]) => element.getBoundingClientRect().bottom > top);
+  const ahead = stops.findIndex(([, element]) => placeOf(element).bottom > top);
   return { previous: stops[(ahead === -1 ? stops.length : ahead) - 1], next: stops[ahead] };
 }
 
@@ -94,16 +99,21 @@ export interface TextStops {
   step: (isBack: boolean) => void;
 }
 
-/** `first`: where she stands before any press. */
-export function useTextStops(area: RefObject<HTMLElement | null>, kind: string, first?: string): TextStops {
-  const [current, setCurrent] = useState(first);
+/** `first`: where she stands before any press. `of`: the text whose stops they are, where another one may take its place:
+ *  in that one she stands nowhere yet. A folded piece opens for the stop in it. */
+export function useTextStops(area: RefObject<HTMLElement | null>, kind: string, { first, of }: { first?: string; of?: string } = {}): TextStops {
+  const [last, setLast] = useState({ id: first, of });
+  const current = last.of === of ? last.id : undefined;
   const step = useCallback((isBack: boolean) => {
     const way = area.current && wayFrom(area.current, kind, current);
     const target = isBack ? way?.previous : way?.next;
     if (!target) return;
-    setCurrent(target[0]);
-    target[1].scrollIntoView({ block: "center" });
-  }, [area, kind, current]);
+    const [id, element] = target;
+    setLast({ id, of });
+    flushSync(() => { openPieceOf(element); });
+    // Opened, its text may be drawn anew.
+    (element.isConnected ? element : stopsIn(area.current!, kind).get(id))?.scrollIntoView({ block: "center" });
+  }, [area, kind, current, of]);
   return { area, kind, current, step };
 }
 

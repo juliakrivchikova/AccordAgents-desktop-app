@@ -39,6 +39,8 @@ export const zhTWPapersAndComments = {
   "{name} (Recommended)": "{name}（推薦）",
   "Locked": "已鎖定",
   "Approve & lock": "核准並鎖定",
+  "{count} paragraph": "{count} 段",
+  "{count} paragraphs": "{count} 段",
   "Unlock": "解除鎖定",
   "Unlock this text?": "要解除這段文字的鎖定嗎？",
   "Agents will be able to change it without your permission.": "代理程式將無需你的允許即可變更它。",
@@ -125,6 +127,9 @@ export const zhTWPapersAndComments = {
   // Sentences the app builds of its words and values (../sentences.ts).
   "{count} decision needed": "{count} 項待決定",
   "{count} decisions needed": "{count} 項待決定",
+  "Approved & locked": "已核准並鎖定",
+  "Collapse approved & locked": "收合已核准並鎖定的內容",
+  "Expand approved & locked": "展開已核准並鎖定的內容",
   "{percent}% approved & locked": "已核准並鎖定 {percent}%",
   "removed line {count}": "已刪除的第 {count} 行",
   "removed lines {min}-{max}": "已刪除的第 {min}-{max} 行",
