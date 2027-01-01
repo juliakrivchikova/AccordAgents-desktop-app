@@ -47,7 +47,7 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
   const { state: { record }, version, content = "", marks, readAt } = found;
   const { id, headVersion } = record;
   const { locks, files } = marks;
-  /** A newer text is there: her answers go to that one, and this one is only read, or signed while it is in force. */
+  /** A newer text is there: her answers go to that one, and this one is signed while it is in force. */
   const isOlder = version !== headVersion;
   const place: DraftPlace = `document:${id}`;
   const draft = useStore(drafts.all, (all) => all[place]);
@@ -238,7 +238,7 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
     signable: {
       on: isSignable,
       // Until it has a text its server takes no change of that.
-      ...(isRead || found.content === undefined ? {} : { change: (on: boolean) => void act({ op: "artifact.signable", artifactId: id, request: { signable: on } }).catch((error: unknown) => fail("Not changed.", error)) })
+      ...(record.archivedAt || found.content === undefined ? {} : { change: (on: boolean) => void act({ op: "artifact.signable", artifactId: id, request: { signable: on } }).catch((error: unknown) => fail("Not changed.", error)) })
     }
   };
 };
