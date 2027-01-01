@@ -165,6 +165,11 @@
   line-height: 18px;
 }
 
+/* A comment or a question just gone to (drawn-places.ts), marked as a message is. */
+.place-flash {
+  animation: message-flash 1.5s ease-out;
+}
+
 /* Waiting to be sent, or sent and not done yet. */
 .comment-card {
   display: flex;
@@ -382,8 +387,45 @@
   background: var(--ui-row-hover);
 }
 
-.comment-batch-item > svg {
+/* The row but its tools: pressed, it goes to what the comment is about. */
+.comment-batch-go {
+  display: grid;
+  grid-area: 1 / 1 / auto / span 3;
+  grid-template-columns: subgrid;
+  align-items: center;
+  align-self: stretch;
+  margin-left: -6px;
+  padding: 0 0 0 6px;
+  border: 0;
+  border-radius: var(--ui-radius-8);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.comment-batch-go:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.comment-batch-go > svg {
   color: var(--ui-text-3);
+}
+
+.comment-batch-go > .comment-batch-text {
+  grid-column: 3;
+}
+
+/* The picture the comment is on lies over the row in the place of its name. */
+.comment-batch-item > :is(.comment-batch-picture, .comment-batch-place) {
+  grid-area: 1 / 2;
+}
+
+/* The name of one that cannot be read opens nothing: a press goes on to the row. */
+.comment-batch-item > .comment-batch-place {
+  pointer-events: none;
 }
 
 .comment-batch-place,
@@ -404,6 +446,7 @@
 
 .comment-batch-tools {
   display: flex;
+  grid-area: 1 / 4;
   opacity: 0;
 }
 

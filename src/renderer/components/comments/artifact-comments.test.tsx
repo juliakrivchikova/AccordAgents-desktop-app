@@ -40,7 +40,7 @@ test("a comment on a paper is for its owner whoever saved the last version, for 
   assert.match(names()!, /Export/);
   await show(3, "main");
   assert.match(names()!, /Export/, "another version changes nothing under what she writes");
-  await press("Send now");
+  await press("Send");
   await write("Which folder?");
   await press("Add comment");
 
@@ -53,7 +53,7 @@ test("a comment on a paper is for its owner whoever saved the last version, for 
   await show(5, "bo", "gone");
   await write("And now?");
   assert.match(names()!, /Main session/);
-  await press("Send now");
+  await press("Send");
   assert.deepEqual([...sent, ...waiting].map(({ text, to }) => [text, to]), [["Why a file?", "ann"], ["And now?", "main"], ["Which folder?", "ann"], ["Shorter", "bo"]]);
   await act(async () => { root.unmount(); host.remove(); });
 });

@@ -20,7 +20,7 @@ export type ChatSlotPanel =
   | { kind: "task"; taskId: string }
   | { kind: "thread"; rootId: string }
   | { kind: "artifacts"; selectedId?: string }
-  | { kind: "file"; path: string; displayTitle?: string; line?: number; column?: number; returnThreadRootId?: string; changesOf?: string }
+  | { kind: "file"; path: string; displayTitle?: string; line?: number; column?: number; returnThreadRootId?: string; changesOf?: string; /** See PanelFileTarget. */ press?: number }
   /** The files a member's reply changed, one under another (its card's Review). */
   | { kind: "changes"; messageId: string; returnThreadRootId?: string }
   /** The chat's project folder as a tree; `path` is a file opened from it, shown in its place. */
@@ -183,7 +183,8 @@ function samePanel(left: ChatSlotPanel | undefined, right: ChatSlotPanel | undef
         left.line === right.line &&
         left.column === right.column &&
         left.returnThreadRootId === right.returnThreadRootId &&
-        left.changesOf === right.changesOf
+        left.changesOf === right.changesOf &&
+        left.press === right.press
       );
     case "changes":
       return right.kind === "changes" && left.messageId === right.messageId && left.returnThreadRootId === right.returnThreadRootId;

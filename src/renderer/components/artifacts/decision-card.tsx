@@ -14,6 +14,7 @@ import { appSentence, t, tMessage, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { ChatTime } from "../chat/chat-time";
 import { PictureCommentsContext } from "../comments/commentable-picture";
+import { useDrawnPlace } from "../comments/drawn-places";
 import { useMarkdownParts } from "../content/markdown-text";
 import { STOP_ID } from "./artifact-changes";
 import { ArtifactDecisionsContext, chosenOf } from "./artifact-decisions";
@@ -22,7 +23,7 @@ import { PaperPicture } from "./paper-picture";
 /**
  * A question to the User under the text it is about: the chat's question
  * card, amber until something is chosen. Choosing puts the answer into the
- * batch at once; Send now sends it alone. A decision she made is one line,
+ * batch at once; Submit sends it alone. A decision she made is one line,
  * which opens to the options: only she changes it, the same way, and the line
  * stays over them, so nothing moves under the pointer. `children`: what is
  * asked, where the question alone does not say it.
@@ -45,6 +46,8 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
   // To let locked text change the app itself asks: in the User's language. The rest is its author's words.
   const say = (text: string): string => (card.lock ? t(appSentence(text)) : text);
   const field = useRef<HTMLTextAreaElement>(null);
+  const section = useRef<HTMLElement>(null);
+  useDrawnPlace(card.id, { find: () => section.current });
 
   // She may write what is wrong with a change before the press on its option is in the batch.
   const chosen: AnswerWords | undefined = pressed === undefined || (draft && asksWhy(card, pressed.option)) ? answered : pressed;
@@ -93,6 +96,7 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
 
   return (
     <section
+      ref={section}
       className="chat-choice-card decision-card"
       aria-label={say(card.question)}
       data-testid="decision-card"
@@ -159,7 +163,7 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
         {problem && <p className="comment-box-error" role="alert">{tMessage(problem)}</p>}
         {answering && (
           <div className="chat-choice-actions">
-            <Button type="button" variant="outline" size="sm" disabled={!notSent || sending} onClick={() => void send()}>{t("Send now")}</Button>
+            <Button type="button" variant="outline" size="sm" disabled={!notSent || sending} onClick={() => void send()}>{t("Submit")}</Button>
           </div>
         )}
       </Fold>

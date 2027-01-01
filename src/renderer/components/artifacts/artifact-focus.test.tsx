@@ -6,8 +6,9 @@ import test from "node:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
-import type { ArtifactDraftView, ArtifactReadResult, ArtifactSummary, CollectingArtifactReadResult, PublishedArtifactReadResult } from "../../../shared/types";
+import type { ArtifactDraftView, ArtifactReadResult, ArtifactSummary, ChatComment, CollectingArtifactReadResult, PublishedArtifactReadResult } from "../../../shared/types";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ChatCommentsContext, type ChatCommentsView } from "../comments/chat-comments-context";
 import { ArtifactsPanel } from "./artifacts-panel";
 import { submittedDraftOf } from "./use-artifact-focus";
 import type { ArtifactFocusRequest } from "./use-artifacts";
@@ -71,7 +72,7 @@ function install(bridge: Bridge): void {
   });
 }
 
-async function mount(bridge: Bridge, takeFocus?: (seq: number) => boolean) {
+async function mount(bridge: Bridge, takeFocus?: (seq: number) => boolean, chat?: ChatCommentsView) {
   install(bridge);
   const container = document.createElement("div");
   document.body.append(container);
@@ -79,8 +80,10 @@ async function mount(bridge: Bridge, takeFocus?: (seq: number) => boolean) {
   const render = (focus?: ArtifactFocusRequest) => act(async () => {
     root.render(
       <TooltipProvider>
-        <ArtifactsPanel conversationId="chat-1" members={["user", "taylor", "drew"]} artifacts={[bridge.detail.summary]} selectedId={ID}
-          focus={focus} takeFocus={takeFocus} onSelect={() => undefined} onClose={() => undefined} />
+        <ChatCommentsContext.Provider value={chat}>
+          <ArtifactsPanel conversationId="chat-1" members={["user", "taylor", "drew"]} artifacts={[bridge.detail.summary]} selectedId={focus?.artifactId ?? ID}
+            focus={focus} takeFocus={takeFocus} onSelect={() => undefined} onClose={() => undefined} />
+        </ChatCommentsContext.Provider>
       </TooltipProvider>
     );
   });
@@ -175,6 +178,54 @@ test("an open without a place stops an earlier open's wait for a draft", async (
     assert.match(panel.text(), /Version 3/);
     assert.doesNotMatch(panel.text(), /Viewing a draft/, "the document stays as Open showed it");
   } finally {
+    await panel.unmount();
+  }
+});
+
+test("a row of the batch lands on its comment or question, in the version it stands in", async () => {
+  const question = "\n\n```decision\nid: format\nquestion: Which format?\noption: Markdown\noption: PDF\n```";
+  const withQuestion = (result: PublishedArtifactReadResult): PublishedArtifactReadResult => ({ ...result, version: { ...result.version, content: `${result.version.content}${question}` } });
+  const bridge: Bridge = { detail: withQuestion(published(3)), drafts: [], reads: [] };
+  const comment: ChatComment = {
+    id: "c1", to: "main", text: "Why two?", createdAt: NOW,
+    place: { kind: "artifact", artifactId: ID, name: "Ship or wait", version: 2, passage: { from: 0, to: 9, quote: "Version 2", before: "", after: "" } }
+  };
+  const member = { id: "main", handle: "main", name: "Main session", provider: { kind: "claude-code" } } as ChatCommentsView["members"][number];
+  const nothing = async (): Promise<void> => undefined;
+  const chat: ChatCommentsView = { conversationId: "chat-1", members: [member], recipient: () => member, waiting: [comment], sent: [], save: nothing, remove: nothing, send: nothing };
+  const shown: string[] = [];
+  const { scrollIntoView } = Element.prototype;
+  Element.prototype.scrollIntoView = function show() { shown.push(`${/Version \d/.exec(panel.text())?.[0]}: ${this.textContent?.includes("Why two?") ? "comment" : this.textContent?.includes("Which format?") ? "question" : "?"}`); };
+  const panel = await mount(bridge, undefined, chat);
+  const goTo = (at: string, seq: number, version?: number) => panel.render({ artifactId: ID, seq, place: { at, ...(version ? { version } : {}) } });
+  try {
+    await goTo("format", 1);
+    assert.deepEqual(shown, ["Version 3: question"], "as the paper opens");
+    const reads = bridge.reads.length;
+    await goTo("c1", 2, 2);
+    assert.deepEqual(shown.splice(0), ["Version 3: question", "Version 3: comment"], "the current version has the comment too");
+    assert.equal(bridge.reads.length, reads, "an open paper is not read again");
+
+    await panel.render(toVersion(2, 3));
+    await goTo("c1", 4, 2);
+    assert.deepEqual(shown.splice(0), ["Version 2: comment"], "an older version it was written on stays");
+    await goTo("format", 5);
+    assert.deepEqual(shown.splice(0), ["Version 3: question"], "a question is answered in the current one");
+
+    await panel.render(toVersion(1, 6));
+    await goTo("gone", 7);
+    assert.match(panel.text(), /Version 3/, "a question that is no longer asked opens the paper");
+    assert.deepEqual(shown, []);
+
+    await act(async () => { panel.container.querySelector<HTMLButtonElement>('button[aria-label="Revise"]')!.click(); });
+    await goTo("format", 8);
+    assert.ok(panel.container.querySelector("#artifact-revise-content"), "the version she is typing stays");
+    assert.deepEqual(shown, []);
+    bridge.detail = withQuestion({ ...published(3), summary: { ...summary(3), id: "other" } });
+    await panel.render({ artifactId: "other", seq: 9, place: { at: "format" } });
+    assert.deepEqual(shown, ["Version 3: question"], "a form of another paper does not keep her from it");
+  } finally {
+    Element.prototype.scrollIntoView = scrollIntoView;
     await panel.unmount();
   }
 });

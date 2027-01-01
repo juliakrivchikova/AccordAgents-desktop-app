@@ -17,7 +17,7 @@ import { CommentItem } from "../comments/comment-item";
 import type { FileComments } from "../comments/use-file-comments";
 import { codeHighlighter } from "./code-highlight";
 import { editorChanges, editorChangesTheme, firstChange, type EditorChangesMode } from "./editor-changes";
-import { editorComments, setEditorComments } from "./editor-comments";
+import { editorComments, revealComment, setEditorComments } from "./editor-comments";
 import { COMMENT_HOST_CLASS } from "./editor-diff-gutter";
 import { editorLineEndings, editorText, replaceLineEndings } from "./editor-text";
 
@@ -267,7 +267,9 @@ export default function CodeEditor(props: {
     <>
       {/* Edits outlive the editor (file-edit-buffers.ts); the rest typed in it is a search. */}
       <div ref={hostRef} className="file-code-editor" data-testid="file-code-editor" data-kept="" />
-      {comments && placed.map(({ id, host }, index) => createPortal(<CommentItem item={comments.items[index]!} comments={comments} />, host, id))}
+      {comments && placed.map(({ id, host }, index) => createPortal(
+        <CommentItem item={comments.items[index]!} comments={comments} reveal={() => viewRef.current !== null && revealComment(viewRef.current, id)} />, host, id
+      ))}
     </>
   );
 }

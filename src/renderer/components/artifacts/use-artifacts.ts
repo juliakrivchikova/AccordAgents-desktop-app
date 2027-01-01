@@ -26,6 +26,9 @@ export interface PanelFileTarget {
   /** Opened from the changes of this reply: the panel shows them (Changes)
    *  and steps through the reply's other files. */
   changesOf?: string;
+  /** Opened for a comment that is not on screen: new for every press, so a
+   *  mode of the file without its comments gives way (useFilePanelMode). */
+  press?: number;
 }
 
 type PanelFileOpen = Omit<PanelFileTarget, "kind"> & { conversationId?: string; requestToken?: number; replaces?: boolean };
@@ -126,7 +129,8 @@ export function useArtifacts(conversationId: string | undefined, openingId?: str
         ...(slot.line !== undefined ? { line: slot.line } : {}),
         ...(slot.column !== undefined ? { column: slot.column } : {}),
         ...(slot.returnThreadRootId ? { returnThreadRootId: slot.returnThreadRootId } : {}),
-        ...(slot.changesOf ? { changesOf: slot.changesOf } : {})
+        ...(slot.changesOf ? { changesOf: slot.changesOf } : {}),
+        ...(slot.press !== undefined ? { press: slot.press } : {})
       };
     }
     if (slot?.kind === "changes" || slot?.kind === "project" || slot?.kind === "browser") return slot;
@@ -228,7 +232,8 @@ export function useArtifacts(conversationId: string | undefined, openingId?: str
       ...(target.line !== undefined ? { line: target.line } : {}),
       ...(target.column !== undefined ? { column: target.column } : {}),
       ...(target.returnThreadRootId ? { returnThreadRootId: target.returnThreadRootId } : {}),
-      ...(target.changesOf ? { changesOf: target.changesOf } : {})
+      ...(target.changesOf ? { changesOf: target.changesOf } : {}),
+      ...(target.press !== undefined ? { press: target.press } : {})
     }, { replaces: target.replaces });
   }, [rememberCurrentArtifact]);
 
