@@ -1,4 +1,5 @@
 import type { Chat } from "../protocol/chats";
+import type { PieceViews } from "../../shared/foldedPieces";
 import type { HubPhoneScope } from "../../shared/hubProtocol";
 import type { LiveAnswers } from "../data/live";
 
@@ -39,6 +40,8 @@ interface LocalValues extends WayBackMarks {
   sendLogSeenAt: string;
   foldedGroups: readonly string[];
   accordDock: Record<string, unknown>;
+  /** How she left the approved text of her papers, by its lock. */
+  lockedPieces: PieceViews;
   passkey: KeptPasskey;
   /** A pairing through her computer's relay, which phones had before they were paired with a server. */
   relayPairing: unknown;
@@ -56,6 +59,7 @@ const NAMES: Record<keyof LocalValues, string> = {
   sendLogSeenAt: "accordagents.mobile.sendLogSeenAt.v1",
   foldedGroups: "accordagents.mobile.collapsedChatGroups.v1",
   accordDock: "accordagents.accordDock.v1",
+  lockedPieces: "accordagents.mobile.lockedPieces.v1",
   passkey: "accordagents.mobile.passkey.v1",
   answeredCards: "accordagents.mobile.controlCardSent.v1",
   startedChats: "accordagents.mobile.startedChats.v1",

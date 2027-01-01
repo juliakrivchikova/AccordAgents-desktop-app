@@ -46,28 +46,35 @@ export const Markdown = ({ content, parts }: { content: string; parts: MarkdownP
 export const NotedMarkdown = ({ content, parts, notes, read }: { content: string; parts: MarkdownParts; notes: MarkdownNotes; read?: DocumentText }): JSX.Element => {
   const { blocks } = useMemo(() => read ?? documentText(content), [content, read]);
   const drawn: ReactNode[] = [];
+  // By its own name: it stays the same one, with what is being typed in it, when a new version moves it.
+  const drawCard = ({ id }: DecisionCard, block: MarkdownBlock): JSX.Element => <Block key={`card ${id}`} block={block} parts={parts} />;
   for (let index = 0; index < blocks.length; index += 1) {
     const { block, card } = blocks[index]!;
     if (card) {
-      // By its own name: it stays the same one, with what is being typed in it, when a new version moves it.
-      drawn.push(<Block key={`card ${card.id}`} block={block} parts={parts} />);
+      drawn.push(drawCard(card, block));
       continue;
     }
     const box = notes.boxes.find(({ from, to }) => from <= blocks[index]!.at && to >= blocks[index]!.end);
     const [first, inBox] = [index, [] as ReactNode[]];
     let under: ReactNode[];
-    // What stands under a framed block, or a card, is never inside the frame: it goes on below.
+    // What stands under a framed block, or a card, is never inside the frame: it goes on below. A folded one has it all, to its last block.
+    const last = box?.isFolded ? blocks.reduce((found, { card: isCard, end }, place) => (!isCard && end <= box.to ? place : found), index) : undefined;
     for (;; index += 1) {
       const placed = blocks[index]!;
+      if (placed.card) {
+        inBox.push(drawCard(placed.card, placed.block));
+        continue;
+      }
       const here = notesWithin(notes, placed.at, placed.end);
       inBox.push(<Block key={index} block={placed.block} parts={parts} placed={placed} notes={here} />);
       under = isList(placed.block) ? [] : here.under.map(({ id }) => <Fragment key={id}>{notes.drawUnder(id)}</Fragment>);
       const next = blocks[index + 1];
-      if (under.length || !box || !next || next.card || next.end > box.to) break;
+      if (last === undefined ? under.length || !box || !next || next.card || next.end > box.to : index === last) break;
+      inBox.push(...under);
     }
     drawn.push(
       <Fragment key={first}>
-        {box ? <div className={box.className} data-mark={box.id}>{inBox}{notes.drawIn(box.id)}</div> : inBox}
+        {box ? <div className={box.className} data-mark={box.id} data-folded={box.isFolded || undefined}>{inBox}{box.drawn}</div> : inBox}
         {under}
       </Fragment>
     );
@@ -225,8 +232,11 @@ type LineNode = MarkdownInlineNode & { reads?: string };
 
 const readLine = (text: string, parts: MarkdownParts): readonly LineNode[] => withMentions(parseMarkdownInline(text, parts.inline), parts.mentions);
 
+/** A paper's text has the stars of `*words*` (DOCUMENT_INLINE), on the phone too, where they are drawn as emphasis. */
+const starsOf = (node: LineNode): number => (node.type === "emphasis" ? 1 : 0);
+
 const lengthOf = (nodes: readonly LineNode[]): number =>
-  nodes.reduce((sum, node) => sum + ("children" in node ? lengthOf(node.children) : (node.reads ?? inlineNodeText(node)).length), 0);
+  nodes.reduce((sum, node) => sum + ("children" in node ? lengthOf(node.children) + 2 * starsOf(node) : (node.reads ?? inlineNodeText(node)).length), 0);
 
 /** Where members are chips, the parser's mentions are written back as text and
  *  read again by the shared rule: only a member's exact `@handle` stays one. */
@@ -309,8 +319,8 @@ const drawn = (nodes: readonly LineNode[], parts: LineParts, noted?: Noted): Rea
     }
     const Weight = node.type === "strong" ? "strong" : "em";
     const inside: LineNode[] = before || after ? [{ type: "text", text: before }, ...node.children, { type: "text", text: after }] : node.children;
-    const children = drawn(inside, parts, noted && { at, notes: noted.notes });
-    if (noted) at += lengthOf(inside);
+    const children = drawn(inside, parts, noted && { at: at + starsOf(node), notes: noted.notes });
+    if (noted) at += lengthOf(inside) + 2 * starsOf(node);
     return <Weight key={index}>{children}</Weight>;
   });
 };

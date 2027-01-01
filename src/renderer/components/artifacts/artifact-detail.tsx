@@ -1,11 +1,11 @@
-import { useId, useMemo, useRef } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { CaretDownIcon, CaretUpIcon, ClockCounterClockwiseIcon } from "@phosphor-icons/react";
 
 import type { ArtifactDraftContent, ArtifactDraftView, ArtifactError, ArtifactVersionMeta, PublishedArtifactReadResult } from "../../../shared/types";
 import { artifactMemberLabel, decisionsNeeded, textApproved, versionSigners } from "../../../shared/artifacts";
 import { approvedPercent } from "../../../shared/lockedPieces";
 import { useArtifactChanges, useArtifactShown, useTextStops, type ArtifactChanges, type OpenedArtifact } from "./artifact-changes";
-import { ArtifactContentSurface } from "./artifact-content-surface";
+import { ArtifactContentSurface, PaperActions } from "./artifact-content-surface";
 import type { ArtifactLocking } from "./artifact-locks";
 import { ArtifactDecisionsContext, useArtifactDecisions } from "./artifact-decisions";
 import { ArtifactRevisionSurface } from "./artifact-revision";
@@ -21,6 +21,7 @@ import { IconButton } from "../primitives/icon-button";
 import { Delayed } from "@/components/ui/delayed";
 import { ProgressRing } from "@/components/ui/progress-ring";
 import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { appSentence, t, tc, tOwn, useLocale } from "@/renderer/lib/i18n";
 
 export interface ArtifactCompareState {
@@ -81,14 +82,28 @@ const ChangesSince = ({ changes: { list, since, compareWith }, earlier }: { chan
   );
 };
 
-/** What the text under it asks of the User, how much of it she approved and what is new in it, and the way through both. */
-const TextStrip = ({ decisions, approved, changes, earlier, onStep }: {
+/** How much of the text she approved: the words are in its hint (the User, 2027-01-01). */
+const Approved = ({ percent }: { percent: number }): JSX.Element => (
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <span role="status"><ProgressRing value={percent} tone="success" /><span aria-hidden>{percent}%</span><span className="sr-only">{t(textApproved(percent))}</span></span>
+    </TooltipTrigger>
+    <TooltipContent side="bottom">{t("Approved & locked")}</TooltipContent>
+  </Tooltip>
+);
+
+/** What the text under it asks of the User, how much of it she approved and what is new in it, the way through both, and what she does with it. */
+const TextStrip = ({ decisions, hasLocks, approved, changes, earlier, foldSlot, actions, onStep }: {
   decisions: number;
+  hasLocks: boolean;
   /** In percent, once she approved any of it. */
   approved?: number;
   changes?: ArtifactChanges;
   /** The versions the current one can be compared with, newest first. */
   earlier: readonly ArtifactVersionMeta[];
+  /** Where the text puts the button that folds all she approved (FoldAll). */
+  foldSlot: Ref<HTMLSpanElement>;
+  actions: ReactNode;
   onStep: (isBack: boolean) => void;
 }): JSX.Element => {
   const switchId = useId();
@@ -96,17 +111,22 @@ const TextStrip = ({ decisions, approved, changes, earlier, onStep }: {
   const hasStops = decisions > 0 || (hasChanges && !changes!.isHidden);
   return (
     <div className="artifact-text-strip">
-      <IconButton size="xs" icon={CaretUpIcon} label={tc("text", "Previous")} tooltip={tc("text", "Previous")} disabled={!hasStops} onClick={() => onStep(true)} />
-      <IconButton size="xs" icon={CaretDownIcon} label={tc("text", "Next")} tooltip={tc("text", "Next")} disabled={!hasStops} onClick={() => onStep(false)} />
+      {(decisions > 0 || changes) && (
+        <>
+          <IconButton size="xs" icon={CaretUpIcon} label={tc("text", "Previous")} tooltip={tc("text", "Previous")} disabled={!hasStops} onClick={() => onStep(true)} />
+          <IconButton size="xs" icon={CaretDownIcon} label={tc("text", "Next")} tooltip={tc("text", "Next")} disabled={!hasStops} onClick={() => onStep(false)} />
+        </>
+      )}
       <div className="artifact-text-strip-words">
         {decisions > 0 && <strong role="status">{t(decisionsNeeded(decisions))}</strong>}
-        {approved !== undefined && <span role="status" className="artifact-text-strip-approved"><ProgressRing value={approved} tone="success" />{t(textApproved(approved))}</span>}
+        {hasLocks && <span className="artifact-text-strip-approved">{approved !== undefined && <Approved percent={approved} />}<span ref={foldSlot} className="contents" /></span>}
+        {actions && <div className="artifact-text-strip-actions">{actions}</div>}
         {changes && (
           <div className="artifact-text-strip-changes">
             <ChangesSince changes={changes} earlier={earlier} />
-            {/* Beside "3 decisions needed" or "41% approved & locked" the words give way in a narrow panel: the switch says them itself. */}
+            {/* Beside "3 decisions needed" or "41%" the words give way in a narrow panel: the switch says them itself. */}
             <label htmlFor={switchId}>{t("Show changes")}</label>
-            <Switch id={switchId} aria-label={t("Show changes")} title={decisions > 0 || approved !== undefined ? t("Show changes") : undefined} checked={!changes.isHidden} disabled={!hasChanges} onChange={changes.toggle} />
+            <Switch id={switchId} aria-label={t("Show changes")} title={decisions > 0 || hasLocks ? t("Show changes") : undefined} checked={!changes.isHidden} disabled={!hasChanges} onChange={changes.toggle} />
           </div>
         )}
       </div>
@@ -122,7 +142,7 @@ export function ArtifactDetailView(props: {
   mode: "view" | "revise";
   busy: boolean;
   canEdit: boolean;
-  /** The version on screen, when the User can sign it. */
+  /** The version on screen, when the User can sign it: here where nobody else signs, else in the row of signers (ArtifactSubject). */
   signVersion?: number;
   reviseBase: number;
   compare?: ArtifactCompareState;
@@ -164,10 +184,20 @@ export function ArtifactDetailView(props: {
   const approved = useMemo(() => approvedPercent(detail.version.content, detail.locks), [detail.version.content, detail.locks]);
   const body = useRef<HTMLDivElement>(null);
   const stops = useTextStops(body);
+  const [foldSlot, setFoldSlot] = useState<HTMLSpanElement | null>(null);
+  const hasSigners = versionSigners(detail.summary.approval).length > 0;
+  const hasLocks = Boolean(detail.locks?.length);
+  const hasActionsInStrip = reading && (decisions.open > 0 || hasLocks);
+  const actions = (
+    <PaperActions content={detail.version.content} floating={!hasActionsInStrip} disabled={props.busy} signVersion={hasSigners ? undefined : props.signVersion} onSign={props.onSign}
+      onRevise={props.canEdit ? props.onStartRevise : undefined} />
+  );
 
   return (
     <PaperFilesContext.Provider value={paper}>
-    {reading && (changes || decisions.open > 0 || approved !== undefined) && <TextStrip decisions={decisions.open} approved={approved} changes={changes} earlier={earlier} onStep={stops.step} />}
+    {reading && (changes || hasActionsInStrip) && (
+      <TextStrip decisions={decisions.open} hasLocks={hasLocks} approved={approved} changes={changes} earlier={earlier} foldSlot={setFoldSlot} actions={hasActionsInStrip && actions} onStep={stops.step} />
+    )}
     <div ref={body} className="artifacts-panel-body artifact-detail" tabIndex={0} aria-label={t("Paper details")}>
       {selectedDraft || viewingOlder ? (
         <div className="artifact-view-notice" role="status" data-testid="artifact-view-notice">
@@ -194,6 +224,7 @@ export function ArtifactDetailView(props: {
             <ArtifactContentSurface
               content={selectedDraftContent.content}
               testId="artifact-draft-content"
+              actions={<PaperActions floating content={selectedDraftContent.content} />}
             />
           ) : (
             <div className="artifact-draft-unavailable">{t("Draft content is unavailable.")}</div>
@@ -247,11 +278,8 @@ export function ArtifactDetailView(props: {
               testId="artifact-version-content"
               note={detail.version.note}
               rationale={viewingOlder ? undefined : detail.rationale}
-              asksSignatures={versionSigners(detail.summary.approval).length > 0}
-              onRevise={props.canEdit ? props.onStartRevise : undefined}
-              reviseDisabled={props.busy}
-              signLabel={t("Sign v{version}", { version: props.signVersion ?? "" })}
-              onSign={props.signVersion === undefined ? undefined : props.onSign}
+              asksSignatures={hasSigners}
+              actions={!hasActionsInStrip && actions}
             >
               <ArtifactDecisionsContext.Provider value={decisions}>
                 <ArtifactText
@@ -260,6 +288,7 @@ export function ArtifactDetailView(props: {
                   currentChange={stops.current}
                   locking={viewingOlder ? undefined : props.locking}
                   editing={viewingOlder ? undefined : props.editing}
+                  foldSlot={foldSlot}
                 />
               </ArtifactDecisionsContext.Provider>
               <PaperFilesList content={detail.version.content} files={files} adding={adding} onAdd={props.canEdit && !viewingOlder ? add : undefined} />

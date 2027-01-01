@@ -7,6 +7,49 @@ import { MarkdownText } from "../content/markdown-text";
 import { IconButton } from "../primitives/icon-button";
 import { PaperText } from "./decision-card";
 
+interface PaperActionsProps {
+  content: string;
+  /** Over the text, in its corner; without it, in the strip above it. */
+  floating?: boolean;
+  disabled?: boolean;
+  /** The version to sign, where no row of signers has the button. */
+  signVersion?: number;
+  onSign?: () => void;
+  onRevise?: () => void;
+}
+
+/** What is done with the text on screen. */
+export const PaperActions = ({ content, floating = false, disabled, signVersion, onSign, onRevise }: PaperActionsProps): JSX.Element => {
+  useLocale();
+  const [copied, setCopied] = useState(false);
+  const resetRef = useRef<number | undefined>(undefined);
+  const look = { floating, size: floating ? "sm" : "xs" } as const;
+
+  useEffect(() => () => window.clearTimeout(resetRef.current), []);
+  useEffect(() => {
+    setCopied(false);
+    window.clearTimeout(resetRef.current);
+  }, [content]);
+
+  function copyContent(): void {
+    void navigator.clipboard.writeText(content).then(() => {
+      setCopied(true);
+      window.clearTimeout(resetRef.current);
+      resetRef.current = window.setTimeout(() => setCopied(false), 1600);
+    });
+  }
+
+  const sign = t("Sign v{version}", { version: signVersion ?? "" });
+  const copy = t(copied ? "Copied" : "Copy content");
+  return (
+    <>
+      {signVersion !== undefined && <IconButton {...look} icon={SealCheckIcon} label={sign} tooltip={sign} disabled={disabled} data-testid="artifact-sign-shortcut" onClick={onSign} />}
+      {onRevise && <IconButton {...look} icon={PencilSimpleIcon} label={t("Revise")} tooltip={t("Revise")} disabled={disabled} onClick={onRevise} />}
+      <IconButton {...look} icon={copied ? CheckCircleIcon : CopyIcon} label={copy} tooltip={copy} data-testid="artifact-copy-content" onClick={copyContent} />
+    </>
+  );
+};
+
 export function ArtifactContentSurface(props: {
   content: string;
   /** The content drawn with what stands on it (ArtifactText); without it, as it only reads. */
@@ -17,62 +60,13 @@ export function ArtifactContentSurface(props: {
   rationale?: string;
   /** The document asks for signatures: the rationale is marked as not signed. */
   asksSignatures?: boolean;
-  onRevise?: () => void;
-  reviseDisabled?: boolean;
-  signLabel?: string;
-  onSign?: () => void;
+  /** In the corner of the text (PaperActions). */
+  actions?: ReactNode;
 }): JSX.Element {
   useLocale();
-  const [copied, setCopied] = useState(false);
-  const resetRef = useRef<number | undefined>(undefined);
-
-  useEffect(() => () => window.clearTimeout(resetRef.current), []);
-  useEffect(() => {
-    setCopied(false);
-    window.clearTimeout(resetRef.current);
-  }, [props.content]);
-
-  function copyContent(): void {
-    void navigator.clipboard.writeText(props.content).then(() => {
-      setCopied(true);
-      window.clearTimeout(resetRef.current);
-      resetRef.current = window.setTimeout(() => setCopied(false), 1600);
-    });
-  }
-
   return (
-    <div className={`artifact-content-surface${props.onSign ? " has-sign" : ""}`} data-testid={props.testId}>
-      <div className="artifact-content-fabs">
-        {props.onSign && (
-          <IconButton
-            icon={SealCheckIcon}
-            label={props.signLabel ?? t("Sign")}
-            tooltip={props.signLabel ?? t("Sign")}
-            floating
-            disabled={props.reviseDisabled}
-            data-testid="artifact-sign-shortcut"
-            onClick={props.onSign}
-          />
-        )}
-        {props.onRevise && (
-          <IconButton
-            icon={PencilSimpleIcon}
-            label={t("Revise")}
-            tooltip={t("Revise")}
-            floating
-            disabled={props.reviseDisabled}
-            onClick={props.onRevise}
-          />
-        )}
-        <IconButton
-          icon={copied ? CheckCircleIcon : CopyIcon}
-          label={t(copied ? "Copied" : "Copy content")}
-          tooltip={t(copied ? "Copied" : "Copy content")}
-          floating
-          data-testid="artifact-copy-content"
-          onClick={copyContent}
-        />
-      </div>
+    <div className="artifact-content-surface" data-testid={props.testId}>
+      {props.actions && <div className="artifact-content-fabs">{props.actions}</div>}
       <div className="artifact-content-markdown">
         {props.children ?? <PaperText content={props.content} />}
         {props.note ? (

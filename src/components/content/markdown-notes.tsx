@@ -6,8 +6,17 @@ export interface MarkdownMark {
   from: number;
   to: number;
   className: string;
-  /** `drawIn` draws something after its last word. */
+  /** A lock says it: whether `drawIn` draws something after its last word. */
   ends?: boolean;
+}
+
+/** Whole blocks in a frame of their own. */
+export interface MarkdownBox extends MarkdownMark {
+  /** What stands on the frame. */
+  drawn: ReactNode;
+  /** One frame, whatever stands between its blocks. They are hidden by CSS and
+   *  stay in the page: a search finds their words, a selection over them has them. */
+  isFolded?: boolean;
 }
 
 /** Words the document no longer has, struck through where they stood. Drawn by
@@ -27,8 +36,7 @@ export interface MarkdownRemoved {
 export interface MarkdownNotes {
   /** Where two overlap, a later one is inside an earlier one. */
   marks: readonly MarkdownMark[];
-  /** Whole blocks in a frame of their own, `drawIn` in its corner. */
-  boxes: readonly MarkdownMark[];
+  boxes: readonly MarkdownBox[];
   removed: readonly MarkdownRemoved[];
   /** What `drawUnder` draws under the block or list item that holds the place `at`. */
   under: readonly { id: string; at: number }[];
@@ -74,7 +82,7 @@ const inMarks = (drawn: ReactNode, from: number, to: number, { marks, drawIn }: 
 
 /** The words being changed, in the locks they stand in. */
 export const editedWords = ({ from, to, draw }: NonNullable<MarkdownNotes["edited"]>, notes: MarkdownNotes): ReactNode =>
-  inMarks(draw(), from, to, { ...notes, marks: notes.marks.filter(({ ends }) => ends) });
+  inMarks(draw(), from, to, { ...notes, marks: notes.marks.filter(({ ends }) => ends !== undefined) });
 
 const Removed = ({ note }: { note: MarkdownRemoved }): JSX.Element => (
   <del className={note.className} data-mark={note.id} data-removed={note.text} data-gap={note.gap ? (note.opens ? "after" : "before") : undefined} />
@@ -121,6 +129,27 @@ function edgeIn(leaf: HTMLElement, node: Node, offset: number, outside: number):
   return before.toString().length;
 }
 
+/** A selection as it goes over folded pieces. One that has words of a piece's
+ *  line has all that the line hides, from whichever side it came; one that only
+ *  reaches the line has none of it: Chrome ends a triple click at the first
+ *  letter of what comes next. */
+export function overFolded(range: Range): Range {
+  const over = range.cloneRange();
+  const lineAt = (node: Node): Element | null | undefined => (node instanceof Element ? node : node.parentElement)?.closest("[data-folded]")?.querySelector(".folded-piece");
+  const [first, last] = [lineAt(range.startContainer), lineAt(range.endContainer)];
+  if (last) {
+    const words = range.cloneRange();
+    words.setStartBefore(last);
+    if (words.comparePoint(range.endContainer, range.endOffset) === 0 && words.toString() === "") over.setEndBefore(last.parentElement!);
+  }
+  if (first) {
+    const words = range.cloneRange();
+    words.setEndAfter(first);
+    if (words.toString() !== "") over.setStartBefore(first.parentElement!);
+  }
+  return over;
+}
+
 export interface SelectedText {
   from: number;
   to: number;
@@ -134,7 +163,7 @@ export interface SelectedText {
  *  nothing when the selection began elsewhere. */
 export function selectedText(root: HTMLElement, selection: Selection | null): SelectedText | undefined {
   if (!selection || selection.rangeCount === 0 || selection.isCollapsed || !root.contains(selection.anchorNode)) return undefined;
-  const range = selection.getRangeAt(0);
+  const range = overFolded(selection.getRangeAt(0));
   let selected: SelectedText | undefined;
   let letters: { from: number; to: number } | undefined;
   for (const leaf of root.querySelectorAll<HTMLElement>("[data-at]")) {

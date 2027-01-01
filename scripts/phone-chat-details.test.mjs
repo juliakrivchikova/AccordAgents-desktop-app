@@ -6,6 +6,7 @@ import { asked, eventually, member, minutesAgo, withPhone, writes } from "./phon
 
 const require = createRequire(import.meta.url);
 const { createDeviceIdentity } = require("../dist/main/main/services/deviceIdentity.js");
+const { documentText } = require("../dist/main/shared/documentText.js");
 
 const TAYLOR = member("taylor");
 const DREW = member("drew");
@@ -221,6 +222,47 @@ test("DET-2: a document opens from its link and from its note at its current ver
   await phone.goToChats();
   await phone.openChat("Docs");
   assert.equal(await phone.screen(), "chat", "left with the chat, it does not come back with it");
+}));
+
+test("DET-7: text approved on the computer is one line here, opens as she left it, and by itself when a member asks to change it", () => withPhone({ async seed(hub) {
+  await hub.createChat("conv-lock", { title: "Locked", participants: [TAYLOR] });
+} }, async ({ phone, hub, page }) => {
+  const act = async (kind, actor, request) => {
+    const { results } = await hub.ops([{ opId: hub.nextOpId(), kind, conversationId: "conv-lock", actor, request: { conversationId: "conv-lock", ...request } }]);
+    return results[0].artifact.result.value;
+  };
+  const content = "# Plan\n\nFirst step.\n\nSecond step.\n\n## Later\n\nOne thing. Another thing.\n\nThe end.";
+  const { text } = documentText(content);
+  const { summary: { id: artifactId }, version: { versionEventId } } = await act("artifact.create", "taylor", { name: "Plan", content });
+  const lock = (from, to) => act("artifact.lock", "user", { artifactId, versionEventId, from: text.indexOf(from), to: text.indexOf(to) + to.length });
+  const { locks: [{ id: lockId }] } = await lock("Plan", "Second step.");
+  await lock("Another", "thing.\n");
+  await hub.addMessages("conv-lock", [reply("m-plan", TAYLOR, `See [the plan](#artifact:${artifactId})`, 2)]);
+  const seen = () => page.run((see) => {
+    const buttons = see.all("button[aria-expanded]", see.front());
+    return { lines: buttons.filter((node) => node.ariaExpanded === "false").map((node) => see.words(node)), folds: buttons.filter((node) => node.ariaLabel === "Collapse").length,
+      locks: see.all("[role=img]", see.front()).filter((node) => see.name(node) === "Approved and locked").length, first: see.words(see.front()).includes("First step."), rest: see.words(see.front()).includes("Another thing.") };
+  });
+  const stands = (expected, why) => eventually(async () => assert.deepEqual(await seen(), expected, why));
+  const [folded, open] = [{ lines: ["Plan 2 paragraphs"], folds: 0, locks: 2, first: false, rest: true }, { lines: [], folds: 1, locks: 2, first: true, rest: true }];
+
+  const openPlan = async () => {
+    await phone.openChat("Locked");
+    await phone.documents.open("See the plan");
+  };
+  await openPlan();
+  await stands(folded, "a part of a paragraph only has its lock");
+  await page.tap((see) => see.control("Plan 2 paragraphs"));
+  await stands(open);
+  await phone.relaunch();
+  await openPlan();
+  await stands(open, "as she left it");
+  await page.tap((see) => see.control("Collapse"));
+  await stands(folded);
+  await act("artifact.ask", "taylor", { artifactId, lockId, piece: { oldText: "First step.", newText: "The very first step." } });
+  await stands({ ...open, folds: 0, locks: 3 }, "what waits for her is not folded away, and stands between two frames");
+  await act("artifact.ask", "taylor", { artifactId, lockId, withdraw: true });
+  await stands(open);
 }));
 
 test("DET-3: a reference to a chat is that chat's title now, wherever it stands in a message, and opens the chat", () => {

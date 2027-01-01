@@ -21,14 +21,14 @@
   border-end-end-radius: 4px;
 }
 
-/* Whole blocks: the frame lies around them. The lock stands beside the first
-   line, never over it. */
+/* Whole blocks: the frame lies around them, every one of the same width. Collapse
+   and the lock stand in its corner on one line (the User, 2027-01-01). */
 .locked-box {
   position: relative;
   z-index: 0;
 }
 
-.locked-box::before {
+.locked-box::after {
   position: absolute;
   z-index: -1;
   inset: -8px -28px -8px -10px;
@@ -37,10 +37,6 @@
   content: "";
   /* A drag that starts beside a picture selects it, in a lock too. */
   pointer-events: none;
-}
-
-.locked-box + .locked-box::before {
-  top: -2px;
 }
 
 /* What stands beside a frame stands clear of it, a heading over it too (the
@@ -52,6 +48,11 @@
 
 .artifact-text .markdown-text > .markdown-heading + .locked-box {
   margin-top: 16px;
+}
+
+/* Two frames in a row, folded or open: 8px between them. */
+.artifact-text .markdown-text > .locked-box + .locked-box {
+  margin-top: 24px;
 }
 
 /* A word joiner keeps the lock on the line of the last locked word; Chrome
@@ -91,12 +92,96 @@
   box-shadow: var(--focus-ring);
 }
 
-.locked-box > .text-lock {
+.artifact-text .locked-box > .text-lock {
   position: absolute;
   top: 2px;
   right: -23px;
   margin: 0;
   line-height: 18px;
+}
+
+/* No line of text holds them there. */
+.artifact-text .locked-box > .text-lock > * {
+  vertical-align: top;
+}
+
+.artifact-text .locked-box > .is-collapse {
+  right: -1px;
+}
+
+/* Only the first line goes round Collapse; what has a box of its own begins under it. */
+.locked-box:has(> .is-collapse)::before {
+  float: right;
+  width: 22px;
+  height: 22px;
+  content: "";
+}
+
+.locked-box:has(> .is-collapse):has(> :is(.markdown-code-block, .markdown-table-wrap):first-child)::before {
+  display: block;
+  float: none;
+}
+
+/* Folded, a piece is its first words in one line, in the place where it
+   begins. The rest stays in the page, unseen, and is there to be copied. */
+.artifact-text [data-folded]:not([data-copying]) > :not(.folded-piece, .text-lock),
+.artifact-text [data-folded][data-copying] > .folded-piece {
+  display: none;
+}
+
+.locked-box[data-folded] {
+  height: 16px;
+}
+
+/* It fills the frame; the lock lies over its end. */
+.artifact-text [data-folded] > .folded-piece {
+  position: absolute;
+  inset: -8px -28px -8px -10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0 36px 0 10px;
+  border: 0;
+  border-radius: var(--ui-radius-8);
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+}
+
+.artifact-text [data-folded] > .folded-piece:hover {
+  background: var(--ui-row-hover);
+}
+
+.folded-piece:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.folded-piece > svg {
+  flex: none;
+  color: var(--ui-text-3);
+}
+
+.folded-piece > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folded-piece > small {
+  flex: none;
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-13);
+  font-weight: 400;
+}
+
+.artifact-text [data-folded] > .text-lock {
+  top: -1px;
 }
 
 /* What a version put in and took out, until the User has read it. */
@@ -166,17 +251,16 @@
 .artifact-text-over {
   display: grid;
   gap: 8px;
-  margin: 0 32px 16px 0;
+  margin-bottom: 16px;
 }
 
 /* Over the text: what it asks of the User and what is new in it. */
 .artifact-text-strip {
   display: flex;
   flex: none;
-  align-items: center;
+  align-items: flex-start;
   gap: 2px;
-  min-height: 36px;
-  padding: 2px 20px 2px 16px;
+  padding: 6px 20px 5px 16px;
   container-type: inline-size;
   border-bottom: 1px solid var(--ui-border-subtle);
   color: var(--ui-text-2);
@@ -191,8 +275,12 @@
   align-items: center;
   gap: 0 12px;
   min-width: 0;
-  padding-left: 8px;
+  min-height: var(--ui-control-xs);
   white-space: nowrap;
+}
+
+.artifact-text-strip > button + .artifact-text-strip-words {
+  padding-left: 8px;
 }
 
 .artifact-text-strip-since,
@@ -201,16 +289,38 @@
   align-items: center;
 }
 
-/* Goes to the second line whole when the panel is narrow (the User, 2026-12-31). */
+/* A line of its own where the panel is narrow (the User, 2026-12-31). */
 .artifact-text-strip-changes {
   display: flex;
-  flex: 1;
+  flex: 1 0 100%;
   align-items: center;
   gap: 8px;
 }
 
+@container (width >= 640px) {
+  .artifact-text-strip-changes {
+    flex: 1;
+  }
+
+  .artifact-text-strip-actions {
+    order: 1;
+  }
+}
+
 .artifact-text-strip-approved {
+  gap: 2px;
+}
+
+.artifact-text-strip-approved > [role="status"] {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
+}
+
+.artifact-text-strip-actions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
 }
 
 .artifact-text-strip-changes > .artifact-text-strip-since {
@@ -223,7 +333,7 @@
 }
 
 @container (width < 460px) {
-  .artifact-text-strip-words:has(> [role="status"]) label[for] {
+  .artifact-text-strip-words:has(> :is([role="status"], .artifact-text-strip-approved)) label[for] {
     display: none;
   }
 }

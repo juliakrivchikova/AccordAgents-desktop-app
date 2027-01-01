@@ -1,17 +1,20 @@
 import { ArrowUpRightIcon, ChatCircleIcon, FileTextIcon, type Icon } from "@phosphor-icons/react";
 import { memo, useMemo, type ReactNode } from "react";
-import { Markdown, NotedMarkdown, type MarkdownParts, type MarkdownPiece } from "@/components/content/markdown";
+import { Markdown, MarkdownPieces, NotedMarkdown, type MarkdownParts, type MarkdownPiece } from "@/components/content/markdown";
 import type { MarkdownNotes } from "@/components/content/markdown-notes";
+import { DOCUMENT_INLINE } from "../../shared/documentText";
+import { inlineNodeText, parseMarkdownInline } from "../../shared/markdownInline";
 import { sessionsMentionPieces } from "../../shared/mainSessionView";
 import { useNav, usePhone } from "../app/nav";
 import type { Place } from "../app/places";
 import { useStore } from "../data/store";
 import { ProviderMark } from "../kit/marks";
 import { memberNamed, type LinkedMember } from "../view/sessions";
-import { DOCUMENT_INLINE } from "../../shared/documentText";
 import { CodeBlock, TableFrame } from "./message-code";
 
 const INLINE = { emphasis: true, keepsFileLinks: true };
+/** Its words are counted as on the computer, so what stands on them is on the same ones (the stars of emphasis: markdown.tsx). */
+const PAPER_INLINE = { emphasis: true, ...DOCUMENT_INLINE };
 
 interface MessageTextProps {
   chatId: string;
@@ -42,16 +45,18 @@ const useParts = (chatId: string, hasHandles: boolean, asWritten: boolean, card:
     ? { main: state.main.handle.toLowerCase(), members: [...state.members.values()].map(({ handle }) => handle.toLowerCase()) }
     : undefined);
   return useMemo(() => ({
-    code: (content, language) => <CodeBlock text={content} language={language} />,
+    code: (content, language, words) => <CodeBlock text={content} language={language} words={words} />,
     table: (table) => <TableFrame>{table}</TableFrame>,
     piece: (piece) => piece.type === "picture" ? picture?.(piece.name, piece.label)
       : asWritten && piece.type === "mention" ? <>@{piece.handle}</> : <Piece piece={piece} chatId={chatId} />,
     mentions: asWritten ? AS_WRITTEN : names && ((words) => sessionsMentionPieces(words, (handle) => names.members.includes(handle), (handle) => handle === names.main)),
-    inline: picture ? { ...INLINE, ...DOCUMENT_INLINE } : INLINE,
+    inline: picture ? PAPER_INLINE : INLINE,
     card,
     dir: "auto"
   }), [chatId, names, asWritten, card, picture]);
 };
+
+const FILE_LABEL: Pick<MarkdownParts, "piece"> = { piece: (piece) => (piece.type === "code" ? <code dir="ltr">{piece.text}</code> : inlineNodeText(piece)) };
 
 const Piece = ({ piece, chatId }: { piece: Exclude<MarkdownPiece, { type: "picture" }>; chatId: string }): JSX.Element => {
   switch (piece.type) {
@@ -67,9 +72,9 @@ const Piece = ({ piece, chatId }: { piece: Exclude<MarkdownPiece, { type: "pictu
       return <Way to={{ kind: "chat", chatId, messageId: piece.messageId }}>{piece.label ?? "a message"}</Way>;
     case "artifactLink":
       return <Way to={{ kind: "document", chatId, documentId: piece.artifactId }} icon={FileTextIcon}>{piece.label ?? "Paper"}</Way>;
-    // It lies on the computer: there is nothing here to open, and INLINE leaves it as written.
+    // It lies on the computer: there is nothing here to open, only to read where it is (INLINE leaves it as written itself).
     case "fileLink":
-      return <>{piece.label}</>;
+      return <>[<MarkdownPieces pieces={parseMarkdownInline(piece.label, INLINE)} parts={FILE_LABEL} />]({[piece.path, piece.line, piece.column].filter(Boolean).join(":")})</>;
     case "externalLink":
       return <WebLink url={piece.url} label={piece.label} />;
   }

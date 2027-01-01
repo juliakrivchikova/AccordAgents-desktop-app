@@ -94,6 +94,139 @@ ul.markdown-list {
   background: var(--ui-bg);
 }
 
+/* Text of a paper that she approved and locked on her computer, as it stands
+   there: words in their line, whole blocks in a frame with the lock in its
+   corner and Collapse under it, or folded to one line. */
+.locked-text {
+  padding: 1px 2px 1px 0;
+  background: color-mix(in srgb, var(--ui-text) 9%, transparent);
+  color: inherit;
+}
+
+.locked-text[data-first] {
+  padding-inline-start: 4px;
+  border-start-start-radius: 4px;
+  border-end-start-radius: 4px;
+}
+
+.locked-text[data-last] {
+  border-start-end-radius: 4px;
+  border-end-end-radius: 4px;
+}
+
+.locked-text > .text-lock {
+  white-space: nowrap;
+}
+
+.locked-text > .text-lock::before {
+  content: "\2060";
+}
+
+.text-lock > svg {
+  display: inline;
+  margin-inline: 2px;
+  color: var(--ui-text-3);
+  vertical-align: -2px;
+}
+
+.locked-box {
+  position: relative;
+  z-index: 0;
+  padding-inline-end: 28px;
+}
+
+.locked-box::before {
+  position: absolute;
+  z-index: -1;
+  inset: -8px -10px;
+  border-radius: var(--ui-radius-8);
+  background: color-mix(in srgb, var(--ui-text) 6%, transparent);
+  content: "";
+}
+
+.locked-box > * + * {
+  margin-top: 0.75em;
+}
+
+.locked-box > * + .markdown-heading {
+  margin-top: 1.25em;
+}
+
+.locked-box > .markdown-list[data-indent] {
+  margin-inline-start: 1.25em;
+  margin-top: 0.375em;
+}
+
+.markdown-text > :not(.locked-box) + .locked-box,
+.markdown-text > .locked-box + * {
+  margin-top: 20px;
+}
+
+.markdown-text > .locked-box + .locked-box {
+  margin-top: 24px;
+}
+
+.markdown-text > .locked-box + .markdown-heading {
+  margin-top: 28px;
+}
+
+.locked-box > .text-lock {
+  position: absolute;
+  top: 4px;
+  right: 0;
+  display: grid;
+  width: 16px;
+  height: 18px;
+  margin: 0;
+  place-items: center;
+}
+
+.locked-box > .text-lock > svg {
+  margin: 0;
+}
+
+/* A finger's size around a small sign, under the lock. */
+.piece-collapse {
+  position: absolute;
+  top: 20px;
+  right: -14px;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  place-items: center;
+}
+
+.locked-box:has(> .piece-collapse) {
+  min-height: 48px;
+}
+
+.locked-box[data-folded] {
+  height: 28px;
+}
+
+.text-reading [data-folded]:not([data-copying]) > :not(.folded-piece, .text-lock),
+.text-reading [data-folded][data-copying] > .folded-piece {
+  display: none;
+}
+
+/* It fills the frame, and the lock lies over its end. */
+.locked-box > .folded-piece {
+  position: absolute;
+  inset: -8px -10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  border-radius: var(--ui-radius-8);
+  padding-inline: 10px 38px;
+  text-align: start;
+}
+
+.locked-box[data-folded] > .text-lock {
+  top: 5px;
+}
+
 /* A way to a chat, a document or a member's session: whole where it fits a line. */
 .phone-way {
   max-width: 100%;

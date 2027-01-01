@@ -108,9 +108,6 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
   }, []);
   useArtifactAccessDismiss({ accessOpen, panelRef: ownResize.panelRef, accessButtonRef, setAccessOpen });
   useEffect(() => {
-    setAccessOpen(false);
-  }, [props.selectedId]);
-  useEffect(() => {
     setMode("view");
     setViewVersion(undefined);
     setSelectedDraftId(undefined);
@@ -304,6 +301,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
           approval={detail.summary.approval}
           participants={props.participants}
           linksInert={mode !== "view"}
+          sign={signVersion === undefined ? undefined : { version: signVersion, isBusy: busy || diffBusy, onSign: () => void submitSign() }}
         />
       )}
       {accessOpen && detail ? (

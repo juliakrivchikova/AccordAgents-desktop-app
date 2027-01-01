@@ -1,6 +1,6 @@
 import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ArtifactDraftContent, CollectingArtifactReadResult } from "../../../shared/types";
-import { ArtifactContentSurface } from "./artifact-content-surface";
+import { ArtifactContentSurface, PaperActions } from "./artifact-content-surface";
 
 // Title, actions and the draft picker live in the panel header; the body is the
 // selected draft's content. The first draft is shown until another is picked.
@@ -15,7 +15,7 @@ export function ArtifactDraftInbox(props: { detail: CollectingArtifactReadResult
       {detail.drafts.length === 0 ? (
         <div className="artifacts-empty artifact-draft-empty">{t("No drafts yet.")}</div>
       ) : selectedContent ? (
-        <ArtifactContentSurface content={selectedContent.content} testId="artifact-draft-content" />
+        <ArtifactContentSurface content={selectedContent.content} testId="artifact-draft-content" actions={<PaperActions floating content={selectedContent.content} />} />
       ) : (
         <div className="artifact-draft-unavailable">{t("Draft content is unavailable.")}</div>
       )}

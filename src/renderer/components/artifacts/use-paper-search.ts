@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "re
 import { OPEN_DIALOG_SELECTOR } from "../../app/chat-search-shortcut";
 import { pressesCommandLetter } from "../../lib/pressed-letter";
 import { cancelTrailingFrames, createTrailingFrames, runInNextFrames } from "../../lib/trailing-frames";
+import { foldedPieceOf, openPieceOf, type OpenedPiece } from "./folded-piece";
 import { drawnText, hitsIn, rangesOf, readPaper } from "./paper-hits";
 
 /** Their colours are in search.css. */
@@ -10,6 +11,8 @@ const [ALL, CURRENT] = ["paper-hit", "paper-hit-current"];
 const EDITOR = "#artifact-revise-content";
 /** Nearer than this to an edge of the text a hit is hard to see. */
 const EDGE = 24;
+/** Folded text does not open at every letter typed, only once she stops for so long. */
+const TYPING_MS = 250;
 
 function mark(hits: readonly Range[], current: Range | undefined): void {
   const all = new Highlight();
@@ -67,8 +70,12 @@ export function usePaperSearch(panel: RefObject<HTMLElement>): PaperSearch {
   const field = useRef<HTMLInputElement>(null);
   const hits = useRef<readonly Range[]>([]);
   const current = useRef<Range>();
-  /** The text went to come back: another version, its changes. */
+  /** The text went to come back: another version, its changes, a piece that opens. */
   const isAwaited = useRef(false);
+  /** Folded text she was taken into: it folds again when the search goes on elsewhere. */
+  const opened = useRef<OpenedPiece>();
+  /** Which hit it was opened for: the text is drawn anew, and the hit's own range is gone with the old one. */
+  const openedAt = useRef<number>();
   const cameFrom = useRef<Element | null>(null);
 
   const go = (at: number): void => {
@@ -76,7 +83,20 @@ export function usePaperSearch(panel: RefObject<HTMLElement>): PaperSearch {
     mark(hits.current, current.current);
     setFound({ count: hits.current.length, at });
   };
-  const show = (): void => { if (current.current && panel.current) bringIntoView(current.current, panel.current); };
+  const show = (): void => {
+    const { current: hit } = current;
+    if (opened.current && !(hit && opened.current.holds(hit.startContainer))) {
+      opened.current.fold();
+      opened.current = undefined;
+    }
+    if (!hit || !panel.current) return;
+    if (foldedPieceOf(hit.startContainer)) {
+      // Shown once it is drawn.
+      openedAt.current = hits.current.indexOf(hit);
+      opened.current = openPieceOf(hit.startContainer);
+      isAwaited.current = true;
+    } else bringIntoView(hit, panel.current);
+  };
   const look = (): void => {
     const root = readPaper(panel.current);
     if (!root) {
@@ -90,10 +110,12 @@ export function usePaperSearch(panel: RefObject<HTMLElement>): PaperSearch {
     // On from where the last one was, or from the top of what is on screen.
     const before = current.current;
     const top = (scrollerOf(panel.current) ?? root).getBoundingClientRect().top;
-    const next = hits.current.findIndex((hit) => (before ? hit.compareBoundaryPoints(Range.START_TO_START, before) >= 0 : hit.getBoundingClientRect().bottom > top));
+    const next = openedAt.current ?? hits.current.findIndex((hit) => (before ? hit.compareBoundaryPoints(Range.START_TO_START, before) >= 0 : (foldedPieceOf(hit.startContainer) ?? hit).getBoundingClientRect().bottom > top));
+    openedAt.current = undefined;
     go(Math.max(0, next));
-    if (isAwaited.current) show();
+    const comesBack = isAwaited.current;
     isAwaited.current = false;
+    if (comesBack) show();
   };
   const latestLook = useRef(look);
   latestLook.current = look;
@@ -124,9 +146,12 @@ export function usePaperSearch(panel: RefObject<HTMLElement>): PaperSearch {
   }, [isOpen, panel]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) return undefined;
+    openedAt.current = undefined;
     latestLook.current();
-    show();
+    if (!current.current || !foldedPieceOf(current.current.startContainer)) return show();
+    const timer = window.setTimeout(show, TYPING_MS);
+    return () => window.clearTimeout(timer);
   }, [isOpen, query]);
 
   useEffect(() => {
@@ -142,6 +167,8 @@ export function usePaperSearch(panel: RefObject<HTMLElement>): PaperSearch {
       cancelTrailingFrames(frames);
       hits.current = [];
       current.current = undefined;
+      // The one she was taken to stays open.
+      opened.current = undefined;
       unmark();
     };
   }, [isOpen, panel]);
@@ -151,7 +178,10 @@ export function usePaperSearch(panel: RefObject<HTMLElement>): PaperSearch {
     step: (by) => {
       const { length: count } = hits.current;
       if (!count) return;
-      go((found.at + by + count) % count);
+      const at = (found.at + by + count) % count;
+      // Before the one just opened is drawn: she is on to the next.
+      if (openedAt.current !== undefined) openedAt.current = at;
+      go(at);
       show();
     },
     close: () => {

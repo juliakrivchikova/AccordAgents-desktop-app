@@ -1,14 +1,16 @@
-import { useMemo, useState } from "react";
-import { LockIcon, ShieldWarningIcon } from "@phosphor-icons/react";
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { ArrowsInLineVerticalIcon, ArrowsOutLineVerticalIcon, LockIcon, ShieldWarningIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { ShownPiece } from "../../../shared/foldedPieces";
 import { askedChange, type AskedLock } from "../../../shared/lockedChange";
 import type { ChangedPiece, RestoredLockedText } from "../../../shared/types";
 import { t, useLocale, type AppText } from "../../lib/i18n";
 import { isWindowsPlatform } from "../../lib/platform";
 import { ChatTime } from "../chat/chat-time";
+import { IconButton } from "../primitives/icon-button";
 
 /** What the User does with the locks of an artifact; an archived one only shows them. */
 export interface ArtifactLocking {
@@ -62,6 +64,59 @@ export const TextLock = ({ onUnlock }: { onUnlock?: () => Promise<unknown> }): J
       <UnlockQuestion open={asked} onClose={() => setAsked(false)} onUnlock={unlock} />
     </span>
   );
+};
+
+interface PieceFrameProps {
+  piece: ShownPiece;
+  onUnlock?: () => Promise<unknown>;
+  onOpenChange: (isOpen: boolean) => void;
+}
+
+/** What stands on the frame of approved text: folded, the line that opens it; open, Collapse; and its lock. */
+export const PieceFrame = ({ piece: { begins, paragraphs, isOpen, isHeld }, onUnlock, onOpenChange }: PieceFrameProps): JSX.Element => {
+  useLocale();
+  const button = useRef<HTMLButtonElement>(null);
+  const hasKeys = useRef(false);
+  // The button that was pressed is gone: from the keyboard she goes on with the one in its place.
+  useLayoutEffect(() => {
+    if (hasKeys.current) button.current?.focus({ preventScroll: true });
+    hasKeys.current = false;
+  }, [isOpen]);
+  const press = ({ currentTarget }: MouseEvent): void => {
+    hasKeys.current = currentTarget.matches(":focus-visible");
+    onOpenChange(!isOpen);
+  };
+  return (
+    <>
+      {!isOpen && (
+        <button ref={button} type="button" className="folded-piece" aria-expanded={false} onClick={press}>
+          <ArrowsOutLineVerticalIcon size={14} aria-hidden />
+          <span>{begins}</span>
+          <small>{t(paragraphs === 1 ? "{count} paragraph" : "{count} paragraphs", { count: paragraphs })}</small>
+        </button>
+      )}
+      {isOpen && paragraphs > 0 && !isHeld && (
+        <span className="text-lock is-collapse">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button ref={button} type="button" aria-label={t("Collapse")} aria-expanded onClick={press}><ArrowsInLineVerticalIcon size={12} aria-hidden /></button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{t("Collapse")}</TooltipContent>
+          </Tooltip>
+        </span>
+      )}
+      <TextLock onUnlock={onUnlock} />
+    </>
+  );
+};
+
+/** Beside how much of a paper is approved: folds all of it at once, or opens it once all is folded. What waits for her in a piece keeps that one open. */
+export const FoldAll = ({ pieces, onOpenChange }: { pieces: readonly ShownPiece[]; onOpenChange: (pieces: readonly ShownPiece[], isOpen: boolean) => void }): JSX.Element => {
+  useLocale();
+  const free = pieces.filter(({ paragraphs, isHeld }) => paragraphs > 0 && !isHeld);
+  const canOpen = free.length > 0 && free.every(({ isOpen }) => !isOpen);
+  const label = t(canOpen ? "Expand approved & locked" : "Collapse approved & locked");
+  return <IconButton size="xs" icon={canOpen ? ArrowsOutLineVerticalIcon : ArrowsInLineVerticalIcon} label={label} tooltip={label} disabled={free.length === 0} onClick={() => onOpenChange(free, canOpen)} />;
 };
 
 const Piece = ({ kind, text, next }: ChangedPiece & { next?: ChangedPiece }): JSX.Element => {

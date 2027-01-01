@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type RefObject } from "react";
+import { flushSync } from "react-dom";
 
 import { documentChanges, type DocumentChange } from "../../../shared/documentChanges";
 import { documentWords } from "../../../shared/documentWords";
 import type { ArtifactReadResult, ArtifactVersionContent, PublishedArtifactReadResult } from "../../../shared/types";
 import { storedValue, type StoredValue } from "../../lib/stored-value";
+import { foldedPieceOf, openPieceOf } from "./folded-piece";
 
 /** Artifacts remembered; the ones not opened for longest go first. */
 const KEPT_MAX = 500;
@@ -105,7 +107,8 @@ export function useArtifactChanges({ summary: { id, headVersion }, version, read
 export const STOP_ID = "stop:";
 
 /** The stop after the last one, or the first one ahead in what is on screen
- *  once the User scrolled away from it; past the end, from the other end. */
+ *  once the User scrolled away from it; past the end, from the other end. In a
+ *  folded piece it stands where the piece does, and the piece opens for it. */
 export function useTextStops(area: RefObject<HTMLElement | null>): { current?: string; step: (isBack: boolean) => void } {
   const [current, setCurrent] = useState<string>();
   const step = useCallback((isBack: boolean) => {
@@ -115,14 +118,18 @@ export function useTextStops(area: RefObject<HTMLElement | null>): { current?: s
     for (const element of root.querySelectorAll<HTMLElement>(`[data-mark^="${STOP_ID}"]`)) if (!stops.has(element.dataset.mark!)) stops.set(element.dataset.mark!, element);
     const all = isBack ? [...stops].reverse() : [...stops];
     const { top, bottom } = root.getBoundingClientRect();
-    const isBelowTop = ([, element]: [string, HTMLElement]): boolean => element.getBoundingClientRect().bottom > top;
-    const isAboveBottom = ([, element]: [string, HTMLElement]): boolean => element.getBoundingClientRect().top < bottom;
+    const placeOf = (element: HTMLElement): DOMRect => (foldedPieceOf(element) ?? element).getBoundingClientRect();
+    const isBelowTop = ([, element]: [string, HTMLElement]): boolean => placeOf(element).bottom > top;
+    const isAboveBottom = ([, element]: [string, HTMLElement]): boolean => placeOf(element).top < bottom;
     const last = all.findIndex(([id]) => id === current);
     const isLastOnScreen = last !== -1 && isBelowTop(all[last]!) && isAboveBottom(all[last]!);
     const target = (isLastOnScreen ? all[last + 1] : all.find(isBack ? isAboveBottom : isBelowTop)) ?? all[0];
     if (!target) return;
-    setCurrent(target[0]);
-    target[1].scrollIntoView({ block: "center" });
+    const [id, element] = target;
+    setCurrent(id);
+    flushSync(() => { openPieceOf(element); });
+    // Opened, its text may be drawn anew.
+    (element.isConnected ? element : root.querySelector(`[data-mark="${CSS.escape(id)}"]`))?.scrollIntoView({ block: "center" });
   }, [area, current]);
   return { current, step };
 }

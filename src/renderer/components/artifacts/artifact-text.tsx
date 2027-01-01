@@ -1,30 +1,34 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { NotedMarkdown } from "@/components/content/markdown";
-import type { MarkdownMark, MarkdownNotes, MarkdownRemoved } from "@/components/content/markdown-notes";
+import type { MarkdownBox, MarkdownMark, MarkdownNotes, MarkdownRemoved } from "@/components/content/markdown-notes";
+import { useLockedPieces } from "@/components/content/use-locked-pieces";
+import { useStillText } from "@/components/content/use-still-text";
+import { cn } from "@/lib/utils";
 import type { DocumentChange } from "../../../shared/documentChanges";
-import { documentText, locatePassage, type DocumentText } from "../../../shared/documentText";
+import { documentText, locatePassage } from "../../../shared/documentText";
+import { readPieceViews, type LockedPiece, type PieceViews } from "../../../shared/foldedPieces";
 import { lockedChangeCards } from "../../../shared/lockedChange";
 import { lockedWithin } from "../../../shared/lockedPieces";
-import type { ArtifactLock, PublishedArtifactReadResult } from "../../../shared/types";
+import type { DecisionCard, PublishedArtifactReadResult } from "../../../shared/types";
+import { storedValue } from "../../lib/stored-value";
 import { CommentItem } from "../comments/comment-item";
 import { PictureCommentsContext } from "../comments/commentable-picture";
 import { InlineHost, useUnderText, type UnderText } from "../comments/under-text";
 import { useArtifactComments } from "../comments/use-artifact-comments";
 import { STOP_ID } from "./artifact-changes";
-import { LockedChange, PRESENCE_NAME, RestoredText, TextLock, UnlockQuestion, type ArtifactLocking, type UnlockedPiece } from "./artifact-locks";
+import { ArtifactDecisionsContext } from "./artifact-decisions";
+import { FoldAll, LockedChange, PieceFrame, PRESENCE_NAME, RestoredText, TextLock, UnlockQuestion, type ArtifactLocking, type UnlockedPiece } from "./artifact-locks";
 import { DecisionCardView, usePaperParts } from "./decision-card";
 import { EditedWordsField, LostWords } from "./edited-words";
 import { COMMENT_ON_PICTURE, EDIT_ACTION, TEXT_ACTIONS, TextActionButton, UNLOCK_ACTION, useTextSelectedOnce } from "./text-actions";
 import { useWordsEdit, type PaperEditing } from "./use-words-edit";
 import { TextSelectionMenu, useTextSelection, type TextSelection } from "./text-selection-menu";
 
-const lockMarks = (locks: readonly ArtifactLock[], { blocks }: DocumentText): Pick<MarkdownNotes, "marks" | "boxes"> => {
-  const marks = locks.map(({ id, passage: { from, to } }): MarkdownMark => ({ id, from, to, className: "locked-text", ends: true }));
-  // Whole blocks stand in one frame; a part of one is marked in its line.
-  const isWhole = ({ from, to }: MarkdownMark): boolean => blocks.some(({ at }) => at === from) && blocks.some(({ end }) => end === to);
-  return { marks: marks.filter((mark) => !isWhole(mark)), boxes: marks.filter(isWhole).map((mark) => ({ ...mark, className: "locked-box" })) };
-};
+/** How the User left the approved text of her papers: it is hers alone, and nothing the agents read. */
+const pieceViews = storedValue("accordagents.artifacts.lockedPieces.v1", readPieceViews);
+const keepViews = (change: (views: PieceViews) => PieceViews): void => pieceViews.write(change(pieceViews.read()));
 
 const RemovedBlock = ({ id, text, className }: { id: string; text: string; className: string }): JSX.Element => <del className={`${className} is-block`} data-mark={id}>{text}</del>;
 
@@ -66,12 +70,14 @@ interface ArtifactTextProps {
   /** Only with the current version. */
   locking?: ArtifactLocking;
   editing?: PaperEditing;
+  /** Over the text, where it says how much of it is approved. */
+  foldSlot?: Element | null;
 }
 
 /** A version of an artifact as it is read: the User's comments on the words
  *  they are about, the text she locked, what changed since she read it, and
  *  the menu for what she selects. */
-export const ArtifactText = ({ detail, changes, currentChange, locking, editing }: ArtifactTextProps): JSX.Element => {
+export const ArtifactText = ({ detail, changes, currentChange, locking, editing, foldSlot }: ArtifactTextProps): JSX.Element => {
   const { content } = detail.version;
   const parts = usePaperParts();
   const document = useMemo(() => documentText(content), [content]);
@@ -88,13 +94,13 @@ export const ArtifactText = ({ detail, changes, currentChange, locking, editing 
   const { locks } = detail;
   const { restored } = detail.summary;
   const changed = useMemo(() => changeMarks(changes, currentChange), [changes, currentChange]);
-  const locked = useMemo(() => lockMarks(locks ?? [], document), [locks, document]);
   const under = (comments?.items ?? []).map((item) => ({ item, ...locatePassage(text, item.place.passage) }));
   const commented = under.filter(({ found }) => found).map(({ item: { id }, from, to }): MarkdownMark => ({ id, from, to, className: "commented-text" }));
 
   const restoredCard = restored && locking && <RestoredText key="restored" restored={restored} onSeen={locking.seen} />;
   const restoredLock = restored && locks?.find(({ id }) => restored.changes.some(({ lockId }) => lockId === id));
-  const askedChanges = lockedChangeCards(locks, PRESENCE_NAME).flatMap((card): UnderText[] => (card.lock ? [{
+  const askedCards = lockedChangeCards(locks, PRESENCE_NAME);
+  const askedChanges = askedCards.flatMap((card): UnderText[] => (card.lock ? [{
     id: card.id, at: card.lock.passage.to, node: <DecisionCardView card={card}><LockedChange content={content} lock={card.lock} /></DecisionCardView>
   }] : []));
   const all: UnderText[] = [
@@ -110,8 +116,29 @@ export const ArtifactText = ({ detail, changes, currentChange, locking, editing 
   unlock.current = locking?.unlock;
   const canUnlock = Boolean(locking?.unlock);
   const drawIn = useCallback((id: string) => <TextLock onUnlock={canUnlock ? async () => unlock.current?.({ lockId: id }) : undefined} />, [canUnlock]);
+
+  const answerOf = useContext(ArtifactDecisionsContext)?.answerOf;
+  const isAsking = (card: DecisionCard): boolean => {
+    const { made, waiting, draft } = answerOf?.(card) ?? {};
+    return !made || Boolean(waiting ?? draft);
+  };
+  // What waits for the User, or for an agent, is never folded away with the text it is about.
+  const waits: readonly { from: number; to: number }[] = [
+    ...under, ...(restoredLock ? [restoredLock.passage] : []),
+    ...(edit ? [edit.field ?? { from: words.place, to: words.place }] : []),
+    ...askedCards.flatMap((card) => (card.lock && isAsking(card) ? [card.lock.passage] : []))
+  ];
+  const isHeld = (piece: LockedPiece): boolean => piece.cards.some(isAsking) || waits.some(({ from, to }) => from <= piece.to && to >= piece.from);
+  const { pieces, words: lockedWords, setOpen, isMoving } = useLockedPieces({ document, locks, isHeld, views: pieceViews.use(), keep: keepViews });
+  useStillText(() => area.current?.closest<HTMLElement>(".artifact-content-markdown"), area, { isMoving });
+
   const notes: MarkdownNotes = {
-    marks: [...locked.marks, ...changed.marks, ...commented], boxes: locked.boxes, removed: changed.removed,
+    marks: [...lockedWords.map((mark): MarkdownMark => ({ ...mark, className: "locked-text" })), ...changed.marks, ...commented],
+    boxes: pieces.map((piece): MarkdownBox => ({
+      id: piece.id, from: piece.from, to: piece.to, isFolded: !piece.isOpen, className: cn("locked-box", piece.hasOpened && "ui-motion-unfold"),
+      drawn: <PieceFrame piece={piece} onUnlock={canUnlock ? async () => unlock.current?.({ lockId: piece.id }) : undefined} onOpenChange={(isOpen) => setOpen([piece], isOpen)} />
+    })),
+    removed: changed.removed,
     under: all.map(({ id, at }) => ({ id, at })), drawUnder, drawIn,
     edited: edit?.field && { from: edit.field.from, to: edit.field.to, draw: drawWords }
   };
@@ -133,6 +160,7 @@ export const ArtifactText = ({ detail, changes, currentChange, locking, editing 
       {changed.over.length > 0 && <div className="artifact-text-over">{changed.over}</div>}
       <PictureCommentsContext.Provider value={comments?.startOnPicture}><NotedMarkdown content={content} parts={parts} notes={notes} /></PictureCommentsContext.Provider>
       {hosted}
+      {foldSlot && createPortal(<FoldAll pieces={pieces} onOpenChange={setOpen} />, foldSlot)}
       {edit?.field && (
         <EditedWordsField key={`${edit.passage.from}-${edit.passage.to}`} edit={{ ...edit, field: edit.field }} host={wordsHost} area={area} onType={words.type} onSave={() => void words.save()} onCancel={words.close} />
       )}
