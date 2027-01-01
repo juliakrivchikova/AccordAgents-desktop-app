@@ -222,8 +222,10 @@ export async function led(t: test.TestContext, turns: Record<string, (prompt: st
     return chatParts(context.desktopChat).approvalDecisions.answerAppToolApprovalCard({ conversationId: CHAT_E, approvalId: approval.id, approve: true,
       questionAnswers: { [set.questions[0]!.id]: { selected: picked ? [words] : [], ...(picked ? {} : { other: words }), ...(note ? { note } : {}) } }, ...(by ? { answeredBy: by } : {}) } as never);
   };
-  const asked = async (text: string): Promise<ChatAppToolApproval> =>
-    (await until(cards, (all) => all.some((approval) => approval.status === "pending" && approval.summary.includes(text)))).find((approval) => approval.summary.includes(text))!;
+  const asked = async (text: string): Promise<ChatAppToolApproval> => {
+    const isAsked = (approval: ChatAppToolApproval): boolean => approval.summary.includes(text);
+    return (await until(pending, (all) => all.some(isAsked))).find(isAsked)!;
+  };
   const block = (member: ChatParticipant, taskId: string, args: Record<string, unknown>) =>
     context.tool(member === drew ? "machine" : "desktop", CHAT_E, member, APP_TASKS_BLOCK_TOOL, { taskId, ...args });
   const told = (who: string, count: number) => until(async () => prompts.filter((entry) => entry.who === who).map((entry) => entry.prompt), (all) => all.length === count);

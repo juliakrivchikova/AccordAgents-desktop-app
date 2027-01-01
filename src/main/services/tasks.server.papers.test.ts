@@ -6,7 +6,7 @@ import { PaperNotices } from "../../hub/paperNotices";
 import { openTaskCards } from "../../shared/taskCards";
 import type { HubOp, HubOpResult } from "../../shared/hubOps";
 import type { TaskRecord } from "../../shared/tasks";
-import type { ChatAppToolApproval, ChatParticipant, ChatUserQuestionSet, DecisionPlace } from "../../shared/types";
+import type { ChatAppToolApproval, ChatParticipant, ChatUserQuestionSet, DecisionPlace, LocksBefore } from "../../shared/types";
 import { PAPERS_ASK_NOTE } from "../../shared/taskPapers";
 import { APP_TASKS_CREATE_TOOL, APP_TASKS_READ_TOOL, APP_TASKS_UPDATE_TOOL } from "./appMcp";
 import { mainActor } from "./chat/test/mainSessionFixtures";
@@ -181,6 +181,12 @@ test("a piece of locked text let change on the task's card is changed by the ser
   for (const [oldText, newText] of [["a folder", "one zip file"], ["5 minutes", "a minute"]]) {
     assert.ok((await write("artifact.ask", "taylor", { artifactId, lockId: "", piece: { oldText, newText } }, CHAT_A)).ok);
   }
+  await until(() => open(taskId), (list) => list.length === 2);
+  // Unlocked, and locked again with ⌘Z: the task asks them again.
+  const [{ id: lockId }] = (await ops.artifacts.store.getById(artifactId))!.locks!;
+  const { value: off } = await write("artifact.unlock", "user", { artifactId, lockId }, CHAT_A) as { value?: { replaced?: LocksBefore } };
+  await until(context.pending, (cards) => cards.length === 0);
+  assert.ok((await write("artifact.lock", "user", { artifactId, versionEventId: created.value!.version!.versionEventId, from: 0, to: 0, back: off!.replaced }, CHAT_A)).ok);
   await until(() => open(taskId), (list) => list.length === 2);
   const approval = await asked("a folder");
   assert.match(setOf(approval).question, /^Change locked text in “Plan”\?\nNow: The export is a folder\.[^\n]*\nNew: The export is one zip file\./);

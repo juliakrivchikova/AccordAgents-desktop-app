@@ -1,0 +1,92 @@
+import { useContext, useEffect, useRef, useState, type RefObject } from "react";
+
+import type { ArtifactError, ArtifactReadResult, ChatComment } from "../../../shared/types";
+import { OPEN_DIALOG_SELECTOR } from "../../app/chat-search-shortcut";
+import { cleanIpcError } from "../../lib/ipc-error";
+import { pressesCommandLetter } from "../../lib/pressed-letter";
+import { ChatCommentsContext } from "../comments/chat-comments-context";
+import { useCommentDrafts } from "../comments/use-comment-drafts";
+import { allDone, doing, dropPaperStep, forgetPaperSteps, isSameComment, lastPaperStep, optionOf, type PaperStep } from "./paper-steps";
+
+/** Fields that take back what is typed in them themselves. */
+const TYPED_IN = 'input:not([type="checkbox"], [type="radio"]), textarea, [contenteditable="true"]';
+
+interface PaperUndoArgs {
+  panel: RefObject<HTMLElement>;
+  /** The paper read on screen; none while it is edited or a list is there. */
+  detail: ArtifactReadResult | undefined;
+  /** Whether its current version is what is read: its locks stand in no other. */
+  isCurrent: boolean;
+  /** False when the lock stays as it is and can be asked for again. */
+  undoLock: (lockId: string) => Promise<boolean>;
+  onError: (error: ArtifactError) => void;
+}
+
+/**
+ * ⌘Z (Ctrl+Z) in the open paper takes back the last thing the User did in it:
+ * a lock set or taken off, an answer or a comment that is not sent yet.
+ * Sending, a signature, a new version or name of hers end that: nothing before
+ * them is taken back (the User, 2027-01-01).
+ */
+export function usePaperUndo({ panel, detail, isCurrent, undoLock, onError }: PaperUndoArgs): void {
+  const paperId = detail?.summary.archivedAt ? undefined : detail?.summary.id;
+  const chat = useContext(ChatCommentsContext);
+  const { drafts, open, close } = useCommentDrafts(chat?.conversationId);
+
+  /** The words ⌘Z put into their box again: another ⌘Z goes on past them, unless she wrote there since. */
+  const reopened = useRef<ChatComment>();
+
+  const takeBackComment = async (paper: string, { before, after }: Extract<PaperStep, { kind: "comment" }>): Promise<void> => {
+    const { id } = (before ?? after)!;
+    // Sent or changed from elsewhere since.
+    if (!chat || chat.sent.some((comment) => comment.id === id) || !isSameComment(chat.waiting.find((comment) => comment.id === id), after)) return forgetPaperSteps(paper);
+    await (before ? chat.save(before, true) : chat.remove(id, true));
+    close(id);
+    // Her words are not lost: they are in their box again, as before she added them.
+    if (!before && after && optionOf(after) === undefined) open(reopened.current = after);
+  };
+
+  const takeBack = async (paper: string): Promise<void> => {
+    // She went to another paper while it waited: nothing of that one is taken back.
+    const step = paper === paperId ? lastPaperStep(paper) : undefined;
+    if (!step) return;
+    if (step.kind === "comment") {
+      const { id } = (step.before ?? step.after)!;
+      const words = drafts.find((draft) => draft.id === id)?.text;
+      // She is writing in it now.
+      if (words?.trim() && !(id === reopened.current?.id && words === reopened.current.text)) return;
+      await takeBackComment(paper, step);
+    } else if (!isCurrent || !await undoLock(step.lockId)) return;
+    dropPaperStep(paper, step);
+  };
+
+  // Asked for through the state: it is done on what the actions before it left on screen.
+  const [asked, setAsked] = useState<{ paper: string; done: () => void }>();
+  // Closed before it began, it is done with: the next paper's actions do not wait for it.
+  const unbegun = useRef<() => void>();
+  useEffect(() => () => unbegun.current?.(), []);
+  useEffect(() => {
+    if (!asked) return;
+    unbegun.current = undefined;
+    takeBack(asked.paper).catch((cause: unknown) => onError({ code: "invalid_request", message: cleanIpcError(cause) })).finally(asked.done);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked]);
+
+  useEffect(() => {
+    if (!paperId) return;
+    const press = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.repeat || event.isComposing || !pressesCommandLetter(event, "z")) return;
+      const at = document.activeElement ?? document.body;
+      if ((at !== document.body && !panel.current?.contains(at)) || at.matches(TYPED_IN) || document.querySelector(OPEN_DIALOG_SELECTOR)) return;
+      if (!allDone() && !lastPaperStep(paperId)) return;
+      event.preventDefault();
+      void doing(Promise.resolve(allDone()).then(() => new Promise<void>((done) => {
+        if (!panel.current) return done();
+        unbegun.current = done;
+        setAsked({ paper: paperId, done });
+      })));
+    };
+    window.addEventListener("keydown", press);
+    return () => window.removeEventListener("keydown", press);
+  }, [panel, paperId]);
+}

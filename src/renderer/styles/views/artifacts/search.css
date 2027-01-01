@@ -1,0 +1,10 @@
+/* What ⌘F found in a paper (use-paper-search.ts): every hit as the file
+   editor marks its own, and the current one apart from them. */
+::highlight(paper-hit) {
+  background-color: var(--app-code-selection);
+}
+
+::highlight(paper-hit-current) {
+  background-color: var(--ui-primary);
+  color: var(--ui-primary-fg);
+}

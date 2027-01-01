@@ -4,6 +4,7 @@ import { presentRecipient, waitingCommentsOf } from "../../../shared/chatComment
 import type { ChatComment, ChatCommentsRequest, ChatParticipant, Conversation, SentComment } from "../../../shared/types";
 import { sessionsViewLabel, type SessionsViewNames } from "../../../shared/sessionsViewText";
 import { t, useLocale } from "../../lib/i18n";
+import { doing, recordComments } from "../artifacts/paper-steps";
 import type { ChatCommentsView } from "./chat-comments-context";
 
 const NONE: readonly SentComment[] = [];
@@ -34,11 +35,17 @@ export function useChatComments(props: {
     provider: participant
   })), [participants, names, locale]);
 
-  const change = useCallback(async (request: ChatCommentsRequest) => {
+  const waitingNow = useRef<readonly ChatComment[]>(NONE);
+  waitingNow.current = current?.waiting ?? waitingCommentsOf({ waitingComments });
+  const change = useCallback((request: ChatCommentsRequest, takesBack = false) => doing((async () => {
+    const { current: before } = waitingNow;
     const { waiting, sent, warnings } = await window.consensus.chatComments(request);
-    if (waiting && sent) setAhead({ of: shown.current, waiting, sent });
+    if (waiting && sent) {
+      setAhead({ of: shown.current, waiting, sent });
+      if (!takesBack) recordComments(request, before, { waiting, sent });
+    }
     if (warnings?.length) onWarnings?.(warnings);
-  }, [onWarnings]);
+  })()), [onWarnings]);
 
   return useMemo(() => ({
     conversationId,
@@ -46,8 +53,8 @@ export function useChatComments(props: {
     recipient: (to) => presentRecipient(members, to),
     waiting: current?.waiting ?? waitingCommentsOf({ waitingComments }),
     sent: current?.sent ?? sentComments ?? NONE,
-    save: (comment) => change({ conversationId, action: "save", comment }),
-    remove: (id) => change({ conversationId, action: "remove", id }),
+    save: (comment, takesBack) => change({ conversationId, action: "save", comment }, takesBack),
+    remove: (id, takesBack) => change({ conversationId, action: "remove", id }, takesBack),
     send: (comment) => change({ conversationId, action: "send", runId: crypto.randomUUID(), ...(comment ? { comment } : {}) })
   }), [conversationId, members, current, waitingComments, sentComments, change]);
 }

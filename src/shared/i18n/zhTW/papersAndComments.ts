@@ -62,6 +62,8 @@ export const zhTWPapersAndComments = {
   "Allowed change of locked text": "已允許的鎖定文字變更",
   "Touch ID": "Touch ID",
   "Select the text to lock.": "請選取要鎖定的文字。",
+  "The locks that stood there before could not be put back, so nothing was unlocked.": "無法恢復先前的鎖定，因此未解除任何鎖定。",
+  "The text under this lock has changed since, so it was not locked again.": "此鎖定下的文字已變更，因此未重新鎖定。",
 
   // The system's window that asks for Touch ID, Windows Hello or the password.
   "AccordAgents is trying to {reason}.": "AccordAgents 正嘗試{reason}。",
@@ -82,6 +84,10 @@ export const zhTWPapersAndComments = {
   "Could not load {name}": "無法載入 {name}",
   "“{name}” is over {size}.": "「{name}」超過 {size}。",
   "The file is not in the paper.": "該檔案不在此文件中。",
+
+  // Words looked for in a paper.
+  "Find in paper": "在文件中搜尋",
+  "Close search": "關閉搜尋",
 
   // Papers on tasks.
   "Attach paper": "附加文件",

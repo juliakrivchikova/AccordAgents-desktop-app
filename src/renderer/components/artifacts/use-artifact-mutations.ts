@@ -1,10 +1,11 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
-import type { ArtifactError, ArtifactReadResult, ArtifactReferenceRequest, ArtifactResult, ArtifactVersionContent } from "../../../shared/types";
+import type { ArtifactError, ArtifactReadResult, ArtifactReferenceRequest, ArtifactResult, ArtifactVersionContent, PublishedArtifactReadResult } from "../../../shared/types";
 import { markArtifactSeen } from "./artifact-changes";
 import type { ArtifactCompareState } from "./artifact-detail";
 import type { ArtifactAccessValues } from "./artifact-forms";
 import type { ArtifactListStatus } from "./artifact-list-tabs";
 import type { ArtifactLocking } from "./artifact-locks";
+import { addPaperStep, doing, forgetPaperSteps } from "./paper-steps";
 
 export type PanelMode = "view" | "create" | "revise";
 
@@ -41,15 +42,15 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
     setBusy, setError, setStaleCurrent, setViewVersion, setReviseBase, setReviseIdentity, setAccessOpen, setMode,
     setSelectedDraftId, setShowDiff, setCompare, setDetail, setRenaming, setListStatus
   } = args;
-  async function run<T>(action: () => Promise<ArtifactResult<T>>): Promise<T | undefined> {
+  function run<T>(action: () => Promise<ArtifactResult<T>>): Promise<T | undefined> {
     setBusy(true);
-    try {
-      return await attempt(action);
-    } finally {
-      setBusy(false);
-    }
+    return doing(attempt(action).then((answer) => {
+      // A signature, a version, a name: ⌘Z takes none of them back, nor anything from before them.
+      if (answer.ok && detail) forgetPaperSteps(detail.summary.id);
+      return answer.ok ? answer.value : undefined;
+    }).finally(() => setBusy(false)));
   }
-  async function attempt<T>(action: () => Promise<ArtifactResult<T>>): Promise<T | undefined> {
+  async function attempt<T>(action: () => Promise<ArtifactResult<T>>): Promise<ArtifactResult<T>> {
     clearTransient();
     try {
       const result = await action();
@@ -59,12 +60,12 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
         if (result.error.code === "stale_version") {
           setStaleCurrent(result.error.current);
         }
-        return undefined;
       }
-      return result.value;
+      return result;
     } catch (caught) {
-      setError({ code: "invalid_request", message: caught instanceof Error ? caught.message : String(caught) });
-      return undefined;
+      const error: ArtifactError = { code: "invalid_request", message: caught instanceof Error ? caught.message : String(caught) };
+      setError(error);
+      return { ok: false, error };
     }
   }
   async function startRevise(): Promise<void> {
@@ -118,26 +119,48 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
     }
     return value !== undefined;
   }
-  async function changeLocks(change: (at: ArtifactReferenceRequest) => Promise<ArtifactResult<ArtifactReadResult>>): Promise<boolean> {
-    if (!detail) return false;
-    const { id } = detail.summary;
+  async function changeLocks(change: (at: ArtifactReferenceRequest) => Promise<ArtifactResult<ArtifactReadResult>>): Promise<ArtifactResult<Pick<PublishedArtifactReadResult, "locks" | "replaced">>> {
+    const { id } = detail!.summary;
     // Nothing else in the panel waits for it, so nothing in it goes grey.
-    const value = await attempt(() => change({ conversationId: args.conversationId, artifactId: id }));
-    if (value?.lifecycle === "published") {
+    const answer = await attempt(() => change({ conversationId: args.conversationId, artifactId: id }));
+    const value = answer.ok && answer.value.lifecycle === "published" ? answer.value : undefined;
+    if (value) {
       setDetail((current) => current?.lifecycle === "published" && current.version.versionEventId === value.version.versionEventId
         ? { ...current, summary: value.summary, locks: value.locks } : current);
     }
     void loadDetail(id, viewVersion);
-    return value !== undefined;
+    return answer.ok ? { ok: true, value: value ?? {} } : answer;
   }
   const isArchived = Boolean(detail?.summary.archivedAt);
   const locking: ArtifactLocking | undefined = detail?.lifecycle === "published" ? {
     ...(isArchived ? {} : {
-      lock: ({ from, to }) => changeLocks((at) => window.consensus.lockArtifactText({ ...at, versionEventId: detail.version.versionEventId, from, to })),
-      unlock: (what) => changeLocks((at) => window.consensus.unlockArtifactText({ ...at, ...what }))
+      lock: ({ from, to }) => doing((async () => {
+        const answer = await changeLocks((at) => window.consensus.lockArtifactText({ ...at, versionEventId: detail.version.versionEventId, from, to }));
+        // The new one stands last; none, when the text was locked already.
+        const lock = answer.ok ? answer.value.locks?.at(-1) : undefined;
+        if (lock && !detail.locks?.some(({ id }) => id === lock.id)) addPaperStep(detail.summary.id, { kind: "lock", lockId: lock.id });
+        return answer.ok;
+      })()),
+      unlock: (what) => doing((async () => {
+        const answer = await changeLocks((at) => window.consensus.unlockArtifactText({ ...at, ...what }));
+        // All that one press took off or split is named by any of them (userLocks.ts).
+        const gone = answer.ok ? answer.value.replaced?.locks[0] : undefined;
+        if (gone) addPaperStep(detail.summary.id, { kind: "lock", lockId: gone.id });
+        return answer.ok;
+      })())
     }),
     seen: () => void window.consensus.artifactRestoredSeen({ conversationId: args.conversationId, artifactId: detail.summary.id })
   } : undefined;
+  /** False when it can be asked for again: she said no, a member's question stands in the way, the server did not answer, or the call itself failed. */
+  async function undoLock(lockId: string): Promise<boolean> {
+    let isRefused = false;
+    const answer = await changeLocks(async (at) => {
+      const result = await window.consensus.undoArtifactLock({ ...at, lockId });
+      isRefused = !result.ok && result.error.code === "invalid_request";
+      return result;
+    });
+    return answer.ok || isRefused;
+  }
   async function submitRename(): Promise<void> {
     if (!detail || detail.summary.archivedAt) {
       return;
@@ -203,5 +226,5 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
       void loadDetail(detail.summary.id, viewVersion);
     }
   }
-  return { run, startRevise, submitRevise, locking, submitRename, submitSign, submitAccess, submitArchived };
+  return { run, startRevise, submitRevise, locking, undoLock, submitRename, submitSign, submitAccess, submitArchived };
 }

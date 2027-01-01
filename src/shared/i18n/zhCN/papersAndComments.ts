@@ -62,6 +62,8 @@ export const zhCNPapersAndComments = {
   "Allowed change of locked text": "已允许的锁定文本更改",
   "Touch ID": "触控 ID",
   "Select the text to lock.": "请选中要锁定的文本。",
+  "The locks that stood there before could not be put back, so nothing was unlocked.": "无法恢复之前的锁定，因此未解除任何锁定。",
+  "The text under this lock has changed since, so it was not locked again.": "此锁定下的文本已更改，因此未重新锁定。",
 
   // The system's window that asks for Touch ID, Windows Hello or the password.
   "AccordAgents is trying to {reason}.": "AccordAgents 正尝试{reason}。",
@@ -82,6 +84,10 @@ export const zhCNPapersAndComments = {
   "Could not load {name}": "无法加载 {name}",
   "“{name}” is over {size}.": "“{name}”超过 {size}。",
   "The file is not in the paper.": "该文件不在此文档中。",
+
+  // Words looked for in a paper.
+  "Find in paper": "在文档中查找",
+  "Close search": "关闭查找",
 
   // Papers on tasks.
   "Attach paper": "关联文档",

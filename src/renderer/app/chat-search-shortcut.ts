@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { isMacPlatform } from "../lib/platform";
-import { pressesLetter } from "../lib/pressed-letter";
+import { pressesCommandLetter } from "../lib/pressed-letter";
 
 export type ShortcutKeyEvent = Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
 
@@ -15,13 +15,7 @@ export function chatSearchShortcutAria(mac = isMacPlatform()): string {
 }
 
 export function isChatSearchShortcut(event: ShortcutKeyEvent, mac = isMacPlatform()): boolean {
-  if (event.altKey || event.shiftKey) {
-    return false;
-  }
-  if (!pressesLetter(event, "k")) {
-    return false;
-  }
-  return mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  return pressesCommandLetter(event, "k", mac);
 }
 
 export function useChatSearchShortcut(onOpen: () => void): void {

@@ -29,14 +29,19 @@ export class PaperNotices {
       this.log("hub.papers.ended-requests-unread", { message: error instanceof Error ? error.message : String(error) });
       return [];
     });
-    for (const entry of entries) await this.applied(entry);
+    for (const entry of entries) await this.tell(entry, entries);
   }
 
   /** Follows what the server accepted. */
-  async applied({ conversationId, effect }: Pick<HubFeedEntry, "conversationId" | "effect">): Promise<void> {
-    if (effect.kind !== "artifact.unlock" || !effect.unasked?.length) return;
-    const { artifactId, unasked } = effect;
+  async applied(entry: HubFeedEntry): Promise<void> {
+    if (endedBy(entry).length) await this.tell(entry);
+  }
+
+  private async tell({ seq, conversationId, effect }: HubFeedEntry, ended?: readonly HubFeedEntry[]): Promise<void> {
+    if (effect.kind !== "artifact.unlock") return;
+    const { artifactId, unasked = [] } = effect;
     try {
+      const earlier = (ended ?? await this.order.endedRequests()).filter((entry) => entry.seq < seq).map(endedBy);
       const [chat, paper] = [await this.ops.chat(conversationId), await this.ops.artifacts.store.getById(artifactId)];
       const members = (chat?.metadata?.participants ?? []) as ChatParticipant[];
       for (const by of new Set(unasked.map((asked) => asked.by))) {
@@ -44,8 +49,11 @@ export class PaperNotices {
         if (!chat || !paper || !participantId) continue;
         const asked = unasked.filter((one) => one.by === by);
         const sourceMessageId = askedFor(chat, participantId, asked.at(-1)!.at);
+        const ids = asked.map(({ id }) => id);
+        // Locked again with ⌘Z, a request can go once more: that is told too.
+        const times = earlier.filter((gone) => gone.some(({ id }) => ids.includes(id))).length;
         const message: ChatMessage = {
-          id: seededId(`paper-request-gone\n${asked.map(({ id }) => id).join("\n")}`), role: "system", content: requestGoneText(paper, asked),
+          id: seededId(["paper-request-gone", ...ids, ...(times ? [times] : [])].join("\n")), role: "system", content: requestGoneText(paper, asked),
           createdAt: this.now().toISOString(), status: "done",
           metadata: { paperNotice: { kind: "request-gone", participantId, artifactId }, askedParticipantIds: [participantId], hiddenFromTimeline: true, ...(sourceMessageId ? { sourceMessageId } : {}) }
         };
@@ -61,6 +69,9 @@ export class PaperNotices {
     this.log("hub.papers.request-gone-not-told", { artifactId, reason: reason.slice(0, 200) });
   }
 }
+
+/** The requests that went with an unlocking. */
+const endedBy = ({ effect }: HubFeedEntry): readonly LockedChangeAsked[] => (effect.kind === "artifact.unlock" ? effect.unasked ?? [] : []);
 
 /** What the turn in which the member asked was answering: it goes on with that, so its reply answers the same request and its task is at work. */
 function askedFor({ messages }: Conversation, participantId: string, at: string): string | undefined {

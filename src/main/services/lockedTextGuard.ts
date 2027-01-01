@@ -4,8 +4,8 @@ import type { HubArtifactHead, HubArtifactImportRows, HubArtifactRestore, HubArt
 import { withPiecesMade } from "../../shared/askedPiece";
 import { askedLocks } from "../../shared/lockedChange";
 import { withoutLockOn } from "../../shared/lockedPieces";
-import { lockedTextChange, lockedTextKept, wordingKept } from "../../shared/lockedText";
-import type { ArtifactLock, ArtifactResult, LockedChangeAsked, LockedPieceMade, RestoredLockedText, UndoneChange, UnlockArtifactTextRequest } from "../../shared/types";
+import { lockedTextChange, lockedTextKept, placeOf, rangeOf, wordingKept } from "../../shared/lockedText";
+import type { ArtifactLock, ArtifactResult, LockedChangeAsked, LockedPieceMade, Passage, RestoredLockedText, UndoneChange, UnlockArtifactTextRequest } from "../../shared/types";
 import type { ArtifactServerLink } from "./artifactClient";
 import { artifactContentHash } from "./artifactRevisions";
 import type { ArtifactStore } from "./artifactStore";
@@ -43,6 +43,17 @@ const locksOf = (head: HubArtifactHead | undefined): readonly ArtifactLock[] => 
 const restoreOf = (agreed: HubArtifactHead): HubArtifactRestore => ({
   conversationId: agreed.record.conversationId, artifactId: agreed.record.id, version: agreed.record.headVersion, revision: agreed.revision, locks: [...locksOf(agreed)]
 });
+
+/** Locks as they stand in this content, found by their words when they were set in another version. */
+function placedIn(content: string, locks: readonly ArtifactLock[]): ArtifactLock[] {
+  const document = documentWords(content);
+  const placed = <Held extends { passage: Passage }>(all: readonly Held[]): Held[] => all.flatMap((one) => {
+    const range = rangeOf(document, one.passage);
+    const passage = range && placeOf(document, range);
+    return passage ? [{ ...one, passage }] : [];
+  });
+  return placed(locks).map((lock) => (lock.asks ? { ...lock, asks: placed(lock.asks) } : lock));
+}
 
 const hasLock = (head: HubArtifactHead | undefined, lockId: string): boolean => locksOf(head).some(({ id }) => id === lockId);
 
@@ -176,9 +187,9 @@ export class LockedTextGuard {
       going.set(lockId, this.released.get(lockId));
       this.released.set(lockId, { artifactId, rest });
     };
-    if ("lockId" in request) release(request.lockId, []);
+    const head = "lockId" in request && !request.back ? undefined : await this.standsHere(conversationId, artifactId);
+    if ("lockId" in request) release(request.lockId, head && request.back ? placedIn(head.revision.content, request.back.locks) : []);
     else {
-      const head = await this.standsHere(conversationId, artifactId);
       // Selected in another version: the server refuses that.
       for (const lock of head?.revision.versionEventId === request.versionEventId ? locksOf(head) : []) {
         // This copy may not show yet what she unlocked of it a moment ago.

@@ -6,6 +6,8 @@ import type {
 } from "../../../shared/types";
 import type { OpenedArtifact } from "./artifact-changes";
 import { ArtifactDetailView, type ArtifactCompareState } from "./artifact-detail";
+import { PaperSearch } from "./paper-search";
+import { usePaperUndo } from "./use-paper-undo";
 import { deriveArtifactPanelView } from "./artifact-panel-view";
 import { useArtifactFocus } from "./use-artifact-focus";
 import { AccessArtifactForm, CreateArtifactForm } from "./artifact-forms";
@@ -180,7 +182,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
       if (props.selectedId) void loadDetail(props.selectedId, version);
     }
   });
-  const { run, startRevise, submitRevise, locking, submitRename, submitSign, submitAccess, submitArchived } = useArtifactMutations({
+  const { run, startRevise, submitRevise, locking, undoLock, submitRename, submitSign, submitAccess, submitArchived } = useArtifactMutations({
     conversationId: props.conversationId,
     detail,
     viewVersion,
@@ -228,6 +230,8 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
     selectedDraftId,
     showDiff
   });
+  const isCurrent = !selectedDraftId && !showDiff && publishedDetail?.version.version === publishedDetail?.summary.headVersion;
+  usePaperUndo({ panel: ownResize.panelRef, detail: mode === "view" && props.selectedId ? publishedDetail : undefined, isCurrent, undoLock, onError: setError });
   // A form opened over the list or a document goes back to it; one the side
   // panel's + opened goes back to the side panel.
   const formOverView = mode !== "view" && !(mode === "create" && props.createRequest !== undefined);
@@ -329,7 +333,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
           }}
         />
       )}
-
+      {props.selectedId && mode !== "create" && <PaperSearch key={`search ${props.selectedId}`} panel={ownResize.panelRef} />}
       {mode === "create" ? (
         <CreateArtifactForm
           busy={busy}

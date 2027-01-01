@@ -2,15 +2,15 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { app, dialog, ipcMain } from "electron";
 import type {
-  AddArtifactFileInput, ArtifactReadResult, ArtifactResult, CreateArtifactRequest, DiffArtifactRequest, ListArtifactsRequest, ListArtifactDraftsRequest,
+  AddArtifactFileInput, CreateArtifactRequest, DiffArtifactRequest, ListArtifactsRequest, ListArtifactDraftsRequest,
   LockArtifactTextRequest, PublishArtifactRequest,
   ReadArtifactRequest, ReadArtifactDraftRequest, ReadChatAttachmentRequest, RemoveArtifactFileRequest, RenameArtifactRequest, ReplaceArtifactDraftRequest, ReviseArtifactRequest,
   SaveArtifactDraftRequest, SetArtifactArchivedRequest, SignArtifactRequest, SubmitArtifactDraftRequest,
-  UnlockArtifactTextRequest, UpdateArtifactDraftRosterRequest, WithdrawArtifactDraftRequest, UpdateArtifactAccessRequest
+  UndoArtifactLockRequest, UnlockArtifactTextRequest, UpdateArtifactDraftRosterRequest, WithdrawArtifactDraftRequest, UpdateArtifactAccessRequest
 } from "../../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import { t } from "../../../shared/i18n";
-import { selectAgain } from "../../services/artifacts/artifactLocks";
+import { UserLocks } from "../../services/userLocks";
 import type { DesktopApp } from "../desktopApp";
 import { confirmUserPresence } from "../userPresence";
 
@@ -43,20 +43,17 @@ export function registerArtifactsIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("artifacts:set-archived", (_event, request: SetArtifactArchivedRequest) =>
     desktopApp.artifactService.setArchived(ARTIFACT_USER_MEMBER, request));
 
-  ipcMain.handle("artifacts:lock", (_event, request: LockArtifactTextRequest) =>
-    desktopApp.artifactService.lock(ARTIFACT_USER_MEMBER, request));
-
-  // Taking a lock off is hers alone: whoever is at the keyboard proves it.
-  ipcMain.handle("artifacts:unlock", async (_event, request: UnlockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>> => {
-    const read = await desktopApp.artifactService.read(ARTIFACT_USER_MEMBER, { conversationId: request?.conversationId, artifactId: request?.artifactId });
-    if (!read.ok) return read;
-    const { summary } = read.value;
-    const ofText = "versionEventId" in request;
-    if (ofText && read.value.lifecycle === "published" && read.value.version.versionEventId !== request.versionEventId) return selectAgain(summary, "unlock");
-    const presence = await confirmUserPresence(t(ofText ? "unlock text in “{name}”" : "remove a lock in “{name}”", { name: summary.name }));
-    if (!presence.confirmed) return { ok: false, error: { code: "not_confirmed", message: presence.refused ?? "" } };
-    return desktopApp.artifactService.unlock(ARTIFACT_USER_MEMBER, request);
+  // Taking a lock off is hers alone: whoever is at the keyboard proves it, but for one she has just set.
+  const locks = new UserLocks({
+    artifacts: () => desktopApp.artifactService,
+    confirm: (name, isPart) => confirmUserPresence(t(isPart ? "unlock text in “{name}”" : "remove a lock in “{name}”", { name }))
   });
+
+  ipcMain.handle("artifacts:lock", (_event, request: LockArtifactTextRequest) => locks.lock(request));
+
+  ipcMain.handle("artifacts:unlock", (_event, request: UnlockArtifactTextRequest) => locks.unlock(request));
+
+  ipcMain.handle("artifacts:undo-lock", (_event, request: UndoArtifactLockRequest) => locks.undo(request));
 
   ipcMain.handle("artifacts:restored-seen", (_event, request: { conversationId: string; artifactId: string }) =>
     desktopApp.artifactService.seenRestored(request));

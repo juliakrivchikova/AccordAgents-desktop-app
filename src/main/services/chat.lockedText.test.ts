@@ -10,6 +10,7 @@ import type { ArtifactServerLink } from "./artifactClient";
 import { marksUpdateSql } from "./artifactStore";
 import { LOCKED_CHAT as chat, LOCKED_CONTENT as CONTENT, lockedDocument, rewrite, sql } from "./chat/test/lockedTextFixtures";
 import { published, until } from "./chat/test/serverArtifactsFixtures";
+import { UserLocks } from "./userLocks";
 
 const undone = [[{ kind: "removed", text: "one" }, { kind: "added", text: "two" }, { text: " action" }]];
 const undoneIn = ({ summary }: PublishedArtifactReadResult): ChangedPiece[][] | undefined => summary.restored?.changes.map(({ pieces }) => pieces);
@@ -203,6 +204,32 @@ test("a part of locked text taken off without an answer: the rest is guarded all
   assert.deepEqual(back.locks?.map(({ passage }) => passage.quote), ["one"]);
   assert.deepEqual((await onServer()).record.locks?.map(({ passage }) => passage.quote), ["one"]);
   assert.ok(!back.locks?.some(({ id }) => id === lock.id));
+});
+
+test("what ⌘Z brings back is guarded as before, and nothing of it reads as a change around the app", async (t) => {
+  const { h, at, lock, read, onServer } = await lockedDocument(t);
+  const locks = new UserLocks({ artifacts: () => h.desktopArtifacts, confirm: async () => ({ confirmed: true }) });
+  const piece = async (words: string) => {
+    const { version } = await read();
+    const from = documentWords(version.content).text.indexOf(words);
+    return { ...at, versionEventId: version.versionEventId, from, to: from + words.length };
+  };
+  const quotesOf = (held: { locks?: readonly { passage: { quote: string } }[] }) => held.locks?.map(({ passage }) => passage.quote);
+  const guarded = async (): Promise<void> => {
+    await h.desktopArtifacts.checkLockedText();
+    assert.deepEqual([(await read()).locks, (await read()).summary.restored, (await onServer()).record.locks], [[lock], undefined, [lock]]);
+    for (const db of [h.desktopDb, h.hubDb]) await sql(db, "update artifacts set locks_json = null;");
+    await h.desktopArtifacts.checkLockedText();
+    assert.deepEqual(quotesOf(await until(read, (current) => Boolean(current.locks))), ["one action"]);
+    await h.desktopArtifacts.seenRestored(at);
+  };
+  assert.deepEqual(quotesOf(published(await locks.unlock(await piece("action")))), ["one"]);
+  published(await locks.undo({ ...at, lockId: lock.id }));
+  await guarded();
+  const wide = published(await locks.lock(await piece("action: messages")));
+  assert.deepEqual(quotesOf(wide), ["one action: messages"]);
+  published(await locks.undo({ ...at, lockId: wide.locks![0].id }));
+  await guarded();
 });
 
 test("text unlocked in two goes before this copy shows the first, and while the agreed text cannot be read, stays unlocked", async (t) => {

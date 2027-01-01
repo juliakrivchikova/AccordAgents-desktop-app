@@ -58,6 +58,7 @@
 @import "./views/artifacts/proposals.css" layer(components);
 @import "./views/artifacts/panel-layout.css" layer(components);
 @import "./views/artifacts/reading.css" layer(components);
+@import "./views/artifacts/search.css" layer(components);
 @import "./views/artifacts/subject.css" layer(components);
 @import "./views/artifacts/text.css" layer(components);
 @import "./views/artifacts/title-menu.css" layer(components);
