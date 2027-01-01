@@ -1,5 +1,5 @@
 import { normalizeArtifactMember } from "../../shared/artifacts";
-import { APP_ARTIFACT_ADD_FILE_TOOL, APP_ARTIFACT_PUBLISH_TOOL, APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SIGN_TOOL, APP_CHAT_ASK_USER_TOOL } from "../../shared/appMcpToolContracts/toolNames";
+import { APP_ARTIFACT_ADD_FILE_TOOL, APP_ARTIFACT_PUBLISH_TOOL, APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_SIGNATURE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SIGN_TOOL, APP_CHAT_ASK_USER_TOOL } from "../../shared/appMcpToolContracts/toolNames";
 import { locksInPart } from "../../shared/askedPiece";
 import { decisionCards } from "../../shared/decisionCards";
 import { documentWords } from "../../shared/documentWords";
@@ -166,4 +166,18 @@ export function asMemberWrote(answer: unknown, member: string): unknown {
   const { version: { content: _content, ...version }, lockedText: _locked, files: _files, picturesOnlyInEarlierTexts: _earlier, subject: _subject, rationale: _rationale, sources: _sources, ...value } = wrote.value;
   const next = nextStep((answer as { value: Read }).value, normalizeArtifactMember(member));
   return { ok: true, value: { ...(next ? { next } : {}), ...value, version } };
+}
+
+const ASK_USER = `User signs this version too and has not yet: put up the card that asks her for it now, with ${APP_ARTIFACT_REQUEST_SIGNATURE_TOOL}. She agrees by that card, so do not ask her in the chat instead. If she answered Not now to this version, do not ask again.`;
+/** She signed an earlier version, so its work can be under way: then the card comes at the end of it. */
+const ASK_USER_LATER = ` One exception: you already work by the version she signed before, and she has not answered that she approves every change first. Then go on with the work, and ask for her signature once, when it is done.`;
+
+/** What a member gets once it signed. The paper's author asks the User next: the cheaper models stopped there, after she had accepted a change of theirs, and told her in the chat that her signature is missing. */
+export function asMemberSigned(answer: unknown, member: string): unknown {
+  const signed = asMemberReads(answer) as ArtifactResult<Record<string, unknown>>;
+  const { paper, owner } = signed.ok ? (answer as { value: ArtifactSummary }).value : {};
+  const { requiredSigners = [], signedCurrent = [] } = paper?.inForce?.approval ?? {};
+  const asks = paper?.status === "published" && !paper.signRequest && owner === normalizeArtifactMember(member) && signedCurrent.includes(owner) &&
+    requiredSigners.includes(ARTIFACT_USER_MEMBER) && !signedCurrent.includes(ARTIFACT_USER_MEMBER);
+  return signed.ok && asks ? { ok: true, value: { next: ASK_USER + (paper.signedByUser ? ASK_USER_LATER : ""), ...signed.value } } : signed;
 }

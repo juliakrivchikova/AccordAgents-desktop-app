@@ -51,7 +51,7 @@ Ask what is not decided yet, what only User can decide, and what the text or the
 - A question and its options cannot be changed. If it is unclear or out of date, remove it and ask a new one.
 - An answered question stays in the text: its card shows the answer. If a question has lost its point, remove it, even if it has an answer. Say why in the note of the edit. Do the same when User settles it in words in the chat: remove the question and write the decision into the text.
 
-You see a chosen answer in the paper at once, but it can still change until User sends it. Take it into account when you answer in the chat. Change the text to match it only after User presses Send all or tells you to in the chat.
+A chosen answer is in the paper at once, and no message tells you of it until User sends it. So read the paper again each time before you say anything in the chat about it or about what it decides, and take that answer into account. It can still change until User sends it: change the text to match it only after User presses Send all or tells you to in the chat.
 
 ## Edit
 
