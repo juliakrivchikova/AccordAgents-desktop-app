@@ -9,7 +9,7 @@ export function placeLabel(place: CommentPlace): string {
   if (place.kind === "file") return t("{name}, {place}", { name: fileBasename(place.displayPath), place: t(appSentence(place.where)) });
   // To let locked text change the app itself asks.
   if (place.kind === "decision") return isLockedChange(place) ? t(appSentence(place.question)) : place.question;
-  return t("“{words}”", { words: placeWords(place) });
+  return place.picture?.filename ?? t("“{words}”", { words: placeWords(place) });
 }
 
 /** A place by itself: a paper's words with its name before them. */

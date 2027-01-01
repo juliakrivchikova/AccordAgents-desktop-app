@@ -362,8 +362,6 @@ test("a diff for a superseded pair is never captioned as the current one", async
     mode: "view",
     busy: false,
     canEdit: true,
-    canSign: false,
-    alreadySigned: false,
     reviseBase: 4,
     // What the panel holds for one render after a background publish moves the head to v4.
     compare: { fromVersion: 2, toVersion: 3, diff: "+stale line" },
@@ -373,7 +371,7 @@ test("a diff for a superseded pair is never captioned as the current one", async
     onSign: noop,
     onShowVersion: noop,
     onShowDiffChange: noop,
-    onRetryDrafts: noop
+    onReload: noop
   };
   try {
     await act(async () => { root.render(<TooltipProvider><ArtifactDetailView {...props} /></TooltipProvider>); });

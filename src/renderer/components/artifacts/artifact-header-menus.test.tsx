@@ -102,9 +102,9 @@ test("a pending signature is a shortcut next to edit, not an extra line", () => 
   };
   let signed = 0;
   const props: Parameters<typeof ArtifactDetailView>[0] = {
-    detail, drafts: [], mode: "view", busy: false, canEdit: true, canSign: true, alreadySigned: false, reviseBase: 3,
+    detail, drafts: [], mode: "view", busy: false, canEdit: true, signVersion: 3, reviseBase: 3,
     showDiff: false, onStartRevise: noop, files: NO_PAPER_FILES, onSubmitRevise: async () => true, onCancelForm: noop, onSign: () => { signed += 1; },
-    onShowVersion: noop, onShowDiffChange: noop, onRetryDrafts: noop
+    onShowVersion: noop, onShowDiffChange: noop, onReload: noop
   };
   const renderer = create(<TooltipProvider><ArtifactDetailView {...props} /></TooltipProvider>);
   const shortcut = renderer.root.findByProps({ "data-testid": "artifact-sign-shortcut" });
@@ -112,7 +112,7 @@ test("a pending signature is a shortcut next to edit, not an extra line", () => 
   shortcut.props.onClick();
   assert.equal(signed, 1);
   assert.equal(renderer.root.findAllByProps({ "data-testid": "artifact-sign-bar" }).length, 0);
-  renderer.update(<TooltipProvider><ArtifactDetailView {...props} alreadySigned /></TooltipProvider>);
+  renderer.update(<TooltipProvider><ArtifactDetailView {...props} signVersion={undefined} /></TooltipProvider>);
   assert.equal(renderer.root.findAllByProps({ "data-testid": "artifact-sign-shortcut" }).length, 0);
   renderer.unmount();
 });

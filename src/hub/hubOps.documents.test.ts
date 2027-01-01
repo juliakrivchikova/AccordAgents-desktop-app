@@ -3,6 +3,7 @@ import test from "node:test";
 import type { HubFeedResponse, HubOp } from "../shared/hubOps";
 import type { ArtifactDecision } from "../shared/types";
 import { phoneConfirmed } from "../main/services/artifacts/test/phoneConfirmed";
+import { PaperNotices } from "./paperNotices";
 import { answerOf, artifactOp, createChat, hub, id, type Identity, userMessage } from "./hubOps/test/hubOpsFixtures";
 
 test("documents: a stale revision is refused with the current version, and a signature stays bound to the version it was made on", async (t) => {
@@ -197,4 +198,50 @@ test("documents: from a phone, locked text is let change only with the phone's w
   for (const confirmation of wrong) assert.deepEqual(await answer(h.phone, allow, confirmation), ["rejected", undefined]);
   assert.deepEqual(await answer(h.phone, "Keep as it is"), ["accepted", "Keep as it is"]);
   assert.deepEqual(await answer(h.phone, allow, phoneConfirmed(h.phone, artifactId, asked)), ["accepted", allow]);
+});
+
+test("documents: a member whose request goes with the lock is told at once, once, unless the User had answered it with a no", async (t) => {
+  const h = await hub(t);
+  const chat = id("chat");
+  await h.write(h.owner, createChat(chat));
+  const notices = new PaperNotices(h.ops, h.storage.hubOps(), () => undefined);
+  const told: Promise<void>[] = [];
+  let stopped = false;
+  h.ops.onApplied(({ entry }) => void (stopped || told.push(notices.applied(entry))));
+  const created = answerOf(await h.write(h.machine, artifactOp("artifact.create", chat, "box", { name: "Plan", content: "One action. Two steps." }))).value!;
+  const artifactId = created.summary!.id;
+  const at = { artifactId, versionEventId: created.version!.versionEventId };
+  const head = async () => (await h.ops.artifacts.store.heldHeads([artifactId]))[0].record;
+  const written = async () => {
+    await Promise.all(told);
+    return (await h.ops.chat(chat))!.messages.filter(({ metadata }) => metadata?.paperNotice);
+  };
+  const ask = async () => h.write(h.machine, artifactOp("artifact.ask", chat, "box", { artifactId, lockId: (await head()).locks!.at(-1)!.id, to: "Three steps, at most." }));
+  await h.write(h.owner, artifactOp("artifact.lock", chat, "user", { ...at, from: 0, to: 22 }));
+  await ask();
+  const unlock = artifactOp("artifact.unlock", chat, "user", { ...at, from: 0, to: 11 });
+  await h.write(h.owner, unlock, unlock);
+  const [notice, ...more] = await written();
+  assert.equal(more.length, 0);
+  assert.match(notice.content, /^User unlocked text in the paper "Plan"[\s\S]*Three steps, at most\.[\s\S]*app_artifact_revise[\s\S]*app_artifact_request_change/);
+  const turns = await h.storage.hubOps().turnsFor(chat, [notice.id]);
+  assert.deepEqual(turns.map(({ participantId, state }) => [participantId, state]), [["p-box", "requested"]]);
+  // She answered: nothing waits that the lock takes with it.
+  await ask();
+  const { decisions, locks } = await head();
+  await h.write(h.owner, { opId: id("op"), kind: "message.create", conversationId: chat, message: { ...userMessage(id("answer"), "No"), metadata: { comments: [{ id: id("comment"), to: "box-id", text: "", createdAt: "2027-01-01T01:00:00.000Z",
+    place: { kind: "decision", artifactId, name: "Plan", version: 1, decisionId: decisions![0].id, question: decisions![0].question, option: { label: "Keep as it is" }, wording: "Three steps, at most." } }] } } } as unknown as HubOp);
+  assert.equal((await head()).decisions![0].answer?.option, "Keep as it is");
+  await h.write(h.owner, artifactOp("artifact.unlock", chat, "user", { artifactId, lockId: locks![0].id }));
+  assert.equal((await head()).locks?.length ?? 0, 0);
+  assert.equal((await written()).length, 1);
+  // The server stopped right after an unlocking: it tells of it as it starts, once.
+  await h.write(h.owner, artifactOp("artifact.lock", chat, "user", { ...at, from: 0, to: 22 }));
+  await ask();
+  stopped = true;
+  await h.write(h.owner, artifactOp("artifact.unlock", chat, "user", { artifactId, lockId: (await head()).locks![0].id }));
+  assert.equal((await written()).length, 1);
+  await notices.reconcile();
+  await notices.reconcile();
+  assert.equal((await written()).length, 2);
 });

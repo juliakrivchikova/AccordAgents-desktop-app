@@ -20,6 +20,8 @@ export interface AppSelectOption {
   hint?: string;
   /** A quiet second line under the label, in the list only: what the option means. */
   description?: string;
+  /** Stands after the label, in the list only: what sets the option apart. */
+  mark?: React.ReactNode;
 }
 
 /** Radix takes no empty value for an item: an option whose value is "" (a
@@ -80,9 +82,12 @@ export function AppSelect(props: {
                 className={optionHint ? "data-disabled:opacity-100" : undefined}>
                 {/* Typing a name finds the option, and it is read out once. */}
                 {option.icon && <span aria-hidden="true" className="inline-flex shrink-0 text-ui-text-3">{option.icon}</span>}
-                {optionHint || optionDescription ? (
+                {optionHint || optionDescription || option.mark ? (
                   <span className="grid min-w-0 gap-0.5">
-                    <span className={`truncate${props.disabled || option.disabled ? " text-ui-text-3" : ""}`}>{optionLabel}</span>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className={`truncate${props.disabled || option.disabled ? " text-ui-text-3" : ""}`}>{optionLabel}</span>
+                      {option.mark}
+                    </span>
                     {optionDescription && <span className="max-w-64 text-ui-12 whitespace-normal text-ui-text-3">{optionDescription}</span>}
                     {optionHint && <span className="text-ui-12 text-ui-warning">{optionHint}</span>}
                   </span>

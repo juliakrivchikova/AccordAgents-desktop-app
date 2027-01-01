@@ -225,15 +225,18 @@ const NextRequest = ({ id, requests: { asking, elsewhere }, names, isReady, room
   const there = here ? undefined : elsewhere[0];
   const next = here ?? there?.card;
   if (!next) return null;
+  const paper = next.blocksTask?.paper;
   const goOn = (): void => {
     if (there) nav.open([{ kind: "chat", chatId: there.chat.id }]);
     else nav.close();
-    nav.show({ name: "requests", id: next.id });
+    // What a paper asks is answered in it.
+    if (paper) nav.go({ kind: "document", chatId: next.conversationId, documentId: paper.artifactId });
+    else nav.show({ name: "requests", id: next.id });
   };
   return (
     <div className={isReady ? undefined : "invisible"} style={{ paddingBottom: room }}>
       <Button variant="text" className="w-full min-w-0 justify-start px-0 text-ui-link" onClick={goOn}>
-        <span className="min-w-0 truncate">Next: {there ? there.chat.title : cardLabel(next, names)}</span><ArrowRightIcon />
+        <span className="min-w-0 truncate">Next: {there ? there.chat.title : paper?.name ?? cardLabel(next, names)}</span><ArrowRightIcon />
       </Button>
     </div>
   );

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { SealCheckIcon, EyeIcon, FileTextIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 
 import { t, useLocale } from "@/renderer/lib/i18n";
-import { normalizeArtifactMember } from "../../../shared/artifacts";
+import { normalizeArtifactMember, versionSigners } from "../../../shared/artifacts";
 import { artifactMemberText } from "./artifact-detail";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import type { ArtifactDraftView, ArtifactSummary } from "../../../shared/types";
@@ -148,11 +148,8 @@ export function artifactMemberStatuses(
     statuses.push({ text: t("No draft yet"), done: false });
   }
   if (summary.lifecycle === "published") {
-    if (summary.approval.signedCurrent.map(normalizeArtifactMember).includes(member)) {
-      statuses.push({ text: t("Signed v{version}", { version: summary.headVersion }), done: true });
-    } else if (summary.approval.requiredSigners.map(normalizeArtifactMember).includes(member)) {
-      statuses.push({ text: t("Not signed v{version}", { version: summary.headVersion }), done: false });
-    }
+    const signer = versionSigners(summary.approval).find(({ handle }) => normalizeArtifactMember(handle) === member);
+    if (signer) statuses.push({ text: t(signer.signed ? "Signed v{version}" : "Not signed v{version}", { version: summary.headVersion }), done: signer.signed });
   }
   return statuses;
 }

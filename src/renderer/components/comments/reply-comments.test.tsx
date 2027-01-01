@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+
+import { TooltipProvider } from "@/components/ui/tooltip";
+import type { ChatAgentActivityEvent, ChatComment, ChatImageAttachment, ChatMessage, ReplyCommentPlace } from "../../../shared/types";
+import { ChatImageAttachmentStrip } from "../chat/chat-image-attachments";
+import { ChatInlineTranscript } from "../chat/chat-streaming";
+import type { ChatActivityDisclosureState } from "../chat/use-chat-activity-disclosure";
+import { ChatCommentsContext, type ChatCommentsView } from "./chat-comments-context";
+import { CommentableReply, ReplyText } from "./reply-text";
+
+const members = [{ id: "main", handle: "main", name: "Main session", provider: { kind: "claude-code" } }, { id: "ann", handle: "ann", name: "Export", provider: { kind: "codex-cli" } }] as ChatCommentsView["members"];
+const TEXT = "Two ways:\n\n- save **all** of it\n- save `part` of ![it](x.png)\n\nWhich one?";
+const picture = (id: string): ChatImageAttachment => ({ id, filename: `${id}.png`, mimeType: "image/png", sizeBytes: 9, width: 4, height: 2 }) as ChatImageAttachment;
+const line = { width: 9, height: 9, left: 0, top: 0, bottom: 9 } as DOMRect;
+Range.prototype.getClientRects = () => [line] as unknown as DOMRectList;
+
+/** A step the classic view shows before the reply's last paragraph once its steps are opened. */
+const steps = [{ id: "s1", kind: "command", label: "ls", status: "completed", afterContentLength: TEXT.indexOf("Which"), createdAt: "" }] as unknown as ChatAgentActivityEvent[];
+const disclosure = { expandedActivityIds: new Set(), fullyExpandedDetailIds: new Set(), revealedDetailIds: new Set() } as unknown as ChatActivityDisclosureState;
+
+let chats = 0;
+
+/** Ann's reply with its text and two pictures, as the chat draws it; `inChat` false, as the rows are where the User cannot write. */
+async function mount({ status = "done", inChat = true }: { status?: string; inChat?: boolean } = {}) {
+  const host = document.body.appendChild(document.createElement("div"));
+  const conversationId = `reply-chat-${chats += 1}`;
+  Object.assign(window, { consensus: { chatImagePreviewUrl: async ({ attachmentId }: { attachmentId: string }) => `preview:${attachmentId}` } });
+  const message = { id: "r1", role: "participant", participantId: "ann", status, content: TEXT, createdAt: "" } as ChatMessage;
+  const pictures = [picture("a"), picture("b")];
+  let waiting: ChatComment[] = [];
+  let opened = false;
+  let root = createRoot(host);
+  const render = () => act(async () => {
+    const view: ChatCommentsView = {
+      conversationId, members, waiting, sent: [], recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
+      save: async (comment) => { waiting = [...waiting.filter(({ id }) => id !== comment.id), comment]; }, remove: async () => undefined, send: async () => undefined
+    };
+    root.render(
+      <TooltipProvider><ChatCommentsContext.Provider value={inChat ? view : undefined}><CommentableReply message={message} handle="ann">
+        {opened ? <ChatInlineTranscript activityDisclosure={disclosure} content={TEXT} activityEvents={steps} /> : <ReplyText content={TEXT} />}
+        <ChatImageAttachmentStrip conversationId={conversationId} attachments={pictures} />
+      </CommentableReply></ChatCommentsContext.Provider></TooltipProvider>
+    );
+  });
+  await render();
+  const select = (from: string, to: string) => act(async () => {
+    const words = (text: string): Node => {
+      const walker = document.createTreeWalker(host.querySelector(".markdown-text")!, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) if (walker.currentNode.textContent!.includes(text)) return walker.currentNode;
+      throw new Error(text);
+    };
+    const [first, last] = [words(from), words(to)];
+    window.getSelection()!.setBaseAndExtent(first, first.textContent!.indexOf(from), last, last.textContent!.indexOf(to) + to.length);
+    document.dispatchEvent(new Event("pointerup"));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  });
+  const press = (within: Element | null | undefined, label: string) => act(async () => {
+    const button = [...within?.querySelectorAll("button") ?? []].find((item) => item.textContent?.trim() === label);
+    assert.ok(button, label);
+    button.click();
+  });
+  const write = async (text: string) => {
+    const field = host.querySelector("textarea")!;
+    assert.equal(document.activeElement, field, "she writes at once");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  /** The row goes off screen and comes back. */
+  const scrollAwayAndBack = async () => {
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await render();
+  };
+  const openSteps = () => { opened = true; return render(); };
+  return { host, render, openSteps, select, press, write, scrollAwayAndBack, waiting: () => waiting, unmount: () => act(async () => { root.unmount(); host.remove(); }) };
+}
+
+test("a piece of a reply and a picture in it are commented on, for the member who wrote it", async () => {
+  const h = await mount();
+  await h.select("all", "part");
+  await h.press(h.host.querySelector("[data-text-menu]"), "Comment");
+  await h.write("Both");
+  await h.press(h.host.querySelector(".comment-box"), "Add comment");
+  await h.render();
+  assert.equal(h.host.querySelector("li:nth-child(2) .comment-card p")?.textContent, "Both", "under the last line it is on");
+  assert.deepEqual([...h.host.querySelectorAll(".commented-text")].map((mark) => mark.textContent), ["all", " of it", "save ", "part"]);
+
+  await h.press(h.host.querySelectorAll(".commentable-picture")[1], "Comment");
+  await h.write("Brighter");
+  await h.press(h.host.querySelector(".comment-box"), "Add comment");
+  await h.render();
+  assert.equal(h.host.querySelectorAll(".commentable-picture[data-commented]").length, 1);
+  assert.deepEqual(h.waiting().map(({ to, place }) => [to, (place as ReplyCommentPlace).passage.quote, (place as ReplyCommentPlace).picture?.id]), [["ann", "all of it\nsave part", undefined], ["ann", "b.png", "b"]]);
+  await h.unmount();
+});
+
+test("a box drawn again as the chat is scrolled back to it keeps its words and leaves the focus where it is", async () => {
+  const h = await mount();
+  await h.select("Which", "one");
+  await h.press(h.host.querySelector("[data-text-menu]"), "Comment");
+  await h.write("The first");
+  await h.scrollAwayAndBack();
+  assert.equal(h.host.querySelector("textarea")?.value, "The first");
+  assert.notEqual(document.activeElement, h.host.querySelector("textarea"));
+  await h.unmount();
+});
+
+test("a reply that is still written, and one in a chat she cannot write to, take no comments", async () => {
+  for (const state of [{ status: "pending" }, { inChat: false }]) {
+    const h = await mount(state);
+    await h.select("Two", "ways");
+    assert.equal(h.host.querySelector("[data-text-menu], .commentable-picture"), null);
+    await h.unmount();
+  }
+});
+
+test("the classic view's steps opened between the words leave a comment under its words, once", async () => {
+  const h = await mount();
+  await h.select("Which", "one");
+  await h.press(h.host.querySelector("[data-text-menu]"), "Comment");
+  await h.write("The first");
+  await h.openSteps();
+  const texts = [...h.host.querySelectorAll(".chat-inline-transcript > .reply-text")];
+  assert.deepEqual(texts.map((text) => text.querySelector("textarea")?.value), [undefined, "The first"]);
+  await h.unmount();
+});

@@ -6,7 +6,7 @@ import type {
   LockArtifactTextRequest, PublishArtifactRequest,
   ReadArtifactRequest, ReadArtifactDraftRequest, ReadChatAttachmentRequest, RemoveArtifactFileRequest, RenameArtifactRequest, ReplaceArtifactDraftRequest, ReviseArtifactRequest,
   SaveArtifactDraftRequest, SetArtifactArchivedRequest, SignArtifactRequest, SubmitArtifactDraftRequest,
-  UnlockArtifactTextRequest, UpdateArtifactDraftRosterRequest, WithdrawArtifactDraftRequest, UpdateArtifactAccessRequest
+  UndoArtifactLockRequest, UnlockArtifactTextRequest, UpdateArtifactDraftRosterRequest, WithdrawArtifactDraftRequest, UpdateArtifactAccessRequest
 } from "../../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import { t } from "../../../shared/i18n";
@@ -46,14 +46,14 @@ export function registerArtifactsIpc(desktopApp: DesktopApp): void {
   // Taking a lock off is hers alone: whoever is at the keyboard proves it, but for one she has just set.
   const locks = new UserLocks({
     artifacts: () => desktopApp.artifactService,
-    confirm: (name) => confirmUserPresence(t("remove a lock in “{name}”", { name }))
+    confirm: (name, isPart) => confirmUserPresence(t(isPart ? "unlock text in “{name}”" : "remove a lock in “{name}”", { name }))
   });
 
   ipcMain.handle("artifacts:lock", (_event, request: LockArtifactTextRequest) => locks.lock(request));
 
   ipcMain.handle("artifacts:unlock", (_event, request: UnlockArtifactTextRequest) => locks.unlock(request));
 
-  ipcMain.handle("artifacts:undo-lock", (_event, request: UnlockArtifactTextRequest) => locks.undo(request));
+  ipcMain.handle("artifacts:undo-lock", (_event, request: UndoArtifactLockRequest) => locks.undo(request));
 
   ipcMain.handle("artifacts:restored-seen", (_event, request: { conversationId: string; artifactId: string }) =>
     desktopApp.artifactService.seenRestored(request));

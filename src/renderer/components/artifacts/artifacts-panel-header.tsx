@@ -20,7 +20,7 @@ export function ArtifactsPanelHeader(props: {
   drafts: ArtifactDraftView[];
   selectedDraft?: ArtifactDraftView;
   showDiff: boolean;
-  menuSignVersion?: number;
+  signVersion?: number;
   isArchived: boolean;
   canEdit: boolean;
   canManageArtifact: boolean;
@@ -81,7 +81,7 @@ export function ArtifactsPanelHeader(props: {
               view={publishedDetail && mode !== "revise" && !selectedDraft && publishedDetail.version.version > 1
                 ? { showDiff: props.showDiff, fromVersion: publishedDetail.version.version - 1, onChange: props.onShowDiffChange }
                 : undefined}
-              signVersion={props.menuSignVersion}
+              signVersion={props.signVersion}
               archived={props.isArchived}
               canRename={Boolean(props.canEdit)}
               canManage={props.canManageArtifact}

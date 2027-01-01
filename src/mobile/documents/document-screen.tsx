@@ -1,6 +1,8 @@
 import { ClockCounterClockwiseIcon, FileDashedIcon, FileXIcon } from "@phosphor-icons/react";
 import { useMemo, useRef, useState } from "react";
-import { decisionsNeeded } from "../../shared/artifacts";
+import { ProgressRing } from "@/components/ui/progress-ring";
+import { decisionsNeeded, textApproved } from "../../shared/artifacts";
+import { approvedPercent } from "../../shared/lockedPieces";
 import { linkedTextWords } from "../../shared/markdownInline";
 import { useNav, usePhone } from "../app/nav";
 import { ReadState } from "../app/read-state";
@@ -65,7 +67,8 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing }: ReadDocument
   const text = useRef<HTMLDivElement>(null);
   useStillText(body, text);
   const versions = versionsOf(state, names);
-  const { files } = state.record;
+  const { files, locks } = state.record;
+  const approved = useMemo(() => (content === undefined ? undefined : approvedPercent(content, locks)), [content, locks]);
   const held = useMemo(() => ({ chatId: chat.id, files: files ?? [] }), [chat.id, files]);
   const failed = failureIn(load);
   const failure = failed && !isUnreached(failed) ? { text: "Could not refresh", onRetry: read } : undefined;
@@ -73,13 +76,18 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing }: ReadDocument
     <DocumentFilesContext.Provider value={held}>
       <Header title={reading.name} detail={wordsIn(names, reading.status)} failure={failure} refreshing={isRefreshing}
         tools={versions.length > 1 && <IconButton icon={ClockCounterClockwiseIcon} label="Versions" onClick={() => nav.show({ name: "document-versions" })} />} />
-      {open > 0 && <p className="shrink-0 border-b border-ui-border px-4 py-2.5 text-note text-ui-warning">{decisionsNeeded(open)}</p>}
+      {(open > 0 || approved !== undefined) && (
+        <p className="flex shrink-0 flex-wrap items-center gap-x-4 border-b border-ui-border px-4 py-2.5 text-note">
+          {open > 0 && <span className="text-ui-warning">{decisionsNeeded(open)}</span>}
+          {approved !== undefined && <span className="inline-flex items-center gap-1.5 text-ui-text-2"><ProgressRing value={approved} tone="success" />{textApproved(approved)}</span>}
+        </p>
+      )}
       <Body ref={body} onRefresh={read} refreshing={isRefreshing}>
         <div className="flex flex-col gap-4 px-4 py-3">
           <About document={document} chat={chat} />
           {content === undefined
             ? <Empty icon={FileDashedIcon} title="Drafts are being collected" note="The paper appears once it is published." />
-            : <><div ref={text}><DecidingContext.Provider value={deciding}><DocumentText text={content} chatId={chat.id} locks={state.record.locks} /></DecidingContext.Provider></div><DocumentFiles text={content} /></>}
+            : <><div ref={text}><DecidingContext.Provider value={deciding}><DocumentText text={content} chatId={chat.id} locks={locks} /></DecidingContext.Provider></div><DocumentFiles text={content} /></>}
           {reading.rationale && (
             <section className="border-t border-ui-border pt-3">
               <h2 className="pb-1 text-heading">Details{reading.asksSignatures && <span className="font-normal text-ui-text-2"> (not signed)</span>}</h2>

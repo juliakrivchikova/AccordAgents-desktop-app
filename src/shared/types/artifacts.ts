@@ -65,6 +65,8 @@ export interface ArtifactLock {
   asked?: LockedChangeAsked;
   /** It reads as it does because the User allowed that from her phone: her computer checks it. */
   allowed?: LockedChangeAllowed;
+  /** How many letters beside its ends the User unlocked out of the same lock: locked again, they are one lock with it. */
+  opened?: { before?: number; after?: number };
 }
 
 /** One change of a locked text that a member asks the User for. What she
@@ -161,6 +163,8 @@ export interface ArtifactApproval {
   requiredSigners: string[];
   // Required signers who have signed the CURRENT (head) version.
   signedCurrent: string[];
+  // The User signed the current version though it was not asked of her: no later version waits for her.
+  userSignedUnasked?: true;
 }
 
 /** One piece of a changed text: as it was and stays, taken out, or put in. */
@@ -223,8 +227,9 @@ export interface ArtifactSummary {
    *  one: that message's card in the chat shows the document's progress. */
   originMessageId?: string;
   approval: ArtifactApproval;
-  /** Questions of the current version that wait for the User. */
+  /** Questions of the current version that wait for the User, and which they are (DecisionCard.id). */
   openDecisions?: number;
+  openDecisionIds?: string[];
   /** On the User's computer only. */
   restored?: RestoredLockedText;
   /** Of an Accord's document, for the User's screens only. */
@@ -247,6 +252,8 @@ export interface PublishedArtifactReadResult {
   locks?: ArtifactLock[];
   /** Its questions and what the User answered; only with the current version. */
   decisions?: ArtifactDecision[];
+  /** Only the answer to locking and unlocking has it: the locks that went by that, taken off, split or made one with another. */
+  replaced?: LocksBefore;
   /** Its files, the same with every version. */
   files?: ArtifactFile[];
 }
@@ -404,10 +411,13 @@ export interface LockArtifactTextRequest extends ArtifactReferenceRequest {
   back?: LocksBefore;
 }
 
-export interface UnlockArtifactTextRequest extends ArtifactReferenceRequest {
+/** Takes a whole lock off, or unlocks `from`..`to` of a version's text and leaves the rest of what was locked there locked.
+ *  `back`: the locks the whole one had become one with: they stand again. */
+export type UnlockArtifactTextRequest = ArtifactReferenceRequest & ({ lockId: string; back?: LocksBefore } | { versionEventId: string; from: number; to: number });
+
+/** ⌘Z on a lock: one she set, or one she took off or unlocked a part of. */
+export interface UndoArtifactLockRequest extends ArtifactReferenceRequest {
   lockId: string;
-  /** The locks this one had become one with: they stand again. */
-  back?: LocksBefore;
 }
 
 /** Locks as they stood in an earlier version, for ⌘Z to put back. */

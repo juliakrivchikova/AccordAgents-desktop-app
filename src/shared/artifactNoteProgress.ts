@@ -116,7 +116,8 @@ export function artifactNoteProgressById(
         if (version && !head) headVersion.set(artifactId, version);
         const current = (signatures.get(artifactId) ?? []).filter((actor) => actor !== card.actor);
         let done = [...current, card.actor];
-        const total = count?.total ?? signers(artifactId) ?? (fully ? done.length : undefined);
+        // Nobody was asked: the User signed all the same.
+        const total = count?.total ?? (signers(artifactId) || (fully ? done.length : undefined));
         if (!total || total <= 0) {
           signatures.set(artifactId, done);
           break;

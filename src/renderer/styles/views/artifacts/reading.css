@@ -159,6 +159,15 @@
   margin-right: 64px;
 }
 
+/* The lock of a frame that stands there stays beside its first line, left of the buttons (the User, 2026-12-31). */
+.artifact-content-surface .markdown-text > .locked-box:first-child > .text-lock {
+  right: -2px;
+}
+
+.artifact-content-surface .markdown-text > .locked-box:first-child > :first-child {
+  margin-right: 20px;
+}
+
 .artifact-content-markdown .markdown-heading {
   color: var(--app-text-strong);
   font-family: var(--font-body);

@@ -21,7 +21,7 @@ import type {
   AddArtifactFileInput, AddedArtifactFile, RemoveArtifactFileRequest,
   ListArtifactDraftsRequest, ListArtifactsRequest, LockArtifactTextRequest, PublishArtifactRequest, PublishedArtifactReadResult, ReadArtifactDraftRequest,
   ReadArtifactRequest, RenameArtifactRequest, ReplaceArtifactDraftRequest, ReviseArtifactRequest, SaveArtifactDraftRequest,
-  SetArtifactArchivedRequest, SignArtifactRequest, SubmitArtifactDraftRequest, UnlockArtifactTextRequest, UpdateArtifactAccessRequest,
+  SetArtifactArchivedRequest, SignArtifactRequest, SubmitArtifactDraftRequest, UndoArtifactLockRequest, UnlockArtifactTextRequest, UpdateArtifactAccessRequest,
   UpdateArtifactDraftRosterRequest, WithdrawArtifactDraftRequest
 } from "./artifacts";
 import type {
@@ -418,7 +418,7 @@ export interface AppBridge {
   unlockArtifactText(request: UnlockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>>;
   /** ⌘Z on a lock. One she took off stands again. One she set is taken off as above, but without her finger in the
    *  first minute; the locks it had joined stand again. */
-  undoArtifactLock(request: UnlockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>>;
+  undoArtifactLock(request: UndoArtifactLockRequest): Promise<ArtifactResult<ArtifactReadResult>>;
   /** Error "server_unavailable": not confirmed, it may still arrive. */
   addArtifactFile(request: AddArtifactFileInput): Promise<ArtifactResult<AddedArtifactFile>>;
   removeArtifactFile(request: RemoveArtifactFileRequest): Promise<ArtifactResult<ArtifactReadResult>>;

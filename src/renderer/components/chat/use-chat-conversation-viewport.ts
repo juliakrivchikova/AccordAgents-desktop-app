@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { ChatMessageFocusRequest } from "./chat-conversation-types";
 import type { ChatTimelineRow } from "./chat-conversation-data";
 import { measureRowAndRemember } from "./chat-timeline-row-clip";
-import { followsLatestAfterScroll, SUBPIXEL_PX } from "./chat-timeline-follow";
+import { followsLatestAfterScroll, isWrittenIn, SUBPIXEL_PX, watchCommentPress } from "./chat-timeline-follow";
 import { useOlderMessagesTopUp, useStableRowKeys } from "./chat-timeline-scroll";
 import { lastKnownTimelineRect, useDetachedVirtualizer, type ChatTimelineViewport } from "./chat-timeline-virtualizer";
 import { cancelTrailingFrames, createTrailingFrames, runInNextFrames } from "../../lib/trailing-frames";
@@ -78,12 +78,12 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
     // last scroll event, undoing a position the anchoring had just set.
     useScrollendEvent: true
   });
-  // While the User is turning the wheel the view does not snap back to the bottom.
+  // While the User is turning the wheel or writing in it the view does not snap back to the bottom.
   const [timeline] = useState<ChatTimelineViewport>(() => ({
     virtualizer: chatVirtualizer,
     timelineRef,
     subscribe,
-    followsLatest: () => stickToBottomRef.current && !hasRecentUserScrollIntent(),
+    followsLatest: () => stickToBottomRef.current && !staysPut(),
     noteScrollWritten
   }));
   // A jump to a message is not interrupted by older pages arriving under it.
@@ -101,6 +101,10 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
 
   function hasRecentUserScrollIntent(): boolean {
     return Date.now() <= userScrollIntentUntilRef.current;
+  }
+
+  function staysPut(): boolean {
+    return hasRecentUserScrollIntent() || isWrittenIn(timelineRef.current);
   }
 
   function clearUserScrollIntent(): void {
@@ -183,7 +187,7 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
     scrollScheduleIdRef.current = scheduleId;
     clearSettleTimers(settleTimersRef.current);
     const scrollIfCurrent = (): void => {
-      if (scrollScheduleIdRef.current === scheduleId && stickToBottomRef.current && !hasRecentUserScrollIntent()) {
+      if (scrollScheduleIdRef.current === scheduleId && stickToBottomRef.current && !staysPut()) {
         scrollToChatBottom();
       }
     };
@@ -255,7 +259,7 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
         pinOnProgressRef.current.suppressAutoScrollForFocus();
         return;
       }
-      if (!timelineRef.current || !stickToBottomRef.current || hasRecentUserScrollIntent()) {
+      if (!timelineRef.current || !stickToBottomRef.current || staysPut()) {
         return;
       }
       pinOnProgressRef.current.scheduleScrollToChatBottom(false);
@@ -267,17 +271,19 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
     const timeline = timelineRef.current;
     if (!timeline || typeof ResizeObserver === "undefined") return;
     let lastHeight = timeline.clientHeight;
+    const commentPress = watchCommentPress(timeline, detachFromBottom);
     const observer = new ResizeObserver(() => {
       const nextHeight = timeline.clientHeight;
       if (nextHeight === lastHeight) return;
       lastHeight = nextHeight;
-      if (!stickToBottomRef.current || hasRecentUserScrollIntent() || pinOnProgressRef.current.hasUnconsumedFocusIntent()) {
+      // A comment just added here puts the waiting line over the composer: its place stays under her eyes.
+      if (!stickToBottomRef.current || staysPut() || commentPress.isRecent() || pinOnProgressRef.current.hasUnconsumedFocusIntent()) {
         return;
       }
       pinOnProgressRef.current.scheduleScrollToChatBottom(true);
     });
     observer.observe(timeline);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); commentPress.stop(); };
   }, [props.conversationId]);
 
   useLayoutEffect(() => {

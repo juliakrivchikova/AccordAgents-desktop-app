@@ -1,5 +1,5 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
-import type { ArtifactError, ArtifactLock, ArtifactReadResult, ArtifactReferenceRequest, ArtifactResult, ArtifactVersionContent } from "../../../shared/types";
+import type { ArtifactError, ArtifactReadResult, ArtifactReferenceRequest, ArtifactResult, ArtifactVersionContent, PublishedArtifactReadResult } from "../../../shared/types";
 import { markArtifactSeen } from "./artifact-changes";
 import type { ArtifactCompareState } from "./artifact-detail";
 import type { ArtifactAccessValues } from "./artifact-forms";
@@ -119,7 +119,7 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
     }
     return value !== undefined;
   }
-  async function changeLocks(change: (at: ArtifactReferenceRequest) => Promise<ArtifactResult<ArtifactReadResult>>): Promise<ArtifactResult<readonly ArtifactLock[]>> {
+  async function changeLocks(change: (at: ArtifactReferenceRequest) => Promise<ArtifactResult<ArtifactReadResult>>): Promise<ArtifactResult<Pick<PublishedArtifactReadResult, "locks" | "replaced">>> {
     const { id } = detail!.summary;
     // Nothing else in the panel waits for it, so nothing in it goes grey.
     const answer = await attempt(() => change({ conversationId: args.conversationId, artifactId: id }));
@@ -129,26 +129,29 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
         ? { ...current, summary: value.summary, locks: value.locks } : current);
     }
     void loadDetail(id, viewVersion);
-    return answer.ok ? { ok: true, value: value?.locks ?? [] } : answer;
+    return answer.ok ? { ok: true, value: value ?? {} } : answer;
   }
   const isArchived = Boolean(detail?.summary.archivedAt);
   const locking: ArtifactLocking | undefined = detail?.lifecycle === "published" ? {
     ...(isArchived ? {} : {
-      lock: (piece) => doing((async () => {
-        const answer = await changeLocks((at) => window.consensus.lockArtifactText({ ...at, versionEventId: detail.version.versionEventId, from: piece.from, to: piece.to }));
+      lock: ({ from, to }) => doing((async () => {
+        const answer = await changeLocks((at) => window.consensus.lockArtifactText({ ...at, versionEventId: detail.version.versionEventId, from, to }));
         // The new one stands last; none, when the text was locked already.
-        const lock = answer.ok ? answer.value.at(-1) : undefined;
+        const lock = answer.ok ? answer.value.locks?.at(-1) : undefined;
         if (lock && !detail.locks?.some(({ id }) => id === lock.id)) addPaperStep(detail.summary.id, { kind: "lock", lockId: lock.id });
         return answer.ok;
       })()),
-      unlock: (lockId) => doing((async () => {
-        const answer = await changeLocks((at) => window.consensus.unlockArtifactText({ ...at, lockId }));
-        if (answer.ok) addPaperStep(detail.summary.id, { kind: "lock", lockId });
+      unlock: (what) => doing((async () => {
+        const answer = await changeLocks((at) => window.consensus.unlockArtifactText({ ...at, ...what }));
+        // All that one press took off or split is named by any of them (userLocks.ts).
+        const gone = answer.ok ? answer.value.replaced?.locks[0] : undefined;
+        if (gone) addPaperStep(detail.summary.id, { kind: "lock", lockId: gone.id });
+        return answer.ok;
       })())
     }),
     seen: () => void window.consensus.artifactRestoredSeen({ conversationId: args.conversationId, artifactId: detail.summary.id })
   } : undefined;
-  /** False when it can be asked for again: she said no, the server did not answer, or the call itself failed. */
+  /** False when it can be asked for again: she said no, a member's question stands in the way, the server did not answer, or the call itself failed. */
   async function undoLock(lockId: string): Promise<boolean> {
     let isRefused = false;
     const answer = await changeLocks(async (at) => {

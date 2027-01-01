@@ -344,6 +344,28 @@ export class TaskCards {
     }
   }
 
+  /** A member's turn began as text it asked to change was unlocked
+   *  (paperNotices): that question's card closed without an answer, and the
+   *  app put the task with the paper aside. It is at work again. */
+  async startedByPaper(conversation: Conversation, reply: ChatMessage, artifactId: string): Promise<void> {
+    const ofTurn = new RequestIndex(conversation.messages).ofReply(reply);
+    const aside: Array<{ found: TaskRow; board: TaskBoard; held: Held }> = [];
+    for (const found of await this.store.query<TaskRow>(`select ${TASK_FULL_COLUMNS} from ${TASK_FROM}
+      where t.conversation_id = ${quote(conversation.id)} and instr(t.papers_json, ${quote(`"artifactId":${JSON.stringify(artifactId)}`)}) > 0;`)) {
+      const part = rowMembers(found).find((member) => member.participantId === reply.participantId);
+      if (!part && found.assigneeId !== reply.participantId) continue;
+      const board = await this.store.board(found.project);
+      const stands = board.columns.find(({ id }) => id === (part ? part.column : found.columnId))?.kind;
+      const waits = rowCards(found).some((card) => card.toId === reply.participantId && card.state === "open");
+      if (stands !== "paused" || waits || (!part && found.movedBy !== TASK_APP_ACTOR)) continue;
+      aside.push({ found, board, held: { participantId: reply.participantId!, handle: part?.handle ?? found.assigneeHandle ?? "", ...(part ? { part } : {}) } });
+    }
+    const one = aside.find(({ found }) => ofTurn.includes(found.id)) ?? aside[0];
+    const work = one && workColumn(one.board);
+    if (!work) return;
+    await this.write({ ...one, cards: rowCards(one.found), at: this.store.now().toISOString(), by: TASK_APP_ACTOR, history: [], request: `task-started:${reply.id}:${one.found.id}`, to: work });
+  }
+
   /** A member's turn on its task failed, or its answer could not start it:
    *  the task (or its part) is blocked, with a card that says why and
    *  Continue. */

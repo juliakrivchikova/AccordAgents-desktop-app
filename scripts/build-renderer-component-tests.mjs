@@ -27,6 +27,8 @@ await build({
     "renderer/components/files/review-rows.test.ts",
     "renderer/components/comments/comment-place.test.ts",
     "renderer/components/comments/file-comments.test.tsx",
+    "renderer/components/comments/reply-comments.test.tsx",
+    "renderer/components/comments/waiting-rows-model.test.ts",
     "renderer/components/artifacts/decision-card.test.tsx",
     "renderer/components/artifacts/paper-steps.test.ts",
     "components/content/markdown-notes.test.tsx",

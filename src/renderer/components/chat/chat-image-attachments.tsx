@@ -4,6 +4,7 @@ import { ImageIcon } from "@phosphor-icons/react";
 import { pairElementPictures, type PickedElement } from "../../../shared/pickedElements";
 import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { ChatImageAttachment } from "../../../shared/types";
+import { useReplyPictures } from "../comments/reply-pictures";
 import { AttachmentPanelContext, FilePanelOriginContext, pictureFeedOf } from "../files/file-panel-context";
 import { formatBytes } from "./chat-format";
 import { PickedElementChip } from "./picked-element-chip";
@@ -70,6 +71,7 @@ export function ChatImageAttachmentStrip(props: {
   const unavailable = (attachment: ChatImageAttachment): void =>
     setDataById((current) => ({ ...current, [attachment.id]: { error: "Image unavailable" } }));
   const { pairs, others: pictures } = pairElementPictures(props.elements ?? NO_ELEMENTS, props.attachments);
+  const { framed, under } = useReplyPictures(pictures);
 
   return (
     <>
@@ -85,7 +87,7 @@ export function ChatImageAttachmentStrip(props: {
       {pictures.length > 0 && <div className="chat-image-attachments" aria-label={t("Attached images")}>
         {pictures.map((attachment) => {
           const imageData = dataById[attachment.id];
-          return (
+          return framed(attachment, (
             <button
               type="button"
               className={`chat-image-attachment ${imageData?.error ? "error" : ""}`}
@@ -106,9 +108,10 @@ export function ChatImageAttachmentStrip(props: {
                   : `${attachment.width}x${attachment.height}, ${formatBytes(attachment.sizeBytes)}`}
               </small>
             </button>
-          );
+          ));
         })}
       </div>}
+      {under}
     </>
   );
 }

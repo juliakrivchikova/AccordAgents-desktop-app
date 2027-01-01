@@ -21,6 +21,7 @@ import {
   appendChatActivity, emitProgress, failedPrecreatedPendingMessageContent, processingTranscriptFromContent,
   withCliStartedReplyStart, type CliStartedReply
 } from "./replyMessages";
+import { BegunCalls } from "./begunCalls";
 import { TurnFileEdits } from "./turnFileEdits";
 import type { ChatActivityAccumulator } from "./types";
 import type { ProgressCallback } from "../types";
@@ -325,6 +326,8 @@ export class PendingReplies {
       sequence: 0,
       omittedCount: 0
     };
+    const begunCalls = new BegunCalls();
+    let begunTimer: NodeJS.Timeout | undefined;
     let lastFlush = 0;
     let pendingTimer: NodeJS.Timeout | undefined;
     let dirty = false;
@@ -366,6 +369,8 @@ export class PendingReplies {
         return;
       }
       const partialContent = cumulative ? cumulative : undefined;
+      const steps = begunCalls.over(activity, runId, cumulative.length || undefined, lastFlush);
+      awaitBegunCalls();
       emitProgress(runId, progress, "debate", `${participantLabel} is responding.`, {
         participantLabel,
         agentProgress: {
@@ -373,13 +378,22 @@ export class PendingReplies {
           participantLabel,
           state: "running",
           messageId,
-          activity: activity.label,
-          activityEvents: activity.events,
+          activity: steps.label,
+          activityEvents: steps.events,
           ...(plan ? { plan: planSteps(plan), ...(planAt ? { planAt } : {}) } : {}),
           partialContent,
           ...(mobileEventId ? { mobileEventId } : {})
         }
       });
+    };
+
+    // A call being written shows, or its words give way to its row's own, with no event of the run.
+    const awaitBegunCalls = (): void => {
+      clearTimeout(begunTimer);
+      const wait = finished ? undefined : begunCalls.nextChangeIn(Date.now());
+      if (wait === undefined) return;
+      begunTimer = setTimeout(() => { dirty = true; flush(); }, wait);
+      begunTimer.unref?.();
     };
 
     const scheduleFlush = (): void => {
@@ -426,10 +440,12 @@ export class PendingReplies {
         scheduleFlush();
         return;
       }
+      const begunChanged = begunCalls.note(event, Date.now());
+      if (event.activityBegun) return awaitBegunCalls();
       const nextActivity = appendChatActivity(runId, activity, event, {
         afterContentLength: cumulative.length > 0 ? cumulative.length : undefined
       });
-      if (nextActivity === activity) {
+      if (nextActivity === activity && !begunChanged) {
         return;
       }
       activity = nextActivity;
@@ -444,6 +460,7 @@ export class PendingReplies {
       }
       written = "";
       cumulative = "";
+      begunCalls.clear();
       activity = {
         events: [],
         sequence: 0,
@@ -464,8 +481,11 @@ export class PendingReplies {
       }
       // Retain the final text/tool snapshot before the finished marker clears
       // live rendering; the machine channel must not lose the last short burst.
+      // A call still being written is never made: its row goes.
+      if (begunCalls.clear()) dirty = true;
       flush();
       finished = true;
+      clearTimeout(begunTimer);
       if (this.liveRunPositions.get(runId) === position) {
         this.liveRunPositions.delete(runId);
       }

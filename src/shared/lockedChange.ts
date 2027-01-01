@@ -43,6 +43,14 @@ export const askedDecisions = (content: string, locks: readonly ArtifactLock[] |
 export const lockedChangeAnswer = ({ asked }: ArtifactLock, decisions: readonly ArtifactDecision[] | undefined): ArtifactDecision["answer"] =>
   asked && decisions?.find(({ id }) => id === cardIdOf(asked))?.answer;
 
+/** A lock as ⌘Z puts it back. What the User answered to a change of its text
+ *  went with it: nothing is allowed in it, and its member has to ask anew. */
+export function lockToPutBack(lock: ArtifactLock, decisions: readonly ArtifactDecision[] | undefined): ArtifactLock {
+  if (!lockedChangeAnswer(lock, decisions)) return lock;
+  const { asked: _answered, ...rest } = lock;
+  return rest;
+}
+
 /** What each locked text may become now, by its lock. */
 export const allowedWordings = (locks: readonly ArtifactLock[] | undefined, decisions: readonly ArtifactDecision[] | undefined): Map<string, string> =>
   new Map((locks ?? []).flatMap((lock) => (lock.asked && lockedChangeAnswer(lock, decisions)?.option === ALLOW_LOCKED_CHANGE ? [[lock.id, lock.asked.to]] : [])));

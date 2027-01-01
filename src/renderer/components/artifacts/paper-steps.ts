@@ -30,7 +30,7 @@ export function recordComments(request: ChatCommentsRequest, before: readonly Ch
     : request.action === "remove" ? before.filter(({ id }) => id === request.id)
       : request.action === "send" ? (request.comment ? [request.comment] : before) : [];
   for (const { id, place } of touched) {
-    if (place.kind === "file") continue;
+    if (!("artifactId" in place)) continue;
     const [was, is, sent] = [before, now.waiting, now.sent].map((comments) => comments.find((comment) => comment.id === id));
     if (sent) forgetPaperSteps(place.artifactId);
     else if (!isSameComment(was, is)) addPaperStep(place.artifactId, { kind: "comment", before: was, after: is });

@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState, type RefObject } from "react";
 
-import type { ArtifactError, ArtifactReadResult } from "../../../shared/types";
+import type { ArtifactError, ArtifactReadResult, ChatComment } from "../../../shared/types";
 import { OPEN_DIALOG_SELECTOR } from "../../app/chat-search-shortcut";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { pressesCommandLetter } from "../../lib/pressed-letter";
@@ -33,6 +33,9 @@ export function usePaperUndo({ panel, detail, isCurrent, undoLock, onError }: Pa
   const chat = useContext(ChatCommentsContext);
   const { drafts, open, close } = useCommentDrafts(chat?.conversationId);
 
+  /** The words ⌘Z put into their box again: another ⌘Z goes on past them, unless she wrote there since. */
+  const reopened = useRef<ChatComment>();
+
   const takeBackComment = async (paper: string, { before, after }: Extract<PaperStep, { kind: "comment" }>): Promise<void> => {
     const { id } = (before ?? after)!;
     // Sent or changed from elsewhere since.
@@ -40,7 +43,7 @@ export function usePaperUndo({ panel, detail, isCurrent, undoLock, onError }: Pa
     await (before ? chat.save(before, true) : chat.remove(id, true));
     close(id);
     // Her words are not lost: they are in their box again, as before she added them.
-    if (!before && after && optionOf(after) === undefined) open(after);
+    if (!before && after && optionOf(after) === undefined) open(reopened.current = after);
   };
 
   const takeBack = async (paper: string): Promise<void> => {
@@ -49,8 +52,9 @@ export function usePaperUndo({ panel, detail, isCurrent, undoLock, onError }: Pa
     if (!step) return;
     if (step.kind === "comment") {
       const { id } = (step.before ?? step.after)!;
+      const words = drafts.find((draft) => draft.id === id)?.text;
       // She is writing in it now.
-      if (drafts.some((draft) => draft.id === id && draft.text.trim())) return;
+      if (words?.trim() && !(id === reopened.current?.id && words === reopened.current.text)) return;
       await takeBackComment(paper, step);
     } else if (!isCurrent || !await undoLock(step.lockId)) return;
     dropPaperStep(paper, step);

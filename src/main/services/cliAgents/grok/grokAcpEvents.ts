@@ -4,6 +4,8 @@ import type { AcpToolActivity } from "../acp/acpAgentProcess";
 import { sitesOpenedByGrokCall } from "../../openedSiteCalls";
 import { grokMcpToolName } from "./grokLaunch";
 import { acpActivityStatus, acpContextUsage } from "../acp/acpProtocol";
+import { emitBegunCall, takeBackBegunCall } from "../runs/outputText";
+import type { CliAgentOutputCallback } from "../types";
 
 /** The ACP request Grok sends before a tool the mode asks about runs, and its
  *  plan approval, as the chat's approval callback receives them
@@ -37,6 +39,47 @@ export function grokToolActivity(update: Record<string, unknown>, previous?: Acp
   const sites = sitesOpenedByGrokCall(grokMcpToolName(update), raw?.tool_input ?? raw);
   const opens = sites.length > 0 ? sites : previous?.opens;
   return { label, kind, ...(detail ? { detail } : {}), ...(status ? { status } : {}), ...(opens ? { opens } : {}) };
+}
+
+/** What Grok's terminal says while the model still writes a call (grok
+ *  1.0.122, 2027-01-01); of its other tools, "Preparing <tool>…". */
+const GROK_BEGUN_CALLS: Readonly<Record<string, { label: string; kind: ChatAgentActivityKind }>> = {
+  write: { label: "Writing file…", kind: "file-edit" },
+  search_replace: { label: "Writing edit…", kind: "file-edit" },
+  run_terminal_command: { label: "Writing command…", kind: "command" },
+  use_tool: { label: "Preparing MCP tool…", kind: "tool" },
+  spawn_subagent: { label: "Writing subagent prompt…", kind: "tool" },
+  search_tool: { label: "Running tool search…", kind: "tool" },
+  todo_write: { label: "Updating todo list…", kind: "tool" }
+};
+
+/** The calls of Grok's answer that are not made yet; `answered`: the answer is whole. */
+export interface GrokBegunCalls { ids: Set<string>; answered?: boolean }
+
+/**
+ * The calls Grok's model is writing (`tool_call_delta_chunk`, the first one of
+ * a call names it): each told as it begins, as in its terminal. The calls
+ * themselves (`tool_call`) come once the whole answer did
+ * (`response_completed`). One that never comes is taken back: its answer broke
+ * off and is asked for again (`retry_state`), or the next answer begins
+ * without it.
+ */
+export function noteGrokBegunCalls(begun: GrokBegunCalls, update: Record<string, unknown>, onOutput: CliAgentOutputCallback | undefined): void {
+  const kind = stringField(update, "sessionUpdate");
+  const call = kind === "tool_call_delta_chunk";
+  if (kind === "tool_call") begun.ids.delete(stringField(update, "toolCallId") ?? "");
+  else if (kind === "response_completed") begun.answered = true;
+  else if (kind === "retry_state" || (begun.answered && (call || kind === "agent_message_chunk" || kind === "agent_thought_chunk"))) {
+    for (const id of begun.ids) takeBackBegunCall(onOutput, id);
+    begun.ids.clear();
+    begun.answered = false;
+  }
+  const id = call ? stringField(update, "tool_call_id") : undefined;
+  const name = stringField(update, "name");
+  if (!id || !name || begun.ids.has(id)) return;
+  begun.ids.add(id);
+  const row = GROK_BEGUN_CALLS[name] ?? { label: `Preparing ${name}…`, kind: "tool" };
+  emitBegunCall(onOutput, id, row.label, row.kind);
 }
 
 function grokActivityKind(acpKind: string | undefined, toolKind: string | undefined): ChatAgentActivityKind | undefined {

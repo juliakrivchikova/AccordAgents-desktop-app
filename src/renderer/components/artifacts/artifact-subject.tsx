@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
+import { versionSigners } from "../../../shared/artifacts";
 import type { ArtifactApproval, ChatParticipant } from "../../../shared/types";
 import { MemberChipContent, StatusPill, memberChipClassName } from "../members/member-chips";
 import { LinkedText } from "../content/markdown-links";
@@ -27,18 +28,17 @@ export function ArtifactSubject(props: {
 }): JSX.Element | null {
   useLocale();
   const { approval } = props;
-  const signers = approval.requiredSigners;
+  const signers = versionSigners(approval);
   const subject = props.subject && !subjectRepeatsName(props.subject, props.name) ? props.subject.replace(/\n\s*\n+/g, "\n") : undefined;
   const complete = approval.state === "approved";
   const machines = useMachineList();
   if (!subject && signers.length === 0) return null;
   const pill = signers.length > 0
-    ? <StatusPill complete={complete}>{t("Signed {signed}/{required}", { signed: approval.signedCurrent.length, required: signers.length })}</StatusPill>
+    ? <StatusPill complete={complete}>{t("Signed {signed}/{required}", { signed: signers.filter(({ signed }) => signed).length, required: signers.length })}</StatusPill>
     : null;
   const chips = signers.length > 0 ? (
     <span className="member-chips artifact-subject-signers" aria-label={t("Signers")}>
-      {signers.map((handle) => {
-        const signed = approval.signedCurrent.includes(handle);
+      {signers.map(({ handle, signed }) => {
         return (
           <span key={handle} className={memberChipClassName(signed ? "given" : "waiting")}>
             <MemberChipContent

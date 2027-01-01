@@ -235,7 +235,8 @@ export class HubArtifacts {
     const effect: HubOpEffect = {
       kind: current.kind,
       artifactId: change.artifactId,
-      ...(change.event ? { note: { eventId: change.event.id, content: change.event.content } } : {})
+      ...(change.event ? { note: { eventId: change.event.id, content: change.event.content } } : {}),
+      ...(change.unasked ? { unasked: change.unasked } : {})
     };
     current.change = change;
     current.effect = effect;

@@ -44,17 +44,18 @@ export function fileCommentPlace(file: { path: string; displayPath: string; chan
   return { kind: "file", ...file, where: commentWhere(lines), lines: kept, ...(kept.length < lines.length ? { linesLeftOut: lines.length - kept.length } : {}) };
 }
 
-/** A place among others in a list: "chatExport.ts, lines 23-26", an
- *  artifact's words in quotes, or the question that was answered. */
+/** A place among others in a list: "chatExport.ts, lines 23-26", the words of
+ *  an artifact or a reply in quotes, a picture by its file's name, or the
+ *  question that was answered. */
 export function commentPlaceLabel(place: CommentPlace): string {
   if (place.kind === "file") return `${fileBasename(place.displayPath)}, ${place.where}`;
   if (place.kind === "decision") return place.question;
-  return `“${placeWords(place)}”`;
+  return place.picture?.filename ?? `“${placeWords(place)}”`;
 }
 const LABEL_WORDS_MAX = 80;
 
-/** The words of a paper a comment is on, in one line of a list. */
-export function placeWords({ passage: { quote } }: ArtifactCommentPlace): string {
+/** The words of a paper or a reply a comment is on, in one line of a list. */
+export function placeWords({ passage: { quote } }: Pick<ArtifactCommentPlace, "passage">): string {
   const words = quote.replace(/\s+/g, " ");
   return words.length > LABEL_WORDS_MAX ? `${words.slice(0, LABEL_WORDS_MAX).trimEnd()}…` : words;
 }
@@ -85,7 +86,15 @@ export function quotedPassage({ passage: { from, to, quote, before, after } }: P
 /** What a comment is on, in the words that stood there. */
 export function commentQuote(place: CommentPlace): string {
   if (place.kind === "decision") return [place.question, ...(place.wording ? [place.wording] : [])].join("\n\n");
-  return place.kind === "file" ? quotedLines(place) : quotedPassage(place);
+  if (place.kind === "file") return quotedLines(place);
+  return place.kind === "reply" && place.picture ? place.picture.filename : quotedPassage(place);
+}
+
+/** What the words of a message say a comment is on, where its lines follow. */
+function placeTitle(place: CommentPlace): string {
+  if (place.kind === "decision") return `A decision in ${place.name}`;
+  if (place.kind === "reply") return place.picture ? "A picture in a reply" : "A reply";
+  return commentPlaceName(place);
 }
 
 /** The message that carries the comments, in words alone: for search, the
@@ -96,7 +105,7 @@ export function commentsText(comments: readonly ChatComment[]): string {
   return comments.map(({ place, text }) => {
     const quote = commentQuote(place);
     const fence = "`".repeat(Math.max(3, ...[...quote.matchAll(/`+/g)].map((run) => run[0].length + 1)));
-    return `${place.kind === "decision" ? `A decision in ${place.name}` : commentPlaceName(place)}:\n${fence}\n${quote}\n${fence}\n${text}`;
+    return `${placeTitle(place)}:\n${fence}\n${quote}\n${fence}\n${text}`;
   }).join("\n\n");
 }
 
