@@ -1292,7 +1292,25 @@ once, in the main session's text, which every CLI's main session gets.
     while it is being written): logo with a state dot, task title, one line
     of result, time; a row opens the member's session at its reply (else
     the task), marked for a moment. A task whose reply is not loaded is one
-    such row of its own. There is no "Waiting on …" line with Stop at the
+    such row of its own. What the main session only wrote to a member
+    (`app_chat_request_participants`) is a row of another look (the User,
+    2027-01-01: a message to a working member was drawn as one more task,
+    with nothing to say it was a message or to whom, and the time was that of
+    the member's whole turn): the logo without a dot, "Message to" and the
+    member's title, the beginning of the text on the same line (it gives way
+    before the title does), no time. Under it the first line of the member's
+    answer, and its follow-up's; a message that failed, was declined, was
+    stopped or waits for the User's leave says so there in the words a task's
+    row has. That its member waits for the User is the member's state and is
+    not said on it. The saved request tells the two apart
+    (`isPlainMemberMessage`): a task has its batch's `delegation`, or its
+    item's `title` or `taskId`; a request the app made from a mention stays a
+    task's row. The line over the rows counts them apart ("Delegated 1 task,
+    sent 2 messages", "Sent 1 message"). The phone draws the same row, its
+    text going on to a second line (a title over 40 characters has room to be
+    read whole), with no Stop on it: that would end the
+    member's own work (`sessionsTaskEntries.ts`, `ChatWorkRow`, the phone's
+    `sessions/work-rows.tsx`). There is no "Waiting on …" line with Stop at the
     end of the main timeline (removed, the User 2026-11-22: each task is
     already a row of the reply and a member is stopped from its own session;
     a Stop of several members that moves as the timeline shifts is the

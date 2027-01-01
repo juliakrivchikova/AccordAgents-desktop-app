@@ -27,7 +27,7 @@ const tasks = () => [task(DREW, "Restyle the login button", "drew-reply"), task(
 const worked = (items = tasks()) => [
   reply("req", MAIN, items.map(({ targetHandle, prompt }) => `@${targetHandle} ${prompt}`).join("\n"), 28, { sourceMessageId: "u1", participantRequest: {
     id: "batch-req", requesterParticipantId: MAIN.id, requesterHandle: "main", source: "mcp", resumeRequester: true, status: "running", depth: 1,
-    createdAt: minutesAgo(28), updatedAt: minutesAgo(28), triggerMessageId: "u1", items
+    createdAt: minutesAgo(28), updatedAt: minutesAgo(28), triggerMessageId: "u1", delegation: { start: "clean" }, items
   } }),
   // Its reply ended a turn and recorded where its session stood; what it posted later belongs to a turn still running.
   reply("drew-reply", DREW, "Restyled.", 20, { sourceMessageId: "req", workedMs: 60_000, sessionCut: { sessionId: "s-drew", at: "drew-assistant-1" } }),

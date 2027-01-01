@@ -3,9 +3,8 @@ import { ArrowBendUpLeftIcon, CaretRightIcon, HammerIcon } from "@phosphor-icons
 
 import { Fold, FoldCaret } from "@/components/ui/fold";
 import { appSentence, t, tMessage, useLocale } from "@/renderer/lib/i18n";
-import {
-  SESSIONS_FOLLOW_UP_PREFIX, SESSIONS_REPLIED_SUMMARY, SESSIONS_WORK_STATUS_LABELS, type SessionsReplyEntry, type SessionsTaskEntry, type SessionsWorkStatus
-} from "../../../shared/mainSessionView";
+import { SESSIONS_REPLIED_SUMMARY, SESSIONS_WORK_STATUS_LABELS, type SessionsReplyEntry, type SessionsWorkStatus } from "../../../shared/mainSessionView";
+import { sessionsDelegationSummary, sessionsSaidUnder, SESSIONS_FOLLOW_UP_PREFIX, type SessionsTaskEntry } from "../../../shared/sessionsTaskEntries";
 import type { ChatParticipant, ChatProviderKind } from "../../../shared/types";
 import { ChatProviderMark, ChatProviderMarkSlot } from "./chat-member-mark";
 import { ChatElapsed } from "./chat-task-card";
@@ -16,7 +15,8 @@ import { formatWorkedDuration } from "../../../shared/timeWords";
  * way: muted text and a chevron, no pill. A main-session reply that gave tasks
  * folds them, as T3 Code shows a turn's sub-agents: one slim row per task (the
  * member's provider logo with a dot for its state, the task's title, one line
- * of its result, its time, a chevron into the member's session at that task);
+ * of its result, its time, a chevron into the member's session at that task;
+ * a plain message to a member says to whom and how it begins instead);
  * while the reply is still being written the rows show under it, open. Any
  * other reply's fold opens its full stream, when it has one; without either
  * it is the muted text alone.
@@ -60,7 +60,7 @@ export const ChatWorkedFold = memo(function ChatWorkedFold(props: {
   );
 });
 
-/** The summary line and one row per task. */
+/** The summary line and one row per task or message. */
 export const ChatDelegationRows = memo(function ChatDelegationRows(props: {
   entries: readonly SessionsTaskEntry[];
   participants?: readonly ChatParticipant[];
@@ -74,7 +74,7 @@ export const ChatDelegationRows = memo(function ChatDelegationRows(props: {
       {!props.bare && (
         <div className="chat-delegations-summary">
           <HammerIcon size={13} aria-hidden />
-          <span>{props.entries.length === 1 ? t("Delegated 1 task") : t("Delegated {count} tasks", { count: props.entries.length })}</span>
+          <span>{t(sessionsDelegationSummary(props.entries))}</span>
         </div>
       )}
       {props.entries.map((entry) => (
@@ -138,19 +138,26 @@ export const ChatRepliedRows = memo(function ChatRepliedRows(props: {
 });
 
 /** One slim row of a turn's work: the member's provider logo with a dot for
- *  the state, the title, one line, the time, a chevron. */
+ *  the state, the title, one line, the time, a chevron. A message's
+ *  (`messageText`) has neither the dot nor the time: it names the member, and
+ *  its text begins on the same line (the User, 2027-01-01). */
 function ChatWorkRow(props: {
   testId: string;
   participantId: string;
   participant?: ChatParticipant;
   kind?: ChatProviderKind;
-  row: { title: string; status: Exclude<SessionsWorkStatus, "idle">; line?: string; lineMuted?: true; followUpLine?: string; since?: string; durationMs?: number };
+  row: {
+    title: string; messageText?: string; status: Exclude<SessionsWorkStatus, "idle">;
+    line?: string; lineMuted?: true; followUpLine?: string; since?: string; durationMs?: number;
+  };
   onClick: () => void;
 }): JSX.Element {
   useLocale();
   const { row, participant } = props;
+  const isMessage = row.messageText !== undefined;
   // A state is the app's own words; a line of a member's reply stays as it wrote it.
-  const lineText = row.line && (row.lineMuted || row.status === "waiting" ? t(appSentence(row.line)) : row.status === "failed" ? tMessage(row.line) : row.line);
+  const line = isMessage ? sessionsSaidUnder(row) : row.line;
+  const lineText = line && (row.lineMuted || row.status === "waiting" ? t(appSentence(line)) : row.status === "failed" ? tMessage(line) : line);
   const followUpText = row.followUpLine && t("Follow-up: {text}", { text: row.followUpLine.slice(SESSIONS_FOLLOW_UP_PREFIX.length) });
   return (
     <button
@@ -159,17 +166,22 @@ function ChatWorkRow(props: {
       data-testid={props.testId}
       data-participant-id={props.participantId}
       data-task-status={row.status}
-      aria-label={t("{title}: {status}", { title: row.title, status: t(SESSIONS_WORK_STATUS_LABELS[row.status]) })}
+      aria-label={isMessage ? undefined : t("{title}: {status}", { title: row.title, status: t(SESSIONS_WORK_STATUS_LABELS[row.status]) })}
       onClick={props.onClick}
     >
       <span className="chat-delegation-mark">
         {participant
           ? <ChatProviderMark member={participant} />
           : props.kind ? <ChatProviderMark member={{ kind: props.kind }} /> : <ChatProviderMarkSlot />}
-        <span className={`chat-delegation-dot is-${row.status}`} aria-hidden="true" />
+        {!isMessage && <span className={`chat-delegation-dot is-${row.status}`} aria-hidden="true" />}
       </span>
       <span className="chat-delegation-text">
-        <strong className="chat-delegation-title">{row.title}</strong>
+        {isMessage ? (
+          <span className="chat-delegation-message">
+            <span className="chat-delegation-title">{t("Message to")} <strong>{row.title}</strong></span>
+            <span className="chat-delegation-line">{row.messageText}</span>
+          </span>
+        ) : <strong className="chat-delegation-title">{row.title}</strong>}
         {lineText && <span className={row.lineMuted ? "chat-delegation-line is-muted" : "chat-delegation-line"}>{lineText}</span>}
         {followUpText && <span className="chat-delegation-line" data-testid="chat-delegation-follow-up">{followUpText}</span>}
       </span>

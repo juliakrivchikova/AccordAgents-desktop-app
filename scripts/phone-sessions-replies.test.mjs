@@ -94,7 +94,7 @@ test("SESS-9: a turn her next message joined goes on: its earlier part folds its
   return inChat("Parts", (hub) => hub.createChat("parts", ledByMain("Parts", [], [
     mine("u0", 30, "Read the report"), goesOn("said", 29, "The rate is 1.08.", WORK), goesOn("silent", 28.5, "", WORK.slice(1)),
     mine("u4", 28, "And sum it up"), { ...goesOn("gave", 27.8, "Asked for a summary.", WORK), metadata: { runId: "run-gave", sourceMessageId: "u4", turnContinues: true, activityEvents: WORK } },
-    asks("tasks", 27.5, MAIN, [task(member("olga"), "Summarise the report", "running", 27.5)], { from: "u4" })
+    asks("tasks", 27.5, MAIN, [task(member("olga"), "Summarise the report", "running", 27.5)], { from: "u4", delegation: { start: "clean" } })
   ], CODEX_MAIN)), async ({ phone }) => {
     for (const [words, parts] of [
       ["The rate is 1.08.", [["steps", "6 steps"], ["words", "The rate is 1.08."]]], ["5 steps", [["steps", "5 steps"]]],

@@ -3,7 +3,8 @@ import type { AgentContextUsage, AgentRunProgress, ChatAppToolApproval, ChatPart
 import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
 import { type ParticipantCompactHandler } from "../content/participant-hover-card";
 import type { ChatParticipantRosterStatus } from "./chat-participant-menu";
-import { type SessionsReplyEntry, type SessionsTaskEntry } from "../../../shared/mainSessionView";
+import { type SessionsReplyEntry } from "../../../shared/mainSessionView";
+import { type SessionsTaskEntry } from "../../../shared/sessionsTaskEntries";
 import type { ChatActivityDisclosureState } from "./use-chat-activity-disclosure";
 import type { ChatWaitingLine } from "./chat-waiting-message";
 import type { ChatQueuedRow } from "./chat-queue";

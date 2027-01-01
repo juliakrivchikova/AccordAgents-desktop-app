@@ -29,14 +29,12 @@ import {
   sessionsTaskGroupLabel,
   sessionsTaskReplyLine,
   sessionsTaskRunningSince,
-  sessionsDelegationSummary,
   sessionsFormerMemberStatus,
   sessionsMemberDetail,
   sessionsMemberTitle,
   sessionsTitleWithoutHandles,
   sessionsTaskDurationMs,
   turnWorkedMs,
-  sessionsTaskEntries,
   sessionsTaskStatus,
   sessionsTaskTitle,
   shortenAtWord,
@@ -49,6 +47,7 @@ import {
   SESSIONS_REPLIED_SUMMARY,
   sessionsReplyEntry
 } from "./mainSessionView";
+import { sessionsDelegationSummary, sessionsMessageText, sessionsSaidUnder, sessionsTaskEntries } from "./sessionsTaskEntries";
 import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem } from "./types";
 
@@ -69,12 +68,14 @@ function message(id: string, role: ChatMessage["role"], minute: number, extra: P
   return { id, role, content: id, createdAt: at(minute), status: "done", ...extra } as ChatMessage;
 }
 
+const memberTitle = (id: string): string => `Title of ${id}`;
+
 function chat(): ChatMessage[] {
   return [
     message("intro", "system", 0),
     message("ask", "user", 1, { content: "Fix the login bug", metadata: { askedParticipantIds: ["p-main"] } }),
     message("main-1", "participant", 2, { participantId: "p-main", content: "On it." }),
-    message("tasks", "participant", 3, { participantId: "p-main", metadata: { participantRequest: batch("b1", "p-main", [item("p-drew", "running", 3), item("p-gera", "answered", 3, "gera-reply")]) } }),
+    message("tasks", "participant", 3, { participantId: "p-main", metadata: { participantRequest: batch("b1", "p-main", [item("p-drew", "running", 3), item("p-gera", "answered", 3, "gera-reply")], { delegation: { start: "clean" } }) } }),
     message("drew-question", "participant", 4, { participantId: "p-drew", metadata: { participantRequest: batch("b2", "p-drew", [item("p-main", "answered", 4, "main-answer")], { resumeRequester: true }) } }),
     message("main-answer", "participant", 5, { participantId: "p-main", content: "Use the staging config." }),
     message("gera-reply", "participant", 6, { participantId: "p-gera", content: "## Done: the token refresh is fixed\n\nDetails follow." }),
@@ -464,7 +465,7 @@ test("a stopped task's row says Stopped, muted", () => {
   const tasks = messages[3]!;
   const batch = tasks.metadata!.participantRequest!;
   const stopped = { ...batch, items: batch.items.map((item) => ({ ...item, status: "interrupted" as const, error: "Stopped by User." })) };
-  const entries = sessionsTaskEntries(tasks, stopped, new Map(), sessionsMemberActivity(messages), byId);
+  const entries = sessionsTaskEntries(tasks, stopped, new Map(), sessionsMemberActivity(messages), byId, memberTitle);
   assert.deepEqual(entries.map((entry) => [entry.status, entry.line, entry.lineMuted]), [["stopped", "Stopped", true], ["stopped", "Stopped", true]]);
 });
 
@@ -477,8 +478,9 @@ test("members are named by their task, not their handle", () => {
     sessionsMemberDetail({ provider: "Claude Code", model: "Fable 5.2", effort: "Default effort", mode: "Bypass permissions", roleLabel: "Member", roleConfigId: "generic-participant" }),
     "Claude Code · Fable 5.2 · Default effort · Bypass permissions"
   );
-  assert.equal(sessionsDelegationSummary(1), "Delegated 1 task");
-  assert.equal(sessionsDelegationSummary(3), "Delegated 3 tasks");
+  const summary = (tasks: number, messages: number) => sessionsDelegationSummary([...Array(tasks).fill({}), ...Array(messages).fill({ messageText: "Hi" })]);
+  assert.deepEqual([summary(1, 0), summary(3, 0), summary(1, 2), summary(2, 1), summary(0, 1), summary(0, 2)],
+    ["Delegated 1 task", "Delegated 3 tasks", "Delegated 1 task, sent 2 messages", "Delegated 2 tasks, sent 1 message", "Sent 1 message", "Sent 2 messages"]);
   assert.equal(withoutLeadingMention("@main Reply to me", "main"), "Reply to me");
   assert.equal(withoutLeadingMention("@mainframe is down", "main"), "@mainframe is down");
   assert.equal(withoutLeadingMention("@main", "main"), "@main", "nothing left: the text stays");
@@ -586,7 +588,7 @@ test("a member held up by the User waits for her even while its run is live; a r
   const rows = sessionsMemberRows(participants, "p-main", statuses, latestTaskByMember(messages), undefined, sessionsMembersWaitingForUser(messages, [approvals[0]!]));
   assert.deepEqual(rows.current.map((row) => [row.participant.id, row.status]), [["p-drew", "waiting"], ["p-taylor", "waiting"]]);
   // Its running task reads the same in the main session's reply.
-  const entry = sessionsTaskEntries(messages[3]!, messages[3]!.metadata!.participantRequest!, statuses, sessionsMemberActivity(messages), new Map(), undefined, undefined, new Set(["p-drew"]));
+  const entry = sessionsTaskEntries(messages[3]!, messages[3]!.metadata!.participantRequest!, statuses, sessionsMemberActivity(messages), new Map(), memberTitle, undefined, undefined, new Set(["p-drew"]));
   assert.equal(entry.find((item) => item.item.targetParticipantId === "p-drew")?.status, "waiting");
   assert.equal(sessionsMembersWaitingForUser([], undefined).size, 0);
 });
@@ -655,12 +657,36 @@ test("a task entry carries its title, its state, its time and one line of its re
   const messages = chat();
   const byId = new Map(messages.map((entry) => [entry.id, entry]));
   const tasks = messages[3]!;
-  const entries = sessionsTaskEntries(tasks, tasks.metadata!.participantRequest!, new Map([["p-drew", "running" as const]]), sessionsMemberActivity(messages), byId);
+  const entries = sessionsTaskEntries(tasks, tasks.metadata!.participantRequest!, new Map([["p-drew", "running" as const]]), sessionsMemberActivity(messages), byId, memberTitle);
   assert.deepEqual(entries.map((entry) => [entry.item.targetParticipantId, entry.title, entry.status, entry.since, entry.line]), [
     ["p-drew", "Task for drew", "running", at(8), undefined],
     ["p-gera", "Task for gera", "done", undefined, "Done: the token refresh is fixed"]
   ]);
   assert.equal(entries[1]!.durationMs, 0);
+});
+
+test("a plain message names its member and how it begins, with no state and no time; only its own end is said under it", () => {
+  const messages = chat();
+  const byId = new Map(messages.map((entry) => [entry.id, entry]));
+  const activity = sessionsMemberActivity(messages);
+  const entryOf = (given: Partial<ChatParticipantRequestItem>, extra: Partial<ChatParticipantRequestBatch> = {}, roster: "running" | "pending" = "running") =>
+    sessionsTaskEntries({ id: "m" }, batch("b", "p-main", [{ ...item("p-drew", "running", 3), prompt: "@drew For your information. No reply\nneeded", ...given }], extra),
+      new Map([["p-drew", roster]]), activity, byId, memberTitle, undefined, undefined, new Set(["p-drew"]))[0]!;
+  const sent = entryOf({});
+  assert.deepEqual([sent.title, sent.messageText, sent.line, sent.since, sent.durationMs], ["Title of p-drew", "For your information. No reply", undefined, undefined, undefined]);
+  assert.equal(entryOf({}, {}, "pending").line, undefined, "that the member waits for her is its own state");
+  const lineOf = (given: Partial<ChatParticipantRequestItem>) => { const entry = entryOf(given); return [entry.line, entry.lineMuted, entry.durationMs]; };
+  assert.deepEqual(lineOf({ status: "answered", replyMessageId: "gera-reply" }), ["Done: the token refresh is fixed", undefined, undefined]);
+  assert.deepEqual(lineOf({ status: "failed", error: "No quota.\nmore" }), ["No quota.", undefined, undefined]);
+  assert.deepEqual(lineOf({ status: "interrupted" }), ["Stopped", true, undefined]);
+  const said = (given: Partial<ChatParticipantRequestItem>) => { const entry = entryOf(given); return [entry.line, sessionsSaidUnder(entry)]; };
+  assert.deepEqual([said({ status: "denied" }), said({ status: "pending_approval" }), said({})], [[undefined, "Failed"], [undefined, "Waiting for you"], [undefined, undefined]],
+    "only the message's row, which has no dot, says its state: the side panel reads the line beside a state of its own");
+  assert.deepEqual([sessionsMessageText("@drew\nThe colour is settled.", "drew"), sessionsMessageText("@drew", "drew")], ["The colour is settled.", ""]);
+  // A task says so by itself, in old chats too; what the app made of a mention is as it was.
+  for (const task of [entryOf({}, { delegation: { start: "clean" } }), entryOf({ title: "Fix it" }), entryOf({ taskId: "task-1" }), entryOf({}, { source: "inferred" })]) {
+    assert.deepEqual([task.messageText, task.status, task.since === undefined], [undefined, "waiting", true]);
+  }
 });
 
 test("a turn a request joined is counted whole: by the member's row from its beginning, by its task with the parts before", () => {

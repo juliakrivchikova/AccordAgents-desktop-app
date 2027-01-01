@@ -476,82 +476,8 @@ export function sessionsRequestTitle(requester?: { title?: string }, say: (text:
   return requester.title ? say(appSentence(`Message from “${requester.title}”`)) : say("Message from another session");
 }
 
-/** The summary heading the delegations inside a reply's "Worked for …". */
-export function sessionsDelegationSummary(count: number): string {
-  return `Delegated ${count} ${count === 1 ? "task" : "tasks"}`;
-}
-
-/** One task of a request as the sessions view shows it: whom it went to, its
- *  title, its state, since when it runs, how long it took and one line of
- *  its result or error. Worked out once per change of the loaded chat. */
-export interface SessionsTaskEntry {
-  messageId: string;
-  item: ChatParticipantRequestItem;
-  title: string;
-  status: Exclude<SessionsWorkStatus, "idle">;
-  /** While it runs: when its member's work on it started. */
-  since?: string;
-  /** Once it ended: how long it took. */
-  durationMs?: number;
-  /** One line of the member's reply, or of why it failed; "Stopped" for a
-   *  stopped task. */
-  line?: string;
-  /** The line is a state, not words of the member (shown muted). */
-  lineMuted?: true;
-  /** What its member wrote on it on its own after it answered (a background
-   *  command finished), under its first answer (the User, 2026-11-28). */
-  followUpLine?: string;
-}
-
-/** How a follow-up's line starts, under the task's first answer. */
-export const SESSIONS_FOLLOW_UP_PREFIX = "Follow-up: ";
-
 /** The sessions view's words for a member no longer in the chat. */
 export const SESSIONS_REMOVED_MEMBER_DETAIL = "Removed from the chat";
-
-export function sessionsTaskEntries(
-  message: Pick<ChatMessage, "id">,
-  batch: Pick<ChatParticipantRequestBatch, "items">,
-  statusById: ReadonlyMap<string, ChatParticipantRosterStatus>,
-  activity: SessionsMemberActivity,
-  messagesById: ReadonlyMap<string, ChatMessage>,
-  /** The sessions view's words for what the app wrote (why a task failed),
-   *  without handles (sessionsViewText). */
-  appText: (text: string) => string = (text) => text,
-  /** The view's reading of a member's own words (its reply's line), by its
-   *  mention rule (sessionsMentionText). */
-  wordsText: (text: string) => string = (text) => text,
-  /** Members held up by the User (sessionsMembersWaitingForUser): a task
-   *  of theirs that runs waits for her, as their row in the side panel. */
-  waitingForUser?: ReadonlySet<string>
-): SessionsTaskEntry[] {
-  return batch.items.map((item) => {
-    const memberId = item.targetParticipantId;
-    const taskStatus = sessionsTaskStatus(item, statusById.get(memberId), activity.finishedAt.get(memberId));
-    const ownWait = taskStatus === "running" ? sessionsTaskWaitsOn(item, messagesById) : undefined;
-    const status = taskStatus === "running" && (waitingForUser?.has(memberId) || ownWait) ? "waiting" : taskStatus;
-    const running = activity.runningSince.get(memberId);
-    const durationMs = sessionsTaskDurationMs(item, messagesById);
-    const replyLine = status === "done" ? sessionsTaskReplyLine(item, messagesById) : undefined;
-    const followUpId = status === "done" ? item.followUpReplyMessageIds?.at(-1) : undefined;
-    const followUpText = followUpId ? sessionsTaskReplyLine({ replyMessageId: followUpId }, messagesById) : undefined;
-    const line = status === "done" ? (replyLine ? wordsText(replyLine) : replyLine)
-      : status === "failed" ? appText(firstTextLine(item.error)) || undefined
-        : status === "stopped" ? SESSIONS_WORK_STATUS_LABELS.stopped
-          : ownWait ? sessionsOwnRequestWaitLabel(ownWait) : undefined;
-    return {
-      messageId: message.id,
-      item,
-      title: sessionsMemberTitle(undefined, item),
-      status,
-      ...(status === "running" ? { since: running && running >= item.createdAt ? running : item.createdAt } : {}),
-      ...(status !== "running" && status !== "waiting" && durationMs !== undefined ? { durationMs } : {}),
-      ...(line ? { line } : {}),
-      ...(status === "stopped" ? { lineMuted: true as const } : {}),
-      ...(followUpText ? { followUpLine: `${SESSIONS_FOLLOW_UP_PREFIX}${wordsText(followUpText)}` } : {})
-    };
-  });
-}
 
 /** The main session's answer to a member's request as the main timeline
  *  shows it (the User, 2026-11-27): a row like a task's under "Replied", the

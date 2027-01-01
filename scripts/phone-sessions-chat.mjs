@@ -20,10 +20,10 @@ export const reply = (id, minutes, author, content, metadata, status = "done") =
 export const note = (id, minutes, content, metadata) => ({ id, role: "system", content, status: "done", createdAt: minutesAgo(minutes), metadata });
 
 export const task = (target, prompt, status, minutes, { doneAt, ...extra } = {}) => ({ targetParticipantId: target.id, targetHandle: target.handle, prompt, status, createdAt: minutesAgo(minutes), updatedAt: minutesAgo(doneAt ?? minutes), ...extra });
-/** A member asks others: the tasks a main session gives, a question a member has for it. */
-export const asks = (id, minutes, author, items, { from, status = "running" } = {}) => reply(id, minutes, author, items.map((item) => `@${item.targetHandle} ${item.prompt}`).join("\n"), {
+/** A member asks others: a question a member has for the main session, what that writes to them. With `delegation`, or a title for each, the tasks it gives. */
+export const asks = (id, minutes, author, items, { from, status = "running", delegation } = {}) => reply(id, minutes, author, items.map((item) => `@${item.targetHandle} ${item.prompt}`).join("\n"), {
   ...(from ? { sourceMessageId: from } : {}),
-  participantRequest: { id: `batch-${id}`, requesterParticipantId: author.id, requesterHandle: author.handle, source: "mcp", resumeRequester: true, status, depth: 1, createdAt: minutesAgo(minutes), updatedAt: minutesAgo(minutes), ...(from ? { triggerMessageId: from } : {}), items }
+  participantRequest: { id: `batch-${id}`, requesterParticipantId: author.id, requesterHandle: author.handle, source: "mcp", resumeRequester: true, status, depth: 1, createdAt: minutesAgo(minutes), updatedAt: minutesAgo(minutes), ...(from ? { triggerMessageId: from } : {}), ...(delegation ? { delegation } : {}), items }
 });
 export const accordOf = (subject, handles) => ["@main /accord", "", "Subject:", subject, "", `Selected accord members: ${handles.join(", ")}.`,
   "Run the accord skill for exactly those selected members and this subject. Use app_chat_request_participants for those members only. The app has enabled request-members permission for you in this chat; the user can revoke it from your member controls."].join("\n");
