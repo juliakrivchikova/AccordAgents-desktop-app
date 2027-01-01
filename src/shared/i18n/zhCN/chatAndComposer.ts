@@ -120,7 +120,6 @@ export const zhCNChatAndComposer = {
   "Project files": "项目文件",
   "Papers": "文档",
   "Papers and project files": "文档与项目文件",
-  "Collecting drafts": "正在收集草稿",
   "no signers required": "无需签署",
   "fully approved": "已全部签署",
   "Free up context by summarizing the conversation so far": "总结当前对话内容以释放上下文空间",

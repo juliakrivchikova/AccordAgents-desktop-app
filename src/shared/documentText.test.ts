@@ -47,3 +47,15 @@ test("a backslash takes a mark's meaning away, and a place taken before papers r
   const { from, to, found } = locatePassage(now, passage);
   assert.deepEqual([now.slice(from, to), found], ["all *.ts files", true]);
 });
+
+test("a place taken while a paper still showed the stars of emphasis is found by its words", () => {
+  const shown = "👋 Of *an old idea*: (*as agreed*) yes, *and* no.";
+  const { text } = documentText(shown);
+  const found = (words: string, kept = words.length): string => {
+    const from = shown.indexOf(words);
+    const to = from + words.length;
+    const place = locatePassage(text, { from, to, quote: words.slice(0, kept), before: shown.slice(0, from), after: shown.slice(to) });
+    return place.found ? text.slice(place.from, place.to) : "";
+  };
+  assert.deepEqual([found("*an old idea*"), found("yes"), found("old idea*: (*as agreed*)", 17)], ["an old idea", "yes", "old idea: (as agreed)"]);
+});

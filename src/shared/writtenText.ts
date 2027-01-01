@@ -13,11 +13,14 @@ interface Span { from: number; to: number }
 /** Code or a link that letters stand in, and where all of it is written. */
 export type WrittenPiece = Span & { node: Exclude<MarkdownInlineNode, { type: "text" | "strong" | "emphasis" }> };
 
+/** Bold or emphasis that letters stand in, its stars included. */
+export type WrittenMark = Span & { stars: "**" | "*" };
+
 /** One letter (a UTF-16 unit) of a text, or the line break between two of its lines. */
 export interface Letter extends Span {
   text: string;
-  /** The bold text it stands in, its stars included. */
-  bold?: Span;
+  /** From the outer one in; letters of one stretch have the same list. */
+  marks?: readonly WrittenMark[];
   piece?: WrittenPiece;
 }
 
@@ -69,8 +72,10 @@ export const isFixed = ({ node }: WrittenPiece): boolean =>
 /** The letters of one line of markdown; `place`: where its characters are written, its end too. */
 function lettersOfLine(line: string, place: (index: number) => number): Letter[] {
   const spanOf = (from: number, to: number): Span => ({ from: place(from), to: place(to) });
-  const walk = (nodes: readonly PlacedInlineNode[], bold?: Span): Letter[] => nodes.flatMap((node) => {
-    if ("children" in node) return walk(node.children as PlacedInlineNode[], spanOf(node.at, node.end));
+  const walk = (nodes: readonly PlacedInlineNode[], marks?: readonly WrittenMark[]): Letter[] => nodes.flatMap((node) => {
+    if ("children" in node) {
+      return walk(node.children as PlacedInlineNode[], [...(marks ?? []), { ...spanOf(node.at, node.end), stars: node.type === "strong" ? "**" : "*" }]);
+    }
     const words = inlineNodeText(node);
     // A member's handle and an address written out are their own words.
     const isWords = node.type === "text" || node.type === "mention";
@@ -78,7 +83,7 @@ function lettersOfLine(line: string, place: (index: number) => number): Letter[]
     const isWhole = piece ? isFixed(piece) : node.end - node.at > words.length;
     const begins = node.at + (node.type === "code" || line[node.at] === "[" && piece ? 1 : 0);
     return words.split("").map((text, index): Letter => ({
-      text, ...(isWhole ? spanOf(node.at, node.end) : spanOf(begins + index, begins + index + 1)), ...(bold ? { bold } : {}), ...(piece ? { piece } : {})
+      text, ...(isWhole ? spanOf(node.at, node.end) : spanOf(begins + index, begins + index + 1)), ...(marks ? { marks } : {}), ...(piece ? { piece } : {})
     }));
   });
   return walk(placedInline(line, DOCUMENT_INLINE));

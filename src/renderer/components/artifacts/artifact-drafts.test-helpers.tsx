@@ -19,6 +19,9 @@ export const NO_PAPER_FILES: PaperFiles = {
   files: [], adding: [], isEdited: false, add: async () => [], takeOut: () => undefined, endEdit: async () => undefined
 };
 
+/** No proposal is read in these tests. */
+export const readArtifactDraft: AppBridge["readArtifactDraft"] = async () => ({ ok: false, error: { code: "not_found", message: "none" } });
+
 export const NOW = "2026-07-13T12:00:00.000Z";
 
 export function collectingDetail(): CollectingArtifactReadResult {
@@ -102,7 +105,8 @@ export async function artifactSwitch(
     "artifact-a": publishedDetail("artifact-a", "Artifact A", "ARTIFACT A BODY", true),
     "artifact-b": publishedDetail("artifact-b", "Artifact B", "ARTIFACT B BODY", false)
   };
-  const bridge: Pick<AppBridge, "readArtifact" | "listArtifactDrafts"> = {
+  const bridge: Pick<AppBridge, "readArtifact" | "listArtifactDrafts" | "readArtifactDraft"> = {
+    readArtifactDraft,
     readArtifact: async ({ artifactId }) => ({ ok: true, value: details[artifactId as keyof typeof details] }),
     listArtifactDrafts: async ({ artifactId }) => {
       if (artifactId === "artifact-a" && firstARead) {

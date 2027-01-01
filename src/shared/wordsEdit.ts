@@ -1,5 +1,5 @@
 import { decisionCards } from "./decisionCards";
-import { DOCUMENT_INLINE, documentText, locatePassage, type DocumentText } from "./documentText";
+import { locatePassage, type DocumentText } from "./documentText";
 import { documentWords, type DocumentWord } from "./documentWords";
 import { inlineNodeText } from "./markdownInline";
 import type { EditedWords, Passage, WordsRun } from "./types";
@@ -8,7 +8,7 @@ import { isFixed, linesOf, withoutQuotes, writtenTextAt, type Letter, type Writt
 /**
  * The User changes words of a paper where she reads them. What she has in the
  * field is the selected words with what she typed: a letter that stands as it
- * was keeps its look (bold, code, a link), a typed one takes that of the
+ * was keeps its look (bold, emphasis, code, a link), a typed one takes that of the
  * letter it stands for. Only what she changed is written anew; the rest of
  * the content stays as it is, letter by letter.
  */
@@ -87,7 +87,7 @@ const isBlank = ({ text }: Pick<Letter, "text">): boolean => !text.trim();
 const isAddress = (words: string): boolean => /^https?:\/\/\S+$/i.test(words);
 const textOf = (letters: readonly Pick<Letter, "text">[]): string => letters.map(({ text }) => text).join("");
 
-/** Neighbours that stand in the same bold, or in the same piece. */
+/** Neighbours that stand in the same mark, or in the same piece. */
 function together<Part>(letters: readonly NewLetter[], partOf: (letter: NewLetter) => Part): { part: Part; letters: NewLetter[] }[] {
   return letters.reduce<{ part: Part; letters: NewLetter[] }[]>((groups, letter) => {
     const last = groups.at(-1);
@@ -139,16 +139,23 @@ function written(content: string, letters: readonly NewLetter[], isCell: boolean
     // An address written out is changed as it reads; other words in its place lead where it did.
     return isAddress(textOf(own)) || node.type !== "externalLink" ? words : `[${words}](${inBrackets(node.url)})`;
   };
-  const bolds = together(letters, ({ bold }) => bold);
-  return bolds.map(({ part: bold, letters: own }, number) => {
-    const pieces = together(own, ({ piece }) => piece);
-    const words = pieces.map(({ part, letters: inside }, index) => (part ? pieceOf(part, inside)
-      : plainWords(inside, signOf, escapes, !bold && number + index === 0 && opensLine, !bold && number === bolds.length - 1 && index === pieces.length - 1))).join("");
-    // Blanks at its ends stand outside: elsewhere stars beside a blank are no bold.
-    const core = words.trim();
-    const starts = words.indexOf(core);
-    return bold && core ? `${words.slice(0, starts)}**${core}**${words.slice(starts + core.length)}` : words;
-  }).join("");
+  /** `depth`: in how many marks they stand here. */
+  const marked = (inside: readonly NewLetter[], depth: number): string => {
+    const groups = together(inside, ({ marks }) => marks?.[depth]);
+    return groups.map(({ part: mark, letters: own }, number) => {
+      if (!mark) {
+        const pieces = together(own, ({ piece }) => piece);
+        return pieces.map(({ part, letters: words }, index) => (part ? pieceOf(part, words)
+          : plainWords(words, signOf, escapes, depth + number + index === 0 && opensLine, depth === 0 && number === groups.length - 1 && index === pieces.length - 1))).join("");
+      }
+      const words = marked(own, depth + 1);
+      // Blanks at its ends stand outside: stars beside a blank are no mark elsewhere.
+      const core = words.trim();
+      const starts = words.indexOf(core);
+      return core ? `${words.slice(0, starts)}${mark.stars}${core}${mark.stars}${words.slice(starts + core.length)}` : words;
+    }).join("");
+  };
+  return marked(letters, 0);
 }
 
 /** What tells how each letter is drawn: an address written out is its own words. */
@@ -157,7 +164,7 @@ function looksOf(letters: readonly NewLetter[]): string[] {
     : node.type === "fileLink" ? `${node.path}:${node.line ?? ""}:${node.column ?? ""}` : node.type === "messageLink" ? node.messageId : "");
   return together(letters, ({ piece }) => piece).flatMap(({ part, letters: own }) => own.map((letter) => {
     const isOwn = !part || (part.node.type === "externalLink" && isAddress(textOf(own)));
-    return isBlank(letter) && part?.node.type !== "code" ? " " : `${letter.text}${letter.bold ? "*" : ""}${isOwn ? "" : `${part.node.type} ${target(part)}`}`;
+    return isBlank(letter) && part?.node.type !== "code" ? " " : `${letter.text}${(letter.marks ?? []).map(({ stars }) => stars).join(" ")}${isOwn ? "" : `${part.node.type} ${target(part)}`}`;
   }));
 }
 
@@ -211,9 +218,6 @@ function withoutText(content: string, { block, index, lines: own, depth }: Writt
   return [without(from, to), without(own.from, own.to), without(own.from, own.to, `${">".repeat(depth)}\n`)];
 }
 
-/** How many stars the phone takes for emphasis, which shows here as it is written. */
-const starsHidden = (content: string): number => documentText(content).text.length - documentText(content, { ...DOCUMENT_INLINE, emphasis: true }).text.length;
-
 /** What came of her words: the content with them, or why there is none. */
 export type WordsWritten = { content: string } | { problem: "moved" | "unwritable" };
 
@@ -252,7 +256,7 @@ export function withWordsEdited(content: string, { passage, runs }: EditedWords)
     return next === undefined ? { problem: "unwritable" } : { content: next };
   }
   // Only the nodes that changed are written anew: from the first of them to the last.
-  const spanOf = ({ bold, piece, from, to }: Letter): { from: number; to: number } => bold ?? piece ?? { from, to };
+  const spanOf = ({ marks, piece, from, to }: Letter): { from: number; to: number } => marks?.[0] ?? piece ?? { from, to };
   const standing = new Set(letters.filter(({ typed }) => !typed).map(({ from }) => from));
   const changed = text.letters.filter((letter, index) => (index >= first && index < last) || !standing.has(letter.from)).map(spanOf);
   const [from, to] = [Math.min(...changed.map((span) => span.from)), Math.max(...changed.map((span) => span.to))];
@@ -263,7 +267,7 @@ export function withWordsEdited(content: string, { passage, runs }: EditedWords)
     const anew = letters.filter((letter) => spanOf(letter).from >= start && spanOf(letter).to <= end);
     const next = content.slice(0, start) + (isCode ? anew.map((letter) => (letter.typed ? letter.text : content.slice(letter.from, letter.to))).join("")
       : written(content, anew, text.block.type === "table", escapes, isParagraph && start === starts)) + content.slice(end);
-    if (reads(next) && starsHidden(next) <= starsHidden(content)) return { content: next };
+    if (reads(next)) return { content: next };
   }
   return { problem: "unwritable" };
 }

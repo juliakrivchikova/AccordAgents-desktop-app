@@ -58,11 +58,12 @@ const ChatAwaitingLine = ({ item, participants, onOpen }: { item: FoldingItem; p
   useLocale();
   const now = useMinuteNow();
   const appText = useSessionsViewText();
-  const handle = item.kind === "approval" ? item.approval.requesterHandle : participants.find((member) => member.id === item.message.participantId)?.handle;
+  const handle = item.kind === "approval" ? item.approval.requesterHandle : item.kind === "sign" ? item.sign.request.by : participants.find((member) => member.id === item.message.participantId)?.handle;
   const who = useSessionsViewLabel()(handle ? chatParticipantReference(handle) : "");
   const set = item.kind === "approval" ? chatUserQuestionSet(item.approval.request) : undefined;
   // A question is a member's own words; the rest are the app's about members.
   const preview = item.kind === "choice" ? item.choice.question
+    : item.kind === "sign" ? `${item.sign.name} v${item.sign.request.version}`
     : set ? userQuestionSummary(shownQuestionSet(item.approval, set))
       : approvalPreviewText(item.approval, usedApprovalLine(item.approval).preview, appText);
   const waits = t("waits {age}", { age: t(taskAge(Math.max(0, now - Date.parse(item.askedAt)))) });

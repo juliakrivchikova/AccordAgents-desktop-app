@@ -143,6 +143,19 @@ export function artifactNoteVersion({ action, details }: ArtifactNoteCard): numb
   return version === undefined ? undefined : Number(version);
 }
 
+/** Whether a note is of the paper's Draft, which has no number. */
+export const isDraftNote = ({ details }: ArtifactNoteCard): boolean => details[0] === "Draft";
+
+/** The notes that are the newest entry of their paper and of its Draft: those alone tell of the Draft as it is now. `notes`: oldest first. */
+export function newestDraftNotes(notes: readonly { id: string; content: string }[]): ReadonlySet<string> {
+  const newest = new Map<string, string | undefined>();
+  for (const { id, content } of notes) {
+    const card = parseArtifactNoteCard(content);
+    if (card && ["created", "revised", "published"].includes(card.action)) newest.set(card.artifactId, isDraftNote(card) ? id : undefined);
+  }
+  return new Set([...newest.values()].flatMap((id) => id ?? []));
+}
+
 /** The verb the card shows after who did it: "revised", "submitted a proposal". */
 export function artifactNoteVerb(action: ArtifactNoteAction): AppText {
   return VERB_BY_ACTION[action];

@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { CheckIcon } from "@phosphor-icons/react";
 
-import { DocumentComparisonView, type ComparisonWords, type OwnMarks } from "@/components/content/document-comparison";
+import { DocumentComparisonView, type OwnMarks } from "@/components/content/document-comparison";
 import type { MarkdownParts } from "@/components/content/markdown";
 import { Button } from "@/components/ui/button";
 import { useDelayedFlag } from "@/components/ui/delayed";
@@ -16,8 +16,8 @@ import { PictureCommentsContext } from "../comments/commentable-picture";
 import { useDrawnPlace } from "../comments/drawn-places";
 import { FileChangeCounts } from "../files/file-change-parts";
 import { CARD_STOP } from "./artifact-changes";
-import { AnswerField, MadeAnswer, useCardAnswer, type CardAnswerState } from "./card-answer";
-import { LockRequestWindow } from "./lock-request-window";
+import { AnswerField, MadeAnswer, useCardAnswer, useUnfolded, type CardAnswerState } from "./card-answer";
+import { ComparisonWindow, comparisonWords } from "./comparison-window";
 
 interface LockRequestProps {
   request: LockRequest;
@@ -27,12 +27,6 @@ interface LockRequestProps {
   /** What is marked on the words it stands for: what is new in them, what is commented on. */
   own?: OwnMarks;
 }
-
-const comparisonWords = (): ComparisonWords => ({
-  before: t("Before"), after: t("After"), open: t("Open full comparison"),
-  unchanged: (count) => t(count === 1 ? "{count} unchanged line" : "{count} unchanged lines", { count }),
-  removed: (count) => t(count === 1 ? "{count} removed line" : "{count} removed lines", { count })
-});
 
 /**
  * A member's request to change locked text. It stands in the place of the text
@@ -46,14 +40,8 @@ export const LockRequestView = ({ lockMark, ...props }: LockRequestProps & { loc
   useLocale();
   const { card, comparison } = props.request;
   const answer = useCardAnswer(card);
-  const { answering, made, said, chosen, notSent, isApplying } = answer;
-  const [unfolded, setUnfolded] = useState(notSent);
-  const [madeAt, setMadeAt] = useState(made?.at);
-  // Answered just now, here or on another device: it folds to its line.
-  if (made?.at !== madeAt) {
-    setMadeAt(made?.at);
-    setUnfolded(false);
-  }
+  const { answering, asks, made, said, chosen, notSent, isApplying } = answer;
+  const [unfolded, setUnfolded] = useUnfolded(answer);
   const section = useRef<HTMLElement>(null);
   useDrawnPlace(card.id, { find: () => section.current });
   const title = t(REQUEST_TITLES[comparison.kind]);
@@ -68,7 +56,7 @@ export const LockRequestView = ({ lockMark, ...props }: LockRequestProps & { loc
   }
   const isOpen = Boolean(answering);
   return (
-    <section ref={section} className="lock-request" aria-label={title} data-testid="decision-card" data-state={isOpen && !chosen ? "open" : undefined} data-mark={isOpen && !made ? `${CARD_STOP}${card.id}` : undefined}>
+    <section ref={section} className="lock-request" aria-label={title} data-testid="decision-card" data-state={isOpen && !chosen ? "open" : undefined} data-mark={asks ? `${CARD_STOP}${card.id}` : undefined}>
       <div className="lock-request-head">
         <h5>{title}</h5>
         <FileChangeCounts additions={comparison.additions} deletions={comparison.deletions} isBrief />
@@ -81,7 +69,7 @@ export const LockRequestView = ({ lockMark, ...props }: LockRequestProps & { loc
 };
 
 /** Beside what a request asks: that her answer is not sent, then that the change she let through is being made. */
-export const RequestState = ({ answer: { notSent, isApplying } }: { answer: CardAnswerState }): JSX.Element | null => {
+const RequestState = ({ answer: { notSent, isApplying } }: { answer: CardAnswerState }): JSX.Element | null => {
   const isSlow = useDelayedFlag(isApplying);
   if (isSlow) return <small><Spinner size={14} label={t("Applying…")} /></small>;
   return notSent ? <small>{t("Not sent")}</small> : null;
@@ -102,9 +90,9 @@ const RequestBody = ({ request: { card, change, comparison }, parts, paperName, 
       {/* They are compared, not commented on. */}
       <PictureCommentsContext.Provider value={undefined}>
         {comparison.places.length > 0 && <DocumentComparisonView comparison={comparison} parts={parts} words={comparisonWords()} own={own} onOpen={() => setWhole(true)} />}
-        <LockRequestWindow open={isWhole} onClose={() => setWhole(false)} title={title} paperName={paperName} why={why} change={change} parts={parts} words={comparisonWords()} state={<RequestState answer={answer} />}>
+        <ComparisonWindow open={isWhole} onClose={() => setWhole(false)} title={title} paperName={paperName} why={why} change={change} parts={parts} state={<RequestState answer={answer} />}>
           <RequestAnswer card={card} answer={answer} onAllow={() => setWhole(false)} />
-        </LockRequestWindow>
+        </ComparisonWindow>
       </PictureCommentsContext.Provider>
       {!isWhole && <RequestAnswer card={card} answer={answer} />}
     </>

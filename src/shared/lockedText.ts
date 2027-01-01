@@ -1,6 +1,6 @@
 import type { CommonRun } from "./commonRuns";
-import { locatePassage, passageOf } from "./documentText";
-import { documentWords, sameWords, tellingRuns, textOfWords, wordsWithin, type DocumentWord, type WordedDocument } from "./documentWords";
+import { locatePassage, passageOf, type DocumentText } from "./documentText";
+import { documentWords, sameWords, tellingRuns, textOfWords, withWords, wordsWithin, type DocumentWord, type WordedDocument } from "./documentWords";
 import type { ArtifactLock, ChangedPiece, LockedPieceAsked, Passage } from "./types";
 
 /**
@@ -17,12 +17,29 @@ export interface Range { start: number; end: number }
 /** Where a passage stands in the content it was taken from, in whole words.
  *  Counted by an older program, it is found again by its words. */
 export function rangeOf(document: WordedDocument, passage: Passage): Range | undefined {
-  if (document.text.startsWith(passage.quote, passage.from)) return wordsWithin(document.words, passage.from, passage.to);
+  const { from, to, quote, after } = passage;
+  if (document.text.startsWith(quote, from) && (to - from <= quote.length || document.text.startsWith(after, to))) return wordsWithin(document.words, from, to);
   const held = locatePassage(document.text, passage);
   return held.found ? wordsWithin(document.words, held.from, held.to) : undefined;
 }
 
 export const placeOf = ({ text, words }: WordedDocument, { start, end }: Range): Passage | undefined => passageOf(text, words[start]!.from, words[end - 1]!.to);
+
+/** Locks, with what is asked about their pieces, where their words stand as the text is read now: those set while
+ *  a paper showed signs it reads as marks since (locatePassage) are some letters off. */
+export function locksInPlace(document: DocumentText, locks: ArtifactLock[]): ArtifactLock[] {
+  const { text } = document;
+  const stands = ({ passage: { from, to, quote, before, after } }: Pick<ArtifactLock, "passage">): boolean =>
+    text.startsWith(quote, from) && text.startsWith(after, to) && text.slice(0, from).endsWith(before);
+  if (locks.every((lock) => stands(lock) && (lock.asks ?? []).every(stands))) return locks;
+  const worded = withWords(document);
+  const placed = <Held extends { passage: Passage }>(held: Held): Held => {
+    const range = stands(held) ? undefined : rangeOf(worded, held.passage);
+    const passage = range && placeOf(worded, range);
+    return passage ? { ...held, passage } : held;
+  };
+  return locks.map((lock) => placed(lock.asks ? { ...lock, asks: lock.asks.map(placed) } : lock));
+}
 
 /** The place of a selection as a lock takes it: a word is locked whole. */
 export function lockablePlace(content: string, from: number, to: number): Passage | undefined {

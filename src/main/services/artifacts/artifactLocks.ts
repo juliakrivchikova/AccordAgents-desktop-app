@@ -4,12 +4,13 @@ import type {
 } from "../../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import { APP_ARTIFACT_REQUEST_CHANGE_TOOL } from "../../../shared/appMcpToolContracts";
+import { documentText } from "../../../shared/documentText";
 import { documentWords } from "../../../shared/documentWords";
 import { type HubArtifactRestore, isArtifactLock, isArtifactRevision } from "../../../shared/hubOps";
 import { allowedWordings, askedDecisions, askedLocks, isUnsettled, lockedChangeAnswer, lockToPutBack } from "../../../shared/lockedChange";
 import { ALLOW_LOCKED_CHANGE } from "../../../shared/lockedChangeWords";
 import { locksReworded, withLock, withoutLockOn } from "../../../shared/lockedPieces";
-import { lockablePlace, locksIn } from "../../../shared/lockedText";
+import { lockablePlace, locksIn, locksInPlace } from "../../../shared/lockedText";
 import { touchedWords } from "../../../shared/touchedWords";
 import type { ArtifactRecord } from "../artifactStore";
 import { archivedMutationError, requireContributor } from "./artifactRules";
@@ -174,7 +175,8 @@ export class ArtifactLocks {
       const at = await this.artifacts.artifactLookups.paperNow(record);
       if (!at) return invalid("The current version of the paper could not be read.");
       const { head } = at;
-      const locks = await next(record, head.content, head.versionEventId, actor);
+      const now = { ...record, ...(record.locks ? { locks: locksInPlace(documentText(head.content), record.locks) } : {}) };
+      const locks = await next(now, head.content, head.versionEventId, actor);
       if (!locks.ok) return locks;
       if (locks.value) {
         const { value } = locks;

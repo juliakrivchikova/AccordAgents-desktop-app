@@ -111,7 +111,7 @@ const Batch = ({ head, state: { open = false, sending = false, problem }, change
         if (edit && canSend(edit)) await chat.save(draftedComment(edit, edit.to ?? to));
         if (edit) close(id);
       }
-      await chat.send();
+      await chat.send({ papers: [...chat.signs] });
       onSent?.();
       changeState({ sending: false });
     } catch (cause) {
@@ -124,7 +124,7 @@ const Batch = ({ head, state: { open = false, sending = false, problem }, change
         {head}
         <Button type="button" variant="ghost" size="xs" className="relative text-ui-link" disabled={sending} onClick={() => void sendAll()}>
           {/* In the place of the words: nothing beside them moves. */}
-          <span className={cn(isSlow && "opacity-0")}>{t("Send all")}</span>{isSlow && <Spinner size={14} className="absolute" />}
+          <span className={cn(isSlow && "opacity-0")}>{t(chat.signs.length ? "Send and sign" : "Send all")}</span>{isSlow && <Spinner size={14} className="absolute" />}
         </Button>
         <IconButton size="xs" icon={open ? CaretDownIcon : CaretUpIcon} label={t(open ? "Hide the comments" : "Show the comments")} aria-expanded={open} onClick={() => changeState({ open: !open })} />
       </div>

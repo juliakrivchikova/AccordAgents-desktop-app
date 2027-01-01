@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { act, create, type ReactTestInstance } from "react-test-renderer";
 
+import { newestDraftNotes } from "../../../shared/artifactNoteCard";
 import type { ArtifactSummary, ChatMessage } from "../../../shared/types";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
 import { ChatArtifactNoteCard, artifactNoteCardForMessage } from "./chat-artifact-note-card";
@@ -68,6 +69,12 @@ test("the card names the artifact as it is now, says who did what, and opens it"
   assert.equal(first!.findByType("button").props.title, undefined, "no system title over the card (the User, 2026-11-22)");
   act(() => { first!.findByType("button").props.onClick(CLICK); });
   assert.deepEqual(opened, ["art-1"]);
+});
+
+test("only the newest note of a paper's Draft is of the Draft as it is, and none once it is published", () => {
+  const notes = ["created paper [Plan](#artifact:a) · Draft", "revised [Plan](#artifact:a) · Draft — shorter", "created paper [Report](#artifact:b) · Draft", "signed [Plan](#artifact:a) v1", "published [Report](#artifact:b) · v1"]
+    .map((text, index) => ({ id: String(index), content: `@taylor ${text}` }));
+  assert.deepEqual([[...newestDraftNotes(notes)], [...newestDraftNotes(notes.slice(0, 4))]], [["1"], ["1", "2"]]);
 });
 
 test("a card for an artifact the screen does not know names it as the note did", () => {

@@ -40,7 +40,7 @@ async function mount({ status = "done", inChat = true }: { status?: string; inCh
   let root = createRoot(host);
   const render = () => act(async () => {
     const view: ChatCommentsView = {
-      conversationId, members, waiting, sent: [], recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
+      conversationId, members, waiting, sent: [], signs: [], keepsAnswers: () => false, recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
       save: async (comment) => { waiting = [...waiting.filter(({ id }) => id !== comment.id), comment]; }, remove: async () => undefined, send: async () => undefined
     };
     root.render(
@@ -144,7 +144,7 @@ test("a comment on a picture shows the picture, sent or waiting; one that is gon
     { id: "r", to: "main", text: "Wider", createdAt: "", place: { kind: "reply", messageId: "r1", author: { id: "ann", handle: "ann" }, passage: words, picture: { id: "a", filename: "a.png" } } },
     { id: "p", to: "main", text: "Darker", createdAt: "", place: { kind: "artifact", artifactId: "plan", name: "Plan", version: 1, passage: words, picture: { id: "b", filename: "b.png" } } }
   ];
-  const view = { conversationId: "c", members, waiting: comments, sent: [], recipient: () => members[0] } as unknown as ChatCommentsView;
+  const view = { conversationId: "c", members, waiting: comments, sent: [], signs: [], recipient: () => members[0] } as unknown as ChatCommentsView;
   const opened: string[] = [];
   await act(async () => root.render(
     <MessageLinkContext.Provider value={(id) => { opened.push(`go to ${id}`); return true; }}><AttachmentPanelContext.Provider value={{ requestOpenAttachment: async ({ attachmentId }) => { opened.push(attachmentId); } }}>

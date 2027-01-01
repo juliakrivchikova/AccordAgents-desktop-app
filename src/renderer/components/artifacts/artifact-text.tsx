@@ -6,6 +6,7 @@ import type { DocumentChange } from "../../../shared/documentChanges";
 import { documentText, locatePassage, type DocumentText } from "../../../shared/documentText";
 import { cutBlocks, type InPlace } from "../../../shared/documentRows";
 import { lockedWithin } from "../../../shared/lockedPieces";
+import { locksInPlace } from "../../../shared/lockedText";
 import { lockRequests } from "../../../shared/requestedChange";
 import type { ArtifactLock, PublishedArtifactReadResult } from "../../../shared/types";
 import { CommentItem } from "../comments/comment-item";
@@ -88,7 +89,7 @@ export const ArtifactText = ({ detail, changes, currentChange, locking, editing 
   // A picture is commented on with no selection; the hint would lie over its box.
   useTextSelectedOnce(Boolean(selection || comments?.items.some(({ draft }) => draft)));
 
-  const { locks } = detail;
+  const locks = useMemo(() => detail.locks && locksInPlace(document, detail.locks), [document, detail.locks]);
   const { restored } = detail.summary;
   const changed = useMemo(() => changeMarks(changes, currentChange), [changes, currentChange]);
   const locked = useMemo(() => lockMarks(locks ?? [], document), [locks, document]);

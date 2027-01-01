@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { SealCheckIcon, CheckCircleIcon, CopyIcon, InfoIcon, PencilSimpleIcon } from "@phosphor-icons/react";
+import { SealCheckIcon, CheckCircleIcon, CopyIcon, UploadSimpleIcon, InfoIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 
 import { t, tOwn, useLocale } from "@/renderer/lib/i18n";
 import { ALLOWED_CHANGE_NOTE } from "../../../shared/lockedChange";
 import { MarkdownText } from "../content/markdown-text";
 import { IconButton } from "../primitives/icon-button";
 import { PaperText } from "./decision-card";
+import { PaperActButton } from "./paper-act-button";
+import type { PaperActs } from "./use-paper-acts";
 
 export function ArtifactContentSurface(props: {
   content: string;
@@ -19,8 +21,9 @@ export function ArtifactContentSurface(props: {
   asksSignatures?: boolean;
   onRevise?: () => void;
   reviseDisabled?: boolean;
-  signLabel?: string;
   onSign?: () => void;
+  /** It is a Draft: Publish stands where Sign will. */
+  publish?: PaperActs["publish"];
 }): JSX.Element {
   useLocale();
   const [copied, setCopied] = useState(false);
@@ -41,19 +44,12 @@ export function ArtifactContentSurface(props: {
   }
 
   return (
-    <div className={`artifact-content-surface${props.onSign ? " has-sign" : ""}`} data-testid={props.testId}>
+    <div className={`artifact-content-surface${props.publish || props.onSign ? " has-act" : ""}`} data-testid={props.testId}>
       <div className="artifact-content-fabs">
-        {props.onSign && (
-          <IconButton
-            icon={SealCheckIcon}
-            label={props.signLabel ?? t("Sign")}
-            tooltip={props.signLabel ?? t("Sign")}
-            floating
-            disabled={props.reviseDisabled}
-            data-testid="artifact-sign-shortcut"
-            onClick={props.onSign}
-          />
+        {props.publish && (
+          <PaperActButton icon={UploadSimpleIcon} name={t("Publish")} problems={props.publish.problems} disabled={props.reviseDisabled} testId="paper-publish" onPress={props.publish.act} />
         )}
+        {props.onSign && <PaperActButton icon={SealCheckIcon} name={t("Sign")} disabled={props.reviseDisabled} testId="artifact-sign-shortcut" onPress={props.onSign} />}
         {props.onRevise && (
           <IconButton
             icon={PencilSimpleIcon}

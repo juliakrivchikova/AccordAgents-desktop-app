@@ -110,12 +110,10 @@ const MENTION_RE = /@([A-Za-z0-9][A-Za-z0-9_-]{0,31})/y;
 const GOAL_COMMAND_RE = /\/goal(?=\s|$)/y;
 // Only before what is a mark here, so `C:\new` stays as it is; of `\\*` the first backslash is the sign itself.
 const ESCAPE_RE = /\\(?:[*`[\]#>-]|\\(?=\\*[*`[\]#>-]))/y;
-// The stars stand at the words, not beside a space: `2 * 3 * 4` and `*.ts, *.js` are no emphasis.
-const EMPHASIS_RE = /\*(?=[^\s*.])((?:[^*]|\*\*[^*]+\*\*)*(?:[^\s*]|\*\*[^*]+\*\*))\*(?![A-Za-z0-9_*])/y;
 
 export interface MarkdownInlineOptions {
   recognizedCommand?: "goal";
-  /** `*words*` are emphasis (the phone); without it the stars stay as written. */
+  /** `*words*` are emphasis (a paper, and all the phone reads); without it the stars stay as written. */
   emphasis?: boolean;
   /** A link to a file stays as written (the phone, which cannot open it). */
   keepsFileLinks?: boolean;
@@ -178,9 +176,9 @@ function inlineNodes(text: string, options: MarkdownInlineOptions, place?: numbe
     }
 
     if (options.emphasis && text[index] === "*" && isWordBoundary(index > 0 ? text[index - 1] : "")) {
-      const emphasis = matchAt(EMPHASIS_RE, text, index);
-      if (emphasis) {
-        add({ type: "emphasis", children: inside(emphasis[1], 1) }, emphasis[0].length);
+      const end = emphasisEnd(text, index + 1, options);
+      if (end !== -1) {
+        add({ type: "emphasis", children: inside(text.slice(index + 1, end), 1) }, end + 1 - index);
         continue;
       }
     }
@@ -280,14 +278,34 @@ function inlineNodes(text: string, options: MarkdownInlineOptions, place?: numbe
 }
 
 /** Where bold that began before `from` ends, -1 for nowhere: not at a star whose meaning a backslash took away. */
-function boldEnd(text: string, from: number, { escapes }: MarkdownInlineOptions): number {
+function boldEnd(text: string, from: number, { escapes, emphasis }: MarkdownInlineOptions): number {
   let end = text.indexOf("**", from);
   while (escapes && end !== -1 && /(?:^|[^\\])(?:\\\\)*\\$/.test(text.slice(from, end))) end = text.indexOf("**", end + 1);
-  return end;
+  // Of three stars the first ends the emphasis inside: `**a *b***`.
+  return emphasis && end !== -1 && text[end + 2] === "*" && /\*[^\s*]/.test(text.slice(from, end)) ? end + 1 : end;
 }
 
-/** Words with the backslashes before marks taken out, as a paper reads them. */
-export const withoutEscapes = (text: string): string => text.replace(new RegExp(ESCAPE_RE, "g"), (escape) => escape[1]!).replace(/^(\s*\d+)\\([.)])/gm, "$1$2");
+/** Where emphasis whose words begin at `from` ends, -1 for nowhere. Its stars stand at the words, not beside a space:
+ *  `2 * 3 * 4` and `*.ts, *.js` are none. A star in code, or one whose meaning a backslash took away, ends nothing. */
+function emphasisEnd(text: string, from: number, options: MarkdownInlineOptions): number {
+  if (/^[\s*.]?$/.test(text.charAt(from))) return -1;
+  let at = from;
+  while (at < text.length) {
+    if (text.startsWith("**", at)) {
+      const end = boldEnd(text, at + 2, options);
+      if (end <= at + 2) return -1;
+      at = end + 2;
+    } else if (text[at] === "*") {
+      return /\s/.test(text[at - 1]!) || /[A-Za-z0-9_]/.test(text.charAt(at + 1)) ? -1 : at;
+    } else if (options.escapes && text[at] === "\\") {
+      at += 2;
+    } else {
+      const codeEnd = text[at] === "`" ? text.indexOf("`", at + 1) : -1;
+      at = codeEnd > at + 1 ? codeEnd + 1 : at + 1;
+    }
+  }
+  return -1;
+}
 
 /** A piece of a plain text (an Accord's subject): words as written, or a link. */
 export type LinkedTextPiece = Extract<MarkdownInlineNode, { type: "text" | "artifactLink" | "externalLink" }>;

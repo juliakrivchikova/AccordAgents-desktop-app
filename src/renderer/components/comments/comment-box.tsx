@@ -41,6 +41,8 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
   if (!chat || !to) return null;
   const empty = !draft.text.trim();
   const sendable = canSend(draft);
+  // An answer that its paper keeps goes with Send all, to the paper's author.
+  const isKept = draft.place.kind === "decision" && chat.keepsAnswers(draft.place.artifactId);
   const isRefusal = draft.place.kind === "decision" && isLockedChange(draft.place);
   const finish = async (act: (comment: ChatComment) => Promise<void>): Promise<void> => {
     if (!sendable || busy) return;
@@ -78,7 +80,7 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
       />
       {error && <p className="comment-box-error" role="alert">{tMessage(error)}</p>}
       <div className="comment-box-actions">
-        <AppSelect
+        {!isKept && <AppSelect
           variant="ghost"
           size="sm"
           className="-ml-1.5 min-w-0 px-1.5 text-ui-12 text-ui-text-2"
@@ -89,10 +91,10 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
           disabled={busy}
           options={chat.members.map((member) => ({ value: member.id, label: member.name, icon: <ChatProviderMark member={member.provider} /> }))}
           onValueChange={(id) => onChange({ to: id })}
-        />
+        />}
         <span className="flex-1" />
         <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onClose}>{t("Cancel")}</Button>
-        <Button type="button" variant="outline" size="sm" disabled={!sendable || busy} onClick={() => void finish(chat.send)}>{t("Send")}</Button>
+        {!isKept && <Button type="button" variant="outline" size="sm" disabled={!sendable || busy} onClick={() => void finish((comment) => chat.send({ comment }))}>{t("Send")}</Button>}
         <Button type="button" size="sm" disabled={!sendable || busy} onClick={() => void finish(chat.save)}>{t(draft.editing ? "Save" : "Add comment")}</Button>
       </div>
     </div>

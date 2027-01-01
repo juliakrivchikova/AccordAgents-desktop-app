@@ -2,10 +2,11 @@ import { createContext, useContext } from "react";
 import { SealCheckIcon, FilesIcon, FileTextIcon } from "@phosphor-icons/react";
 import { ARTIFACT_USER_MEMBER, type ChatMessage } from "../../../shared/types";
 import { ARTIFACT_NOTE_MESSAGE_SOURCE, artifactSummaryStatusLabel, decisionsNeeded } from "../../../shared/artifacts";
-import { artifactNoteActorLabel, artifactNoteVerb, artifactNoteVerbAlone, artifactNoteVersion, parseArtifactNoteCard, type ArtifactNoteCard } from "../../../shared/artifactNoteCard";
+import { artifactNoteActorLabel, artifactNoteVerb, artifactNoteVerbAlone, artifactNoteVersion, isDraftNote, parseArtifactNoteCard, type ArtifactNoteCard } from "../../../shared/artifactNoteCard";
 import type { ArtifactNoteProgress } from "../../../shared/artifactNoteProgress";
 import { CHAT_REACTION_EMOJIS } from "../../../shared/chatReactions";
 import { ALLOWED_CHANGE_NOTE } from "../../../shared/lockedChange";
+import { paperStatusLabel } from "../../../shared/paperStatus";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
 import { ChatMessageReactionList } from "./chat-message-reactions";
 import { formatChatTime } from "./chat-format";
@@ -25,9 +26,28 @@ export function artifactNoteCardForMessage(message: Pick<ChatMessage, "role" | "
 /** The marks each artifact note shows, by message id, for the chat on screen. */
 export const ArtifactNoteProgressContext = createContext<ReadonlyMap<string, ArtifactNoteProgress> | undefined>(undefined);
 
-/** Shown as a tag: "published v1", "revised v2". */
-const versionTagOf = (version: number | undefined, { action }: ArtifactNoteCard): string | undefined =>
-  version === undefined || action === "created" ? undefined : `v${version}`;
+/** The notes that tell of their paper's Draft as it is now (newestDraftNotes). */
+export const NewestDraftNotesContext = createContext<ReadonlySet<string> | undefined>(undefined);
+
+/** Shown as a tag: "published v1", "revised Draft". */
+const versionTagOf = (version: number | undefined, card: ArtifactNoteCard): string | undefined =>
+  isDraftNote(card) ? t("Draft") : version === undefined || card.action === "created" ? undefined : `v${version}`;
+
+const REMOVED_QUESTION = /(?:^|\s)Removed the question "(.*?)", which you answered "(.*?)"\.(?=\s|$)/gs;
+
+/** What its member says of a version, and under it the questions it took out that the User had answered: those words are the app's. */
+const NoteBody = ({ note }: { note: string }): JSX.Element => {
+  const removed = [...note.matchAll(REMOVED_QUESTION)];
+  const said = removed.length ? note.replace(REMOVED_QUESTION, "").trim() : note;
+  return (
+    <>
+      {said && <span className="chat-artifact-note-body">{tOwn(said, ALLOWED_CHANGE_NOTE)}</span>}
+      {removed.map(([all, question = "", answer = ""]) => (
+        <span key={all} className="chat-artifact-note-body">{t("Removed the question “{question}”. You had answered: {answer}", { question, answer })}</span>
+      ))}
+    </>
+  );
+};
 
 /** What the card's delayed tooltip says: the artifact as it is now, and who
  *  has given a draft or a signature so far. */
@@ -43,7 +63,7 @@ function artifactNoteHint(name: string, status: string | undefined, progress: Ar
     const done = progress.done.length;
     const total = progress.total;
     lines.push(progress.kind === "drafts"
-      ? given ? t("Drafts {done} of {total}: {given}", { done, total, given }) : t("Drafts {done} of {total}", { done, total })
+      ? given ? t("Proposals {done} of {total}: {given}", { done, total, given }) : t("Proposals {done} of {total}", { done, total })
       : given ? t("Signed {done} of {total}: {given}", { done, total, given }) : t("Signed {done} of {total}", { done, total }));
   }
   return lines;
@@ -55,7 +75,7 @@ function ArtifactNoteMarks(props: { progress: ArtifactNoteProgress }): JSX.Eleme
   const Icon = progress.kind === "drafts" ? FileTextIcon : SealCheckIcon;
   const slots = Array.from({ length: progress.total }, (_, index) => progress.done[index]);
   const summary = progress.kind === "drafts"
-    ? t("Drafts {done} of {total}", { done: progress.done.length, total: progress.total })
+    ? t("Proposals {done} of {total}", { done: progress.done.length, total: progress.total })
     : t("Signed {done} of {total}", { done: progress.done.length, total: progress.total });
   return (
     <span className={`chat-artifact-note-marks${progress.total > 4 ? " is-many" : ""}`} role="img" aria-label={summary}>
@@ -89,6 +109,7 @@ export function ChatArtifactNoteCard(props: {
   const summary = artifacts?.byId.get(card.artifactId);
   const name = summary?.name ?? card.label;
   const actorClass = card.actor === ARTIFACT_USER_MEMBER ? "chat-artifact-note-actor" : "chat-artifact-note-actor chat-mention";
+  const isNewestDraft = useContext(NewestDraftNotesContext)?.has(message.id) && summary?.paper?.status === "draft";
   const version = artifactNoteVersion(card);
   const versionTag = versionTagOf(version, card);
   // The sessions view names a member by its task and the main session by
@@ -96,9 +117,9 @@ export function ChatArtifactNoteCard(props: {
   const nameOf = useSessionsViewLabel();
   const rawActorName = nameOf(artifactNoteActorLabel(card.actor));
   const actorName = rawActorName === "You" || rawActorName === "Chat Assistant" ? t(rawActorName) : rawActorName;
-  const hint = artifactNoteHint(name, summary ? t(artifactSummaryStatusLabel(summary)) : undefined, progress, nameOf);
+  const hint = artifactNoteHint(name, summary ? t(summary.paper && summary.lifecycle === "published" ? paperStatusLabel(summary) : artifactSummaryStatusLabel(summary)) : undefined, progress, nameOf);
   const verb = artifactNoteVerb(card.action);
-  const details = versionTag ? card.details.filter((detail) => detail !== versionTag) : card.details;
+  const details = versionTag ? card.details.slice(1) : card.details;
   const reactions = CHAT_REACTION_EMOJIS
     .map((emoji) => ({ emoji, reactors: message.metadata?.reactions?.[emoji] ?? [] }))
     .filter((entry) => entry.reactors.length > 0);
@@ -126,10 +147,10 @@ export function ChatArtifactNoteCard(props: {
                 {/* Its full date is in the card's own tooltip: one inside the other would flicker. */}
                 <time className="message-when" dateTime={message.createdAt}>{formatChatTime(message.createdAt)}</time>
               </span>
-              {card.note && <span className="chat-artifact-note-body">{tOwn(card.note, ALLOWED_CHANGE_NOTE)}</span>}
+              {card.note && <NoteBody note={card.note} />}
             </span>
             {summary?.restored && version === summary.restored.version && <span className="chat-artifact-note-badge is-danger">{t(summary.restored.unverified ? "Check the locked text" : "Locked text restored")}</span>}
-            {summary?.openDecisions !== undefined && version === summary.headVersion && <span className="chat-artifact-note-badge is-waiting">{t(decisionsNeeded(summary.openDecisions))}</span>}
+            {summary?.openDecisions !== undefined && (isNewestDraft || version === summary.headVersion) && <span className="chat-artifact-note-badge is-waiting">{t(decisionsNeeded(summary.openDecisions))}</span>}
             {progress && <ArtifactNoteMarks progress={progress} />}
           </button>
         </TooltipTrigger>

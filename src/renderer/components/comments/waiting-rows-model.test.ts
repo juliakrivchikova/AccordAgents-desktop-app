@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { awaitingPapers, type AwaitingPaper, type ChatAwaitingItem } from "../../../shared/awaitingItems";
-import type { ChatComment, SentComment } from "../../../shared/types";
+import type { TaskPaper } from "../../../shared/taskPapers";
+import type { ArtifactSummary, ChatComment, Conversation, SentComment } from "../../../shared/types";
+import { taskWaits } from "../tasks/task-cards-data";
 import { waitingRows } from "./waiting-rows-model";
 
 const at = (minute: number): string => `2026-12-31T10:${String(minute).padStart(2, "0")}:00.000Z`;
@@ -24,6 +26,19 @@ test("a paper that asks is one line, with her answers and comments that are not 
   assert.deepEqual(shown([], [words, answer("old")]), ["Plan: 0 of 0, 1 + 1"], "an answer that changes a decision answers no question");
   assert.deepEqual(shown([], [answer("day")], [], new Map([["plan", { name: "Plan, new name", openDecisionIds: ["day", "place"] }]])), ["Plan, new name: 1 of 2, 0 + 0"], "asked by no task");
   assert.deepEqual(shown([], [answer("made")], [], new Map([["plan", { name: "Plan", openDecisionIds: ["day", "place"] }]])), ["Plan: 0 of 2, 0 + 1"], "a made decision changed answers none of the open ones");
+});
+
+test("a paper that keeps her answers counts every one that is not sent, a changed decision and one it has not read yet too", () => {
+  const keeps = (openDecisionIds: string[], unsentAnswers: number): Parameters<typeof waitingRows>[3] => new Map([["plan", { name: "Plan", openDecisionIds, paper: { status: "draft", signable: false, unsentAnswers } }]]);
+  assert.deepEqual(shown([], [answer("day"), words], [], keeps(["day", "place"], 1)), ["Plan: 1 of 2, 1 + 0"]);
+  assert.deepEqual(shown([], [answer("made")], [], keeps([], 1)), ["Plan: 1 of 1, 0 + 0"]);
+  assert.deepEqual(shown([plan], [answer("day")], [], keeps(["day", "place", "topic"], 2)), ["Plan: 2 of 3, 0 + 0"]);
+  assert.deepEqual(shown([], [words], [], new Map([["plan", { ...keeps([], 1)!.get("plan")!, archivedAt: at(7) }]])), ["Plan: 0 of 0, 1 + 0"], "an archived paper sends no answer");
+});
+
+test("a task waits for her over what its cards ask, not over a paper of it she wrote on", () => {
+  const now = new Map([["plan", { paper: { status: "draft", signable: false, unsentAnswers: 1 } } as ArtifactSummary]]);
+  assert.deepEqual(taskWaits([], { metadata: { waitingComments: [words] } as unknown as Conversation["metadata"] }, [{ artifactId: "plan", name: "Plan" } as TaskPaper], now), { papers: [], cards: [] });
 });
 
 test("a paper on two tasks of the chat asks each question once", () => {

@@ -1,8 +1,11 @@
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 
 import { chatAwaitingItems, chatPinnedRowIds, type ChatAwaitingItem } from "../../../shared/awaitingItems";
+import { normalizeArtifactMember } from "../../../shared/artifacts";
 import { memberSessionApprovals } from "../../../shared/memberSessionCards";
 import type { ChatAppToolApproval, ChatMessage } from "../../../shared/types";
+import { ArtifactsContext } from "../artifacts/artifacts-context";
+import { ChatCommentsContext } from "../comments/chat-comments-context";
 import { useReplyCardPlacement } from "./chat-reply-cards";
 import { useStableJsonValue } from "./chat-sessions-links";
 
@@ -34,9 +37,12 @@ export function useMemberSessionCards(input: {
   // new object on every update.
   const pending = useStableJsonValue(split.pending, JSON.stringify(split.pending));
   const answered = useStableJsonValue(split.answered, JSON.stringify(split.answered));
+  const papers = useContext(ArtifactsContext)?.byId;
+  const handle = useContext(ChatCommentsContext)?.members.find(({ id }) => id === memberId)?.handle;
   const awaiting = useMemo(
-    () => chatAwaitingItems(messages.filter((message) => message.participantId === memberId), pending),
-    [memberId, messages, pending]
+    () => chatAwaitingItems(messages.filter((message) => message.participantId === memberId), pending,
+      [...papers?.values() ?? []].filter(({ paper }) => handle !== undefined && paper?.signRequest?.by === normalizeArtifactMember(handle))),
+    [memberId, messages, pending, papers, handle]
   );
   const pinnedIds = useMemo(() => chatPinnedRowIds(awaiting, undefined), [awaiting]);
   const placed = useReplyCardPlacement(messages, answered);

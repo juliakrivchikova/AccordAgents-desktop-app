@@ -1,23 +1,29 @@
-import { useId, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
+import { useId, useMemo, useRef } from "react";
 import { ClockCounterClockwiseIcon } from "@phosphor-icons/react";
 
-import type { ArtifactDraftContent, ArtifactDraftView, ArtifactError, ArtifactVersionMeta, PublishedArtifactReadResult } from "../../../shared/types";
+import type { ArtifactDraftContent, ArtifactDraftView, ArtifactError, PublishedArtifactReadResult } from "../../../shared/types";
 import { artifactMemberLabel, decisionsNeeded, textApproved, versionSigners } from "../../../shared/artifacts";
 import { approvedPercent } from "../../../shared/lockedPieces";
+import { isDraft } from "../../../shared/paperStatus";
 import { CARD_STOP, CHANGE_STOP, useArtifactChanges, useArtifactShown, useStopsInSight, useTextStops, type ArtifactChanges, type OpenedArtifact, type TextStops } from "./artifact-changes";
 import { ArtifactContentSurface } from "./artifact-content-surface";
 import type { ArtifactLocking } from "./artifact-locks";
 import { ArtifactDecisionsContext, useArtifactDecisions } from "./artifact-decisions";
 import { ArtifactRevisionSurface } from "./artifact-revision";
 import { ArtifactText } from "./artifact-text";
-import { artifactVersionMeta, signedByUserMark } from "./artifact-version-selector";
+import { NewerPaperLine, NewerPaperWindow } from "./newer-paper";
+import type { NewerTextState } from "./newer-text";
+import { PaperChangeWindow } from "./paper-change-window";
 import { PaperFilesList } from "./paper-files-list";
 import { PaperFilesContext } from "./paper-picture";
+import { comparedName, comparedOptions, type ComparedOption } from "./paper-versions";
 import { StepArrows } from "./step-arrows";
 import { TextHint } from "./text-actions";
+import type { PaperActs } from "./use-paper-acts";
 import type { PaperFiles } from "./use-paper-files";
-import { scrollerOf } from "./use-paper-search";
+import { useTextStays } from "./use-text-stays";
 import type { PaperEditing } from "./use-words-edit";
+import { useGoneWords } from "../comments/use-gone-words";
 import { AppSelect } from "../primitives/app-select";
 import { Delayed } from "@/components/ui/delayed";
 import { ProgressRing } from "@/components/ui/progress-ring";
@@ -27,6 +33,8 @@ import { appSentence, t, tOwn, useLocale } from "@/renderer/lib/i18n";
 export interface ArtifactCompareState {
   fromVersion: number;
   toVersion: number;
+  /** Of `toVersion`: a Draft changes under one number. */
+  toRevision: string;
   diff?: string;
 }
 
@@ -61,46 +69,29 @@ function withStrong(template: string, token: string, strongText: string): JSX.El
   return <>{before}<strong>{strongText}</strong>{after}</>;
 }
 
-/** "21 changes since v1": the version is picked in the line itself (the User, 2026-12-31). */
-const ChangesSince = ({ changes: { list, since, compareWith }, earlier }: { changes: ArtifactChanges; earlier: readonly ArtifactVersionMeta[] }): JSX.Element => {
+/** "21 changes since v1": what it is compared with is picked in the line itself (the User, 2026-12-31). */
+const ChangesSince = ({ changes: { list, since, compareWith }, earlier }: { changes: ArtifactChanges; earlier: ComparedOption[] }): JSX.Element => {
   const count = list.length;
-  const line = count === 0 ? t("No changes since {version}") : t(count === 1 ? "{count} change since {version}" : "{count} changes since {version}", { count });
+  const line = since.startsWith("proposal:")
+    ? count === 0 ? t("No differences from {version}") : t(count === 1 ? "{count} difference from {version}" : "{count} differences from {version}", { count })
+    : count === 0 ? t("No changes since {version}") : t(count === 1 ? "{count} change since {version}" : "{count} changes since {version}", { count });
   const [before = "", after = ""] = line.split("{version}");
   return (
     <span className="artifact-text-strip-since">
       <span role="status">{before.trim()}</span>
       <AppSelect
         variant="ghost"
-        value={String(since)}
-        options={earlier.map((version) => ({ value: String(version.version), label: `v${version.version}`, description: artifactVersionMeta(version), mark: signedByUserMark(version) }))}
+        value={since}
+        valueLabel={comparedName(since, earlier)}
+        options={earlier}
         placeholder={t("Compare with")}
         testId="artifact-changes-since"
-        onValueChange={(value) => compareWith(Number(value))}
+        onValueChange={(value) => compareWith(value as ComparedOption["value"])}
       />
       {after.trim() && <span>{after.trim()}</span>}
     </span>
   );
 };
-
-/** A line that comes over the text or goes moves nothing of what is read; only at its very start the text goes down. */
-function useTextStays(over: RefObject<HTMLElement>, area: RefObject<HTMLElement | null>): void {
-  useLayoutEffect(() => {
-    let height = 0;
-    const follow = (now: number): void => {
-      const scroller = now === height ? undefined : scrollerOf(area.current);
-      if (scroller?.scrollTop) scroller.scrollTop += now - height;
-      height = now;
-    };
-    const line = over.current!;
-    follow(line.offsetHeight);
-    const sizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => follow(line.offsetHeight));
-    sizes?.observe(line);
-    return () => {
-      sizes?.disconnect();
-      follow(0);
-    };
-  }, [over, area]);
-}
 
 /** What the text under it asks of the User and how much of it she approved, and what is new in it: each with a way of its own through it (the User, 2027-01-01). */
 const TextStrip = ({ decisions, approved, changes, earlier, cardStops, changeStops }: {
@@ -108,8 +99,8 @@ const TextStrip = ({ decisions, approved, changes, earlier, cardStops, changeSto
   /** In percent, once she approved any of it. */
   approved?: number;
   changes?: ArtifactChanges;
-  /** The versions the current one can be compared with, newest first. */
-  earlier: readonly ArtifactVersionMeta[];
+  /** What the current text can be compared with, newest first. */
+  earlier: ComparedOption[];
   cardStops: TextStops;
   changeStops: TextStops;
 }): JSX.Element => {
@@ -130,7 +121,7 @@ const TextStrip = ({ decisions, approved, changes, earlier, cardStops, changeSto
           </div>
         )}
         {changes && (
-          <div className="artifact-text-strip-changes">
+          <div className="artifact-text-strip-changes" data-long={!changes.since.startsWith("version:") || undefined}>
             <StepArrows size="xs" previous={t("Previous change")} next={t("Next change")} hasPrevious={hasPrevious} hasNext={hasNext} onStep={changeStops.step} />
             <ChangesSince changes={changes} earlier={earlier} />
             <label htmlFor={switchId}>{t("Show changes")}</label>
@@ -160,6 +151,10 @@ export function ArtifactDetailView(props: {
   /** What of the text stands selected as its editor opens. */
   reviseAt?: { from: number; to: number };
   files: PaperFiles;
+  /** Of a Draft on screen. */
+  publish?: PaperActs["publish"];
+  /** Absent: a newer text takes its place by itself. */
+  newerText?: NewerTextState;
   onStartRevise: () => void;
   onSubmitRevise: (content: string, note: string | undefined) => Promise<boolean>;
   onCancelForm: () => void;
@@ -181,39 +176,52 @@ export function ArtifactDetailView(props: {
   // pair is still in `compare`. Caption, aria-label and body all read from `diffPair`, so
   // they can never describe one pair while showing another; a mismatch reads as loading
   // until the panel's recompute lands.
-  const staleDiff = props.compare !== undefined && props.compare.toVersion !== detail.version.version;
+  const staleDiff = props.compare !== undefined && props.compare.toRevision !== detail.version.versionEventId;
   const diffPair = staleDiff ? undefined : props.compare;
-  // The current version is on screen as it is read.
-  const reading = !selectedDraft && !viewingOlder && props.mode !== "revise" && !props.showDiff;
-  const changes = useArtifactChanges(detail, props.onReload);
-  useArtifactShown(detail.summary.id, reading ? headVersion : undefined);
-  const earlier = useMemo(() => (detail.history ?? []).filter(({ version }) => version < headVersion).sort((left, right) => right.version - left.version), [detail.history, headVersion]);
+  // The newest text she opened is on screen as it is read; a newer one may wait for her.
+  const reading = !selectedDraft && (!viewingOlder || detail.read !== undefined) && props.mode !== "revise" && !props.showDiff;
+  const { newer, isAsked, stay } = props.newerText ?? {};
+  const since = useArtifactChanges(detail, props.onReload);
+  // Beside a newer text, that the one she signed has no changes since itself says nothing.
+  const changes = newer && since?.since === `version:${detail.version.version}` ? undefined : since;
+  useArtifactShown(detail.summary.id, reading ? detail.version.versionEventId : undefined);
+  const earlier = comparedOptions({ ...detail.summary, headVersion: detail.version.version }, detail.history ?? [], props.drafts);
   const decisions = useArtifactDecisions(detail);
   const approved = useMemo(() => approvedPercent(detail.version.content, detail.locks), [detail.version.content, detail.locks]);
   const body = useRef<HTMLDivElement>(null);
   const changeStops = useTextStops(body, CHANGE_STOP);
   const cardStops = useTextStops(body, CARD_STOP);
+  useGoneWords(detail);
+  // Over its differences too: the server holds the change for as long as the Draft is on screen in any way.
+  const change = !selectedDraft && !viewingOlder && props.mode !== "revise" ? detail.summary.paper?.change : undefined;
+  const openNewer = (): void => {
+    stay!();
+    props.onShowVersion(newer!.version);
+  };
 
   return (
     <PaperFilesContext.Provider value={paper}>
+    {change && <PaperChangeWindow key={change.id} detail={detail} change={change} onDecided={props.onReload} />}
+    {newer && isAsked && <NewerPaperWindow name={detail.summary.name} newer={newer} version={detail.version.version} onOpen={openNewer} onStay={stay!} />}
+    {newer && !selectedDraft && <NewerPaperLine area={body} newer={newer} version={detail.version.version} onOpen={openNewer} />}
     {reading && (changes || decisions.open > 0 || approved !== undefined) && <TextStrip decisions={decisions.open} approved={approved} changes={changes} earlier={earlier} cardStops={cardStops} changeStops={changeStops} />}
     <div ref={body} className="artifacts-panel-body artifact-detail" tabIndex={0} aria-label={t("Paper details")}>
-      {selectedDraft || viewingOlder ? (
+      {selectedDraft || (viewingOlder && !newer) ? (
         <div className="artifact-view-notice" role="status" data-testid="artifact-view-notice">
           <ClockCounterClockwiseIcon size={14} aria-hidden />
           <span>
             {selectedDraft
-              ? withStrong(t("Viewing a draft by {author}"), "{author}", artifactMemberText(selectedDraft.author))
+              ? withStrong(t("Viewing a proposal by {author}"), "{author}", artifactMemberText(selectedDraft.author))
               : withStrong(t("Viewing {version} · not the current version"), "{version}", `v${detail.version.version}`)}
           </span>
           <button type="button" className="artifact-link-button" onClick={() => props.onShowVersion(headVersion)}>
-            {t("Back to v{version}", { version: headVersion })}
+            {isDraft(detail.summary) ? t("Back to the draft") : t("Back to v{version}", { version: headVersion })}
           </button>
         </div>
       ) : null}
       {props.draftError ? (
         <div className="artifact-draft-error" role="alert">
-          <span>{t("Drafts could not be loaded: {message}", { message: props.draftError.message })}</span>
+          <span>{t("Proposals could not be loaded: {message}", { message: props.draftError.message })}</span>
           <button type="button" className="artifact-secondary-action" onClick={props.onReload}>{t("Retry")}</button>
         </div>
       ) : null}
@@ -225,13 +233,14 @@ export function ArtifactDetailView(props: {
               testId="artifact-draft-content"
             />
           ) : (
-            <div className="artifact-draft-unavailable">{t("Draft content is unavailable.")}</div>
+            <div className="artifact-draft-unavailable">{t("Proposal content is unavailable.")}</div>
           )}
         </>
       ) : props.mode === "revise" ? (
         <ArtifactRevisionSurface
           key={`revise-${detail.summary.id}`}
           baseVersion={props.reviseBase}
+          isIntoDraft={Boolean(detail.summary.paper)}
           initialContent={detail.version.version === detail.summary.headVersion ? detail.version.content : ""}
           selected={props.reviseAt}
           files={props.files}
@@ -277,10 +286,12 @@ export function ArtifactDetailView(props: {
               note={detail.version.note}
               rationale={viewingOlder ? undefined : detail.rationale}
               asksSignatures={versionSigners(detail.summary.approval).length > 0}
-              onRevise={props.canEdit ? props.onStartRevise : undefined}
+              // An older version of a paper with a status is only read: what is open to change is the newest text.
+              onRevise={props.canEdit && !(viewingOlder && detail.summary.paper) ? props.onStartRevise : undefined}
               reviseDisabled={props.busy}
-              signLabel={t("Sign v{version}", { version: props.signVersion ?? "" })}
-              onSign={props.signVersion === undefined ? undefined : props.onSign}
+              // With a status it stands with the signers (SignableRow).
+              onSign={props.signVersion === undefined || detail.summary.paper ? undefined : props.onSign}
+              publish={props.publish}
             >
               <ArtifactDecisionsContext.Provider value={decisions}>
                 <ArtifactText
@@ -297,7 +308,7 @@ export function ArtifactDetailView(props: {
         </>
       )}
     </div>
-    {reading && props.locking?.lock && <TextHint />}
+    {reading && !viewingOlder && props.locking?.lock && <TextHint />}
     </PaperFilesContext.Provider>
   );
 }

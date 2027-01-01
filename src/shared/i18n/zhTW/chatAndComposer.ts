@@ -120,7 +120,6 @@ export const zhTWChatAndComposer = {
   "Project files": "專案檔案",
   "Papers": "文件",
   "Papers and project files": "文件與專案檔案",
-  "Collecting drafts": "正在收集草稿",
   "no signers required": "無須簽核",
   "fully approved": "已全數核准",
   "Free up context by summarizing the conversation so far": "摘要目前為止的對話內容以釋放上下文空間",

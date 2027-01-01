@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
-import { askedPaperOf, type AskedPaper } from "../../../shared/awaitingItems";
+import { askedPaperOf, askedSignatureOf, signItemId, type AskedPaper } from "../../../shared/awaitingItems";
 import { mainSessionParticipantId } from "../../../shared/mainSession";
 import type { TaskChatTarget } from "../../../shared/tasks";
 import type { ChatAppToolApproval, Conversation } from "../../../shared/types";
@@ -67,9 +67,11 @@ export function useTaskChatFocus(
   shown.current = conversation;
   const openCard = useCallback<OpenChatCard>((approvalId, participantId) => {
     const { messages, metadata } = shown.current;
-    const paper = askedPaperOf(metadata?.pendingAppToolApprovals?.find(({ id }) => id === approvalId));
+    const card = metadata?.pendingAppToolApprovals?.find(({ id }) => id === approvalId);
+    const paper = askedPaperOf(card);
     if (paper) return latest.current.askedPaper(paper);
-    openCardFold(approvalId, messages);
+    const sign = askedSignatureOf(card);
+    openCardFold(sign ? signItemId(sign) : approvalId, messages);
     const memberId = participantId === mainId ? undefined : participantId;
     if (memberId) latest.current.member(memberId);
     latest.current.approval(approvalId, memberId);

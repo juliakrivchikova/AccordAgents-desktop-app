@@ -14,6 +14,8 @@ export interface PaperEditing {
   reword: (words: EditedWords, onSaved: () => void) => Promise<void>;
   /** The whole text to edit, with this stretch of the content selected. */
   openWhole: (at?: Place) => void;
+  /** Words stand open in their place, or no longer do: no member changes the paper meanwhile. */
+  onField: (isOpen: boolean) => void;
 }
 
 /** Kept by the paper, one each. */
@@ -78,6 +80,14 @@ export function useWordsEdit(detail: PublishedArtifactReadResult, text: string, 
   // Her own words stand there already: the server took them, though its answer never came.
   const isMade = Boolean(draft && passage && !field && isWritten({ text }, draft));
   useEffect(() => { if (isMade) put(); }, [isMade, put]);
+
+  const isOpen = field !== undefined;
+  const onField = editing?.onField;
+  useEffect(() => {
+    if (!isOpen || !onField) return undefined;
+    onField(true);
+    return () => onField(false);
+  }, [isOpen, onField]);
 
   // While it is being saved, the version on its way takes its place.
   const isLost = isChanged && !isSaving && !isMade && !field;

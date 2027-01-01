@@ -173,6 +173,7 @@ test("words between stars are emphasis where it is asked for, a product or a fil
     "*with `code`*": "<em>with code</em>",
     "**bold** and *not bold*": "strong and <em>not bold</em>",
     "*with **bold** in it*, *and **bold***": "<em>with strong in it</em>, <em>and strong</em>",
+    "*(as agreed)*, *press `*` now*": "<em>(as agreed)</em>, <em>press * now</em>",
     "2 * 3 * 4": "2 * 3 * 4",
     "a*b*c": "a*b*c",
     "*.ts, *.js": "*.ts, *.js",
@@ -180,6 +181,9 @@ test("words between stars are emphasis where it is asked for, a product or a fil
   };
   for (const [line, expected] of Object.entries(cases)) assert.equal(drawn(line), expected, line);
   assert.deepEqual(parseMarkdownInline("*own*"), [{ type: "text", text: "*own*" }]);
+  const both = { type: "strong", children: [{ type: "text", text: "a " }, { type: "emphasis", children: [{ type: "text", text: "b" }] }] };
+  assert.deepEqual(parseMarkdownInline("**a *b***", { emphasis: true }), [both]);
+  assert.deepEqual(parseMarkdownInline("*a \\* b* \\*c*", { emphasis: true, escapes: true }), [{ type: "emphasis", children: [{ type: "text", text: "a * b" }] }, { type: "text", text: " *c*" }]);
 });
 
 test("a link to a file stays as written where that is asked for, a web address is a link there too", () => {

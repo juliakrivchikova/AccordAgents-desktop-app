@@ -9,7 +9,7 @@ import { taskDayLabel, taskLinkPlace } from "../../../shared/taskView";
 import type { TaskHistoryEntry, TaskLink, TaskPlanStep, TaskRecord } from "../../../shared/tasks";
 import { ExternalLink } from "../content/markdown-text";
 import { IconButton } from "../primitives";
-import { AttachPaper, TaskPaperRow } from "./task-papers";
+import { AttachPaper, TaskPaperRow, usePapersNow } from "./task-papers";
 import type { TaskChange } from "./use-tasks";
 
 /** A heading of the task's view, with what stands at its end. */
@@ -69,6 +69,8 @@ export const TaskPlanSteps = (props: { plan: readonly TaskPlanStep[]; foldComple
   );
 };
 
+const NO_PAPERS: NonNullable<TaskRecord["papers"]> = [];
+
 /** The task's links: each opens in the browser; one is added with its label
  *  and address, or taken off. The papers attached to it stand among them. */
 export const TaskLinks = (props: {
@@ -80,13 +82,14 @@ export const TaskLinks = (props: {
 }): JSX.Element => {
   useLocale();
   const [adding, setAdding] = useState(false);
-  const { links, papers = [], conversationId } = props.task;
+  const { links, papers = NO_PAPERS, conversationId } = props.task;
+  const papersNow = usePapersNow(papers);
   return (
     <section className="task-section" data-testid="task-links">
       <TaskSectionHead title={t("Links")} />
       {links.length + papers.length > 0 && (
         <ul className="task-links">
-          {papers.map((paper) => <TaskPaperRow key={paper.artifactId} paper={paper} onRemove={() => props.onPapers({ removePapers: [paper.artifactId] })} />)}
+          {papers.map((paper) => <TaskPaperRow key={paper.artifactId} paper={paper} now={papersNow.get(paper.artifactId)} onRemove={() => props.onPapers({ removePapers: [paper.artifactId] })} />)}
           {links.map((link, index) => (
             <li key={`${index}:${link.url}`} className="task-link">
               <ExternalLink url={link.url} label={link.label || link.url} />

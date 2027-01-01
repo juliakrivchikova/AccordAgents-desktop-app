@@ -48,6 +48,21 @@ test("locks that meet become one; only the User sets and removes them", async (t
   expectOk(await revise("gera", 1, "All new."));
 });
 
+test("text beside a lock set while papers showed the stars of emphasis is locked and unlocked where it stands", async (t) => {
+  const { h, at, lock, revise } = await documentWith(t);
+  expectOk(await revise("gera", 1, CONTENT.replace("# Export", "# Export\n\nFor *all*, *always*.")));
+  expectOk(await lock("messages"));
+  const [{ id, passage }] = expectPublished(expectOk(await h.service.read("user", at))).locks!;
+  const old = { id, setAt: "", passage: { ...passage, from: passage.from + 4, to: passage.to + 4, before: passage.before.replace("all, always", "*all*, *always*") } };
+  const asOnce = (): Promise<unknown> => runCommand(SQLITE_EXECUTABLE, ["-bail", h.dbPath], { input: `update artifacts set locks_json = '${JSON.stringify([old])}' where id = '${at.artifactId}';`, primeLoginShellEnv: false });
+  await asOnce();
+  assert.deepEqual(quotes(expectOk(await lock("and"))), ["messages", "and"], "four letters further the old lock would hold it");
+  await asOnce();
+  const { version } = expectPublished(expectOk(await h.service.read("user", at)));
+  const from = documentWords(version.content).text.indexOf("messages");
+  assert.deepEqual(quotes(expectOk(await h.service.unlock("user", { ...at, versionEventId: version.versionEventId, from, to: from + "messages".length }))), undefined);
+});
+
 test("text around a piece a member asks to change is locked once the User answered that", async (t) => {
   const { h, at, lock } = await documentWith(t);
   expectOk(await lock("action: messages"));
