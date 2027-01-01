@@ -1,5 +1,6 @@
 import { sessionsCompactDuration } from "./mainSessionView";
-import { openTaskCards, taskWaitsLine, type TaskCard } from "./taskCards";
+import { decisionsNeeded } from "./artifacts";
+import { openTaskCards, type TaskCard } from "./taskCards";
 import { boardNameText, type TaskBoard, type TaskField, type TaskFieldValue, type TaskLive, type TaskMember, type TaskSummary } from "./tasks";
 import { type AppText, appSentence } from "./i18n/appText";
 
@@ -187,14 +188,20 @@ export function taskStatus(
 function cardsStatus(task: Partial<Pick<TaskSummary, "cards">>, live: TaskLive | undefined, nowMs: number, say: SayTaskText): TaskStatusView | undefined {
   if (!task.cards?.length || live?.state === "archived" || live?.state === "removed") return undefined;
   const open = openTaskCards(task);
-  if (!open.length) return live?.state === "running" ? undefined : { tone: "quiet", label: say("Answered"), detail: say("not taken yet") };
+  const paper = task.cards[0]!.paper;
+  if (!open.length) return live?.state === "running" ? undefined : { tone: "quiet", label: say("Answered"), detail: say("not taken yet"), ...(paper ? { question: paper.name } : {}) };
   return { tone: "wait", label: say("Waits for answer"), ...withDetail(say(elapsed(open[0]!.askedAt, nowMs) ?? "")), question: waitsText(open, say), ...(live?.state === "running" ? { working: true } : {}) };
 }
 
-/** The app itself asks after a failure and about locked text of a paper; any other question is in its author's words. */
+/** What holds a task, as its board card says it: the first question, in its author's words
+ *  (the app asks itself after a failure), or the paper it stands in with how many of it wait,
+ *  as the task's own row says it; and how many more wait, a paper being one. */
 function waitsText(open: readonly TaskCard[], say: SayTaskText): string {
-  const line = taskWaitsLine(open);
-  return open[0]!.kind === "failure" || open[0]!.paper?.wording !== undefined ? say(appSentence(line)) : line;
+  const { kind, question, paper } = open[0]!;
+  const waits = new Set(open.map((card) => card.paper?.artifactId ?? card.id)).size;
+  const more = waits > 1 ? ` (+${waits - 1} more)` : "";
+  if (paper) return `${paper.name}: ${say(decisionsNeeded(open.filter((card) => card.paper?.artifactId === paper.artifactId).length))}${more}`;
+  return kind === "failure" ? say(appSentence(`${question}${more}`)) : `${question}${more}`;
 }
 
 function inPanel(column: string, { tone, label, detail, working }: TaskStatusView, say: SayTaskText): TaskStatusView {

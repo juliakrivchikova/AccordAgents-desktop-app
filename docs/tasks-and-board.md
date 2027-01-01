@@ -308,7 +308,8 @@ machines and members reach them through it; nothing keeps a copy.
     everywhere and leaves a row with the question, the answer and who gave
     it. "Open in chat" on the board goes where it was asked. The board's card
     shows the question itself under "Waits for answer", how long it waits
-    and how many more there are.
+    and how many more there are; of a paper's questions, "Meeting plan: 3
+    decisions needed", which counts as one.
   - **Folding** (`chat-awaiting-fold.tsx`, `chat-card-folds.ts`): the first
     card is open, the others are rows. A message of the User's in that chat
     which answers nothing folds the cards that block a task; it closes the
@@ -342,16 +343,15 @@ machines and members reach them through it; nothing keeps a copy.
   - **Papers attached to a task** (the User, 2026-12-30): a paper of the
     project stands among the task's links (`papers_json`,
     `src/hub/taskPapers.ts`, `src/shared/taskPapers.ts`), and each open
-    question of it is one of these ordinary cards, with nothing new on the
-    screen. Nobody raises them with a tool: `TaskPapers.sync` compares the
-    papers with the cards after every change of either and raises, keeps or
-    closes, while the task has an assignee and is not done. Such a card has
-    `paper` (which question, of which version); only the User answers it, here
-    or in the paper, and either way the paper keeps the answer and the card
-    shows it. A request to change locked text is such a question too, and
-    allowing it asks for Touch ID or Face ID as in the paper. Moved out of
-    Blocked by the User, the task is not asked the same question again
-    (`passed`).
+    question of it holds the task as one of these cards. Nobody raises them
+    with a tool: `TaskPapers.sync` compares the papers with the cards after
+    every change of either and raises, keeps or closes, while the task has an
+    assignee and is not done. Such a card has `paper` (which question, of
+    which version); only the User answers it, and the paper keeps the answer.
+    A request to change locked text is such a question too, and allowing it
+    asks for Touch ID or Face ID. Moved out of Blocked by the User, the task
+    is not asked the same question again (`passed`). A task takes up to 50 of
+    them (`TASK_OPEN_PAPER_CARDS_MAX`) beside its 12 other cards.
     Members attach papers as she does: `papers` in `app_tasks_create` and
     `app_chat_delegate_task`, `addPapers` and `removePapers` in
     `app_tasks_update`; `app_tasks_read` lists them, and a card of theirs
@@ -366,6 +366,24 @@ machines and members reach them through it; nothing keeps a copy.
     starts with that next step (`PAPER_NEXT_STEP`) when the paper asks
     something; a question written without its block comes back with how it is
     written (`looseOptionsProblem`, `src/main/appToolWiring.ts`).
+  - **A paper's questions are shown as one row**
+    (`docs/design/comments-and-decisions/README.md`): the paper's name and
+    "3 decisions needed", on the task (`taskWaits`, `TaskPaperRows`), above
+    the composer (`awaitingPapers`) and on the phone (`askedOnce` in
+    `src/mobile/view/cards.ts`), never a card for each. It opens the paper
+    beside its chat, where all of them are answered and sent together. A
+    paper on two tasks of a chat asks each question once there.
+    Answers that come in one message are settled together
+    (`TaskCards.answeredInPapers`): the member is started once. When that
+    message was hers to another member, or went to another chat, one notice
+    brings it all of them. One message that answers the papers of two tasks
+    delegated to a member ends both with the reply to it
+    (`replyToCardAnswer`), and a decision she changes later is an ordinary
+    message to the member, no work on the task. The cards stay what devices and the server
+    exchange, so an app older than the row shows them one by one and its
+    answers count. A phone is told of a paper of another chat in a field of
+    its own (`otherChatPaper`), which an older phone app does not read: it
+    keeps the card. A phone that does not know that chat keeps it too.
   - **Tasks blocked before cards**: once a computer or machine runs a program
     with the tool, the main session of each of its chats (not archived) is
     given that chat's blocked tasks without a card, once, to raise a card or
@@ -578,7 +596,8 @@ machines and members reach them through it; nothing keeps a copy.
   "Write your own answer" and a note once picked, then Submit (primary once
   something is picked), Cancel and an outlined Open in chat in one row. A
   member's choice is drawn the same way; a question its turn left says so in
-  one grey line under the header; several cards stack with a hairline. A
+  one grey line under the header; several cards stack with a hairline, under
+  the rows of the papers that ask (`TaskPaperRows`). A
   permission, a plan or a script shows the chat's own card without its frame.
   The board reads the question from the chat's latest messages; when it is
   further back, or the chat cannot be read, the box says so with Open in chat.

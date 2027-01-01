@@ -15,13 +15,14 @@ import { ChatQuestionBlock, EMPTY_QUESTION_DRAFT, userQuestionDraftAnswers, type
 import { shownQuestionSet } from "../chat/question-words";
 import { useSessionsViewText } from "../chat/chat-sessions-links";
 import { chatMessageCards } from "../chat/chat-server-card";
-import { taskCardKey, type TaskCard } from "./task-cards-data";
+import { taskCardKey, type TaskCard, type TaskWaits } from "./task-cards-data";
+import { TaskPaperRows } from "./task-paper-rows";
 import { choiceDraft, choiceQuestion, choiceResponse } from "./task-wait-answers";
 
 type ApprovalRespond = ComponentProps<typeof ChatAppToolApprovalList>["onRespond"];
 
 export interface TaskWaitCardsProps {
-  cards: readonly TaskCard[];
+  waits: TaskWaits;
   participants: ChatParticipant[];
   savedParticipants: ChatParticipantConfig[];
   roles: ChatRoleConfig[];
@@ -41,10 +42,12 @@ export interface TaskWaitCardsProps {
 /** What the assignee waits on her for, inside the task's one amber box
  *  (mockup v5, 02): each card as its question and its answers, no frame of
  *  its own, a hairline between cards; its buttons in one row, the main one
- *  at the right end (the User, 2026-12-26). Answered through the same calls as the chat's cards. */
+ *  at the right end (the User, 2026-12-26). Answered through the same calls as the chat's cards.
+ *  What its papers ask is answered in them: a row for each. */
 export const TaskWaitCards = (props: TaskWaitCardsProps): JSX.Element => (
   <div className="task-cards" data-card-copy data-testid="task-cards">
-    {props.cards.map((card) => (
+    <TaskPaperRows rows={props.waits.papers} />
+    {props.waits.cards.map((card) => (
       <div className="task-card" key={taskCardKey(card)} data-testid="task-card">
         <TaskWaitCard card={card} {...props} />
       </div>

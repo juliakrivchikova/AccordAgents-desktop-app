@@ -10,7 +10,7 @@ import { isUsersOwnWords } from "./promptSections";
 /** Whom a turn owes an answer: a member whose request it serves, else the
  *  User, whose own words it answers; those of the running turn it joins
  *  included. None for a turn the app or a scheduled task woke. */
-export function answerOwedTo(conversation: Pick<Conversation, "messages">, participant: ChatParticipant, triggers: readonly ChatMessage[], continuesRunIds: readonly string[] = []): "member" | "user" | undefined {
+export function answerOwedTo(conversation: Pick<Conversation, "messages" | "metadata">, participant: ChatParticipant, triggers: readonly ChatMessage[], continuesRunIds: readonly string[] = []): "member" | "user" | undefined {
   if (triggers.some((trigger) => servedRequestId(conversation, trigger, participant.id))) return "member";
   let hers = triggers.some((trigger) => isUsersOwnWords(participant, trigger));
   // Each joined run once: every message sent into a running turn names all the runs before it.

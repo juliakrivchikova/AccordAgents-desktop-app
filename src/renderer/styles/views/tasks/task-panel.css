@@ -345,6 +345,17 @@
   border-top: 1px solid color-mix(in srgb, var(--ui-warning) 25%, transparent);
 }
 
+/* A paper that asks: the composer's line (comments.css) as a row of the box, its press a little past its text. */
+.task-paper {
+  font-size: 13px;
+}
+
+.task-paper > .comment-batch-paper:last-child {
+  min-height: 32px;
+  margin: -6px -8px;
+  padding: 0 8px;
+}
+
 /* Answered, its member not on it yet (task-answered-cards.tsx). */
 .task-answered {
   display: grid;

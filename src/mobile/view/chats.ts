@@ -5,11 +5,10 @@ import { mobileChatGroupLabel, mobileSnippet } from "../../shared/mobileChatRow"
 import { sessionsMentionText, sessionsViewReplyText } from "../../shared/sessionsViewText";
 import type { ChatParticipant } from "../../shared/types";
 import type { Signal } from "../kit/marks";
-import type { Card } from "../protocol/cards";
 import { memberOf, readChat, type Chat } from "../protocol/chats";
 import { isKind, startOf, type OfKind, type QueueEntry } from "../queue/entry";
 import { openAlerts, type AlertEvent } from "./alerts";
-import { openCards } from "./cards";
+import { askedOnce, openCards, type Asked } from "./cards";
 import { namesIn, wordsIn } from "./names";
 import { notYetIn } from "./waiting";
 
@@ -66,7 +65,7 @@ export interface ListedChat {
   /** Its urgent alerts that are not over. They come before what it asks. */
   alerts: readonly AlertEvent[];
   /** What it asks her, the first one first. */
-  requests: readonly Card[];
+  requests: readonly Asked[];
   /** Something in it waits for her, whether or not somebody works on meanwhile. */
   waits: boolean;
   /** Somebody works in it, and is not held up by her. */
@@ -80,7 +79,7 @@ export const listChats = (chats: readonly Chat[], entries: readonly QueueEntry[]
   const pins = new Map(entries.filter((entry) => isKind(entry, "conversation.pin")).sort((left, right) => left.order - right.order).map((entry) => [entry.conversationId, entry]));
   return chats.map((chat) => {
     const asked = chat.pendingCards?.filter((card) => card.status === "pending") ?? [];
-    const requests = openCards(asked, entries, now);
+    const requests = askedOnce(openCards(asked, entries, now), chats);
     // A request this app cannot draw has no card, only the chat's word that it waits.
     const waits = asked.length > 0 ? requests.length > 0 : Boolean(chat.waitingChoice || chat.waitsForUser);
     const pin = pins.get(chat.id);
@@ -109,7 +108,7 @@ const PASSES: Record<ChatFilter, (listed: ListedChat) => boolean> = {
   unread: ({ unread }) => unread
 };
 
-const askedAt = ({ alerts, requests, chat }: ListedChat): string => (alerts[0] ?? requests[0])?.createdAt ?? chat.updatedAt;
+const askedAt = ({ alerts, requests, chat }: ListedChat): string => (alerts[0] ?? requests[0]?.card)?.createdAt ?? chat.updatedAt;
 
 const byLatest = (left: ListedChat, right: ListedChat): number =>
   right.chat.updatedAt.localeCompare(left.chat.updatedAt) || left.chat.title.localeCompare(right.chat.title) || left.chat.id.localeCompare(right.chat.id);

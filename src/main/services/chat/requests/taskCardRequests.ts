@@ -1,4 +1,6 @@
-import type { ChatMessage, Conversation } from "../../../../shared/types";
+import { decisionKey, isDecisionComment } from "../../../../shared/chatComments";
+import { chatMessageAddressees } from "../../../../shared/mainSession";
+import type { ChatAppToolApproval, ChatMessage, Conversation } from "../../../../shared/types";
 import { taskBlockOf, taskCardNoticeOf, turnSourceIds } from "../../../../shared/taskCards";
 import { chatAppToolApprovals } from "../approvals/approvalRecords";
 import { runIdBase } from "../compaction/selfCompactionMarks";
@@ -34,10 +36,53 @@ export function startOfTaskCard(conversation: Pick<Conversation, "messages">, ca
   return reply?.metadata?.sourceMessageId ? messages.find((message) => message.id === reply.metadata!.sourceMessageId) : undefined;
 }
 
-/** The answer to a card of `participantId` that `message` brings to it. */
+/** The answer to a card of `participantId` that the server's `message` brings to it. */
 export function taskCardAnswerTo(message: ChatMessage | undefined, participantId: string): CardOrigin & { cardId: string } | undefined {
   const notice = message && taskCardNoticeOf(message);
   return notice?.kind === "answer" && notice.participantId === participantId ? notice : undefined;
+}
+
+/** Whether the User's `message` answers in a paper the very question a card asks, asked by then. */
+function answersInPaper(message: ChatMessage, card: ChatAppToolApproval): boolean {
+  const paper = taskBlockOf(card)?.paper;
+  return message.role === "user" && paper !== undefined && message.createdAt >= card.createdAt && (message.metadata?.comments ?? []).filter(isDecisionComment)
+    .some(({ place }) => decisionKey(place) === decisionKey(paper) && place.question === paper.question && place.wording === paper.wording);
+}
+
+/** The cards `message` answers: a notice of the server names them; the User's
+ *  own message to the member answers them in their papers, and the server
+ *  closes them a moment later. With a later message she only changes an answer. */
+function cardsAnsweredBy(conversation: Pick<Conversation, "messages">, message: ChatMessage, participantId: string, cards: readonly ChatAppToolApproval[]): ChatAppToolApproval[] {
+  const notice = taskCardNoticeOf(message);
+  if (notice) return notice.kind === "answer" && notice.participantId === participantId ? cards.filter(({ id }) => (notice.cardIds ?? [notice.cardId]).includes(id)) : [];
+  if (message.role !== "user" || !message.metadata?.comments?.length || !chatMessageAddressees(message).includes(participantId)) return [];
+  return cards.filter((card) => answersInPaper(message, card) && conversation.messages.find((first) => answersInPaper(first, card))?.id === message.id);
+}
+
+/** The cards of `participantId`, or those of them that hold one request (`servedBy`). */
+function cardsOf(conversation: Pick<Conversation, "metadata">, participantId: string, servedBy: (card: CardOrigin) => boolean = () => true): ChatAppToolApproval[] {
+  return chatAppToolApprovals(conversation).filter((approval) => {
+    const block = taskBlockOf(approval);
+    return block?.participantId === participantId && servedBy(block);
+  });
+}
+
+/** A card of `participantId` that `message` brings the answer to, whoever
+ *  wrote it: the server, or the User, who answered in the paper a question
+ *  its task asks with that card (shared/taskPapers.ts). */
+export function taskCardAnsweredBy(conversation: Pick<Conversation, "messages" | "metadata">, message: ChatMessage | undefined, participantId: string): CardOrigin | undefined {
+  if (!message) return undefined;
+  return taskCardAnswerTo(message, participantId) ?? taskBlockOf(cardsAnsweredBy(conversation, message, participantId, cardsOf(conversation, participantId)).at(-1));
+}
+
+/** The reply that took an answer to a card of one request (`servedBy`), the
+ *  last after `waiting`: her one message can answer cards of several requests
+ *  of the member, and the reply to it is marked for one of them. */
+export function replyToCardAnswer(conversation: Conversation, participantId: string, servedBy: (card: CardOrigin) => boolean, waiting: ChatMessage): ChatMessage | undefined {
+  const cards = cardsOf(conversation, participantId, servedBy);
+  const answers = new Set(conversation.messages.filter((message) => cardsAnsweredBy(conversation, message, participantId, cards).length > 0).map(({ id }) => id));
+  return conversation.messages.slice(conversation.messages.indexOf(waiting) + 1).filter((message) => message.role === "participant" && message.participantId === participantId &&
+    message.status !== "pending" && turnSourceIds(message).some((id) => answers.has(id))).at(-1);
 }
 
 /**
@@ -47,18 +92,15 @@ export function taskCardAnswerTo(message: ChatMessage | undefined, participantId
  * `ending`: the reply being marked as its turn ends, saved as unfinished yet.
  */
 export function goesOnWithTaskCards(conversation: Conversation, participantId: string, servedBy: (card: CardOrigin) => boolean, since: string, ending?: ChatMessage): boolean {
-  const cards = chatAppToolApprovals(conversation).flatMap((approval) => {
-    const block = taskBlockOf(approval);
-    return block?.participantId === participantId && servedBy(block) ? [approval] : [];
-  });
+  const cards = cardsOf(conversation, participantId, servedBy);
   if (cards.length === 0) return false;
-  if (cards.some((card) => card.status === "pending")) return true;
   const answers = conversation.messages.flatMap((message) => {
-    const answer = taskCardAnswerTo(message, participantId);
-    return answer && cards.some((card) => card.id === answer.cardId) ? [{ id: message.id, cardId: answer.cardId }] : [];
+    const answered = cardsAnsweredBy(conversation, message, participantId, cards);
+    return answered.length > 0 ? [{ id: message.id, answered }] : [];
   });
-  // Answered, its message a moment behind (the server writes it next).
-  if (cards.some((card) => card.status === "approved" && card.updatedAt > since && !answers.some((answer) => answer.cardId === card.id))) return true;
+  // One waits, or is answered with its message a moment behind (the server writes it next).
+  const waits = (card: ChatAppToolApproval): boolean => card.status === "pending" || (card.status === "approved" && card.updatedAt > since);
+  if (cards.some((card) => waits(card) && !answers.some(({ answered }) => answered.includes(card)))) return true;
   const taken = new Set([
     ...(ending ? turnSourceIds(ending) : []),
     ...conversation.messages.filter((message) => message.role === "participant" && message.participantId === participantId && message.status !== "pending").flatMap(turnSourceIds)

@@ -49,7 +49,8 @@ export interface AwaitingPaper extends Omit<AskedPaper, "decisionId"> {
   questions: readonly { decisionId: string; askedAt: string }[];
 }
 
-/** The papers among what waits, in the order they were first asked about, and the cards left. */
+/** The papers among what waits, in the order they were first asked about, and the cards left.
+ *  A paper on two tasks of the chat asks by a card for each: that is one question. */
 export function awaitingPapers(items: readonly ChatAwaitingItem[]): { papers: AwaitingPaper[]; cards: ChatAwaitingItem[] } {
   const papers = new Map<string, AwaitingPaper>();
   const cards = items.filter((item) => {
@@ -57,7 +58,7 @@ export function awaitingPapers(items: readonly ChatAwaitingItem[]): { papers: Aw
     if (!asked) return true;
     const { artifactId, name, taskId, decisionId } = asked;
     const before = papers.get(artifactId)?.questions ?? [];
-    papers.set(artifactId, { artifactId, name, taskId, questions: [...before, { decisionId, askedAt: item.askedAt }] });
+    if (!before.some((question) => question.decisionId === decisionId)) papers.set(artifactId, { artifactId, name, taskId, questions: [...before, { decisionId, askedAt: item.askedAt }] });
     return false;
   });
   return { papers: [...papers.values()], cards };

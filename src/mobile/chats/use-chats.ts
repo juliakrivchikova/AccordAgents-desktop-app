@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNav, usePhone } from "../app/nav";
 import type { FailedRead } from "../app/screen";
+import { openAsked } from "../cards/open-asked";
 import type { Load } from "../data/load";
 import type { ChatList } from "../data/server";
 import { useStore } from "../data/store";
@@ -73,6 +74,6 @@ export const useEnter = (): ((listed: ListedChat) => void) => {
   return ({ chat, alerts: [alert], requests: [first] }) => {
     // An alert is answered in the chat itself: nothing opens over it.
     nav.go(alert ? placeOfAlert(chat.id, alert) : { kind: "chat", chatId: chat.id });
-    if (first && !alert) nav.show({ name: "requests", id: first.id });
+    if (first && !alert) openAsked(nav, first);
   };
 };

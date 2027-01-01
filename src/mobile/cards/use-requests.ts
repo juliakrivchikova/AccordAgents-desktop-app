@@ -10,7 +10,7 @@ import type { Chat } from "../protocol/chats";
 import { AnswerError } from "../protocol/failures";
 import { allowedBy, answerOf, type CardAnswer } from "../queue/card-answer";
 import { answerCard } from "../queue/operations";
-import { cardNamed, openCards, standingAs, waitingElsewhere, type Standing } from "../view/cards";
+import { askedOnce, cardNamed, openCards, standingAs, waitingElsewhere, type Asked, type Standing } from "../view/cards";
 
 /** How old an answer is changes what a card says, by the minute. */
 const TICK_MS = 60_000;
@@ -24,13 +24,13 @@ export interface Requests {
   /** Any card of the chat, a used one too. */
   card: (id: string) => Card | undefined;
   /** What asks her, in the order it was asked. */
-  asking: readonly Card[];
+  asking: readonly Asked[];
   /** Answered, and not applied yet. */
   settling: readonly Card[];
   /** Undefined until they are read. */
   starts: readonly MachineStart[] | undefined;
   asksToStart: readonly MachineStart[];
-  elsewhere: readonly { chat: Chat; card: Card }[];
+  elsewhere: readonly { chat: Chat; asked: Asked }[];
   standing: (id: string) => Standing;
   /** By the minute. */
   now: number;
@@ -67,10 +67,12 @@ export const useRequests = (chat: Chat | undefined): Requests => {
   };
   const card = (id: string): Card | undefined => cardNamed(cards, id);
   const standing = (id: string): Standing => (card(id)?.status === "pending" ? given[id] : undefined) ?? standingAs(id, cards, entries, now);
+  const open = openCards(cards, entries, now).filter(({ id }) => standing(id).kind === "open");
+  const asking = useStore(phone.chats, (chats) => askedOnce(open, chats));
   return {
     isRead: isRead || cards.length > 0,
     card,
-    asking: openCards(cards, entries, now).filter(({ id }) => standing(id).kind === "open"),
+    asking,
     settling: cards.filter(({ id }) => ["sent", "waiting"].includes(standing(id).kind)),
     starts,
     asksToStart: askingStarts(starts ?? []),

@@ -104,7 +104,7 @@ const inAskedOrder = (left: Card, right: Card): number => left.createdAt.localeC
 
 /** She answered it in its paper: that goes out as a message, and her server settles the card when it takes it. */
 const isAnsweredInPaper = ({ blocksTask, createdAt }: Card, entries: readonly QueueEntry[], now: number): boolean => {
-  const paper = blocksTask?.paper;
+  const paper = blocksTask?.paper ?? blocksTask?.otherChatPaper;
   return paper !== undefined && entries.some((entry) => isKind(entry, "message.created") && (isOwed(entry) || entry.status === "acked") && entry.createdAt > createdAt && !isLate(entry, now)
     && entry.payload.comments?.some((comment) => isDecisionComment(comment) && comment.place.artifactId === paper.artifactId && comment.place.decisionId === paper.decisionId));
 };
@@ -113,20 +113,45 @@ const isAnsweredInPaper = ({ blocksTask, createdAt }: Card, entries: readonly Qu
 export const openCards = (cards: readonly Card[], entries: readonly QueueEntry[], now: number): Card[] =>
   cards.filter((card) => standingOf(card, entries, now).kind === "open" && !isAnsweredInPaper(card, entries, now)).sort(inAskedOrder);
 
-/** What waits as she takes it: a card, or a paper that asks, once for all its questions (the User, 2026-12-31). They are answered in it. */
-export type Asked = { card: Card; paper?: undefined } | { paper: NonNullable<NonNullable<Card["blocksTask"]>["paper"]>; card: Card; asks: string };
+/** A paper that asks, and the chat it is read in. */
+interface AskingPaper {
+  artifactId: string;
+  name: string;
+  decisionId: string;
+  chatId: string;
+}
 
-export const askedOnce = (asking: readonly Card[]): Asked[] => asking.flatMap((card): Asked[] => {
-  const paper = card.blocksTask?.paper;
+/** The paper a card's question is answered in. None for one of a chat this phone does not know (it is paired for a single chat, say): that question is answered on its card. */
+const paperOf = ({ blocksTask, conversationId }: Card, chats: readonly Chat[]): AskingPaper | undefined => {
+  const other = blocksTask?.otherChatPaper;
+  if (other) return chats.some(({ id }) => id === other.conversationId) ? { artifactId: other.artifactId, name: other.name, decisionId: other.decisionId, chatId: other.conversationId } : undefined;
+  return blocksTask?.paper && { ...blocksTask.paper, chatId: conversationId };
+};
+
+/** What waits as she takes it: a card, or a paper that asks, once for all its questions (the User, 2026-12-31). They are answered in it. */
+export interface Asked {
+  /** The first of a paper's. */
+  card: Card;
+  /** `asks`: how much it asks. */
+  paper?: AskingPaper & { asks: string };
+}
+
+export const askedOnce = (asking: readonly Card[], chats: readonly Chat[]): Asked[] => asking.flatMap((card): Asked[] => {
+  const paper = paperOf(card, chats);
   if (!paper) return [{ card }];
-  const own = asking.filter(({ blocksTask }) => blocksTask?.paper?.artifactId === paper.artifactId);
-  return own[0] === card ? [{ paper, card, asks: decisionsNeeded(own.length) }] : [];
+  const own = asking.filter((one) => paperOf(one, chats)?.artifactId === paper.artifactId);
+  // On two tasks it asks by a card for each: that is one question.
+  const questions = new Set(own.map((one) => paperOf(one, chats)?.decisionId));
+  return own[0] === card ? [{ card, paper: { ...paper, asks: decisionsNeeded(questions.size) } }] : [];
 });
 
+/** The same where nothing else is said of it: in the list of chats. */
+export const askedLabel = ({ card, paper }: Asked, names: Names): string => paper ? `${visible(paper.name)}: ${paper.asks}` : cardLabel(card, names);
+
 /** What waits for her in the other chats, the one with the newest activity first. */
-export const waitingElsewhere = (chatId: string | undefined, chats: readonly Chat[], entries: readonly QueueEntry[], now: number): { chat: Chat; card: Card }[] =>
+export const waitingElsewhere = (chatId: string | undefined, chats: readonly Chat[], entries: readonly QueueEntry[], now: number): { chat: Chat; asked: Asked }[] =>
   chats.filter(({ id }) => id !== chatId).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
-    .flatMap((chat) => openCards(chat.pendingCards ?? [], entries, now).map((card) => ({ chat, card })));
+    .flatMap((chat) => askedOnce(openCards(chat.pendingCards ?? [], entries, now), chats).map((asked) => ({ chat, asked })));
 
 /** Answered, cancelled or expired, and kept with what was asked. */
 export const isRecord = (card: Card): boolean => card.status === "answered" && !card.waiting && (card.kind === "choice" || card.used !== undefined);
