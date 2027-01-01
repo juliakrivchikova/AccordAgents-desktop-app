@@ -220,7 +220,7 @@ function ChatAccordLauncherForm(props: ChatAccordLauncherProps & { saving: boole
 
           <FormRow className="chat-accord-field" label={t("Led by")}>
             <p className="chat-accord-hint">
-              {t("Collects the drafts, writes the resolution and asks everyone to sign. It can ask the chosen members without your approval.")}
+              {t("Collects the proposals, writes the resolution and asks everyone to sign. It can ask the chosen members without your approval.")}
             </p>
             <AppSelect
               value={resolvedFacilitatorId}
