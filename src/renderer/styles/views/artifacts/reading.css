@@ -152,16 +152,32 @@
 }
 
 /* What stands at the top keeps clear of the buttons over the text: two, or three with Sign or Publish. */
+.artifact-content-fabs ~ .artifact-content-markdown {
+  --buttons-width: 40px;
+}
+
+.artifact-content-fabs:has(> :nth-child(3)) ~ .artifact-content-markdown {
+  --buttons-width: 72px;
+}
+
+.artifact-content-fabs:has(> .paper-act) ~ .artifact-content-markdown {
+  --buttons-width: 134px;
+}
+
 .artifact-content-fabs ~ .artifact-content-markdown :is(.artifact-text-over, .markdown-text > :first-child) {
-  margin-right: 40px;
+  margin-right: var(--buttons-width);
 }
 
-.artifact-content-fabs:has(> :nth-child(3)) ~ .artifact-content-markdown :is(.artifact-text-over, .markdown-text > :first-child) {
-  margin-right: 72px;
+/* Words go around them: only the first line is shorter. */
+.artifact-content-fabs ~ .artifact-content-markdown .markdown-text > :is(p, ul, ol, .markdown-heading):first-child {
+  margin-right: 0;
 }
 
-.artifact-content-fabs:has(> .paper-act) ~ .artifact-content-markdown :is(.artifact-text-over, .markdown-text > :first-child) {
-  margin-right: 134px;
+.artifact-content-fabs ~ .artifact-content-markdown .markdown-text > :is(p, ul, ol, .markdown-heading):first-child::before {
+  float: right;
+  width: var(--buttons-width);
+  height: 1lh;
+  content: "";
 }
 
 .artifact-content-markdown .markdown-heading {
