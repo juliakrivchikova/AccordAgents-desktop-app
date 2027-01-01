@@ -2,7 +2,7 @@ import { PASSAGE_AROUND } from "./documentText";
 import { fileBasename } from "./filePreview";
 import { mainSessionMemberOf } from "./mainSession";
 import { messageDelivery } from "./messageDelivery";
-import type { ArtifactCommentPlace, ChatComment, ChatMessage, CommentedLine, CommentedPicture, CommentPlace, DecisionComment, DecisionPlace, FileCommentPlace, SentComment } from "./types";
+import type { ArtifactCommentPlace, ChatComment, ChatImageAttachment, ChatMessage, CommentedLine, CommentedPicture, CommentPlace, DecisionComment, DecisionPlace, FileCommentPlace, SentComment } from "./types";
 
 /** What a comment keeps of the lines it is about: the member has the file. */
 export const COMMENT_LINES_MAX = 80;
@@ -69,6 +69,9 @@ export function commentPlaceName(place: CommentPlace): string {
 export const commentedPicture = (place: CommentPlace): CommentedPicture | undefined =>
   place.kind === "reply" || place.kind === "artifact" ? place.picture : undefined;
 
+/** The pictures she attached to these comments, in their order: that of their message's. */
+export const commentImages = (comments: readonly ChatComment[] | undefined): ChatImageAttachment[] => (comments ?? []).flatMap(({ images }) => images ?? []);
+
 /** The lines with their numbers and, on a change, its signs. */
 export function quotedLines({ lines, linesLeftOut }: Pick<FileCommentPlace, "lines" | "linesLeftOut">): string {
   const onChange = lines.some((line) => line.kind);
@@ -109,16 +112,18 @@ function placeTitle(place: CommentPlace): string {
  *  What each is on stands in a code block: the chat reads no `@name`,
  *  command or file in one. */
 export function commentsText(comments: readonly ChatComment[]): string {
-  return comments.map(({ place, text }) => {
+  return comments.map(({ place, text, images = [] }) => {
     const quote = commentQuote(place);
     const fence = "`".repeat(Math.max(3, ...[...quote.matchAll(/`+/g)].map((run) => run[0].length + 1)));
-    return `${placeTitle(place)}:\n${fence}\n${quote}\n${fence}\n${text}`;
+    return [`${placeTitle(place)}:\n${fence}\n${quote}\n${fence}`, text, picturesWords(images)].filter(Boolean).join("\n");
   }).join("\n\n");
 }
 
+const picturesWords = (images: readonly ChatImageAttachment[]): string => (images.length > 0 ? `(pictures: ${images.map(({ filename }) => filename).join(", ")})` : "");
+
 /** What the User said in a message of comments, without the lines: a chat list's last words. */
 export function commentsWords({ metadata }: Pick<ChatMessage, "metadata">): string | undefined {
-  return metadata?.comments?.map(({ text }) => text).join(" ");
+  return metadata?.comments?.map(({ text, images = [] }) => text || picturesWords(images)).join(" ");
 }
 
 /** The member a comment goes to now: the one it was written for, or the main

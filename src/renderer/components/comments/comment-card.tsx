@@ -7,6 +7,7 @@ import { cleanIpcError } from "../../lib/ipc-error";
 import { ChatProviderMark } from "../chat/chat-member-mark";
 import { IconButton } from "../primitives";
 import { ChatCommentsContext } from "./chat-comments-context";
+import { CommentImages } from "./comment-picture";
 
 /** Deletes a waiting comment; `problem` says why it could not be. */
 export function useCommentRemoval(id: string): { remove: () => void; removing: boolean; problem?: string } {
@@ -38,6 +39,7 @@ export const CommentCard = ({ comment, sent, onEdit }: { comment: ChatComment; s
           <IconButton size="xs" label={t("Delete")} tooltip={t("Delete")} icon={TrashIcon} disabled={removing} onClick={remove} />
         </>
       )}
+      {chat && <CommentImages conversationId={chat.conversationId} images={comment.images} size="message" />}
     </div>
   );
 };

@@ -15,11 +15,12 @@ import { isPendingChatImage, pendingImageSource, type PendingChatImage } from ".
 
 interface ChatComposerAttachmentChipsProps {
   pendingImages: PendingChatImage[];
-  removeFileMention: (filePath: string) => void;
+  /** None of these where only pictures are attached. */
+  removeFileMention?: (filePath: string) => void;
   removePendingImage: (imageId: string) => void;
-  removeSkillMention: (mention: ChatSkillMention) => void;
-  selectedFileMentions: RepoFileMention[];
-  selectedSkillMentions: ChatSkillMention[];
+  removeSkillMention?: (mention: ChatSkillMention) => void;
+  selectedFileMentions?: RepoFileMention[];
+  selectedSkillMentions?: ChatSkillMention[];
 }
 
 export const ChatComposerAttachmentChips = ({
@@ -27,8 +28,8 @@ export const ChatComposerAttachmentChips = ({
   removeFileMention,
   removePendingImage,
   removeSkillMention,
-  selectedFileMentions,
-  selectedSkillMentions
+  selectedFileMentions = [],
+  selectedSkillMentions = []
 }: ChatComposerAttachmentChipsProps): JSX.Element => {
   useLocale();
   return (
@@ -36,7 +37,7 @@ export const ChatComposerAttachmentChips = ({
       {selectedSkillMentions.length > 0 && (
         <div className="file-mention-chips skill-mention-chips" aria-label={t("Selected skills")}>
           {selectedSkillMentions.map((mention) => (
-            <button type="button" onClick={() => removeSkillMention(mention)} key={mention.skillId}>
+            <button type="button" onClick={() => removeSkillMention?.(mention)} key={mention.skillId}>
               <ListChecksIcon size={14} />
               <span>{mention.displayName}</span>
               <small>{mention.variants.map((variant) => providerLabel(variant.providerKind)).join(", ")}</small>
@@ -48,7 +49,7 @@ export const ChatComposerAttachmentChips = ({
       {selectedFileMentions.length > 0 && (
         <div className="file-mention-chips" aria-label={t("Referenced repository files")}>
           {selectedFileMentions.map((mention) => (
-            <button type="button" onClick={() => removeFileMention(mention.path)} key={mention.path}>
+            <button type="button" onClick={() => removeFileMention?.(mention.path)} key={mention.path}>
               <FileTextIcon size={14} />
               <span>{mention.path}</span>
               <XIcon size={13} />

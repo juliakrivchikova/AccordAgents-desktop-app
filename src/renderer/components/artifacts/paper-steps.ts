@@ -21,8 +21,11 @@ export const forgetPaperSteps = (paperId: string): void => void steps.delete(pap
 
 export const optionOf = ({ place }: ChatComment): string | undefined => (place.kind === "decision" ? place.option?.label : undefined);
 
+/** By what they show: a picture saved again is the same one. */
+const picturesOf = ({ images = [] }: ChatComment): string => images.map(({ id, hubBlob }) => hubBlob?.blobHash ?? id).join();
+
 export const isSameComment = (one: ChatComment | undefined, other: ChatComment | undefined): boolean =>
-  one === other || Boolean(one && other && one.id === other.id && one.to === other.to && one.text === other.text && optionOf(one) === optionOf(other));
+  one === other || Boolean(one && other && one.id === other.id && one.to === other.to && one.text === other.text && optionOf(one) === optionOf(other) && picturesOf(one) === picturesOf(other));
 
 /** What a change of the chat's comments was in their papers: a step of hers or, once they are sent, the end of the steps. */
 export function recordComments(request: ChatCommentsRequest, before: readonly ChatComment[], now: { waiting: readonly ChatComment[]; sent: readonly ChatComment[] }): void {

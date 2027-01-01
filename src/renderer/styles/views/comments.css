@@ -159,6 +159,16 @@
   background: var(--ui-bg-elevated);
 }
 
+/* A file is held over it, as over the composer. */
+.comment-box[data-drag-over="true"] {
+  border-color: var(--ui-primary);
+  background: var(--ui-row-hover);
+}
+
+.comment-box > .pending-image-strip {
+  padding: 0;
+}
+
 .comment-box-actions {
   display: flex;
   flex-wrap: wrap;
@@ -182,6 +192,7 @@
 /* Waiting to be sent, or sent and not done yet. */
 .comment-card {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 8px;
   padding: 8px 6px 8px 12px;
@@ -230,7 +241,6 @@
 /* There its words have the first line to themselves. */
 @container (width < 320px) {
   .comment-card {
-    flex-wrap: wrap;
     justify-content: flex-end;
   }
 
@@ -379,7 +389,7 @@
 
 .comment-batch-item {
   display: grid;
-  grid-template-columns: 16px minmax(0, min(232px, 40%)) minmax(0, 1fr) auto;
+  grid-template-columns: 16px var(--comment-place, minmax(0, min(232px, 40%))) minmax(0, 1fr) var(--comment-images,) auto;
   align-items: center;
   gap: 8px;
   min-height: 28px;
@@ -389,7 +399,20 @@
 
 /* A picture is narrow: the words follow it. */
 .comment-batch-item:has(> .comment-batch-picture) {
-  grid-template-columns: 16px 26px minmax(0, 1fr) auto;
+  --comment-place: 26px;
+}
+
+/* The pictures attached to it stand after its words. */
+.comment-batch-item:has(> .comment-images) {
+  --comment-images: auto;
+}
+
+.comment-batch-item > .comment-images {
+  grid-area: 1 / 4;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 176px;
+  padding-block: 1px;
 }
 
 .comment-batch-item:is(:hover, :focus-within) {
@@ -455,7 +478,7 @@
 
 .comment-batch-tools {
   display: flex;
-  grid-area: 1 / 4;
+  grid-area: 1 / -2;
   opacity: 0;
 }
 
@@ -476,15 +499,34 @@
   line-height: 18px;
 }
 
-/* A picture of a comment in her message: the preview of an attached one, without the words under it. */
-.sent-comments .chat-image-attachment {
+/* The pictures she attached to a comment. */
+.comment-images {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+}
+
+/* A picture of a comment in her message or on its card: the preview of an attached one, without the words under it. */
+:is(.sent-comments, .comment-card) .chat-image-attachment {
   grid-template-rows: 96px;
   align-items: center;
   margin: 2px 0 6px;
 }
 
+/* On the card they are smaller, under its words: it stands between the lines it is about. */
+.comment-card > .comment-images {
+  flex-basis: 100%;
+  padding-left: 22px;
+}
+
+.comment-card .chat-image-attachment {
+  grid-template-rows: 60px;
+  width: 96px;
+  padding: 4px;
+}
+
 /* It cannot be read: its name. */
-.sent-comments .chat-image-attachment > span {
+:is(.sent-comments, .comment-card) .chat-image-attachment > span {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 5;

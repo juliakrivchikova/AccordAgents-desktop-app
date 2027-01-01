@@ -5,9 +5,14 @@ import type { ChatComment, ChatCommentsRequest, ChatParticipant, Conversation, S
 import { sessionsViewLabel, type SessionsViewNames } from "../../../shared/sessionsViewText";
 import { t, useLocale } from "../../lib/i18n";
 import { doing, recordComments } from "../artifacts/paper-steps";
+import { imageInputsOf } from "../chat/use-chat-composer-images";
 import type { ChatCommentsView } from "./chat-comments-context";
+import { draftPictures } from "./use-comment-drafts";
 
 const NONE: readonly SentComment[] = [];
+
+/** The pictures a comment has now in its box. */
+const picturesOf = (conversationId: string, { id }: ChatComment) => ({ images: imageInputsOf(draftPictures(conversationId, id)) });
 
 /** The chat's comments: as its last update has them, or as the answer to a
  *  change made here has them until the next update comes. */
@@ -53,8 +58,8 @@ export function useChatComments(props: {
     recipient: (to) => presentRecipient(members, to),
     waiting: current?.waiting ?? waitingCommentsOf({ waitingComments }),
     sent: current?.sent ?? sentComments ?? NONE,
-    save: (comment, takesBack) => change({ conversationId, action: "save", comment }, takesBack),
+    save: (comment, takesBack) => change({ conversationId, action: "save", comment, ...(takesBack ? {} : picturesOf(conversationId, comment)) }, takesBack),
     remove: (id, takesBack) => change({ conversationId, action: "remove", id }, takesBack),
-    send: (comment) => change({ conversationId, action: "send", runId: crypto.randomUUID(), ...(comment ? { comment } : {}) })
+    send: (comment) => change({ conversationId, action: "send", runId: crypto.randomUUID(), ...(comment ? { comment, ...picturesOf(conversationId, comment) } : {}) })
   }), [conversationId, members, current, waitingComments, sentComments, change]);
 }

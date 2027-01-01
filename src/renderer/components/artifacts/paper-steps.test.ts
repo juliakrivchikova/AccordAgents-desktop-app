@@ -15,6 +15,10 @@ test("⌘Z goes back over each change of a waiting comment, and over none once t
   recordComments({ conversationId, action: "save", comment: first }, [], { waiting: [first], sent: [] });
   recordComments({ conversationId, action: "save", comment: reworded }, [first], { waiting: [reworded], sent: [] });
   recordComments({ conversationId, action: "save", comment: reworded }, [reworded], { waiting: [reworded], sent: [] });
+  const shown = { ...reworded, images: [{ id: "picture" }] as ChatComment["images"] };
+  recordComments({ conversationId, action: "save", comment: shown }, [reworded], { waiting: [shown], sent: [] });
+  dropPaperStep("a", lastPaperStep("a")!);
+  assert.deepEqual(lastPaperStep("a"), { kind: "comment", before: first, after: reworded }, "a picture put on it is a change too");
   recordComments({ conversationId, action: "remove", id: "1" }, [reworded], { waiting: [], sent: [] });
   for (const [before, after] of [[reworded, undefined], [first, reworded], [undefined, first]]) {
     const step = lastPaperStep("a")!;

@@ -12,7 +12,8 @@ import { draftStartsWithPluginMention } from "./chat-composer-draft-utils";
 import { renderSlashHighlightedDraft } from "./chat-composer-draft-highlights";
 import { useComposerDictation } from "./speech-to-text-button";
 import { DICTATION_SESSION_ATTRIBUTE } from "./dictation-target";
-import { extractDroppedFiles, useChatComposerImages } from "./use-chat-composer-images";
+import { useDroppedFiles } from "./attach-files";
+import { useChatComposerImages } from "./use-chat-composer-images";
 import { useChatComposerMentions } from "./use-chat-composer-mentions";
 import { NewChatModelChip } from "./new-chat-model-chip";
 import { NewChatRecent } from "./new-chat-recent";
@@ -45,11 +46,11 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
   };
   const shownRepoInfo = props.repoInfo && normalizeProjectPath(props.repoInfo.repoPath) === normalizeProjectPath(props.repoPath) ? props.repoInfo : undefined;
   const [footerSlot, setFooterSlot] = useState<HTMLElement | null>(null);
-  const [dragOver, setDragOver] = useState(false);
   const images = useChatComposerImages(undefined, {
     pendingImages: props.pendingImages,
     setPendingImages: props.onPendingImagesChange
   });
+  const dropped = useDroppedFiles(images.addFiles);
   const {
     sessionsView,
     providerOptions,
@@ -215,29 +216,7 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
           <p className="new-chat-assistant-note" data-testid="new-chat-assistant-note">{t(assistantNote)}</p>
         )}
         <ComposerFooterSlot.Provider value={footerSlot}>
-        <div
-          className="chat-composer-shell"
-          data-drag-over={dragOver ? "true" : undefined}
-          onDragOver={(event) => {
-            if (Array.from(event.dataTransfer.types).includes("Files")) {
-              event.preventDefault();
-              if (!dragOver) setDragOver(true);
-            }
-          }}
-          onDragLeave={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-              setDragOver(false);
-            }
-          }}
-          onDrop={(event) => {
-            setDragOver(false);
-            const { files, directoryNames } = extractDroppedFiles(event.dataTransfer);
-            if (files.length > 0 || directoryNames.length > 0) {
-              event.preventDefault();
-              void images.addFiles(files, directoryNames);
-            }
-          }}
-        >
+        <div className="chat-composer-shell" {...dropped.target}>
         <ComposerContextStrip lead={(
           <>
             <FolderPicker
@@ -304,13 +283,7 @@ export function NewChatScreen(props: NewChatScreenProps): JSX.Element {
             spellCheck={!mentions.showSkillHighlights}
             onChange={(event) => mentions.updateDraft(event.target.value)}
             onScroll={syncHighlightScroll}
-            onPaste={(event) => {
-              const { files, directoryNames } = extractDroppedFiles(event.clipboardData);
-              if (files.length > 0 || directoryNames.length > 0) {
-                event.preventDefault();
-                void images.addFiles(files, directoryNames);
-              }
-            }}
+            onPaste={dropped.onPaste}
             onKeyDown={(event) => handleNewChatPromptKeyDown(event, mentions, startChat)}
             onBlur={() => window.setTimeout(() => {
               mentions.setMentionQuery(undefined);

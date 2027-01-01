@@ -6,7 +6,7 @@ import { OPEN_DIALOG_SELECTOR } from "../../app/chat-search-shortcut";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { pressesCommandLetter } from "../../lib/pressed-letter";
 import { ChatCommentsContext } from "../comments/chat-comments-context";
-import { asideId, putAside, typedOf, useCommentDrafts } from "../comments/use-comment-drafts";
+import { asideId, draftPictures, picturesToEdit, putAside, typedOf, useCommentDrafts } from "../comments/use-comment-drafts";
 import { allDone, doing, dropPaperStep, forgetPaperSteps, isSameComment, lastPaperStep, optionOf, type PaperStep } from "./paper-steps";
 
 /** Fields that take back what is typed in them themselves. */
@@ -39,15 +39,20 @@ export function usePaperUndo({ panel, detail, isCurrent, undoLock, onError }: Pa
 
   /** The words ⌘Z put into their box again: another ⌘Z goes on past them, unless she wrote there since. */
   const reopened = useRef<ChatComment>();
+  const picturesOf = (id: string): string => (chat ? draftPictures(chat.conversationId, id).map((picture) => picture.id).join() : "");
 
   const takeBackComment = async (paper: string, { before, after }: Extract<PaperStep, { kind: "comment" }>): Promise<void> => {
     const { id } = (before ?? after)!;
     // Sent or changed from elsewhere since.
     if (!chat || chat.sent.some((comment) => comment.id === id) || !isSameComment(chat.waiting.find((comment) => comment.id === id), after)) return forgetPaperSteps(paper);
+    const reopens = !before && after && optionOf(after) === undefined ? after : undefined;
+    // Read while it waits: they go with it.
+    const pictures = reopens?.images && await picturesToEdit(chat.conversationId, reopens.images);
+    const unread = pictures?.find(({ error }) => error);
+    if (unread) throw new Error(unread.error);
     await (before ? chat.save(before, true) : chat.remove(id, true));
     close(id);
     const { place, createdAt } = (before ?? after)!;
-    const reopens = !before && after && optionOf(after) === undefined ? after : undefined;
     if (place.kind === "decision") {
       const typed = after ? typedIn(after) : drafts.find((draft) => draft.id === id)?.text.trim();
       // On screen again, they are not kept twice: she may take them out there.
@@ -56,7 +61,7 @@ export function usePaperUndo({ panel, detail, isCurrent, undoLock, onError }: Pa
       else if (typed) open(putAside(place, typed, createdAt));
     }
     // Her words are not lost: they are in their box again, as before she added them.
-    if (reopens) open(reopened.current = reopens);
+    if (reopens) open(reopened.current = reopens, pictures);
   };
 
   const takeBack = async (paper: string): Promise<void> => {
@@ -66,8 +71,9 @@ export function usePaperUndo({ panel, detail, isCurrent, undoLock, onError }: Pa
     if (step.kind === "comment") {
       const { id } = (step.before ?? step.after)!;
       const words = drafts.find((draft) => draft.id === id)?.text;
+      const isAsReopened = id === reopened.current?.id && words === reopened.current.text && picturesOf(id) === (reopened.current.images ?? []).map((picture) => picture.id).join();
       // She is writing in it now.
-      if (words?.trim() && !(id === reopened.current?.id && words === reopened.current.text)) return;
+      if ((words?.trim() || picturesOf(id)) && !isAsReopened) return;
       await takeBackComment(paper, step);
     } else if (!isCurrent || !await undoLock(step.lockId)) return;
     dropPaperStep(paper, step);

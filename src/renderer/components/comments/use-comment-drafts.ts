@@ -1,9 +1,10 @@
-import { useCallback } from "react";
+import { useCallback, type SetStateAction } from "react";
 
-import { draftKey, isEmptyDraftList, useStoredDraft } from "../../app/composer-draft-store";
+import { draftKey, isEmptyDraftList, setStoredDraft, storedDraft, useStoredDraft } from "../../app/composer-draft-store";
 import { answerWords, type AnswerWords } from "../../../shared/decisionCards";
 import { allowsLockedChange, isLockedChange, refusal } from "../../../shared/lockedChange";
-import type { ChatComment, DecisionPlace } from "../../../shared/types";
+import type { ChatComment, ChatImageAttachment, DecisionPlace } from "../../../shared/types";
+import { revokePendingImageUrls, storedDraftImages, type PendingChatImage } from "../chat/use-chat-composer-images";
 
 /** A comment being written: a new one, or (`editing`) the new text of one
  *  that waits in the batch, under the same id. */
@@ -14,8 +15,50 @@ export interface CommentDraft extends Omit<ChatComment, "to"> {
   editing?: "place" | "batch";
 }
 
-/** Whether what is written can be sent: what is wrong with a change of locked text is up to her to say. */
-export const canSend = ({ text, place }: Pick<CommentDraft, "text" | "place">): boolean => text.trim() !== "" || (place.kind === "decision" && isLockedChange(place));
+/** Whether what is written can be sent: what is wrong with a change of locked text is up to her to say. `pictures` say it without words. */
+export const canSend = ({ text, place }: Pick<CommentDraft, "text" | "place">, pictures: readonly PendingChatImage[] = []): boolean =>
+  pictures.every(({ status }) => status === "ready") && (text.trim() !== "" || pictures.length > 0 || (place.kind === "decision" && isLockedChange(place)));
+
+const NO_PICTURES: PendingChatImage[] = [];
+
+/** Where the pictures of a comment being written are kept: apart from its text, which is saved with every word. */
+export const commentComposer = (conversationId: string, id: string): string => `comment:${conversationId}:${id}`;
+
+const picturesKey = (conversationId: string, id: string): string => draftKey("images", commentComposer(conversationId, id));
+
+/** The pictures of a comment being written. */
+export const draftPictures = (conversationId: string, id: string): PendingChatImage[] => storedDraft(picturesKey(conversationId, id), NO_PICTURES);
+
+const setPictures = (conversationId: string, id: string, pictures: SetStateAction<PendingChatImage[]>): void =>
+  setStoredDraft(picturesKey(conversationId, id), pictures, NO_PICTURES, isEmptyDraftList, storedDraftImages);
+
+const keepPictures = (conversationId: string, id: string, pictures: PendingChatImage[]): void => {
+  revokePendingImageUrls(draftPictures(conversationId, id));
+  setPictures(conversationId, id, pictures);
+};
+
+const unreadPicture = ({ id, filename, mimeType, sizeBytes }: ChatImageAttachment): PendingChatImage =>
+  ({ id, kind: "image", filename, mimeType, sizeBytes, status: "loading", kept: true });
+
+const readPicture = (conversationId: string, picture: PendingChatImage): Promise<PendingChatImage> =>
+  window.consensus.readChatAttachment({ conversationId, attachmentId: picture.id }).then(
+    ({ dataBase64 }): PendingChatImage => ({ ...picture, dataBase64, status: "ready", error: undefined }),
+    (): PendingChatImage => ({ ...picture, status: "error", error: "Could not read this image." })
+  );
+
+/** The pictures of a waiting comment, whole: the ones kept with the chat go once it is saved or deleted. */
+export const picturesToEdit = (conversationId: string, pictures: readonly ChatImageAttachment[]): Promise<PendingChatImage[]> =>
+  Promise.all(pictures.map((picture) => readPicture(conversationId, unreadPicture(picture))));
+
+/** Reads those a waiting comment being edited has without their bytes: once its box is opened, again after a restart, and before it is sent. */
+export const readKeptPictures = async (conversationId: string, id: string): Promise<void> => {
+  const unread = draftPictures(conversationId, id).filter(({ kept, dataBase64 }) => kept && !dataBase64);
+  await Promise.all(unread.map(async (picture) => {
+    const read = await readPicture(conversationId, picture);
+    // One taken out meanwhile stays out.
+    setPictures(conversationId, id, (current) => current.map((item) => (item.id === read.id ? read : item)));
+  }));
+};
 
 /** What a draft becomes once it is added or sent. An option put in other words is an answer of her own;
  *  on a change of locked text she writes only what is wrong with it, or nothing. */
@@ -53,15 +96,18 @@ export function useCommentDrafts(conversationId: string | undefined) {
   const [drafts, setDrafts] = useStoredDraft<readonly CommentDraft[]>(
     conversationId === undefined ? undefined : draftKey("comments", `files:${conversationId}`), NONE, isEmptyDraftList
   );
-  /** Opens a box; a new one nobody has written in closes, as it holds nothing. */
-  const open = useCallback((draft: CommentDraft) => {
-    setDrafts((current) => [...current.filter((item) => item.id !== draft.id && (item.editing || item.text.trim())), draft]);
-  }, [setDrafts]);
+  /** Opens a box; a new one nobody has written in closes, as it holds nothing. `pictures`: those of `draft`, where they are read already. */
+  const open = useCallback(({ images = [], ...draft }: CommentDraft, pictures = images.map(unreadPicture)) => {
+    if (conversationId === undefined) return;
+    keepPictures(conversationId, draft.id, pictures);
+    setDrafts((current) => [...current.filter((item) => item.id !== draft.id && (item.editing || item.text.trim() || draftPictures(conversationId, item.id).length > 0)), draft]);
+  }, [conversationId, setDrafts]);
   const change = useCallback((id: string, next: Pick<CommentDraft, "text"> | Pick<CommentDraft, "to">) => {
     setDrafts((current) => current.map((item) => (item.id === id ? { ...item, ...next } : item)));
   }, [setDrafts]);
   const close = useCallback((id: string) => {
     setDrafts((current) => current.filter((item) => item.id !== id));
-  }, [setDrafts]);
+    if (conversationId !== undefined) keepPictures(conversationId, id, NO_PICTURES);
+  }, [conversationId, setDrafts]);
   return { drafts, open, change, close };
 }

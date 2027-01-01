@@ -7,12 +7,14 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ChatAgentActivityEvent, ChatComment, ChatImageAttachment, ChatMessage, ReplyCommentPlace } from "../../../shared/types";
 import { ChatImageAttachmentStrip } from "../chat/chat-image-attachments";
 import { ChatInlineTranscript } from "../chat/chat-streaming";
+import { imageInputsOf, storedDraftImages } from "../chat/use-chat-composer-images";
 import type { ChatActivityDisclosureState } from "../chat/use-chat-activity-disclosure";
 import { ChatCommentsContext, type ChatCommentsView } from "./chat-comments-context";
 import { MessageLinkContext } from "../content/markdown-links";
 import { AttachmentPanelContext } from "../files/file-panel-context";
 import { CommentableReply, ReplyText } from "./reply-text";
 import { SentComments } from "./sent-comments";
+import { draftPictures } from "./use-comment-drafts";
 import { WaitingRows } from "./waiting-rows";
 import { waitingRows } from "./waiting-rows-model";
 
@@ -32,7 +34,10 @@ let chats = 0;
 async function mount({ status = "done", inChat = true }: { status?: string; inChat?: boolean } = {}) {
   const host = document.body.appendChild(document.createElement("div"));
   const conversationId = `reply-chat-${chats += 1}`;
-  Object.assign(window, { consensus: { chatImagePreviewUrl: async ({ attachmentId }: { attachmentId: string }) => `preview:${attachmentId}` } });
+  Object.assign(window, { consensus: {
+    chatImagePreviewUrl: async ({ attachmentId }: { attachmentId: string }) => `preview:${attachmentId}`,
+    readChatAttachment: async ({ attachmentId }: { attachmentId: string }) => ({ dataBase64: attachmentId })
+  } });
   const message = { id: "r1", role: "participant", participantId: "ann", status, content: TEXT, createdAt: "" } as ChatMessage;
   const pictures = [picture("a"), picture("b")];
   let waiting: ChatComment[] = [];
@@ -82,7 +87,7 @@ async function mount({ status = "done", inChat = true }: { status?: string; inCh
     await render();
   };
   const openSteps = () => { opened = true; return render(); };
-  return { host, render, openSteps, select, press, write, scrollAwayAndBack, waiting: () => waiting, unmount: () => act(async () => { root.unmount(); host.remove(); }) };
+  return { host, conversationId, render, openSteps, select, press, write, scrollAwayAndBack, waiting: () => waiting, unmount: () => act(async () => { root.unmount(); host.remove(); }) };
 }
 
 test("a piece of a reply and a picture in it are commented on, for the member who wrote it", async () => {
@@ -141,7 +146,7 @@ test("a comment on a picture shows the picture, sent or waiting; one that is gon
   Object.assign(window, { consensus: { chatImagePreviewUrl: async ({ attachmentId }: { attachmentId: string }) => `preview:${attachmentId}` } });
   const words = { from: 0, to: 1, quote: "x", before: "", after: "" };
   const comments: ChatComment[] = [
-    { id: "r", to: "main", text: "Wider", createdAt: "", place: { kind: "reply", messageId: "r1", author: { id: "ann", handle: "ann" }, passage: words, picture: { id: "a", filename: "a.png" } } },
+    { id: "r", to: "main", text: "Wider", createdAt: "", images: [picture("x")], place: { kind: "reply", messageId: "r1", author: { id: "ann", handle: "ann" }, passage: words, picture: { id: "a", filename: "a.png" } } },
     { id: "p", to: "main", text: "Darker", createdAt: "", place: { kind: "artifact", artifactId: "plan", name: "Plan", version: 1, passage: words, picture: { id: "b", filename: "b.png" } } }
   ];
   const view = { conversationId: "c", members, waiting: comments, sent: [], recipient: () => members[0] } as unknown as ChatCommentsView;
@@ -158,16 +163,58 @@ test("a comment on a picture shows the picture, sent or waiting; one that is gon
   const places = ["[data-testid=sent-comments]", ".comment-batch-list"].map((place) => host.querySelector(place)!);
   for (const place of places) {
     const pictures = [...place.querySelectorAll<HTMLButtonElement>("[data-testid=comment-picture]")];
-    assert.deepEqual(pictures.map((button) => [button.getAttribute("aria-label"), button.querySelector("img")?.getAttribute("src")]), [["Open a.png", "preview:a"], ["Open b.png", "preview:b"]]);
+    assert.deepEqual(pictures.map((button) => [button.getAttribute("aria-label"), button.querySelector("img")?.getAttribute("src")]), [["Open a.png", "preview:a"], ["Open x.png", "preview:x"], ["Open b.png", "preview:b"]], "and the one attached to it after its words");
     await act(async () => pictures.forEach((button) => button.click()));
   }
-  assert.deepEqual(opened.splice(0), ["a", "b", "a", "b"]);
+  assert.deepEqual(opened.splice(0), ["a", "x", "b", "a", "x", "b"]);
   await act(async () => places[1]!.querySelector<HTMLButtonElement>(".comment-batch-go")!.click());
   assert.deepEqual(opened, ["go to r1"], "the row beside the picture goes to the reply");
   assert.deepEqual(places.map((place) => place.textContent!.includes(".png")), [false, false], "the picture stands for its name");
   assert.match(places[0]!.textContent!, /Plan/, "which paper it is of");
 
   await act(async () => places.forEach((place) => place.querySelector("img")!.dispatchEvent(new Event("error"))));
-  assert.deepEqual(places.map((place) => [place.textContent!.includes("a.png"), place.querySelectorAll("img").length]), [[true, 1], [true, 1]]);
+  assert.deepEqual(places.map((place) => [place.textContent!.includes("a.png"), place.querySelectorAll("img").length]), [[true, 2], [true, 2]]);
   await act(async () => { root.unmount(); host.remove(); });
+});
+
+test("pictures pasted into a comment stay with it until it is added, without words too, and nothing but a picture is taken", async () => {
+  URL.createObjectURL = () => "blob:picture";
+  const file = (name: string, type: string): File => new (window as unknown as typeof globalThis).File(["abc"], name, { type });
+  const h = await mount();
+  await h.select("Which", "one");
+  await h.press(h.host.querySelector("[data-text-menu]"), "Comment");
+  const paste = (...files: File[]) => act(async () => {
+    const field = h.host.querySelector("textarea")!;
+    field.dispatchEvent(Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { items: [], files } }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  const chips = () => [...h.host.querySelectorAll(".pending-image-item")].map((chip) => [chip.querySelector("strong")!.textContent, chip.querySelector(":scope > div > span")!.textContent]);
+  const add = () => [...h.host.querySelectorAll<HTMLButtonElement>(".comment-box button")].find((button) => button.textContent === "Add comment")!;
+  assert.equal(add().disabled, true);
+  await paste(file("a.png", "image/png"), file("b.pdf", "application/pdf"));
+  assert.deepEqual(chips(), [["a.png", "3 B"], ["b.pdf", "Use PNG, JPEG, or WebP."]]);
+  assert.equal(add().disabled, true, "until she takes off what cannot go");
+  await act(async () => h.host.querySelector<HTMLButtonElement>("[aria-label='Remove b.pdf']")!.click());
+  await h.scrollAwayAndBack();
+  assert.deepEqual(chips(), [["a.png", "3 B"]]);
+
+  await h.press(h.host.querySelector(".comment-box"), "Add comment");
+  await h.render();
+  assert.deepEqual([h.waiting().map(({ text }) => text), h.host.querySelector(".comment-box")], [[""], null]);
+  const { id } = h.waiting()[0]!;
+  assert.deepEqual(draftPictures(h.conversationId, id), [], "the added comment has them now");
+
+  // Edit brings them back into the box, whole; one that could not be read holds the comment, and is read again with the next box.
+  h.waiting()[0]!.images = [picture("kept")];
+  await h.render();
+  const { readChatAttachment } = window.consensus;
+  window.consensus.readChatAttachment = () => Promise.reject(new Error("no file"));
+  await act(async () => h.host.querySelector<HTMLButtonElement>(".comment-card [aria-label='Edit']")!.click());
+  assert.deepEqual(chips(), [["kept.png", "Could not read this image."]]);
+  assert.equal(storedDraftImages(draftPictures(h.conversationId, id)).length, 1, "a restart does not save the comment without it");
+  window.consensus.readChatAttachment = readChatAttachment;
+  await h.scrollAwayAndBack();
+  assert.deepEqual(imageInputsOf(draftPictures(h.conversationId, id)), [{ filename: "kept.png", mimeType: "image/png", dataBase64: "kept" }]);
+  assert.equal(chips().length, 1);
+  await h.unmount();
 });

@@ -26,6 +26,8 @@ export interface PendingChatImage {
   error?: string;
   /** Picked on a page: this is its picture, or stands for it when there is none. It goes in the message's text (pickedElementsOf). */
   element?: Omit<PickedElement, "picture">;
+  /** The chat's own picture under this id, on a waiting comment that is being edited: without bytes until it is read. */
+  kept?: boolean;
 }
 
 const NO_IMAGES: PendingChatImage[] = [];
@@ -37,9 +39,9 @@ export function isPendingChatImage(item: PendingChatImage): boolean {
 }
 
 /** The attachments a draft keeps on disk: the ready ones, without their blob
- *  address (it lives only as long as the window). */
+ *  address (it lives only as long as the window), and those the chat has, to be read again. */
 export function storedDraftImages(images: PendingChatImage[]): PendingChatImage[] {
-  return images.filter(isReady).map(({ objectUrl: _url, ...image }) => image);
+  return images.filter((image) => isReady(image) || image.kept).map(({ objectUrl: _url, ...image }) => image);
 }
 
 const hasBytes = (item: PendingChatImage): boolean => typeof item.dataBase64 === "string";
@@ -80,14 +82,21 @@ export function extractDroppedFiles(dataTransfer: DataTransfer | null): { files:
   return { files: Array.from(dataTransfer.files ?? []), directoryNames };
 }
 
+/** The pictures among a draft's ready attachments, as they are sent. */
+export const imageInputsOf = (images: readonly PendingChatImage[]): ChatImageInput[] => images
+  .filter((item) => isReady(item) && isPendingChatImage(item) && hasBytes(item))
+  .map(({ filename, mimeType, dataBase64 = "" }) => ({ filename, mimeType, dataBase64 }));
+
 /** A composer's attached images and files, kept with its draft
- *  (composer-draft-store.ts) under `composerKey`, or by its owner when `controlled`. */
+ *  (composer-draft-store.ts) under `composerKey`, or by its owner when `controlled`.
+ *  `picturesOnly`: it takes no other files. */
 export function useChatComposerImages(
   composerKey: string | undefined,
   controlled?: {
     pendingImages: PendingChatImage[];
     setPendingImages: React.Dispatch<React.SetStateAction<PendingChatImage[]>>;
-  }
+  },
+  picturesOnly = false
 ): {
   addFiles: (files: File[], directoryNames?: string[]) => Promise<void>;
   hasInvalidImages: boolean;
@@ -106,13 +115,7 @@ export function useChatComposerImages(
   const setPendingImages = controlled?.setPendingImages ?? setStoredImages;
   const readyImages = pendingImages.filter(isReady);
   const hasInvalidImages = pendingImages.some((item) => item.status !== "ready");
-  const readyImageInputs: ChatImageInput[] = readyImages
-    .filter((item) => isPendingChatImage(item) && hasBytes(item))
-    .map((item) => ({
-      filename: item.filename,
-      mimeType: item.mimeType,
-      dataBase64: item.dataBase64 ?? ""
-    }));
+  const readyImageInputs = imageInputsOf(pendingImages);
   const readyFileInputs: ChatFileInput[] = readyImages
     .filter((item) => !isPendingChatImage(item))
     .map((item) => ({
@@ -151,7 +154,7 @@ export function useChatComposerImages(
       const inferredMime = inferChatAttachmentMimeType(file.name, file.type);
       const isImage = isRasterChatImageMimeType(inferredMime);
       const kind: "image" | "file" = isImage ? "image" : "file";
-      const validationError = pendingAttachmentValidationError(file.size, kind, totalBytes);
+      const validationError = picturesOnly && !isImage ? "Use PNG, JPEG, or WebP." : pendingAttachmentValidationError(file.size, kind, totalBytes);
       if (!validationError) {
         totalBytes += file.size;
       }
@@ -192,7 +195,7 @@ export function useChatComposerImages(
         ));
       }
     }));
-  }, [pendingImages, setPendingImages]);
+  }, [pendingImages, setPendingImages, picturesOnly]);
 
   const removePendingImage = useCallback((imageId: string): void => {
     setPendingImages((current) => {
