@@ -5,7 +5,7 @@ import type { ArtifactSummary, ChatComment, SentComment } from "../../../shared/
 /** One line above the composer: a paper that asks the User or that she wrote on, or her comments on files and replies. */
 export interface WaitingRow {
   key: string;
-  paper?: { artifactId: string; name: string; /** Named by a card: the paper may be another chat's. */ taskId?: string; conversationId?: string };
+  paper?: { artifactId: string; name: string; conversationId?: string };
   /** Its questions that wait for her, and how many of them have an answer that is not sent. A paper that keeps her
    *  answers itself counts every one that is not sent here, a changed decision too ("1 of 1 answered"). */
   open: number;
@@ -38,7 +38,7 @@ export function waitingRows(asked: readonly AwaitingPaper[], waiting: readonly C
     const answered = open.filter((id) => answers.some(({ place }) => place.decisionId === id)).length + unread;
     return {
       key: artifactId, open: questions ? Math.max(open.length, answered) : open.length + unread, answered, askedAt: questions?.[0]?.askedAt, comments: own.length - answers.length, answers: answers.length + unread - answered,
-      paper: { artifactId, name: known?.name ?? ask?.name ?? paperOf(own[0]!)!.name, taskId: ask?.taskId }
+      paper: { artifactId, name: known?.name ?? ask?.name ?? paperOf(own[0]!)!.name }
     };
   };
   const ids = new Set([...asked.map(({ artifactId }) => artifactId), ...waiting.flatMap((comment) => paperOf(comment)?.artifactId ?? [])]);

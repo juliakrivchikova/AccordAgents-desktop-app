@@ -1,5 +1,4 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { PaperclipIcon } from "@phosphor-icons/react";
+import React, { useLayoutEffect, useMemo, useRef } from "react";
 
 import { IconButton, ResizableTextarea } from "@/renderer/components/primitives";
 import { t, useLocale } from "@/renderer/lib/i18n";
@@ -16,8 +15,8 @@ import { renderSlashHighlightedDraft } from "./chat-composer-draft-highlights";
 import { ChatActiveRunPopover } from "./chat-active-run-popover";
 import { ChatComposerMenus } from "./chat-composer-menus";
 import { ChatComposerSendButton } from "./chat-composer-send-button";
+import { AttachFilesButton, useDroppedFiles } from "./attach-files";
 import {
-  extractDroppedFiles,
   revokePendingImageUrls,
   pickedElementsOf,
   useChatComposerImages
@@ -43,11 +42,9 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
   useLocale();
   const rootRef = useRef<HTMLDivElement>(null);
   const [footerSlot, setFooterSlot] = React.useState<HTMLElement | null>(null);
-  const [dragOver, setDragOver] = useState(false);
   useComposerNoticeClearance(rootRef);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const highlightRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const latestSendNowRef = useRef(props.sendNow);
   latestSendNowRef.current = props.sendNow;
   const sentAtRef = useRef(0);
@@ -75,6 +72,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
     onSelectedFileMentionsChange: picks.onFileMentionsChange
   });
   const images = useChatComposerImages(props.draftKey);
+  const dropped = useDroppedFiles(images.addFiles);
   const suggestions = useChatComposerSuggestions(props.suggestions, props.draft);
   const dictationSession = props.dictationSession ?? props.conversationId;
   const dictation = useComposerDictation({
@@ -225,29 +223,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
     >
       {props.status}
       <ComposerFooterSlot.Provider value={footerSlot}>
-      <div
-        className="chat-composer-shell"
-        data-drag-over={dragOver ? "true" : undefined}
-        onDragOver={(event) => {
-          if (Array.from(event.dataTransfer.types).includes("Files")) {
-            event.preventDefault();
-            if (!dragOver) setDragOver(true);
-          }
-        }}
-        onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-            setDragOver(false);
-          }
-        }}
-        onDrop={(event) => {
-          setDragOver(false);
-          const { files, directoryNames } = extractDroppedFiles(event.dataTransfer);
-          if (files.length > 0 || directoryNames.length > 0) {
-            event.preventDefault();
-            void images.addFiles(files, directoryNames);
-          }
-        }}
-      >
+      <div className="chat-composer-shell" {...dropped.target}>
         {props.footerChip && <ComposerContextStrip lead={props.contextLead}>{props.footerChip}</ComposerContextStrip>}
         <ChatComposerAttachmentChips
           pendingImages={images.pendingImages}
@@ -285,13 +261,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
           spellCheck={!mentions.showSkillHighlights}
           onChange={(event) => mentions.updateDraft(event.target.value)}
           onScroll={syncHighlightScroll}
-          onPaste={(event) => {
-            const { files, directoryNames } = extractDroppedFiles(event.clipboardData);
-            if (files.length > 0 || directoryNames.length > 0) {
-              event.preventDefault();
-              void images.addFiles(files, directoryNames);
-            }
-          }}
+          onPaste={dropped.onPaste}
           style={CHAT_COMPOSER_TEXTAREA_STYLE}
           onKeyDown={(event) => handleComposerKeyDown(event, { mentions, suggestions, onDraftChange: props.onDraftChange, submit })}
           onBlur={() => window.setTimeout(() => {
@@ -311,18 +281,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
         </div>
         <div className="chat-composer-toolbar">
           <div className="chat-composer-tools">
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              hidden
-              onChange={(event) => {
-                const files = Array.from(event.currentTarget.files ?? []);
-                event.currentTarget.value = "";
-                void images.addFiles(files);
-              }}
-            />
-            <IconButton label={t("Attach files")} tooltip={t("Attach files")} icon={PaperclipIcon} onClick={() => fileInputRef.current?.click()} />
+            <AttachFilesButton label={t("Attach files")} addFiles={images.addFiles} />
             {props.onOpenAccord && (
               <Tooltip>
                 <TooltipTrigger asChild>

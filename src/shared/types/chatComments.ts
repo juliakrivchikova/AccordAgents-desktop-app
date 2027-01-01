@@ -1,4 +1,5 @@
 import type { DecisionOption, LockedChangeOutcome, PhoneConfirmation } from "./artifacts";
+import type { ChatImageAttachment, ChatImageInput } from "./messages";
 import type { PaperSent } from "./papers";
 
 /** One line a comment is about, as it stood when the User wrote it. */
@@ -118,6 +119,8 @@ export interface ChatComment {
   text: string;
   createdAt: string;
   place: CommentPlace;
+  /** The pictures she attached to it, kept with the chat's other files. Once it is sent they are among its message's own (ChatMessageMetadata.imageAttachments). */
+  images?: ChatImageAttachment[];
   /** With an answer that allows a change of locked text, from her phone. */
   confirmation?: PhoneConfirmation;
 }
@@ -133,12 +136,12 @@ export interface SentComment extends ChatComment {
 export type ChatCommentsRequest = { conversationId: string } & (
   /** Who a comment on this file is for unless the User picks another. */
   | { action: "recipient"; path: string }
-  /** Into the batch, or a waiting one's new text or member. */
-  | { action: "save"; comment: ChatComment }
+  /** Into the batch, or a waiting one's new text, member or pictures. `images`: all it has now; absent, it keeps its own. */
+  | { action: "save"; comment: ChatComment; images?: ChatImageInput[] }
   | { action: "remove"; id: string }
   /** One comment at once, or the whole batch with her unsent answers in the chat's papers: of one paper alone with
    *  `onlyPaper`. `papers` are published, and signed, with it (Send and sign, or Publish with something to send). */
-  | { action: "send"; runId: string; comment?: ChatComment; onlyPaper?: string; papers?: PaperSent[] }
+  | { action: "send"; runId: string; comment?: ChatComment; images?: ChatImageInput[]; onlyPaper?: string; papers?: PaperSent[] }
 );
 
 export interface ChatCommentsResult {

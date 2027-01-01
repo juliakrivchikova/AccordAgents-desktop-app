@@ -1,5 +1,5 @@
 import type { ChatComment, ChatMessageMetadata, CommentPlace, DecisionPlace } from "../../../../shared/types";
-import { commentQuote, isDecisionComment } from "../../../../shared/chatComments";
+import { commentImages, commentQuote, isDecisionComment } from "../../../../shared/chatComments";
 import { APP_ARTIFACT_READ_FILE_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL, APP_CHAT_READ_MESSAGES_TOOL, APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
 import { isLockedChange } from "../../../../shared/lockedChange";
 import { paperAnswersNote, paperOf, paperSentNote, requestedChange } from "../../../../shared/paperAnswerNote";
@@ -33,6 +33,15 @@ function quoted({ id, place, to }: ChatComment): string {
 /** What her server says came of her message, and whether it was all she had. */
 type CameOfIt = Pick<ChatMessageMetadata, "lockedChanges" | "paperOutcomes" | "sentAll">;
 
+/** Which of the message's pictures User attached to this comment: they come beside the text, those of the comments above (`before`) first. */
+function attachedPictures({ id, text, images = [] }: ChatComment, before: number, all: number): string {
+  const [whose, which] = images.length === 1 ? ["this picture", "It is"] : [`these ${images.length} pictures`, "They are"];
+  return [
+    `User attached ${whose} to comment ${id}${text ? "" : ", and wrote no words"}. ${which} among the pictures of this message (open one again with \`${APP_CHAT_READ_ATTACHMENT_TOOL}\`):`,
+    ...images.map(({ id: attachmentId, filename }, index) => `- picture ${before + index + 1} of ${all}: "${filename}" (attachmentId ${attachmentId})`)
+  ].join("\n");
+}
+
 /** The app's note on what to do with the comments and answers above it. */
 function whatNext(comments: readonly ChatComment[], { lockedChanges, paperOutcomes = {}, sentAll }: CameOfIt): string {
   const [decided, asked] = [comments.filter(isDecisionComment), comments.filter((comment) => !isDecisionComment(comment))];
@@ -46,7 +55,8 @@ function whatNext(comments: readonly ChatComment[], { lockedChanges, paperOutcom
   lines.push(...paperAnswersNote(decided.map(({ id, place }) => ({ ...place, ...(lockedChanges?.[id] ? { outcome: lockedChanges[id] } : {}) }))));
   const nameOf = (artifactId: string): string | undefined => comments.flatMap(({ place }) => ("artifactId" in place && place.artifactId === artifactId ? [place.name] : []))[0];
   lines.push(...Object.entries(paperOutcomes).map(([artifactId, outcome]) => paperSentNote({ artifactId, name: nameOf(artifactId) }, outcome)));
-  if (sentAll) lines.push("User sent you all she had at once (Send all): she is done with this round, go on with your work.");
+  if (sentAll === "goes-on") lines.push("This is the first part of what User sent you at once (Send all): the rest comes in her next message. Publish nothing until you have read it.");
+  else if (sentAll) lines.push("User sent you all she had at once (Send all): she is done with this round, go on with your work.");
   return lines.join("\n");
 }
 
@@ -54,11 +64,17 @@ function whatNext(comments: readonly ChatComment[], { lockedChanges, paperOutcom
  * Comments as their member reads them: before each, what it is on between
  * QUOTE markers (a file's or an artifact's text, never the User's words),
  * then her own words outside any block; last, the app's note on what to do
- * with them. An answer to a question of a paper reads the same way.
+ * with them. An answer to a question of a paper reads the same way. Under a
+ * comment with pictures the app says which of the message's they are.
  */
 export function commentsPromptText(comments: readonly ChatComment[], nonce: string, cameOfIt: CameOfIt = {}): string {
+  const note = (words: string): string => `<<<APP ${nonce}>>>\n${words}\n<<<END APP ${nonce}>>>`;
+  const all = commentImages(comments).length;
   return [
-    ...comments.map((comment) => `<<<QUOTE ${nonce}>>>\n${quoted(comment)}\n<<<END QUOTE ${nonce}>>>\n${comment.text}`),
-    `<<<APP ${nonce}>>>\n${whatNext(comments, cameOfIt)}\n<<<END APP ${nonce}>>>`
+    ...comments.flatMap((comment, index) => [
+      [`<<<QUOTE ${nonce}>>>\n${quoted(comment)}\n<<<END QUOTE ${nonce}>>>`, comment.text].filter(Boolean).join("\n"),
+      ...(comment.images?.length ? [note(attachedPictures(comment, commentImages(comments.slice(0, index)).length, all))] : [])
+    ]),
+    note(whatNext(comments, cameOfIt))
   ].join("\n\n");
 }

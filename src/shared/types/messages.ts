@@ -341,8 +341,8 @@ export interface ChatMessageMetadata {
   /** A User's message: the comments it carries, each with its place
    *  (shared/chatComments.ts); its text says the same in words. */
   comments?: import("./chatComments").ChatComment[];
-  /** She sent everything she had with it (Send all), not one comment by itself. */
-  sentAll?: true;
+  /** She sent everything she had with it (Send all), not one comment by itself; "goes-on": more than one message takes, the rest is in the next. */
+  sentAll?: true | "goes-on";
   /** The papers it publishes and signs, as she sent it, and what came of each: that, only the server writes. */
   papersSent?: import("./papers").PaperSent[];
   paperOutcomes?: Record<string, import("./papers").PaperSentOutcome>;

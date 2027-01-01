@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { Fold } from "@/components/ui/fold";
-import { t, useLocale, appSentence } from "@/renderer/lib/i18n";
+import { t, tMessage, useLocale, appSentence } from "@/renderer/lib/i18n";
 import type { ChatAppToolApproval } from "../../../shared/types";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { formatChatTime } from "./chat-format";
@@ -50,7 +50,10 @@ export function ChatUsedApprovalLine(props: {
   const requester = useSessionsViewLabel()(chatParticipantReference(props.approval.requesterHandle));
   const said = props.appPreview ? t(appSentence(props.preview)) : props.preview;
   const preview = props.appPreview ? sessionsViewSummaryText(said, names, locale === "en" ? undefined : mainSessionNameIn(said)) : said;
-  const detail = props.detail ? appText(props.detail) : undefined;
+  // Its CLI never got the decision: said in the line, in place of who asked, and never cut.
+  const missed = props.approval.decisionNotReceived && props.approval.error ? tMessage(props.approval.error) : undefined;
+  const reason = missed ?? props.detail;
+  const detail = reason ? appText(reason) : undefined;
   const at = props.withoutTime ? undefined : props.approval.updatedAt;
   // Answered by the chat's main session, not by her (app_chat_answer_approval),
   // or declined so a request of its could be taken at once.
@@ -73,14 +76,15 @@ export function ChatUsedApprovalLine(props: {
       data-app-tool-approval-id={props.approval.id}
       tabIndex={-1}
     >
-      <ChatCardRow icon={props.icon} preview={preview} outcome={outcome} at={at} open={open} onToggle={() => setOpen((current) => !current)} />
+      <ChatCardRow icon={props.icon} preview={preview} outcome={missed ? appText(ended) : outcome} at={at} open={open} onToggle={() => setOpen((current) => !current)}
+        outcomeEnd={missed && ` · ${missed.replace(/[。.]$/, "")}`} />
       <Fold open={open} motion="fade">
         {view && (
           <ChatUsedCardBody
             view={view}
             ended={baseEnded}
             // A question card's answers are shown above: not said again.
-            reason={view.questions && props.approval.status === "approved" && !props.approval.error ? undefined : props.detail}
+            reason={view.questions && props.approval.status === "approved" && !props.approval.error ? undefined : reason}
           />
         )}
       </Fold>

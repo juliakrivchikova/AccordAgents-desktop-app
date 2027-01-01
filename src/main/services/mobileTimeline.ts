@@ -294,6 +294,8 @@ export interface MobileComment {
   text: string;
   /** The picture it is on, shown in the place of `place`; `messageId`: of a reply, else of the paper of this name. */
   picture?: CommentedPicture & { messageId?: string; paper?: string };
+  /** The pictures she attached to it, among the message's `attachments`. */
+  attachmentIds?: string[];
 }
 
 export interface MobileInterimPost {
@@ -506,10 +508,13 @@ function messageTravelsToPhone(conversation: Pick<Conversation, "messages">, mes
   return message.role === "participant" || Boolean(message.metadata?.takenBack) || !messageIsHiddenOnPhone(conversation, message);
 }
 
-function mobileComment({ id, place, text }: ChatComment): MobileComment {
+function mobileComment({ id, place, text, images }: ChatComment): MobileComment {
   const picture = commentedPicture(place);
   const of = place.kind === "reply" ? { messageId: place.messageId } : place.kind === "artifact" ? { paper: place.name } : {};
-  return { id, place: commentPlaceName(place), text, ...(picture ? { picture: { ...picture, ...of } } : {}) };
+  return {
+    id, place: commentPlaceName(place), text, ...(picture ? { picture: { ...picture, ...of } } : {}),
+    ...(images?.length ? { attachmentIds: images.map((image) => image.id) } : {})
+  };
 }
 
 export function timelineAttachmentsFromMessage(message: ChatMessage): MobileTimelineAttachment[] {

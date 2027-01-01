@@ -5,7 +5,7 @@ import type {
   ChatMessage, ChatMessageMetadata, ChatParticipant, ChatParticipantInput, ChatProviderKind, ChatSkillMention, Conversation,
   RepoFileMention, SendChatMessageRequest, StartReviewResult
 } from "../../../../shared/types";
-import { commentsText, waitingCommentsOf, withoutSentComments } from "../../../../shared/chatComments";
+import { commentImages, commentsText, waitingCommentsOf, withoutSentComments } from "../../../../shared/chatComments";
 import { nativeGoalOf } from "../../../../shared/nativeGoalCommand";
 import type { UserSkillRunContext } from "../../userSkills";
 import { advanceAutoWatchCursorForDirectTargets, resetAutoWatchDepthForUserMessage } from "../autoWatch/watchers";
@@ -167,11 +167,13 @@ export class MessageSending {
         throw new Error(`Too many attachments. Attach at most ${CHAT_FILE_MAX_ATTACHMENTS} files per message.`);
       }
       const preparedImages = await this.chat.attachments.prepareImageAttachments(conversation.id, request.imageAttachments);
+      // Kept with the chat since the comment was written (ChatComments): nothing that fails below takes them away.
+      const pictures = [...preparedImages.attachments, ...commentImages(comments)];
       let preparedFiles: Awaited<ReturnType<ChatModules["attachments"]["prepareFileAttachments"]>>;
       try {
         preparedFiles = await this.chat.attachments.prepareFileAttachments(conversation.id, request.fileAttachments);
         const totalAttachmentBytes =
-          preparedImages.attachments.reduce((sum, item) => sum + item.sizeBytes, 0) +
+          pictures.reduce((sum, item) => sum + item.sizeBytes, 0) +
           preparedFiles.attachments.reduce((sum, item) => sum + item.sizeBytes, 0);
         if (totalAttachmentBytes > CHAT_ATTACHMENTS_MAX_TOTAL_BYTES) {
           throw new Error(`AttachmentsTooLarge. Problem: attachments total ${formatBytes(totalAttachmentBytes)}. Cause: a message accepts up to ${formatBytes(CHAT_ATTACHMENTS_MAX_TOTAL_BYTES)} of attachments. Fix: attach fewer or smaller files.`);
@@ -261,10 +263,10 @@ export class MessageSending {
         chatThreadRootId,
         ...(isMobileOriginRun(runId) ? { appMessageSource: "mobile-relay" } : {}),
         ...(mobileEventId ? { mobileEventId } : {}),
-        ...(comments ? { comments, ...(request.sentAll ? { sentAll: true as const } : {}), ...(request.papersSent?.length ? { papersSent: request.papersSent } : {}) } : {}),
+        ...(comments ? { comments, ...(request.sentAll ? { sentAll: request.sentAll } : {}), ...(request.papersSent?.length ? { papersSent: request.papersSent } : {}) } : {}),
         ...(skillValidation.skillMentions.length > 0 ? { skillMentions: skillValidation.skillMentions } : {}),
         ...(repoFileMentions.length > 0 ? { repoFileMentions } : {}),
-        ...(preparedImages.attachments.length > 0 ? { imageAttachments: preparedImages.attachments } : {}),
+        ...(pictures.length > 0 ? { imageAttachments: pictures } : {}),
         ...(preparedFiles.attachments.length > 0 ? { fileAttachments: preparedFiles.attachments } : {})
       });
       const requestedMessageId = request.messageId?.trim();

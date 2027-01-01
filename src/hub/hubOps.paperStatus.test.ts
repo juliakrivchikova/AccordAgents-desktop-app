@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { HubOps } from "./hubOps";
+import { id, userMessage } from "./hubOps/test/hubOpsFixtures";
 import { DAY, paperStand, PLACE, question } from "./hubOps/test/paperStand";
 
 test("a Draft has no number that grows; the version in force and its signatures hold beside the next one until that is published", async (t) => {
@@ -149,6 +150,25 @@ test("Send and sign: her answers, the version and her signature are one act, or 
   assert.match((await takeBack(message))!, /cannot be taken back/);
   assert.equal(await stands(), "v2 published");
   assert.equal((await told()).filter((line) => line === "signed p-desk").length, 1, "of v1 only: this message itself tells its member");
+});
+
+test("what she sent before in a message of its own, as of a batch with many pictures, leaves the Draft as she saw it for the message that signs it; taken back later, it changes nothing", async (t) => {
+  const { pick, sendAll, post, comment, takeBack, read, answers, stands, publish, sign } = await paperStand(t);
+  await pick("day", "Friday");
+  await sendAll();
+  await publish("desk");
+  await sign("user", 1);
+  await pick("day", "Saturday");
+  const { summary, version: { versionEventId } } = await read();
+  const first = userMessage(id("message"), "Comments", ["p-desk"]);
+  first.metadata = { ...first.metadata, comments: [comment()], sentAll: "goes-on" };
+  assert.equal((await post(first)).refused, undefined);
+  assert.deepEqual([await stands(), await answers()], ["Draft beside v1", { day: "Saturday?/Friday" }]);
+  assert.equal((await sendAll({ papers: [{ artifactId: summary.id, versionEventId, sign: true }], comments: [comment("And this")] })).refused, undefined);
+  const signed = [await stands(), await answers(), (await read()).summary.paper!.signedByUser?.version];
+  assert.deepEqual(signed, ["v2 published", { day: "Saturday" }, 2]);
+  assert.equal(await takeBack(first), undefined);
+  assert.deepEqual([await stands(), await answers(), (await read()).summary.paper!.signedByUser?.version], signed);
 });
 
 test("an answer she picked on another device meanwhile does not get into the version she signs unseen", async (t) => {

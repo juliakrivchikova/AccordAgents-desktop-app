@@ -175,7 +175,7 @@ export interface SendChatMessageRequest {
    *  them in words, and they leave the chat's batch with its save. */
   comments?: import("./chatComments").ChatComment[];
   /** Everything she had for these members (ChatMessageMetadata.sentAll), and the papers it publishes and signs. */
-  sentAll?: true;
+  sentAll?: true | "goes-on";
   papersSent?: import("./papers").PaperSent[];
 }
 

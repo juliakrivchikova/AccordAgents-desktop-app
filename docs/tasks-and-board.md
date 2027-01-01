@@ -386,6 +386,13 @@ machines and members reach them through it; nothing keeps a copy.
     its answers count. A phone is told of a paper of another chat in a field of
     its own (`otherChatPaper`), which an older phone app does not read: it
     keeps the card. A phone that does not know that chat keeps it too.
+  - **A paper linked in a task's text** (description, checklist, comment)
+    opens as an attached one does (`openPaper`, `TaskPaperLinks`), whatever
+    chat of the project it is of. The link holds only its id:
+    `ArtifactClient.chatOf` finds its chat in this computer's copy of the
+    papers, else on the server, which gives it to the copy. One that is gone,
+    or a server that does not answer, is said in a notice. In a chat's
+    messages a link opens only a paper of that chat.
   - **Tasks blocked before cards**: once a computer or machine runs a program
     with the tool, the main session of each of its chats (not archived) is
     given that chat's blocked tasks without a card, once, to raise a card or

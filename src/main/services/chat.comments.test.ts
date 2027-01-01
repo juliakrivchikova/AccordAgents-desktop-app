@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import test from "node:test";
+import path from "node:path";
+import test, { type TestContext } from "node:test";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { DEFAULT_CHAT_PROMPT_CONTEXT } from "../../shared/chatPromptContext";
 import { fileCommentPlace, waitingCommentsOf } from "../../shared/chatComments";
@@ -10,6 +12,7 @@ import { waitingMessagesOfAll } from "../../shared/waitingMessages";
 import { ChatService } from "./chat";
 import type { AnsweredPaper } from "./chat/comments/batch";
 import { chatParts } from "./chat/test/chatParts";
+import type { CliAgentTurnImages } from "./cliAgents";
 
 /**
  * The User's comments on files, driven through the chat's real save, send and
@@ -35,16 +38,18 @@ function harness(messages: ChatMessage[] = [], onRun?: (participant: Participant
     async getConversation(id: string) { return id === CHAT ? clone(this.current) : undefined; },
     async conversationMessageById(_id: string, messageId: string) { return clone(this.current.messages.find(({ id }) => id === messageId)); },
     async saveConversation(saved: Conversation) { this.current = clone(saved); },
-    async conversationIdsWithPendingChoices() { return []; }
+    async conversationIdsWithPendingChoices() { return []; },
+    async attachmentMetadataById() { return undefined; }
   };
   const settings = { async getPublicSettings() {
     return { chatRoleConfigs: [ROLE], chatBehaviorRules: [], providers: [{ kind: "codex-cli", enabled: true }], chatPromptContext: DEFAULT_CHAT_PROMPT_CONTEXT };
   } };
-  const runs: { id: string; prompt: string }[] = [];
+  const runs: { id: string; prompt: string; images?: string[] }[] = [];
   const cliRunner = {
     async detectAgents() { return [{ kind: "codex-cli", label: "Codex CLI", installed: true }]; },
-    async run(participant: ParticipantConfig, prompt: string) {
-      runs.push({ id: participant.id, prompt });
+    async run(participant: ParticipantConfig, prompt: string, ...rest: unknown[]) {
+      const { images } = rest.at(-1) as { images?: CliAgentTurnImages };
+      runs.push({ id: participant.id, prompt, ...(images ? { images: images.items.map(({ mimeType }) => mimeType) } : {}) });
       await onRun?.(participant, prompt, service);
       return { participant, ok: true, content: "Done.", durationMs: 1 };
     }
@@ -63,6 +68,26 @@ function harness(messages: ChatMessage[] = [], onRun?: (participant: Participant
   };
   const own = () => storage.current.messages.filter(({ role }) => role === "user");
   return { storage, runs, change, settle, own, service };
+}
+
+const inQueue = async ({ storage }: ReturnType<typeof harness>, count: number) => {
+  for (let tries = 0; tries < 500 && waitingMessagesOfAll(storage.current.messages).size !== count; tries += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+};
+const png = (filename: string) => ({ filename, mimeType: "image/png", dataBase64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=" });
+const many = (count: number) => Array.from({ length: count }, (_, index) => png(`${index}.png`));
+/** The chat's pictures in a folder of the test's own; waits until `count` of them are there. */
+async function picturesOnDisk(t: TestContext, { service }: ReturnType<typeof harness>): Promise<(count: number) => Promise<string[]>> {
+  const disk = await mkdtemp(path.join(tmpdir(), "comment-pictures-"));
+  t.after(() => rm(disk, { recursive: true, force: true }));
+  (chatParts(service).attachments as unknown as { attachmentPath: (chat: string, key: string) => string }).attachmentPath = (_chat, key) => path.join(disk, key);
+  return async (count) => {
+    for (let tries = 0; tries < 200; tries += 1) {
+      const names = (await readdir(path.join(disk, "attachments"))).filter((name) => name.endsWith(".png"));
+      if (names.length === count) return names;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw new Error(`Not ${count} pictures`);
+  };
 }
 
 test("the batch waits with the chat; sent, each member gets its comments as one message and the batch is empty", async () => {
@@ -218,7 +243,7 @@ test("pressed again while her message waits in the queue, Send all leaves one me
   const busy = new Promise<void>((resolve) => { finish = resolve; });
   const h = harness([], async (_member, prompt) => { if (prompt.includes("Start")) await busy; });
   const texts = () => h.own().slice(1).map(({ metadata }) => metadata?.comments?.map(({ text, place }) => [text, place.kind === "decision" ? place.before : ""]));
-  const queued = async (count: number) => { for (let tries = 0; tries < 500 && waitingMessagesOfAll(h.storage.current.messages).size !== count; tries += 1) await new Promise((resolve) => setTimeout(resolve, 5)); };
+  const queued = (count: number) => inQueue(h, count);
   await h.service.sendMessage({ conversationId: CHAT, content: "@ann Start", runId: "run-0" });
   let answer = paperAnswered("a1", "Friday", "Sunday");
   h.service.comments.answeredPapers = async () => [answer];
@@ -249,7 +274,7 @@ test("a message that publishes a paper stays when an older phone takes it out of
   let finish = () => {};
   const busy = new Promise<void>((resolve) => { finish = resolve; });
   const h = harness([], async (_member, prompt) => { if (prompt.includes("Start")) await busy; });
-  const queued = async (count: number) => { for (let tries = 0; tries < 500 && waitingMessagesOfAll(h.storage.current.messages).size !== count; tries += 1) await new Promise((resolve) => setTimeout(resolve, 5)); };
+  const queued = (count: number) => inQueue(h, count);
   await h.service.sendMessage({ conversationId: CHAT, content: "@ann Start", runId: "run-0" });
   let answer = paperAnswered("a1", "Friday", "Sunday");
   h.service.comments.answeredPapers = async () => [answer];
@@ -279,6 +304,106 @@ test("a comment sent at once that could not be sent waits with the others", asyn
   chatParts(h.service).messageSending.sendMessage = async () => { throw new Error("Codex is turned off."); };
   await assert.rejects(h.change({ action: "send", runId: "run-1", comment: comment("c1", ann.id, "Now") }), /turned off/);
   assert.deepEqual(h.storage.current.metadata.waitingComments?.map(({ id }) => id), ["c1"]);
+});
+
+test("pictures on a comment wait with it as files, go to its member with its message, and leave the disk with a comment that is deleted", async (t) => {
+  const h = harness();
+  const files = await picturesOnDisk(t, h);
+  const onPaper: ChatComment = { ...comment("p", ann.id, "Like this"), place: { kind: "artifact", artifactId: "a1", name: "Plan", version: 2, passage: { from: 0, to: 1, quote: "x", before: "", after: "" } } };
+
+  const { waiting } = await h.change({ action: "save", comment: onPaper, images: [png("image.png")] });
+  const [first] = waiting!;
+  assert.equal(first!.images?.[0]?.filename, "image.png");
+  assert.ok(!JSON.stringify(h.storage.current.metadata).includes("iVBOR"), "the chat keeps no bytes");
+  const shown = await h.service.readChatAttachment({ conversationId: CHAT, attachmentId: first!.images![0]!.id });
+  assert.equal(shown.dataBase64, png("").dataBase64, "drawn before it is sent");
+  // Its words alone rewritten, the picture is the same one; taken off, it leaves the disk.
+  const reworded = (await h.change({ action: "save", comment: { ...onPaper, text: "And this" }, images: [png("image.png")] })).waiting![0]!;
+  assert.deepEqual([reworded.text, reworded.images], ["And this", first!.images]);
+  await h.change({ action: "save", comment: { ...onPaper, text: "Or this" }, images: [] });
+  await files(0);
+  // ⌘Z in the paper: as it was before, its picture too.
+  await h.change({ action: "save", comment: first });
+  await h.change({ action: "remove", id: "p" });
+  await files(0);
+  await h.change({ action: "save", comment: first });
+  await files(1);
+
+  await h.change({ action: "save", comment: comment("bare", ann.id, ""), images: [png("image.png"), png("menu.png")] });
+  await h.change({ action: "send", runId: "run-1" });
+  await h.settle(1);
+  const [message] = h.own();
+  const pictures = message!.metadata!.imageAttachments!;
+  assert.deepEqual(message!.metadata!.comments!.map(({ images }) => images!.map(({ id }) => id)), [[pictures[0]!.id], [pictures[1]!.id, pictures[2]!.id]]);
+  assert.match(message!.content, /\n\(pictures: image\.png, menu\.png\)$/);
+  const { prompt } = h.runs[0]!;
+  assert.match(prompt, new RegExp(`\\nLike this\\n\\n<<<APP \\w{8}>>>\\nUser attached this picture to comment p\\.[^\\n]+app_chat_read_attachment[^\\n]+\\n- picture 1 of 3: "image\\.png" \\(attachmentId ${pictures[0]!.id}\\)\\n<<<END APP`));
+  assert.match(prompt, new RegExp(`these 2 pictures to comment bare, and wrote no words\\.[^\\n]+\\n- picture 2 of 3: "image\\.png"[^\\n]+\\n- picture 3 of 3: "menu\\.png" \\(attachmentId ${pictures[2]!.id}\\)`));
+  assert.deepEqual(h.runs[0]!.images, [1, 2, 3].map(() => "image/png"));
+  await files(3);
+
+  // One that did not go waits with its picture; sent again with another, only that one stays.
+  const { messageSending } = chatParts(h.service);
+  const { sendMessage } = messageSending;
+  messageSending.sendMessage = async () => { throw new Error("Codex is turned off."); };
+  await assert.rejects(h.change({ action: "send", runId: "run-2", comment: comment("now", ann.id, ""), images: [png("a.png")] }));
+  assert.equal(h.storage.current.metadata.waitingComments?.[0]?.images?.length, 1);
+  await files(4);
+  messageSending.sendMessage = sendMessage;
+  await h.change({ action: "send", runId: "run-3", comment: comment("now", ann.id, ""), images: [png("b.png")] });
+  await h.settle(2);
+  await files(4);
+  assert.equal((await files(4)).some((name) => name.startsWith(h.own()[1]!.metadata!.imageAttachments![0]!.id)), true);
+
+  // More pictures than a message takes: the next comment begins another message to the same member.
+  for (const [id, count] of [["x", 6], ["y", 4], ["z", 1]] as const) await h.change({ action: "save", comment: comment(id, ann.id, id), images: many(count) });
+  await h.change({ action: "save", comment: comment("words", ann.id, "And this") });
+  await h.change({ action: "send", runId: "run-4" });
+  await h.settle(4);
+  assert.deepEqual(h.own().slice(2).map(({ metadata }) => [metadata?.comments?.map(({ id }) => id), metadata?.imageAttachments?.length]), [[["x", "y"], 10], [["z", "words"], 1]]);
+  assert.deepEqual(h.runs.slice(2).map((run) => /the rest comes in her next message/.test(run.prompt)), [true, false]);
+});
+
+test("taken out of the queue, a comment waits again with its pictures; of a batch more than one message takes, her answers go in the last with the paper it publishes", async (t) => {
+  let finish = () => {};
+  const busy = new Promise<void>((resolve) => { finish = resolve; });
+  const h = harness([], async (_member, prompt) => { if (prompt.includes("Start")) await busy; });
+  const files = await picturesOnDisk(t, h);
+  const sent = () => h.own().slice(1).map(({ metadata }) => [metadata?.comments?.map(({ text }) => text), metadata?.imageAttachments?.length, metadata?.sentAll, metadata?.papersSent?.length]);
+  const waiting = () => waitingCommentsOf(h.storage.current.metadata);
+  const takeOut = async (index: number, left: number) => {
+    h.service.cancelRun([...waitingMessagesOfAll(h.storage.current.messages).values()].flat()[index]!.runId);
+    await inQueue(h, left);
+    await h.service.settleChatSaves();
+  };
+  await h.service.sendMessage({ conversationId: CHAT, content: "@ann Start", runId: "run-0" });
+  const [{ images }] = (await h.change({ action: "save", comment: onPaper("c1", "a1"), images: many(2) })).waiting as [ChatComment];
+  await h.change({ action: "send", runId: "run-1" });
+  await inQueue(h, 1);
+  await takeOut(0, 0);
+  assert.deepEqual([sent(), waiting().map((one) => [one.id, one.images])], [[], [["c1", images]]]);
+  await files(2);
+  assert.equal((await h.service.readChatAttachment({ conversationId: CHAT, attachmentId: images![1]!.id })).dataBase64, png("").dataBase64);
+
+  h.service.comments.answeredPapers = async () => [paperAnswered("a1", "Friday")];
+  await h.change({ action: "send", runId: "run-1-again" });
+  await inQueue(h, 1);
+  assert.deepEqual(sent(), [[["c1", "Friday"], 2, true, undefined]]);
+  await h.change({ action: "save", comment: onPaper("c2", "a1"), images: many(9) });
+  await h.change({ action: "send", runId: "run-2", papers: [{ artifactId: "a1", versionEventId: "v", sign: true }] });
+  await inQueue(h, 2);
+  assert.deepEqual(sent(), [[["c1"], 2, "goes-on", undefined], [["c2", "Friday"], 9, true, 1]]);
+  // The first part is taken back, what the second did to the paper stays.
+  await takeOut(0, 1);
+  assert.deepEqual([sent().length, waiting().map((one) => [one.id, one.images])], [1, [["c1", images]]]);
+  h.service.comments.answeredPapers = async () => [];
+  await h.change({ action: "send", runId: "run-3" });
+  await inQueue(h, 2);
+  assert.deepEqual(sent(), [[["c2", "Friday"], 9, true, 1], [["c1"], 2, true, undefined]]);
+  finish();
+  await h.settle(3);
+  await files(11);
+  assert.deepEqual(h.runs.slice(1).map((run) => run.images?.length), [9, 2]);
 });
 
 test("the comments of a member who left go to a present one, and a new one is for the file's last author", async () => {

@@ -1,11 +1,10 @@
-import { useRef } from "react";
-import { ArrowUpIcon, PaperclipIcon, SquareIcon } from "@phosphor-icons/react";
+import { ArrowUpIcon, SquareIcon } from "@phosphor-icons/react";
 
 import { t, useLocale } from "@/renderer/lib/i18n";
 import type { AgentHealth, AppSettings, ChatParticipant } from "../../../shared/types";
 import type { MainSessionProviderOption } from "../../../shared/mainSessionProviders";
-import { IconButton } from "../primitives";
 import { SpeechToTextButton, useComposerDictation } from "./speech-to-text-button";
+import { AttachFilesButton } from "./attach-files";
 import type { useChatComposerImages } from "./use-chat-composer-images";
 import type { ChatParticipantDraft } from "./chat-participant-drafts";
 import { NewChatAccordButton, type NewChatAccordStart } from "./new-chat-accord";
@@ -30,22 +29,10 @@ export function NewChatComposerToolbar(props: {
   onStartChat: () => void;
 }): JSX.Element {
   useLocale();
-  const fileInputRef = useRef<HTMLInputElement>(null);
   return (
         <div className="chat-composer-toolbar">
           <div className="chat-composer-tools">
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            hidden
-            onChange={(event) => {
-              const files = Array.from(event.currentTarget.files ?? []);
-              event.currentTarget.value = "";
-              void props.images.addFiles(files);
-            }}
-          />
-          <IconButton label={t("Attach files")} tooltip={t("Attach files")} icon={PaperclipIcon} disabled={props.busy} onClick={() => fileInputRef.current?.click()} />
+          <AttachFilesButton label={t("Attach files")} disabled={props.busy} addFiles={props.images.addFiles} />
           {/* Where the chat has Start Accord: a new chat can start with one. */}
           <NewChatAccordButton
             main={props.mainSessionDraft && props.mainProvider ? newChatMainSessionMember(props.mainSessionDraft, props.mainProvider) : undefined}

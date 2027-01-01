@@ -30,6 +30,7 @@ import type { ChatAppMcpActor } from "../types";
 import { liveRunPositions } from "../turns/liveRunPositions";
 import { createChatMessage } from "../store/messages";
 import type { ChatStore } from "../store/chatStore";
+import { laterThan } from "../members/removalRules";
 
 /** The run a permission approval resumes its member in. It is a turn of its
  *  own on the User's server: the turn that asked for the permission has ended
@@ -243,6 +244,22 @@ export function newAppToolApproval(
     createdAt: now,
     updatedAt: now
   };
+}
+
+/** A member's CLI never got the decision given on its card (a question's
+ *  answer goes as a message instead): the card keeps the decision and says
+ *  so, on every device and after a restart. `receivedSince`: it got it after
+ *  all, before this was saved. */
+export async function saveDecisionNotReceived(
+  store: Pick<ChatStore, "saveChatChange">, conversation: Conversation, approvalId: string, cli: string, receivedSince?: () => boolean
+): Promise<void> {
+  await store.saveChatChange(conversation, () => {
+    const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
+    if (!approval || approval.status === "pending" || receivedSince?.()) return;
+    upsertAppToolApproval(conversation, {
+      ...approval, decisionNotReceived: true, error: `${cli} did not receive this decision.`, updatedAt: laterThan(approval.updatedAt)
+    });
+  });
 }
 
 /** A card put up for User on a member's request, the chat told so; the

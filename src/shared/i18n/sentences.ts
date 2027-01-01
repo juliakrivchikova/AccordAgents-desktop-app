@@ -316,6 +316,7 @@ export const APP_MESSAGES: readonly Template[] = [
   "Worker terminated with {count} cleanup warning(s).",
   "{name} is managed by AccordAgents or the operating system and cannot be configured manually.",
   "Cannot open: {reason}",
+  "{cli} did not receive this decision.",
   "The {model} download was interrupted.",
   "The paper \"{name}\" does not ask this any more. Look at the paper: the task gets its new question.",
   "Nothing was saved: this version of \"{name}\" changes, moves out or removes locked text:\n{texts}\nPut it back as it was, or remove its lock first."

@@ -200,6 +200,11 @@
   min-height: 29px;
 }
 
+/* How much is approved goes under the decisions, whole, where the two do not fit beside each other. */
+.artifact-text-strip-rows > div:not(.artifact-text-strip-changes) {
+  flex-wrap: wrap;
+}
+
 .artifact-text-strip-rows > .artifact-text-strip-changes {
   position: relative;
   flex-grow: 1000;
@@ -226,13 +231,13 @@
 }
 
 .artifact-text-strip strong {
-  margin: 0 12px 0 8px;
+  margin: 0 auto 0 8px;
   color: var(--ui-warning);
   font-weight: inherit;
 }
 
 .artifact-text-strip strong + .artifact-text-strip-approved {
-  margin-left: auto;
+  margin-left: 6px;
 }
 
 .artifact-text-strip-since {

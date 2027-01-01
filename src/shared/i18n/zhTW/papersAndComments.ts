@@ -13,6 +13,8 @@ export const zhTWPapersAndComments = {
   "Hide the comments": "收合留言",
   "Show the comments": "展開留言",
   "Write a comment": "撰寫留言",
+  "Could not read this image.": "無法讀取這張圖片。",
+  "A comment is empty. Write it or delete it.": "有一則留言是空的。請填寫或刪除它。",
   "Send the comment to": "將留言傳送給",
   "comment\u0004To": "傳送給",
   "Add comment": "新增留言",
@@ -20,6 +22,7 @@ export const zhTWPapersAndComments = {
   "Comment on this line": "針對此行留言",
   "This comment has already been sent.": "此留言已傳送。",
   "This chat has no member to send comments to.": "此對話沒有可接收留言的成員。",
+  "Use PNG, JPEG, or WebP.": "請使用 PNG、JPEG 或 WebP。",
 
   // Papers: what is new, decisions, locked text.
   "Previous decision": "上一個待決定項目",
@@ -104,6 +107,7 @@ export const zhTWPapersAndComments = {
   "Loading {name}…": "正在載入 {name}…",
   "Could not load {name}": "無法載入 {name}",
   "“{name}” is over {size}.": "「{name}」超過 {size}。",
+  "Try again once it answers.": "請待伺服器恢復回應後再試。",
   "The file is not in the paper.": "該檔案不在此文件中。",
 
   // Words looked for in a paper.

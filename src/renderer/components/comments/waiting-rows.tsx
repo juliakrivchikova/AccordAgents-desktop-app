@@ -22,10 +22,10 @@ import { useOpenPaper } from "../tasks/open-paper";
 import { ChatCommentsContext, type CommentMember } from "./chat-comments-context";
 import { CommentBox } from "./comment-box";
 import { useCommentRemoval } from "./comment-card";
-import { CommentPicture } from "./comment-picture";
+import { CommentImages, CommentPicture } from "./comment-picture";
 import { commentWords, placeLabel } from "./comment-words";
 import { goToPlace } from "./drawn-places";
-import { canSend, draftedComment, useCommentDrafts, wordsToEdit } from "./use-comment-drafts";
+import { canSend, draftedComment, draftPictures, readKeptPictures, useCommentDrafts, wordsToEdit } from "./use-comment-drafts";
 import { hasUnsent, type WaitingRow } from "./waiting-rows-model";
 
 interface WaitingRowsProps {
@@ -108,7 +108,14 @@ const Batch = ({ head, state: { open = false, sending = false, problem }, change
       // One being edited goes as it reads now.
       for (const { id, to } of waiting) {
         const edit = drafts.find((draft) => draft.id === id);
-        if (edit && canSend(edit)) await chat.save(draftedComment(edit, edit.to ?? to));
+        await readKeptPictures(chat.conversationId, id);
+        const pictures = draftPictures(chat.conversationId, id);
+        // One that cannot go holds them all until she takes it off, as in the composer.
+        const held = pictures.find(({ status }) => status !== "ready");
+        if (held) throw new Error(held.error ?? "Could not read this image.");
+        // She took all of it out: the old one is not what she means to send.
+        if (edit && edit.place.kind !== "decision" && !canSend(edit, pictures)) throw new Error("A comment is empty. Write it or delete it.");
+        if (edit && canSend(edit, pictures)) await chat.save(draftedComment(edit, edit.to ?? to));
         if (edit) close(id);
       }
       await chat.send({ papers: [...chat.signs] });
@@ -202,6 +209,7 @@ const WaitingComment = ({ comment, onEdit }: { comment: ChatComment; /** Absent:
       </button>
       {/* Over the row's button, not in it: pressed, it opens large. */}
       {picture && <CommentPicture conversationId={chat.conversationId} picture={picture} size="line" />}
+      {chat && <CommentImages conversationId={chat.conversationId} images={comment.images} size="line" />}
       <span className="comment-batch-tools">
         {onEdit && <IconButton size="xs" label={t("Edit")} tooltip={t("Edit")} icon={PencilSimpleIcon} disabled={removing} onClick={onEdit} />}
         <IconButton size="xs" label={t("Delete")} tooltip={t("Delete")} icon={TrashIcon} disabled={removing} onClick={remove} />

@@ -8,6 +8,7 @@ import type { ChatParticipant, Conversation } from "../../../shared/types";
 import { useFocusChatMessage } from "../content/markdown-text";
 import type { ChatPanelMessageContext } from "../chat/chat-panel-message-props";
 import { IconButton, PanelBackButton } from "../primitives";
+import { TaskPaperLinks } from "./open-paper";
 import { ApprovalLinkContext } from "./task-card-links";
 import { taskCardMember, taskCards, taskWaits, type TaskWaits } from "./task-cards-data";
 import { TaskView } from "./task-view";
@@ -71,22 +72,24 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
       </header>
       <div className="chat-thread-body chat-task-panel-body">
         {task && board ? (
-          <TaskView
-            task={task}
-            board={board}
-            live={props.live}
-            update={update}
-            rewrite={rewrite}
-            reload={reload}
-            assignees={task.conversationId === props.conversation.id ? assignees : undefined}
-            cards={waits.papers.length + waits.cards.length > 0 ? <ChatTaskCards conversationId={props.conversation.id} waits={waits} mainSessionId={mainId} messageContext={props.messageContext} /> : undefined}
-            {...(assigneeId && memberHere && assigneeId !== mainId ? { onOpenSession: () => props.onOpenMember(assigneeId) } : {})}
-            members={{
-              liveOf: (participantId) => props.memberLive?.(participantId),
-              kindOf: (participantId) => here.get(participantId),
-              onOpenMember: (participantId) => { if (here.has(participantId)) props.onOpenMember(participantId); }
-            }}
-          />
+          <TaskPaperLinks>
+            <TaskView
+              task={task}
+              board={board}
+              live={props.live}
+              update={update}
+              rewrite={rewrite}
+              reload={reload}
+              assignees={task.conversationId === props.conversation.id ? assignees : undefined}
+              cards={waits.papers.length + waits.cards.length > 0 ? <ChatTaskCards conversationId={props.conversation.id} waits={waits} mainSessionId={mainId} messageContext={props.messageContext} /> : undefined}
+              {...(assigneeId && memberHere && assigneeId !== mainId ? { onOpenSession: () => props.onOpenMember(assigneeId) } : {})}
+              members={{
+                liveOf: (participantId) => props.memberLive?.(participantId),
+                kindOf: (participantId) => here.get(participantId),
+                onOpenMember: (participantId) => { if (here.has(participantId)) props.onOpenMember(participantId); }
+              }}
+            />
+          </TaskPaperLinks>
         ) : error ? (
           <p className="chat-members-empty" role="alert">{tMessage(error)}</p>
         ) : null}

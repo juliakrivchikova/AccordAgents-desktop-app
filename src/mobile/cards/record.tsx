@@ -37,7 +37,7 @@ export const CardRecord = ({ card, chat }: { card: Card; chat: Chat }): JSX.Elem
     <RecordLine icon={<Mark size={16} role="img" aria-label={name} />} open={isOpen} onToggle={() => folds.toggle(card.id)} title={
       <>
         <span className={isOpen ? "whitespace-pre-wrap" : undefined}>{asked}</span>
-        <span className="block truncate text-caption text-quiet">{[askerOf(card, chat, names), labelOf(outcome), clockOf(card.decidedAt ?? "")].filter(Boolean).join(", ")}</span>
+        <span className={cn("block text-caption text-quiet", used?.notReceived ? "whitespace-normal" : "truncate")}>{[askerOf(card, chat, names), labelOf(outcome), clockOf(card.decidedAt ?? "")].filter(Boolean).join(", ")}</span>
       </>
     }>
       {/* A server before 1.11.23 keeps nothing of an answered choice but its outcome. */}

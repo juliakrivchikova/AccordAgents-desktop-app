@@ -13,6 +13,8 @@ export const zhCNPapersAndComments = {
   "Hide the comments": "收起评论",
   "Show the comments": "展开评论",
   "Write a comment": "写下评论",
+  "Could not read this image.": "无法读取这张图片。",
+  "A comment is empty. Write it or delete it.": "有一条评论是空的。请填写或删除它。",
   "Send the comment to": "将评论发送给",
   "comment\u0004To": "发送给",
   "Add comment": "添加评论",
@@ -20,6 +22,7 @@ export const zhCNPapersAndComments = {
   "Comment on this line": "评论此行",
   "This comment has already been sent.": "此评论已发送。",
   "This chat has no member to send comments to.": "当前对话没有可接收评论的成员。",
+  "Use PNG, JPEG, or WebP.": "请使用 PNG、JPEG 或 WebP。",
 
   // Papers: what is new, decisions, locked text.
   "Previous decision": "上一个待决定项",
@@ -104,6 +107,7 @@ export const zhCNPapersAndComments = {
   "Loading {name}…": "正在加载 {name}…",
   "Could not load {name}": "无法加载 {name}",
   "“{name}” is over {size}.": "“{name}”超过 {size}。",
+  "Try again once it answers.": "请待服务器恢复响应后重试。",
   "The file is not in the paper.": "该文件不在此文档中。",
 
   // Words looked for in a paper.

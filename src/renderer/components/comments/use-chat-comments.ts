@@ -5,11 +5,16 @@ import type { ArtifactSummary, ChatComment, ChatCommentsRequest, ChatParticipant
 import { sessionsViewLabel, type SessionsViewNames } from "../../../shared/sessionsViewText";
 import { t, useLocale } from "../../lib/i18n";
 import { doing, forgetPaperSteps, recordComments } from "../artifacts/paper-steps";
+import { imageInputsOf } from "../chat/use-chat-composer-images";
 import type { ChatCommentsView } from "./chat-comments-context";
 import { answerId, usePaperAnswers } from "./use-paper-answers";
+import { draftPictures } from "./use-comment-drafts";
 
 const NONE: readonly SentComment[] = [];
 const NOTHING_SENT: readonly string[] = [];
+
+/** The pictures a comment has now in its box. */
+const picturesOf = (conversationId: string, { id }: ChatComment) => ({ images: imageInputsOf(draftPictures(conversationId, id)) });
 
 /** The chat's comments: as its last update has them, or as the answer to a
  *  change made here has them until the next update comes; and her answers that
@@ -78,7 +83,7 @@ export function useChatComments(props: {
       keepsAnswers: answers.keeps,
       signs: answers.signs(comments),
       save: (comment, takesBack) => (isDecisionComment(comment) && answers.keeps(comment.place.artifactId)
-        ? answer(comment, comment.text, takesBack) : change({ conversationId, action: "save", comment }, takesBack)),
+        ? answer(comment, comment.text, takesBack) : change({ conversationId, action: "save", comment, ...(takesBack ? {} : picturesOf(conversationId, comment)) }, takesBack)),
       remove: (id, takesBack) => {
         const waits = answers.waiting.find((comment) => comment.id === id);
         return waits ? answer(waits, undefined, takesBack) : change({ conversationId, action: "remove", id }, takesBack);
@@ -90,7 +95,7 @@ export function useChatComments(props: {
         try {
           await change({
             conversationId, action: "send", runId: crypto.randomUUID(),
-            ...(comment ? { comment } : {}), ...(paper ? { onlyPaper: paper } : {}), ...(published?.length ? { papers: published } : {})
+            ...(comment ? { comment, ...picturesOf(conversationId, comment) } : {}), ...(paper ? { onlyPaper: paper } : {}), ...(published?.length ? { papers: published } : {})
           });
         } finally {
           setSending((all) => all.filter((id) => !ids.includes(id)));

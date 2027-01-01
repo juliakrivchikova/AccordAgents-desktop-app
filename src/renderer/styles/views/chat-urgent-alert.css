@@ -260,6 +260,11 @@ button.chat-card-row:hover {
   white-space: pre;
 }
 
+/* A decision its CLI never received: both are said, before what the card was about. */
+.chat-used-approval .chat-card-row-outcome:has(> .chat-card-row-outcome-end) {
+  max-width: 82%;
+}
+
 .chat-urgent-alert-folded.is-unresolved .chat-urgent-alert-folded-outcome {
   color: var(--ui-danger);
 }

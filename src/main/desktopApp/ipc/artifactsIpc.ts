@@ -25,6 +25,8 @@ export function registerArtifactsIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("artifacts:read", (_event, request: ReadArtifactRequest) =>
     desktopApp.artifactService.read(ARTIFACT_USER_MEMBER, request));
 
+  ipcMain.handle("artifacts:chat-of", (_event, artifactId: string) => desktopApp.artifactService.chatOf(String(artifactId)));
+
   ipcMain.handle("artifacts:diff", (_event, request: DiffArtifactRequest) =>
     desktopApp.artifactService.diff(ARTIFACT_USER_MEMBER, request));
 
