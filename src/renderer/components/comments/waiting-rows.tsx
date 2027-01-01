@@ -6,7 +6,7 @@ import { Fold } from "@/components/ui/fold";
 import { useArrivalClass } from "@/components/ui/use-arrival";
 import { cn } from "@/lib/utils";
 import { decisionsNeeded } from "../../../shared/artifacts";
-import { isDecisionComment } from "../../../shared/chatComments";
+import { commentedPicture, isDecisionComment } from "../../../shared/chatComments";
 import { taskAge } from "../../../shared/taskView";
 import type { ChatComment } from "../../../shared/types";
 import { t, tMessage, useLocale } from "../../lib/i18n";
@@ -18,6 +18,7 @@ import { useOpenPaper } from "../tasks/open-paper";
 import { ChatCommentsContext, type CommentMember } from "./chat-comments-context";
 import { CommentBox } from "./comment-box";
 import { useCommentRemoval } from "./comment-card";
+import { CommentPicture } from "./comment-picture";
 import { commentWords, placeLabel } from "./comment-words";
 import { canSend, draftedComment, useCommentDrafts, wordsToEdit } from "./use-comment-drafts";
 import { hasUnsent, type WaitingRow } from "./waiting-rows-model";
@@ -159,12 +160,14 @@ function commentsByMember(waiting: readonly ChatComment[], recipient: (to: strin
 
 const WaitingComment = ({ comment, onEdit }: { comment: ChatComment; /** Absent: nothing of it was written. */ onEdit?: () => void }): JSX.Element => {
   useLocale();
+  const conversationId = useContext(ChatCommentsContext)?.conversationId;
   const { remove, removing, problem } = useCommentRemoval(comment.id);
+  const picture = commentedPicture(comment.place);
   const Icon = isDecisionComment(comment) ? QuestionIcon : ChatTextIcon;
   return (
     <div className="comment-batch-item" data-testid="comment-batch-item">
       <Icon size={14} aria-hidden />
-      <span className="comment-batch-place">{placeLabel(comment.place)}</span>
+      {picture && conversationId ? <CommentPicture conversationId={conversationId} picture={picture} size="line" /> : <span className="comment-batch-place">{placeLabel(comment.place)}</span>}
       <span className="comment-batch-text">{problem ? tMessage(problem) : commentWords(comment)}</span>
       <span className="comment-batch-tools">
         {onEdit && <IconButton size="xs" label={t("Edit")} tooltip={t("Edit")} icon={PencilSimpleIcon} disabled={removing} onClick={onEdit} />}

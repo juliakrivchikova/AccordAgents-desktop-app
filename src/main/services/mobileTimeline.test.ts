@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { phoneActivityEvents, timelineEventsFromSnapshot } from "./mobileTimeline";
 import { mobileWhoLabel } from "./mobileChatCatalog";
-import type { ChatMessage, Conversation } from "../../shared/types";
+import type { ChatComment, ChatMessage, CommentPlace, Conversation } from "../../shared/types";
 import type { MobileControlCard } from "../../shared/mobileControlCards";
 
 // What the User's server serves the phone as a chat's page (mobileChatCatalog
@@ -686,6 +686,22 @@ test("the User's message says whom it was addressed to; members' and system mess
   assert.deepEqual(events.find((event) => event.id === "ask")?.addressees, ["main", "m0"]);
   assert.deepEqual(events.find((event) => event.id === "to-member")?.addressees, ["m0"]);
   assert.equal(events.find((event) => event.id === "request")?.addressees, undefined);
+});
+
+test("a comment on a picture travels with the picture and where it is read from: its reply, or its paper", () => {
+  const passage = { from: 0, to: 1, quote: "x", before: "", after: "" };
+  const comment = (place: CommentPlace): ChatComment => ({ id: place.kind, to: "main", text: "Wider", createdAt: "", place });
+  const conversation = requestConversation("Task", 1);
+  conversation.messages.push({ id: "comments", role: "user", content: "Wider", createdAt: "2026-11-20T10:05:00Z", status: "done", metadata: { comments: [
+    comment({ kind: "reply", messageId: "reply-0", author: { id: "m0", handle: "member0" }, passage, picture: { id: "p1", filename: "Снимок.png", width: 4, height: 2 } }),
+    comment({ kind: "artifact", artifactId: "plan", name: "Plan", version: 1, passage, picture: { id: "p2", filename: "b.png" } }),
+    comment({ kind: "artifact", artifactId: "plan", name: "Plan", version: 1, passage })
+  ] } } as ChatMessage);
+  assert.deepEqual(timelineEventsFromSnapshot(conversation).find((event) => event.id === "comments")?.comments?.map(({ place, picture }) => [place, picture]), [
+    ["Снимок.png", { id: "p1", filename: "Снимок.png", width: 4, height: 2, messageId: "reply-0" }],
+    ["Plan, b.png", { id: "p2", filename: "b.png", paper: "Plan" }],
+    ["Plan, “x”", undefined]
+  ]);
 });
 
 test("Activity carries no task batch and no addressees", async () => {

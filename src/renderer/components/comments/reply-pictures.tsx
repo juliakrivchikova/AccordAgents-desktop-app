@@ -17,11 +17,11 @@ export function useReplyPictures(pictures: readonly ChatImageAttachment[]): { fr
   useLayoutEffect(() => { if (writing) box.current?.scrollIntoView?.({ block: "nearest" }); }, [writing]);
   if (!comments) return { framed: (_, drawn) => drawn, under: null };
   return {
-    framed: ({ id, filename }, drawn) => (
+    framed: ({ id, filename, width, height }, drawn) => (
       <CommentablePicture
         key={id}
         isCommented={comments.items.some(({ place }) => place.picture?.id === id)}
-        onComment={() => comments.start({ picture: { id, filename }, passage: { from: 0, to: filename.length, quote: filename, before: "", after: "" } })}
+        onComment={() => comments.start({ picture: { id, filename, width, height }, passage: { from: 0, to: filename.length, quote: filename, before: "", after: "" } })}
       >
         {drawn}
       </CommentablePicture>

@@ -40,6 +40,9 @@ export interface Passage {
 export interface CommentedPicture {
   id: string;
   filename: string;
+  /** When they could be told: the phone keeps its place by them. */
+  width?: number;
+  height?: number;
 }
 
 /** A piece of a version of an artifact. */

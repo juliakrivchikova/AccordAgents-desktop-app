@@ -133,7 +133,9 @@ const readEventFields = shape<TimelineEvent>({
   takenBack: shape<NonNullable<TimelineEvent["takenBack"]>>({ participantId: name, messageId: name }, {}),
   addressees: list(name),
   queueEdit: (value) => isRecord(value) && name(value.editId) && isRecord(value.states) ? asSent<NonNullable<TimelineEvent["queueEdit"]>>()(value) : undefined,
-  comments: list(shape<MobileComment>({ id: name, place: name, text: name }, {})),
+  comments: list(shape<MobileComment>({ id: name, place: name, text: name }, {
+    picture: shape<NonNullable<MobileComment["picture"]>>({ id: name, filename: name }, { messageId: name, paper: name, width: count, height: count })
+  })),
   participantRequest: shape<MobileTaskBatch>({
     id: name,
     requesterParticipantId: name,

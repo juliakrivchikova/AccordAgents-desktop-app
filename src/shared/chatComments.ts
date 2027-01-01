@@ -2,7 +2,7 @@ import { PASSAGE_AROUND } from "./documentText";
 import { fileBasename } from "./filePreview";
 import { mainSessionMemberOf } from "./mainSession";
 import { messageDelivery } from "./messageDelivery";
-import type { ArtifactCommentPlace, ChatComment, ChatMessage, CommentedLine, CommentPlace, DecisionComment, DecisionPlace, FileCommentPlace, SentComment } from "./types";
+import type { ArtifactCommentPlace, ChatComment, ChatMessage, CommentedLine, CommentedPicture, CommentPlace, DecisionComment, DecisionPlace, FileCommentPlace, SentComment } from "./types";
 
 /** What a comment keeps of the lines it is about: the member has the file. */
 export const COMMENT_LINES_MAX = 80;
@@ -64,6 +64,10 @@ export function placeWords({ passage: { quote } }: Pick<ArtifactCommentPlace, "p
 export function commentPlaceName(place: CommentPlace): string {
   return place.kind === "artifact" ? `${place.name}, ${commentPlaceLabel(place)}` : commentPlaceLabel(place);
 }
+
+/** The picture a comment is on, when it is on one. */
+export const commentedPicture = (place: CommentPlace): CommentedPicture | undefined =>
+  place.kind === "reply" || place.kind === "artifact" ? place.picture : undefined;
 
 /** The lines with their numbers and, on a change, its signs. */
 export function quotedLines({ lines, linesLeftOut }: Pick<FileCommentPlace, "lines" | "linesLeftOut">): string {
