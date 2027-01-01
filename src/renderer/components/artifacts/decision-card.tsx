@@ -1,23 +1,17 @@
-import { useContext, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { CaretDownIcon, CheckIcon, PencilLineIcon } from "@phosphor-icons/react";
+import { useId, useMemo, useRef, useState } from "react";
+import { PencilLineIcon } from "@phosphor-icons/react";
 
 import { Markdown, type MarkdownParts } from "@/components/content/markdown";
 import { Button } from "@/components/ui/button";
 import { Fold } from "@/components/ui/fold";
-import { Textarea } from "@/components/ui/textarea";
-import { answerText, type AnswerWords } from "../../../shared/decisionCards";
 import { DOCUMENT_INLINE } from "../../../shared/documentText";
-import { asksWhy, offeredAnswer } from "../../../shared/lockedChange";
-import { WHY_KEPT } from "../../../shared/lockedChangeWords";
 import type { DecisionCard } from "../../../shared/types";
-import { appSentence, t, tMessage, useLocale } from "../../lib/i18n";
-import { cleanIpcError } from "../../lib/ipc-error";
-import { ChatTime } from "../chat/chat-time";
+import { t, tMessage, useLocale } from "../../lib/i18n";
 import { PictureCommentsContext } from "../comments/commentable-picture";
 import { useDrawnPlace } from "../comments/drawn-places";
 import { useMarkdownParts } from "../content/markdown-text";
-import { STOP_ID } from "./artifact-changes";
-import { ArtifactDecisionsContext, chosenOf } from "./artifact-decisions";
+import { CARD_STOP } from "./artifact-changes";
+import { AnswerField, MadeAnswer, useCardAnswer } from "./card-answer";
 import { PaperPicture } from "./paper-picture";
 
 /**
@@ -25,118 +19,58 @@ import { PaperPicture } from "./paper-picture";
  * card, amber until something is chosen. Choosing puts the answer into the
  * batch at once; Submit sends it alone. A decision she made is one line,
  * which opens to the options: only she changes it, the same way, and the line
- * stays over them, so nothing moves under the pointer. `children`: what is
- * asked, where the question alone does not say it.
+ * stays over them, so nothing moves under the pointer. A change of locked text
+ * is asked another way (lock-request.tsx).
  */
-export const DecisionCardView = ({ card, children }: { card: DecisionCard; children?: ReactNode }): JSX.Element => {
+export const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element => {
   useLocale();
-  const decisions = useContext(ArtifactDecisionsContext);
-  const answering = decisions?.answering;
-  const answer = decisions?.answerOf(card) ?? {};
-  const { made, waiting, draft } = answer;
-  const answered = chosenOf(card, answer);
-  const written = draft && answered && answerText(answered).trim();
-  const notSent = Boolean(waiting || (written && written !== (made && answerText(offeredAnswer(card, made)))));
+  const answer = useCardAnswer(card);
+  const { answering, made, chosen, said, typed, notSent, problem, act, pick, setStarts } = answer;
   const [unfolded, setUnfolded] = useState(notSent);
-  // Pressed and on its way to the batch.
-  const [pressed, setPressed] = useState<AnswerWords>();
   const [sending, setSending] = useState(false);
-  const [problem, setProblem] = useState<string>();
   const name = useId();
-  // To let locked text change the app itself asks: in the User's language. The rest is its author's words.
-  const say = (text: string): string => (card.lock ? t(appSentence(text)) : text);
-  const field = useRef<HTMLTextAreaElement>(null);
   const section = useRef<HTMLElement>(null);
   useDrawnPlace(card.id, { find: () => section.current });
-
-  // She may write what is wrong with a change before the press on its option is in the batch.
-  const chosen: AnswerWords | undefined = pressed === undefined || (draft && asksWhy(card, pressed.option)) ? answered : pressed;
   const isOpen = Boolean(answering) && !made;
-  // On its line: the change while it is not sent, the decision once she took the words of a change out.
-  const said = (draft || waiting || pressed !== undefined) && chosen && (chosen.option || chosen.words?.trim()) ? chosen : made;
-  // What she writes: an answer of her own, or what is wrong with the change under "Keep as it is".
-  const typed = asksWhy(card, chosen?.option) ? chosen?.why ?? "" : chosen?.words;
-  const typedLabel = t(card.lock ? WHY_KEPT : "Your answer");
-
-  // Chosen just now, and only then: a card with words begun earlier takes no focus as the artifact opens.
-  const [starts, setStarts] = useState(false);
-  useLayoutEffect(() => {
-    if (!starts) return;
-    field.current?.focus({ preventScroll: true });
-    setStarts(false);
-  }, [starts]);
-
-  const act = async (change: () => Promise<void>): Promise<boolean> => {
-    setProblem(undefined);
-    try {
-      await change();
-      return true;
-    } catch (cause) {
-      setProblem(cleanIpcError(cause));
-      return false;
-    }
-  };
-  const pick = async (option: DecisionCard["options"][number]): Promise<void> => {
-    setPressed(answering!.picked(card, option));
-    setStarts(asksWhy(card, option.label));
-    await act(() => answering!.pick(card, option));
-    setPressed(undefined);
-  };
   const send = async (): Promise<void> => {
     setSending(true);
     if (await act(() => answering!.send(card))) setUnfolded(false);
     setSending(false);
-  };
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    // As in a comment: into the batch.
-    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
-    event.preventDefault();
-    void act(() => answering!.keep(card));
   };
 
   return (
     <section
       ref={section}
       className="chat-choice-card decision-card"
-      aria-label={say(card.question)}
+      aria-label={card.question}
       data-testid="decision-card"
       data-state={made ? "decided" : isOpen && !chosen ? "open" : undefined}
-      data-mark={isOpen ? `${STOP_ID}card ${card.id}` : undefined}
+      data-mark={isOpen ? `${CARD_STOP}${card.id}` : undefined}
     >
       {made && said ? (
-        <button type="button" className="decision-card-made" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)}>
-          <CheckIcon size={16} aria-hidden data-sent={!notSent || undefined} />
-          <span>
-            <small>{say(card.question)}</small>
-            <strong>{said.option === undefined ? said.words : say(said.option)}</strong>
-            {said.why && !(unfolded && answering) && <span>{said.why}</span>}
-          </span>
-          {notSent ? <small>{t("Not sent")}</small> : <ChatTime at={made.at} />}
-          <CaretDownIcon size={14} aria-hidden className="decision-card-caret" />
-        </button>
+        <MadeAnswer question={card.question} words={said.option ?? said.words} at={made.at} notSent={notSent} isOpen={unfolded} onOpenChange={setUnfolded} />
       ) : (
         <div className="decision-card-head">
-          <h5>{say(card.question)}</h5>
+          <h5>{card.question}</h5>
           {notSent && <small>{t("Not sent")}</small>}
         </div>
       )}
       <Fold open={!made || unfolded} className="decision-card-body">
-        {children}
-        <div className="chat-choice-options" role="radiogroup" aria-label={say(card.question)}>
+        <div className="chat-choice-options" role="radiogroup" aria-label={card.question}>
           {card.options.map((option, index) => (
             <label key={option.label} className={`chat-choice-option ${chosen?.option === option.label ? "selected" : ""}`}>
               <input type="radio" name={name} checked={chosen?.option === option.label} disabled={!answering || sending} onChange={() => void pick(option)} />
               <span className="chat-choice-num" aria-hidden="true">{index + 1}.</span>
               <span className="chat-choice-option-body">
                 <span className="chat-choice-option-title">
-                  <strong>{say(option.label)}</strong>
+                  <strong>{option.label}</strong>
                   {card.recommended === index && <small className="chat-choice-recommended-chip">{t("Recommended")}</small>}
                 </span>
-                {option.description && <span className="chat-choice-option-description">{say(option.description)}</span>}
+                {option.description && <span className="chat-choice-option-description">{option.description}</span>}
               </span>
             </label>
           ))}
-          {answering && !card.lock && (
+          {answering && (
             <label className={`chat-choice-option custom-answer-option ${typed !== undefined ? "selected" : ""}`}>
               <input type="radio" name={name} checked={typed !== undefined} disabled={sending} onChange={() => { setStarts(true); void act(() => answering.own(card)); }} />
               <span className="chat-choice-num chat-choice-custom-icon" aria-hidden="true"><PencilLineIcon size={14} /></span>
@@ -144,22 +78,7 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
             </label>
           )}
         </div>
-        {answering && typed !== undefined && (
-          <Textarea
-            ref={field}
-            className="min-h-14"
-            aria-label={typedLabel}
-            placeholder={typedLabel}
-            rows={2}
-            value={typed}
-            readOnly={sending}
-            // Kept as every draft is (use-comment-drafts.ts): closing the panel loses nothing.
-            data-kept=""
-            onChange={(event) => answering.write(card, event.target.value)}
-            onKeyDown={onKeyDown}
-            onBlur={() => void act(() => answering.keep(card))}
-          />
-        )}
+        <AnswerField card={card} answer={answer} label={t("Your answer")} readOnly={sending} />
         {problem && <p className="comment-box-error" role="alert">{tMessage(problem)}</p>}
         {answering && (
           <div className="chat-choice-actions">

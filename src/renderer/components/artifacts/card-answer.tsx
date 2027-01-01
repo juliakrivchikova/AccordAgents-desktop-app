@@ -1,0 +1,128 @@
+import { useContext, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { CaretDownIcon, CheckIcon } from "@phosphor-icons/react";
+
+import { Textarea } from "@/components/ui/textarea";
+import { answerText, type AnswerWords } from "../../../shared/decisionCards";
+import { asksWhy, offeredAnswer } from "../../../shared/lockedChange";
+import type { DecisionAnswer, DecisionCard } from "../../../shared/types";
+import { t, useLocale } from "../../lib/i18n";
+import { cleanIpcError } from "../../lib/ipc-error";
+import { ChatTime } from "../chat/chat-time";
+import { ArtifactDecisionsContext, chosenOf, type ArtifactDecisions } from "./artifact-decisions";
+
+/** How one question of a paper stands for the User, and what she does with it. */
+export interface CardAnswerState {
+  /** Absent where it is only read. */
+  answering: ArtifactDecisions["answering"];
+  made?: DecisionAnswer;
+  /** What is picked now: in the batch, being written, or pressed a moment ago. */
+  chosen?: AnswerWords;
+  /** On the line of a decision: the change while it is not sent, the decision once she took the words of a change out. */
+  said?: AnswerWords;
+  /** What she writes: an answer of her own, or what is wrong with the change under "Keep as it is". */
+  typed?: string;
+  /** It differs from the decision that stands. */
+  notSent: boolean;
+  problem?: string;
+  /** Its field was asked for just now, and only then: one with words begun earlier takes no focus as the paper opens. */
+  starts: boolean;
+  setStarts: (starts: boolean) => void;
+  /** Runs one change; a failure is told on the card. */
+  act: (change: () => Promise<void>) => Promise<boolean>;
+  pick: (option: DecisionCard["options"][number]) => Promise<void>;
+}
+
+export function useCardAnswer(card: DecisionCard): CardAnswerState {
+  const decisions = useContext(ArtifactDecisionsContext);
+  const answering = decisions?.answering;
+  const answer = decisions?.answerOf(card) ?? {};
+  const { made, waiting, draft } = answer;
+  const answered = chosenOf(card, answer);
+  const written = draft && answered && answerText(answered).trim();
+  // Pressed and on its way to the batch.
+  const [pressed, setPressed] = useState<AnswerWords>();
+  const [problem, setProblem] = useState<string>();
+  const [starts, setStarts] = useState(false);
+
+  // She may write what is wrong with a change before the press on its option is in the batch.
+  const chosen = pressed === undefined || (draft && asksWhy(card, pressed.option)) ? answered : pressed;
+  const act = async (change: () => Promise<void>): Promise<boolean> => {
+    setProblem(undefined);
+    try {
+      await change();
+      return true;
+    } catch (cause) {
+      setProblem(cleanIpcError(cause));
+      return false;
+    }
+  };
+  return {
+    answering, made, chosen, problem, starts, setStarts, act,
+    said: (draft || waiting || pressed !== undefined) && chosen && (chosen.option || chosen.words?.trim()) ? chosen : made,
+    typed: asksWhy(card, chosen?.option) ? chosen?.why ?? "" : chosen?.words,
+    notSent: Boolean(waiting || (written && written !== (made && answerText(offeredAnswer(card, made))))),
+    pick: async (option) => {
+      setPressed(answering!.picked(card, option));
+      setStarts(asksWhy(card, option.label));
+      await act(() => answering!.pick(card, option));
+      setPressed(undefined);
+    }
+  };
+}
+
+interface AnswerFieldProps {
+  card: DecisionCard;
+  answer: CardAnswerState;
+  label: string;
+  readOnly?: boolean;
+}
+
+/** What she writes on a question, kept as every draft is (use-comment-drafts.ts): closing the panel loses nothing. */
+export const AnswerField = ({ card, answer: { answering, typed, starts, setStarts, act }, label, readOnly }: AnswerFieldProps): JSX.Element | null => {
+  const field = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    if (!starts) return;
+    field.current?.focus({ preventScroll: true });
+    setStarts(false);
+  }, [starts, setStarts]);
+  if (!answering || typed === undefined) return null;
+  const keep = (): void => void act(() => answering.keep(card));
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+    // As in a comment: into the batch.
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    keep();
+  };
+  return (
+    <Textarea ref={field} className="min-h-14" aria-label={label} placeholder={label} rows={2} value={typed} readOnly={readOnly} data-kept=""
+      onChange={(event) => answering.write(card, event.target.value)} onKeyDown={onKeyDown} onBlur={keep} />
+  );
+};
+
+interface MadeAnswerProps {
+  question: string;
+  /** What she decided, and what she wrote with it while the line alone says it. */
+  words?: string;
+  why?: string;
+  at: string;
+  notSent: boolean;
+  isOpen: boolean;
+  onOpenChange: (isOpen: boolean) => void;
+}
+
+/** A decision she made: one line, which opens to what was asked. */
+export const MadeAnswer = ({ question, words, why, at, notSent, isOpen, onOpenChange }: MadeAnswerProps): JSX.Element => {
+  useLocale();
+  return (
+    <button type="button" className="decision-card-made" aria-expanded={isOpen} onClick={() => onOpenChange(!isOpen)}>
+      <CheckIcon size={16} aria-hidden data-sent={!notSent || undefined} />
+      <span>
+        <small>{question}</small>
+        <strong>{words}</strong>
+        {why && <span>{why}</span>}
+      </span>
+      {notSent ? <small>{t("Not sent")}</small> : <ChatTime at={at} />}
+      <CaretDownIcon size={14} aria-hidden className="decision-card-caret" />
+    </button>
+  );
+};

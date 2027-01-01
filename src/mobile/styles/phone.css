@@ -6,6 +6,7 @@
 @import "../../renderer/styles/app-theme.css";
 @import "../../renderer/styles/motion.css" layer(components);
 @import "../../renderer/styles/views/loading.css" layer(components);
+@import "../../renderer/styles/views/document-comparison.css" layer(components);
 @import "./fonts.css";
 @import "./page.css";
 @import "./layers.css" layer(components);

@@ -1,5 +1,6 @@
 import { cloneElement, Fragment, isValidElement, memo, useMemo, type ReactElement, type ReactNode } from "react";
 import { decisionCardOf } from "../../shared/decisionCards";
+import type { ShownPart } from "../../shared/documentRows";
 import { documentText, tableCellText, type DocumentText, type PlacedBlock } from "../../shared/documentText";
 import type { SessionsMentionPiece } from "../../shared/mainSessionView";
 import { markdownBlocks, sameMarkdownBlock, type MarkdownBlock } from "../../shared/markdownBlocks";
@@ -45,28 +46,31 @@ export const Markdown = ({ content, parts }: { content: string; parts: MarkdownP
  *  back (markdown-notes.tsx). `read`: a message's text (drawnText); none, a paper's. */
 export const NotedMarkdown = ({ content, parts, notes, read }: { content: string; parts: MarkdownParts; notes: MarkdownNotes; read?: DocumentText }): JSX.Element => {
   const { blocks } = useMemo(() => read ?? documentText(content), [content, read]);
+  const shown = useMemo(() => notes.parts ?? blocks.map(wholeBlock), [blocks, notes.parts]);
+  const drawUnder = (id: string): JSX.Element => <Fragment key={id}>{notes.drawUnder(id)}</Fragment>;
   const drawn: ReactNode[] = [];
-  for (let index = 0; index < blocks.length; index += 1) {
-    const { block, card } = blocks[index]!;
-    if (card) {
+  for (let index = 0; index < shown.length; index += 1) {
+    const { key, placed: first, at, end } = shown[index]!;
+    if (first?.card) {
       // By its own name: it stays the same one, with what is being typed in it, when a new version moves it.
-      drawn.push(<Block key={`card ${card.id}`} block={block} parts={parts} />);
+      drawn.push(<Block key={`card ${first.card.id}`} block={first.block} parts={parts} />);
       continue;
     }
-    const box = notes.boxes.find(({ from, to }) => from <= blocks[index]!.at && to >= blocks[index]!.end);
-    const [first, inBox] = [index, [] as ReactNode[]];
+    const box = notes.boxes.find(({ from, to }) => from <= at && to >= end);
+    const inBox: ReactNode[] = [];
     let under: ReactNode[];
     // What stands under a framed block, or a card, is never inside the frame: it goes on below.
     for (;; index += 1) {
-      const placed = blocks[index]!;
-      const here = notesWithin(notes, placed.at, placed.end);
-      inBox.push(<Block key={index} block={placed.block} parts={parts} placed={placed} notes={here} />);
-      under = isList(placed.block) ? [] : here.under.map(({ id }) => <Fragment key={id}>{notes.drawUnder(id)}</Fragment>);
-      const next = blocks[index + 1];
-      if (under.length || !box || !next || next.card || next.end > box.to) break;
+      const part = shown[index]!;
+      const here = notesWithin(notes, part);
+      if (part.placed) inBox.push(<Block key={part.key} block={part.placed.block} parts={parts} placed={part.placed} notes={here} />);
+      else inBox.push(...part.ids!.map(drawUnder));
+      under = part.placed && isList(part.placed.block) ? [] : here.under.map(({ id }) => drawUnder(id));
+      const next = shown[index + 1];
+      if (under.length || !box || !next || next.placed?.card || next.end > box.to) break;
     }
     drawn.push(
-      <Fragment key={first}>
+      <Fragment key={key}>
         {box ? <div className={box.className} data-mark={box.id}>{inBox}{notes.drawIn(box.id)}</div> : inBox}
         {under}
       </Fragment>
@@ -74,6 +78,9 @@ export const NotedMarkdown = ({ content, parts, notes, read }: { content: string
   }
   return <div className="markdown-text">{drawn}</div>;
 };
+
+/** The place between two blocks is the end of the first. */
+const wholeBlock = (placed: PlacedBlock, index: number): ShownPart => ({ key: `${index}`, at: placed.at, end: placed.end, until: placed.end + 1, placed });
 
 const isList = ({ type }: MarkdownBlock): boolean => type === "ol" || type === "ul";
 
@@ -98,7 +105,7 @@ interface BlockProps {
  * is that one block); the finished ones stay as they are, and a correction
  * of earlier text changes its own block, which is then drawn again.
  */
-const Block = memo(
+export const Block = memo(
   ({ block, parts, placed, notes }: BlockProps): JSX.Element => {
     const noted = (index: number): Noted | undefined => placed && notes && { at: placed.starts[index]!, notes };
     switch (block.type) {

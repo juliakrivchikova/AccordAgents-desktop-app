@@ -4,6 +4,7 @@ import { documentChanges, type DocumentChange } from "../../../shared/documentCh
 import { documentWords } from "../../../shared/documentWords";
 import type { ArtifactReadResult, ArtifactVersionContent, PublishedArtifactReadResult } from "../../../shared/types";
 import { storedValue, type StoredValue } from "../../lib/stored-value";
+import { cancelTrailingFrames, createTrailingFrames, runInNextFrames } from "../../lib/trailing-frames";
 
 /** Artifacts remembered; the ones not opened for longest go first. */
 const KEPT_MAX = 500;
@@ -101,28 +102,83 @@ export function useArtifactChanges({ summary: { id, headVersion }, version, read
   return { list, since: before.version, compareWith, isHidden, toggle: () => hide(!isHidden) };
 }
 
-/** Where the arrows stop in the text: each change, by the first thing drawn of it, and each decision that waits. */
-export const STOP_ID = "stop:";
+/** Where the arrows over a text stop: at each change, and, by arrows of their own, at each decision that waits. */
+export const CHANGE_STOP = "change:";
+export const CARD_STOP = "card:";
 
-/** The stop after the last one, or the first one ahead in what is on screen
- *  once the User scrolled away from it; past the end, from the other end. */
-export function useTextStops(area: RefObject<HTMLElement | null>): { current?: string; step: (isBack: boolean) => void } {
-  const [current, setCurrent] = useState<string>();
+/** The stops of one kind by their ids, each where the first thing of it is drawn. */
+function stopsIn(root: HTMLElement, kind: string): Map<string, HTMLElement> {
+  const stops = new Map<string, HTMLElement>();
+  for (const element of root.querySelectorAll<HTMLElement>(`[data-mark^="${kind}"]`)) if (!stops.has(element.dataset.mark!)) stops.set(element.dataset.mark!, element);
+  return stops;
+}
+
+type Stop = readonly [id: string, element: HTMLElement];
+
+/** Which stop, from 1, the User stands on: the last one the arrows brought her
+ *  to, while it is on screen. And where each arrow leads: nowhere past the first
+ *  and the last one. Away from it, and before the first press, to the last stop
+ *  over what is on screen, and to the first one in it or below. */
+function wayFrom(root: HTMLElement, kind: string, current: string | undefined): { standing?: number; previous?: Stop; next?: Stop } {
+  const stops = [...stopsIn(root, kind)];
+  const { top, bottom } = root.getBoundingClientRect();
+  const at = stops.findIndex(([id]) => id === current);
+  const box = stops[at]?.[1].getBoundingClientRect();
+  if (box && box.bottom > top && box.top < bottom) return { standing: at + 1, previous: stops[at - 1], next: stops[at + 1] };
+  const ahead = stops.findIndex(([, element]) => element.getBoundingClientRect().bottom > top);
+  return { previous: stops[(ahead === -1 ? stops.length : ahead) - 1], next: stops[ahead] };
+}
+
+/** The way through what of one kind is marked in `area`. */
+export interface TextStops {
+  area: RefObject<HTMLElement | null>;
+  kind: string;
+  /** The last one the arrows brought her to. */
+  current?: string;
+  step: (isBack: boolean) => void;
+}
+
+/** `first`: where she stands before any press. */
+export function useTextStops(area: RefObject<HTMLElement | null>, kind: string, first?: string): TextStops {
+  const [current, setCurrent] = useState(first);
   const step = useCallback((isBack: boolean) => {
-    const root = area.current;
-    if (!root) return;
-    const stops = new Map<string, HTMLElement>();
-    for (const element of root.querySelectorAll<HTMLElement>(`[data-mark^="${STOP_ID}"]`)) if (!stops.has(element.dataset.mark!)) stops.set(element.dataset.mark!, element);
-    const all = isBack ? [...stops].reverse() : [...stops];
-    const { top, bottom } = root.getBoundingClientRect();
-    const isBelowTop = ([, element]: [string, HTMLElement]): boolean => element.getBoundingClientRect().bottom > top;
-    const isAboveBottom = ([, element]: [string, HTMLElement]): boolean => element.getBoundingClientRect().top < bottom;
-    const last = all.findIndex(([id]) => id === current);
-    const isLastOnScreen = last !== -1 && isBelowTop(all[last]!) && isAboveBottom(all[last]!);
-    const target = (isLastOnScreen ? all[last + 1] : all.find(isBack ? isAboveBottom : isBelowTop)) ?? all[0];
+    const way = area.current && wayFrom(area.current, kind, current);
+    const target = isBack ? way?.previous : way?.next;
     if (!target) return;
     setCurrent(target[0]);
     target[1].scrollIntoView({ block: "center" });
-  }, [area, current]);
-  return { current, step };
+  }, [area, kind, current]);
+  return { area, kind, current, step };
+}
+
+/** What the arrows over a text say of her place in it, as she scrolls. */
+export function useStopsInSight({ area, kind, current }: TextStops): { standing?: number; hasPrevious: boolean; hasNext: boolean } {
+  const [standing, setStanding] = useState<number>();
+  // As it is where a text opens, until it is looked at: no arrow flashes.
+  const [hasPrevious, setPrevious] = useState(false);
+  const [hasNext, setNext] = useState(true);
+  const look = useCallback(() => {
+    const way = area.current ? wayFrom(area.current, kind, current) : {};
+    setStanding(way.standing);
+    setPrevious(way.previous !== undefined);
+    setNext(way.next !== undefined);
+  }, [area, kind, current]);
+  // With every drawing: an answer that is sent, or a new version, takes stops away.
+  useEffect(look);
+  useEffect(() => {
+    const root = area.current;
+    if (!root) return undefined;
+    const frames = createTrailingFrames();
+    const lookSoon = (): void => runInNextFrames(frames, look, 1);
+    const scrolled = { capture: true, passive: true };
+    root.addEventListener("scroll", lookSoon, scrolled);
+    const sizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(lookSoon);
+    sizes?.observe(root);
+    return () => {
+      root.removeEventListener("scroll", lookSoon, scrolled);
+      sizes?.disconnect();
+      cancelTrailingFrames(frames);
+    };
+  }, [area, look]);
+  return { standing, hasPrevious, hasNext };
 }
