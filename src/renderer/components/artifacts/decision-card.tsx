@@ -11,7 +11,7 @@ import { PictureCommentsContext } from "../comments/commentable-picture";
 import { useDrawnPlace } from "../comments/drawn-places";
 import { useMarkdownParts } from "../content/markdown-text";
 import { CARD_STOP } from "./artifact-changes";
-import { AnswerField, MadeAnswer, useCardAnswer } from "./card-answer";
+import { AnswerField, MadeAnswer, useCardAnswer, useUnfolded } from "./card-answer";
 import { PaperPicture } from "./paper-picture";
 
 /** An option of a question: its number, its name and what it means. */
@@ -57,8 +57,8 @@ export const ReadQuestion = ({ card, chosen, state }: { card: DecisionCard; chos
 export const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element => {
   useLocale();
   const answer = useCardAnswer(card);
-  const { answering, made, chosen, said, typed, notSent, problem, act, pick, setStarts } = answer;
-  const [unfolded, setUnfolded] = useState(notSent);
+  const { answering, asks, made, chosen, said, typed, notSent, problem, act, pick, setStarts } = answer;
+  const [unfolded, setUnfolded] = useUnfolded(answer);
   const [sending, setSending] = useState(false);
   const name = useId();
   const section = useRef<HTMLElement>(null);
@@ -77,7 +77,7 @@ export const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element 
       aria-label={card.question}
       data-testid="decision-card"
       data-state={made ? "decided" : isOpen && !chosen ? "open" : undefined}
-      data-mark={isOpen ? `${CARD_STOP}${card.id}` : undefined}
+      data-mark={asks ? `${CARD_STOP}${card.id}` : undefined}
     >
       {made && said ? (
         <MadeAnswer question={card.question} words={said.option ?? said.words} at={made.at} notSent={notSent} isOpen={unfolded} onOpenChange={setUnfolded} />

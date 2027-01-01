@@ -195,7 +195,7 @@ export class TaskPapers {
       const cards = version ? askedCards(version.content, record.locks) : [];
       // What she picked and has not sent is no answer yet: the task waits for it.
       const answers = decisionsOf(cards, record.decisions).map(sentAnswer);
-      const paper = { artifactId, name: record.name, version: record.headVersion, ...(record.conversationId === taskChat ? {} : { conversationId: record.conversationId }) };
+      const paper = { artifactId, name: record.name, version: record.headVersion, ...(record.paper?.head === "draft" ? { draft: true as const } : {}), ...(record.conversationId === taskChat ? {} : { conversationId: record.conversationId }) };
       asked.push(...cards.map((card, index): Asked => ({
         question: { key: questionKey(card), set: paperQuestionSet(card, record.name, version!.content), place: paperQuestionPlace(card, paper) },
         handle: normalizeHandle(card.lock?.asked.by ?? version!.author), to: normalizeHandle(card.lock?.asked.by ?? artifactAddressee(record)),

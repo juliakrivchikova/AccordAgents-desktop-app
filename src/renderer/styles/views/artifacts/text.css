@@ -236,6 +236,7 @@
 }
 
 .artifact-text-strip-since {
+  min-width: 0;
   margin: 0 auto 0 8px;
 }
 
@@ -246,6 +247,13 @@
 /* The switch says it itself (its hint). */
 @container (width < 360px) {
   .artifact-text-strip-changes > label[for] {
+    display: none;
+  }
+}
+
+/* "since you last looked", or a proposal by its author's name. */
+@container (width < 440px) {
+  .artifact-text-strip-changes[data-long] > label[for] {
     display: none;
   }
 }

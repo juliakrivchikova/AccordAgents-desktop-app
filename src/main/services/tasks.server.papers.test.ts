@@ -36,7 +36,12 @@ async function stand(t: test.TestContext, turns?: Parameters<typeof led>[1]) {
   const write = async (kind: string, actor: string, request: Record<string, unknown>, chat = CHAT_E): Promise<Written> =>
     (await apply({ kind, conversationId: chat, actor, request: { conversationId: chat, ...request } }, actor === "drew" ? machine : owner) as unknown as { artifact: { result: Written } }).artifact.result;
   const paper = async (content: string, author = "taylor", chat = CHAT_E, name = "Plan") => (await write("artifact.create", author, { name, content }, chat)).value!.summary!.id;
-  const revise = async (artifactId: string, baseVersion: number, content: string) => assert.ok((await write("artifact.revise", "taylor", { artifactId, baseVersion, content })).ok);
+  const revise = async (artifactId: string, content: string, author = "taylor") => {
+    const { headVersion } = (await ops.artifacts.store.getById(artifactId))!;
+    const { versionEventId } = (await ops.artifacts.store.getVersion(artifactId, headVersion))!;
+    const revised = await write("artifact.revise", author, { artifactId, baseVersion: headVersion, baseVersionEventId: versionEventId, draft: true, content });
+    assert.ok(revised.ok, revised.error?.message);
+  };
   const answers = async (artifactId: string) => ((await ops.artifacts.store.getById(artifactId))!.decisions ?? []).map(({ id, answer }) => [id, answer?.option ?? answer?.words]);
   const update = (taskId: string, change: Record<string, unknown>) => desktopLink.tasks({ action: "update", requestId: randomUUID(), taskId, ...change } as never);
   const started = async (member: ChatParticipant = taylor) => ok<{ id: string }>(await context.tool(member === drew ? "machine" : "desktop", CHAT_E, member, APP_TASKS_CREATE_TOOL,
@@ -61,7 +66,7 @@ test("a paper's open questions block the task as its ordinary cards; answered on
   const taskId = await context.started();
   const artifactId = await context.paper(`Saved as a file.\n\n${FORMAT}\n\nA button.\n\n${PLACE}`);
   const attached = ok<TaskRecord>(await update(taskId, { addPapers: [artifactId] }));
-  assert.deepEqual(attached.papers, [{ artifactId, conversationId: CHAT_E, name: "Plan", version: 1, openDecisions: 2 }]);
+  assert.deepEqual(attached.papers, [{ artifactId, conversationId: CHAT_E, name: "Plan", version: 1, status: "draft", openDecisions: 2 }]);
   assert.equal(attached.labels.columnKind, "blocked");
   assert.deepEqual(attached.cards?.map(({ by, to, state, question }) => [by, to, state, question]), [["taylor", "taylor", "open", "Which format?"], ["taylor", "taylor", "open", "Where does the button go?"]]);
   const first = await asked("Which format?");
@@ -69,7 +74,7 @@ test("a paper's open questions block the task as its ordinary cards; answered on
   assert.deepEqual(setOf(first).options, [{ label: "Markdown (Recommended)", description: "Reads anywhere" }, { label: "HTML" }]);
 
   await answer(first, "Markdown (Recommended)");
-  assert.match((await told("taylor", 1))[0]!, /question of v1 of the paper "Plan"[\s\S]*Still unanswered: "Where does the button go\?"[\s\S]*Markdown/);
+  assert.match((await told("taylor", 1))[0]!, /question of the Draft of the paper "Plan"[\s\S]*Still unanswered: "Where does the button go\?"[\s\S]*Markdown/);
   assert.deepEqual(await answers(artifactId), [["format", "Markdown"], ["place", undefined]]);
   assert.deepEqual(await open(taskId), ["Where does the button go?"]);
 
@@ -85,29 +90,29 @@ test("a paper's open questions block the task as its ordinary cards; answered on
   assert.deepEqual([row.status, row.questionAnswers], ["approved", { q1: { selected: ["Menu"] } }], "the card in the chat shows her answer, not Cancelled");
 });
 
-test("the task follows its papers: a question reworded, answered elsewhere, taken back, gone, or its paper taken off", async (t) => {
+test("the task follows its papers: a question replaced, answered elsewhere, taken back, gone, or its paper taken off", async (t) => {
   const context = await stand(t);
   const { answer, asked, answers, update, open, revise, read, inPaper } = context;
   const taskId = await context.started();
   const artifactId = await context.paper(`Text.\n\n${FORMAT}\n\n${PLACE}`);
   ok(await update(taskId, { addPapers: [artifactId] }));
   const old = await asked("Which format?");
-  await revise(artifactId, 1, `Text.\n\n${card("format", "Which file format?")}\n\n${PLACE}`);
+  await revise(artifactId, `Text.\n\n${card("file-format", "Which file format?")}\n\n${PLACE}`);
   await until(() => open(taskId), (list) => list.includes("Which file format?") && !list.includes("Which format?"));
   await assert.rejects(answer(old, "HTML"));
-  assert.deepEqual(await answers(artifactId), [["format", undefined], ["place", undefined]]);
+  assert.deepEqual(await answers(artifactId), [["file-format", undefined], ["place", undefined]]);
   // Words around the questions change nothing on the task.
   const before = openTaskCards(await read(taskId)).map(({ id }) => id);
-  await revise(artifactId, 2, `Other text.\n\n${card("format", "Which file format?")}\n\n${PLACE}`);
-  await until(() => read(taskId), (task) => task.papers?.[0]?.version === 3);
+  await revise(artifactId, `Other text.\n\n${card("file-format", "Which file format?")}\n\n${PLACE}`);
+  await quiet();
   assert.deepEqual(openTaskCards(await read(taskId)).map(({ id }) => id).sort(), before.sort());
   // The User takes her message back: the question waits again.
-  const messageId = await inPaper(artifactId, "format", "Which file format?", "HTML", main);
+  const messageId = await inPaper(artifactId, "file-format", "Which file format?", "HTML", main);
   await until(() => open(taskId), (list) => list.length === 1);
   assert.equal((await context.apply({ kind: "message.remove", messageId })).status, "accepted");
   await until(() => open(taskId), (list) => list.length === 2);
   assert.equal((await read(taskId)).cards!.length, 2);
-  await revise(artifactId, 3, `Other text.\n\n${PLACE}`);
+  await revise(artifactId, `Other text.\n\n${PLACE}`);
   await until(() => open(taskId), (list) => list.length === 1);
   // Its turn with the answer she took back is over: nobody works on the task.
   await until(async () => (await context.page(CHAT_E)).messages!.filter(({ participantId, status }) => participantId === taylor.id && status === "done").length, (count) => count === 1);
@@ -127,7 +132,7 @@ test("the User moves the task on without an answer: that question blocks it no m
   assert.match(refused(await context.block(taylor, taskId, { withdraw: [openTaskCards(await read(taskId))[0]!.id] }), "invalid_request").message, /stands in the paper "Plan"/);
   const moved = ok<TaskRecord>(await update(taskId, { column: "In progress" }));
   assert.deepEqual([moved.labels.columnKind, moved.cards], ["working", undefined]);
-  await revise(artifactId, 1, `New text.\n\n${FORMAT}\n\n${PLACE}`);
+  await revise(artifactId, `New text.\n\n${FORMAT}\n\n${PLACE}`);
   await until(() => open(taskId), (list) => list.join() === "Where does the button go?");
   assert.equal((await read(taskId)).labels.columnKind, "blocked");
   ok(await update(taskId, { assignee: { participantId: drew.id, handle: "drew" } }));
@@ -197,14 +202,13 @@ test("a piece of locked text let change on the task's card is changed by the ser
   const record = (await ops.artifacts.store.getById(artifactId))!;
   assert.equal(record.headVersion, 2);
   assert.equal(record.locks![0]!.passage.quote, "The export is one zip file. It takes 5 minutes.");
-  assert.match((await context.told("taylor", 1))[0]!, /The change, word for word: "a folder" becomes "one zip file"\.[\s\S]*made the change itself[\s\S]*"a folder" is in version 2/);
+  assert.match((await context.told("taylor", 1))[0]!, /The change, word for word: "a folder" becomes "one zip file"\.[\s\S]*made the change itself[\s\S]*"a folder" is in the Draft/);
   assert.deepEqual([(await open(taskId)).length, (await answers(artifactId)).length], [1, 1], "the other one still waits");
   // Kept as it is, with a note of what is wrong: an older app, or a phone without the paper's chat, answers so.
   const other = await asked("a minute");
   assert.equal(setOf(other).allowsOther, false);
   await answer(other, "Keep as it is", undefined, "It takes five.");
-  const kept = (await ops.artifacts.store.getById(artifactId))!.decisions!.at(-1)!.answer;
-  assert.deepEqual([kept?.option, kept?.why], ["Keep as it is", "It takes five."]);
+  assert.deepEqual([await answers(artifactId), await open(taskId)], [[], []], "asked no more");
   assert.match((await context.told("taylor", 2))[1]!, /did not let the locked text change[\s\S]*Keep as it is \(note: It takes five\.\)/);
 });
 
@@ -240,11 +244,11 @@ test("members attach papers with their tools, on the computer and on a machine: 
   for (const [where, member, handle] of [["desktop", taylor, "taylor"], ["machine", drew, "drew"]] as const) {
     const call = async (name: string, args: Record<string, unknown>) => await tool(where, CHAT_E, member, name, args) as Answer;
     const made = await call(APP_TASKS_CREATE_TOOL, { title: `Export a chat (${handle})`, type: "Feature", column: "In progress", assignee: "self", papers: [plan, plan] });
-    const listed = { artifactId: plan, name: "Plan", version: 1, openDecisions: 1 };
+    const listed = { artifactId: plan, name: "Plan", version: 1, status: "draft", openDecisions: 1 };
     assert.deepEqual([made.ok, made.note, made.value.columnKind, made.value.papers], [true, PAPERS_ASK_NOTE, "blocked", [listed]], JSON.stringify(made));
     const taskId = made.value.id;
     const added = await call(APP_TASKS_UPDATE_TOOL, { taskId, addPapers: [near] });
-    assert.deepEqual(added.value.papers, [listed, { artifactId: near, conversationId: CHAT_A, name: "Plan", version: 1 }], "one of another chat says where it is read");
+    assert.deepEqual(added.value.papers, [listed, { artifactId: near, conversationId: CHAT_A, name: "Plan", version: 1, status: "published" }], "one of another chat says where it is read");
     const { value } = await call(APP_TASKS_READ_TOOL, { taskId });
     assert.deepEqual(value.papers, added.value.papers);
     assert.deepEqual(value.cards?.map(({ question, paper, state }) => [question, paper, state]), [["Which format?", { artifactId: plan, name: "Plan", decisionId: "format" }, "waits for an answer"]]);
@@ -257,7 +261,7 @@ test("members attach papers with their tools, on the computer and on a machine: 
   await answer((await until(context.pending, (cards) => cards.length === 1))[0]!, "HTML");
   await tool("desktop", CHAT_E, taylor, APP_TASKS_UPDATE_TOOL, { taskId, removePapers: [plan] });
   const quiet = await tool("desktop", CHAT_E, taylor, APP_TASKS_UPDATE_TOOL, { taskId, addPapers: [plan] }) as Answer;
-  assert.deepEqual([quiet.note, quiet.value.papers], [undefined, [{ artifactId: plan, name: "Plan", version: 1 }]]);
+  assert.deepEqual([quiet.note, quiet.value.papers], [undefined, [{ artifactId: plan, name: "Plan", version: 1, status: "draft" }]]);
 });
 
 test("locked text a member asked to change is unlocked: it goes on with the same request, its task is at work again, and who gave it hears the result", async (t) => {
@@ -375,15 +379,15 @@ test("a question of a paper another member saved holds the part of the paper's o
     assignee: { participantId: taylor.id, handle: "taylor" }, addMember: { participantId: drew.id, handle: "drew" } } as never)).id;
   const created = await context.write("artifact.create", "taylor", { name: "Plan", content: "Text.", contributors: ["drew"] });
   const artifactId = created.value!.summary!.id;
-  const save = async (baseVersion: number, content: string) => assert.ok((await context.write("artifact.revise", "drew", { artifactId, baseVersion, content })).ok);
-  await save(1, `Text.\n\n${FORMAT}`);
+  const save = async (content: string) => context.revise(artifactId, content, "drew");
+  await save(`Text.\n\n${FORMAT}`);
   ok(await context.update(taskId, { addPapers: [artifactId] }));
   const cards = async () => openTaskCards(await context.read(taskId)).map(({ by, to, question }) => [by, to, question]);
   const parts = async () => Object.fromEntries((await context.read(taskId)).members!.map(({ handle, columnName }) => [handle, columnName]));
   assert.deepEqual(await cards(), [["drew", "taylor", "Which format?"]]);
   assert.deepEqual(await parts(), { taylor: "Blocked", drew: "Backlog" });
   assert.ok((await context.write("artifact.access", "taylor", { artifactId, owner: "drew" })).ok);
-  await save(2, `Text.\n\n${FORMAT}\n\n${PLACE}`);
+  await save(`Text.\n\n${FORMAT}\n\n${PLACE}`);
   await until(cards, (open) => open.length === 2);
   assert.deepEqual(await cards(), [["drew", "taylor", "Which format?"], ["drew", "drew", "Where does the button go?"]]);
   await context.inPaper(artifactId, "format", "Which format?", "HTML", drew);

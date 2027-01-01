@@ -71,8 +71,8 @@ export function paperQuestionSet(card: DecisionCard, name: string, content: stri
 }
 
 /** Where such a question stands. */
-export const paperQuestionPlace = (card: DecisionCard, paper: Pick<TaskPaper, "artifactId" | "name" | "version"> & Pick<DecisionPlace, "conversationId">): DecisionPlace => ({
-  kind: "decision", artifactId: paper.artifactId, name: paper.name, version: paper.version, decisionId: card.id, question: card.question,
+export const paperQuestionPlace = (card: DecisionCard, paper: Pick<TaskPaper, "artifactId" | "name" | "version"> & Pick<DecisionPlace, "conversationId" | "draft">): DecisionPlace => ({
+  kind: "decision", artifactId: paper.artifactId, name: paper.name, version: paper.version, ...(paper.draft ? { draft: true as const } : {}), decisionId: card.id, question: card.question,
   ...(card.lock ? changeOfPlace(card.lock) : {}), ...(paper.conversationId ? { conversationId: paper.conversationId } : {})
 });
 

@@ -120,7 +120,7 @@ const TextStrip = ({ decisions, approved, changes, earlier, cardStops, changeSto
           </div>
         )}
         {changes && (
-          <div className="artifact-text-strip-changes">
+          <div className="artifact-text-strip-changes" data-long={!changes.since.startsWith("version:") || undefined}>
             <StepArrows size="xs" previous={t("Previous change")} next={t("Next change")} hasPrevious={hasPrevious} hasNext={hasNext} onStep={changeStops.step} />
             <ChangesSince changes={changes} earlier={earlier} />
             <label htmlFor={switchId}>{t("Show changes")}</label>
@@ -176,7 +176,10 @@ export function ArtifactDetailView(props: {
   const diffPair = staleDiff ? undefined : props.compare;
   // The newest text she opened is on screen as it is read; a newer one may wait for her.
   const reading = !selectedDraft && (!viewingOlder || detail.read !== undefined) && props.mode !== "revise" && !props.showDiff;
-  const changes = useArtifactChanges(detail, props.onReload);
+  const { newer, isAsked, stay } = props.newerText ?? {};
+  const since = useArtifactChanges(detail, props.onReload);
+  // Beside a newer text, that the one she signed has no changes since itself says nothing.
+  const changes = newer && since?.since === `version:${detail.version.version}` ? undefined : since;
   useArtifactShown(detail.summary.id, reading ? detail.version.versionEventId : undefined);
   const earlier = comparedOptions({ ...detail.summary, headVersion: detail.version.version }, detail.history ?? [], props.drafts);
   const decisions = useArtifactDecisions(detail);
@@ -185,7 +188,6 @@ export function ArtifactDetailView(props: {
   const changeStops = useTextStops(body, CHANGE_STOP);
   const cardStops = useTextStops(body, CARD_STOP);
   useGoneWords(detail);
-  const { newer, isAsked, stay } = props.newerText ?? {};
   // Over its differences too: the server holds the change for as long as the Draft is on screen in any way.
   const change = !selectedDraft && !viewingOlder && props.mode !== "revise" ? detail.summary.paper?.change : undefined;
   const openNewer = (): void => {

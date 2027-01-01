@@ -31,7 +31,7 @@ export async function paperStand(t: test.TestContext, content = `Meet.\n\n${DAY}
     return answer.value;
   };
   /** An act on the paper; its error's words, when it was refused. */
-  const act = async (kind: string, actor: string, request: Record<string, unknown> = {}, device: Identity = h.owner): Promise<string | undefined> => {
+  const act = async (kind: string, actor: string, request: Record<string, unknown> = {}, device: Identity = actor === "box" ? h.machine : h.owner): Promise<string | undefined> => {
     const response = await h.write(device, artifactOp(`artifact.${kind}`, "chat", actor, { artifactId, ...request }));
     const answer = answerOf(response);
     const [result] = response.body.results;

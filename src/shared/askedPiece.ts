@@ -162,6 +162,8 @@ export const withoutAsks = ({ asks: _asks, ...lock }: ArtifactLock): ArtifactLoc
 
 /** The locks without one request about a piece. */
 export const withoutRequest = (locks: readonly ArtifactLock[], askedId: string): ArtifactLock[] => locks.map((lock) => {
+  const { asked, ...rest } = lock;
+  if (asked?.id === askedId) return rest;
   const asks = lock.asks?.filter(({ id }) => id !== askedId);
   return asks?.length === lock.asks?.length ? lock : { ...withoutAsks(lock), ...(asks?.length ? { asks } : {}) };
 });

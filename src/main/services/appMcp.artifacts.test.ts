@@ -48,7 +48,7 @@ test("draft MCP tools expose lifecycle operations without caller-controlled iden
   const save = definitions.find((candidate) => candidate.name === APP_ARTIFACT_DRAFT_SAVE_TOOL);
   assert.match(JSON.stringify(save?.inputSchema), /"operationId"/);
   assert.match(JSON.stringify(save?.inputSchema), /"readers"/);
-  assert.match(save?.description ?? "", /before submission/);
+  assert.match(save?.description ?? "", /then submit it with app_paper_proposal_submit/);
   const publish = definitions.find((candidate) => candidate.name === APP_ARTIFACT_PUBLISH_TOOL);
   assert.match(JSON.stringify(publish?.inputSchema), /"sources"/);
   assert.match(JSON.stringify(publish?.inputSchema), /"requiredSigners"/);
@@ -58,13 +58,11 @@ test("draft MCP tools expose lifecycle operations without caller-controlled iden
   assert.match(createSchema, /"if".*"collecting_drafts"/);
   assert.match(createSchema, /"then".*"operationId"/);
   assert.match(createSchema, /"else".*"content"/);
-  assert.match(createSchema, /"then".*"not".*"content".*"note".*"requiredSigners"/);
+  assert.match(createSchema, /"then".*"not".*"content".*"note"/);
   assert.match(createSchema, /"else".*"not".*"allowedDraftAuthors".*"operationId"/);
 
   const replace = definitions.find((candidate) => candidate.name === APP_ARTIFACT_DRAFT_REPLACE_TOOL);
-  assert.match(replace?.title ?? "", /Editable/);
-  assert.match(replace?.description ?? "", /does not submit or freeze/i);
-  assert.match(replace?.description ?? "", /Submit Paper Draft/);
+  assert.match(replace?.description ?? "", /The old one stays until you submit the new one with app_paper_proposal_submit/);
 
   const archive = definitions.find((candidate) => candidate.name === APP_ARTIFACT_SET_ARCHIVED_TOOL);
   assert.match(JSON.stringify(archive?.inputSchema), /"archived"/);
@@ -93,7 +91,7 @@ test("the old names of the paper tools are listed only to a session from before 
   const isOld = (name: string) => name.startsWith("app_artifact_");
   assert.deepEqual(appMcpToolNamesForCapabilities([]).filter(isOld), []);
   const names = appMcpToolNamesForCapabilities(["papers.old-names"]);
-  assert.equal(names.filter(isOld).length, artifactToolDefinitions().length);
+  assert.equal(names.filter(isOld).length, artifactToolDefinitions().length - 2, "two tools came after the rename");
   assert.ok(["app_artifact_read", "app_artifact_draft_save", "app_paper_read", "app_paper_proposal_save"].every((name) => names.includes(name)));
   assert.ok(autoPreauthorizedAppMcpToolNames(names).includes("app_artifact_read"), "nothing is asked for it that is not asked for the tool itself");
   const listed = appMcpToolDefinitionsForCapabilities(["papers.old-names"]).filter(({ name }) => isOld(name));

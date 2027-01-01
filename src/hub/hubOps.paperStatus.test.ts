@@ -136,7 +136,7 @@ test("Send and sign: her answers, the version and her signature are one act, or 
   assert.match(lines.at(-1)!, /^User signed \[Plan\] v2 \(1\/2/);
   assert.match((await takeBack(message))!, /cannot be taken back/);
   assert.equal(await stands(), "v2 published");
-  assert.ok(!(await told()).includes("signed p-desk"), "the message itself tells its member");
+  assert.equal((await told()).filter((line) => line === "signed p-desk").length, 1, "of v1 only: this message itself tells its member");
 });
 
 test("an older phone app sends its answers in the message alone; they are sent answers, and a published paper gets a Draft", async (t) => {

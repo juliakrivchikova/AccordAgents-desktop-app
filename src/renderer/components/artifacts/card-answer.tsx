@@ -14,6 +14,7 @@ import { ArtifactDecisionsContext, chosenOf, type ArtifactDecisions } from "./ar
 export interface CardAnswerState {
   /** Absent where it is only read. */
   answering: ArtifactDecisions["answering"];
+  asks: boolean;
   made?: DecisionAnswer;
   /** What is picked now: in the batch, being written, or pressed a moment ago. */
   chosen?: AnswerWords;
@@ -57,7 +58,7 @@ export function useCardAnswer(card: DecisionCard): CardAnswerState {
     }
   };
   return {
-    answering, made, chosen, problem, starts, setStarts, act,
+    answering, asks: Boolean(answering && answer.asks), made, chosen, problem, starts, setStarts, act,
     said: (draft || waiting || pressed !== undefined) && chosen && (chosen.option || chosen.words?.trim()) ? chosen : made,
     typed: asksWhy(card, chosen?.option) ? chosen?.why ?? "" : chosen?.words,
     notSent: Boolean(waiting || (written && written !== (made && answerText(offeredAnswer(card, made))))),
@@ -98,6 +99,17 @@ export const AnswerField = ({ card, answer: { answering, typed, starts, setStart
       onChange={(event) => answering.write(card, event.target.value)} onKeyDown={onKeyDown} onBlur={keep} />
   );
 };
+
+/** Whether the answer is opened over its line. Sent just now, here or on another device, it folds to that. */
+export function useUnfolded({ made, notSent }: CardAnswerState): [boolean, (unfolded: boolean) => void] {
+  const [unfolded, setUnfolded] = useState(notSent);
+  const [madeAt, setMadeAt] = useState(made?.at);
+  if (made?.at !== madeAt) {
+    setMadeAt(made?.at);
+    setUnfolded(false);
+  }
+  return [unfolded, setUnfolded];
+}
 
 interface MadeAnswerProps {
   question: string;

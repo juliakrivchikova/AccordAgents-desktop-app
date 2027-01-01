@@ -12,6 +12,8 @@ import { asideId, canSend, draftedComment, putAside, typedOf, useCommentDrafts, 
 
 /** What the User said to one question of an artifact. */
 export interface CardAnswer {
+  /** It still asks her: a paper that keeps her answers has one as soon as she picks it, any other once she sends it. */
+  asks?: boolean;
   /** The decision she made: what she sent. */
   made?: DecisionAnswer;
   /** In the batch, not sent yet. */
@@ -50,7 +52,7 @@ interface CardAnswering {
 /** The questions of the artifact on screen. */
 export interface ArtifactDecisions {
   answerOf: (card: DecisionCard) => CardAnswer;
-  /** How many she has not decided; an answer that is not sent decides nothing yet. */
+  /** How many still ask her (CardAnswer.asks). */
   open: number;
   /** Absent where they only read: an older version, an archived artifact, no chat to send to. */
   answering?: CardAnswering;
@@ -86,9 +88,9 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
       const aside = begun.find(({ id, place, createdAt }) => id === put && place.kind === "decision" && place.question === card.question && !(made && made.at >= createdAt));
       // An empty field refuses a change only once she has picked that.
       const isIdle = card.lock && !made && !waiting && !draft?.text.trim();
-      return { made, waiting, draft: isIdle ? undefined : draft, aside };
+      return { asks: !made && !(paper && kept?.answer), made, waiting, draft: isIdle ? undefined : draft, aside };
     };
-    const open = isCurrent && !archivedAt ? cards.filter((card) => !answerOfCard(card).made).length : 0;
+    const open = isCurrent && !archivedAt ? cards.filter((card) => answerOfCard(card).asks).length : 0;
     if (!isCurrent || archivedAt || !chat) return { answerOf: answerOfCard, open };
 
     const placeOf = ({ id: decisionId, question, lock }: DecisionCard): DecisionPlace =>

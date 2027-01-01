@@ -83,10 +83,14 @@ test("text selected in a version that is no longer the current one is not locked
 });
 
 test("a member asks to change locked text; what the User allowed goes through once, in those words", async (t) => {
-  const { h, at, lock, revise } = await documentWith(t);
+  const { h, at, lock } = await documentWith(t);
   const { id: lockId } = expectPublished(expectOk(await lock("one action"))).locks![0];
   const ask = (actor: string, request: Partial<AskLockedChangeRequest>) => h.service.askLockedChange(actor, { ...at, lockId, ...request });
   const read = async () => expectPublished(expectOk(await h.service.read("user", at)));
+  const revise = async (actor: string, content: string) => {
+    const { version: { version, versionEventId } } = await read();
+    return h.service.revise(actor, { ...at, baseVersion: version, baseVersionEventId: versionEventId, content });
+  };
   for (const wrong of [{}, { to: "one  action" }, { to: "two steps", lockId: "none" }, { to: "```decision\nid: a\n```" }]) expectError(await ask("gera", wrong), "invalid_request");
   expectOk(await ask("gera", { to: "steps" }));
   expectOk(await ask("gera", { to: "two steps", why: "It takes two." }));
@@ -98,16 +102,16 @@ test("a member asks to change locked text; what the User allowed goes through on
     input: answeredSql(at.artifactId, asked.decisions!.map((one) => ({ ...one, answer: { option, at: "2026-12-31T01:00:00.000Z", messageId: "m" } }))), primeLoginShellEnv: false
   });
   const [two, other] = ["two steps", "2 steps"].map((words) => CONTENT.replace("one action", words));
-  expectError(await revise("gera", 1, two), "text_locked");
+  expectError(await revise("gera", two), "text_locked");
   await answer("Keep as it is");
-  expectError(await revise("gera", 1, two), "text_locked");
+  expectError(await revise("gera", two), "text_locked");
   expectError(await ask("gera", { withdraw: true }), "decision_made");
   await answer("Allow this change");
-  expectError(await revise("gera", 1, other), "text_locked");
-  const changed = expectPublished(expectOk(await revise("gera", 1, two)));
+  expectError(await revise("gera", other), "text_locked");
+  const changed = expectPublished(expectOk(await revise("gera", two)));
   assert.deepEqual(changed.locks?.map(({ passage, asked: open }) => [passage.quote, open]), [["two steps", undefined]]);
   assert.equal(changed.summary.openDecisions, undefined);
-  expectError(await revise("gera", 2, CONTENT), "text_locked");
+  expectError(await revise("gera", CONTENT), "text_locked");
   expectOk(await ask("gera", { to: "three steps" }));
   expectOk(await ask("gera", { withdraw: true }));
   assert.equal((await read()).locks![0].asked, undefined);

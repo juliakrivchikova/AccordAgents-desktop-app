@@ -44,8 +44,8 @@ test("locked text rewritten in the computer's copy is right again on the next re
 test("locked text rewritten in the server's database, even in a version of its own, is put back there after a turn", async (t) => {
   const { h, at, read, onServer } = await lockedDocument(t);
   await sql(h.hubDb, `
-    insert into artifact_revisions select 'outside', artifact_id, 2, version_event_id, '9d0b6b1c', replace(content, 'one action', 'two action'), 'taylor', null, created_at
-      from artifact_revisions where artifact_id = '${at.artifactId}';
+    insert into artifact_revisions(version_event_id, artifact_id, original_version, base_version_event_id, content_hash, content, author, created_at)
+      select 'outside', artifact_id, 2, version_event_id, '9d0b6b1c', replace(content, 'one action', 'two action'), 'taylor', created_at from artifact_revisions where artifact_id = '${at.artifactId}';
     insert into artifact_version_projection values ('${at.artifactId}', 2, 'outside');
     update artifacts set head_version = 2, locks_json = null where id = '${at.artifactId}';`);
   await h.desktopArtifacts.checkLockedText();
@@ -54,8 +54,9 @@ test("locked text rewritten in the server's database, even in a version of its o
   assert.equal(now.revision.content, CONTENT);
   assert.deepEqual(now.record.locks?.map(({ passage }) => passage.quote), ["one action"]);
   assert.deepEqual(undoneIn(await read()), undone);
-  // The rules take the next version as ever.
-  assert.equal(published(await h.desktopTool("taylor", chat, APP_ARTIFACT_REVISE_TOOL, { ...at, baseVersion: 1, content: `${CONTENT} More.` })).version.version, 2);
+  // The rules take the next text as ever.
+  assert.ok((await h.desktopTool("taylor", chat, APP_ARTIFACT_REVISE_TOOL, { ...at, baseVersion: 1, content: `${CONTENT} More.` }) as ArtifactResult<unknown>).ok);
+  assert.deepEqual([(await read()).summary.headVersion, (await read()).summary.paper?.status], [2, "draft"]);
 });
 
 test("a lock taken off in both databases is put back; one the User takes off stays off", async (t) => {
@@ -274,7 +275,7 @@ test("the file with the agreed text counts only as this app sealed it", () => {
 });
 
 test("a change the User allowed here or on her phone stays, once; one allowed in the database alone is undone", async (t) => {
-  const { h, at, lock, read, onServer, phone, answer } = await lockedDocument(t);
+  const { h, at, lock, read, onServer, phone, answer, revise: change } = await lockedDocument(t);
   /** @drew asks from the machine, as a program of before requests about pieces; the place of the User's answer, as her card gives it. */
   const ask = async (newText: string): Promise<DecisionPlace> => {
     const asked = await h.machineTool("drew", chat, APP_ARTIFACT_REQUEST_CHANGE_TOOL, { ...at, lockedTextId: lock.id, newText }) as ArtifactResult<{ lockedTextRequests: { requestId: string }[] }>;
@@ -286,8 +287,7 @@ test("a change the User allowed here or on her phone stays, once; one allowed in
     return { kind: "decision", artifactId: at.artifactId, name: "Plan", version: 1, decisionId: id, question, option: { label: ALLOW_LOCKED_CHANGE }, wording: newText };
   };
   const revise = async (from: string, to: string) => {
-    const { version } = await read();
-    return h.machineTool("drew", chat, APP_ARTIFACT_REVISE_TOOL, { ...at, baseVersion: version.version, content: version.content.replace(from, to) }) as Promise<ArtifactResult<unknown>>;
+    return change({ content: (await onServer()).revision.content.replace(from, to) });
   };
   const settled = async () => {
     await h.desktopArtifacts.checkLockedText();

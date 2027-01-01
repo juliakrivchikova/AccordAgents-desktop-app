@@ -5,7 +5,7 @@ import { unsentDecisions } from "../../../shared/paperStatus";
 import type { ArtifactRecord, ArtifactStore } from "../artifactStore";
 import { archivedMutationError, artifactEvent, requireContributor } from "./artifactRules";
 import { concerned, keptFrom } from "./paperGate";
-import { asVersion, type PaperAt, withState, withText } from "./paperMoves";
+import { asVersion, isAsRead, type PaperAt, withState, withText } from "./paperMoves";
 import { fail, invalid } from "./results";
 import { normalizeNote } from "./validation";
 import type { ArtifactModules } from "./modules";
@@ -39,7 +39,7 @@ export class PaperPublishing {
       if (held) return fail(held);
       // Said again, when the first answer was lost.
       if (head === "published") return request.versionEventId === at.head.versionEventId ? read() : invalid(`"${record.name}" has no Draft: v${record.headVersion} is published, and nothing was changed since.`);
-      if (request.versionEventId !== at.head.versionEventId) return artifactLookups.staleVersionError(record, record.headVersion, `The Draft of "${record.name}" was changed since you read it, so it was not published. Read it again first.`);
+      if (!isAsRead(at, String(request.versionEventId))) return artifactLookups.staleVersionError(record, record.headVersion, `The Draft of "${record.name}" was changed since you read it, so it was not published. Read it again first.`);
       const kept = keptFrom(at, actor);
       if (kept) return invalid(`"${record.name}" was not published: ${kept}.`);
       if (actor === ARTIFACT_USER_MEMBER && unsentDecisions(record.decisions).length > 0) return invalid(`Send your answers in "${record.name}" with it: the version would hold answers nobody was told of.`);

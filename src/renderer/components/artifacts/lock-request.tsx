@@ -14,7 +14,7 @@ import { PictureCommentsContext } from "../comments/commentable-picture";
 import { useDrawnPlace } from "../comments/drawn-places";
 import { FileChangeCounts } from "../files/file-change-parts";
 import { CARD_STOP } from "./artifact-changes";
-import { AnswerField, MadeAnswer, useCardAnswer, type CardAnswerState } from "./card-answer";
+import { AnswerField, MadeAnswer, useCardAnswer, useUnfolded, type CardAnswerState } from "./card-answer";
 import { ComparisonWindow, comparisonWords } from "./comparison-window";
 
 interface LockRequestProps {
@@ -38,14 +38,8 @@ export const LockRequestView = ({ lockMark, ...props }: LockRequestProps & { loc
   useLocale();
   const { card, comparison } = props.request;
   const answer = useCardAnswer(card);
-  const { answering, made, said, chosen, notSent } = answer;
-  const [unfolded, setUnfolded] = useState(notSent);
-  const [madeAt, setMadeAt] = useState(made?.at);
-  // Answered just now, here or on another device: it folds to its line.
-  if (made?.at !== madeAt) {
-    setMadeAt(made?.at);
-    setUnfolded(false);
-  }
+  const { answering, asks, made, said, chosen, notSent } = answer;
+  const [unfolded, setUnfolded] = useUnfolded(answer);
   const section = useRef<HTMLElement>(null);
   useDrawnPlace(card.id, { find: () => section.current });
   const title = t(REQUEST_TITLES[comparison.kind]);
@@ -60,7 +54,7 @@ export const LockRequestView = ({ lockMark, ...props }: LockRequestProps & { loc
   }
   const isOpen = Boolean(answering);
   return (
-    <section ref={section} className="lock-request" aria-label={title} data-testid="decision-card" data-state={isOpen && !chosen ? "open" : undefined} data-mark={isOpen ? `${CARD_STOP}${card.id}` : undefined}>
+    <section ref={section} className="lock-request" aria-label={title} data-testid="decision-card" data-state={isOpen && !chosen ? "open" : undefined} data-mark={asks ? `${CARD_STOP}${card.id}` : undefined}>
       <div className="lock-request-head">
         <h5>{title}</h5>
         <FileChangeCounts additions={comparison.additions} deletions={comparison.deletions} isBrief />

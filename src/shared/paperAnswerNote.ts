@@ -1,7 +1,7 @@
 import { APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SIGN_TOOL } from "./appMcpToolContracts/toolNames";
 import { allowsLockedChange, isLockedChange } from "./lockedChange";
 import { versionName } from "./paperStatus";
-import type { DecisionPlace, PaperSentOutcome } from "./types";
+import type { DecisionPlace, LockedChangeOutcome, PaperSentOutcome } from "./types";
 
 /** What a member is told of the User's answers to a paper's questions, sent
  *  as a message of hers or given on a task's card. */
@@ -26,10 +26,12 @@ export const requestedChange = ({ replaces, wording = "" }: DecisionPlace): stri
 const NAMED = 80;
 const pieceOf = ({ replaces = "" }: DecisionPlace): string => JSON.stringify(replaces.length > NAMED ? `${replaces.slice(0, NAMED)}…` : replaces);
 
+const madeIn = ({ version, draft }: Extract<LockedChangeOutcome, { version: number }>): string => (draft ? "the Draft" : versionName(version, false));
+
 /** What a member is told of pieces of locked text that User let change: the app changes them itself (hub/hubOps/allowedChanges.ts). */
 function pieceChangesNote(places: readonly DecisionPlace[]): string[] {
   const told = (text: (place: DecisionPlace) => string | undefined): string => places.flatMap((place) => text(place) ?? []).join("; ");
-  const made = told((place) => (place.outcome && "version" in place.outcome ? `the change of ${pieceOf(place)} is in ${versionName(place.outcome.version, place.outcome.draft)}` : undefined));
+  const made = told((place) => (place.outcome && "version" in place.outcome ? `the change of ${pieceOf(place)} is in ${madeIn(place.outcome)}` : undefined));
   const failed = told((place) => (place.outcome && "problem" in place.outcome ? `the change of ${pieceOf(place)}: ${place.outcome.problem.replace(/\.$/, "")}` : undefined));
   const waiting = told((place) => (place.outcome ? undefined : pieceOf(place)));
   return [
@@ -45,7 +47,7 @@ export function paperAnswersNote(places: readonly DecisionPlace[]): string[] {
   const one = answers.length === 1;
   const pieces = changes.filter((place) => allowsLockedChange(place) && place.replaces !== undefined);
   // Kept as it is by this answer, but let through by one before it.
-  const before = changes.flatMap((place) => (!allowsLockedChange(place) && place.outcome && "version" in place.outcome ? [`the change of ${pieceOf(place)} is in ${versionName(place.outcome.version, place.outcome.draft)}`] : []));
+  const before = changes.flatMap((place) => (!allowsLockedChange(place) && place.outcome && "version" in place.outcome ? [`the change of ${pieceOf(place)} is in ${madeIn(place.outcome)}`] : []));
   return [
     ...(answers.length > 0 ? [`User made ${one ? "the decision quoted above" : `the ${answers.length} decisions quoted above`}, and the paper has ${one ? "it" : "them"} already: read it again with \`${APP_ARTIFACT_READ_TOOL}\`, which lists every question with its answer. ` +
       "Go on by it now, and write into the text what follows from it. Only User changes an answer. An answered question may be taken out once the text says what was decided, and no question is ever reworded: what you still need to know is a new question with an id of its own."] : []),

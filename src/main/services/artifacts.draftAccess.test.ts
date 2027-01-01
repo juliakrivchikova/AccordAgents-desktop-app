@@ -42,14 +42,14 @@ test("archived collecting artifacts are read-only until restored", async () => {
       content: "new draft while archived",
       readers: ["gera"],
       operationId: "archived-drafts:save-after"
-    }), "invalid_request").message, /Restore "Archived Drafts" before editing drafts/);
+    }), "invalid_request").message, /Restore "Archived Drafts" before editing proposals/);
     assert.match(expectError(await h.service.submitDraft("gera", {
       conversationId: CONVERSATION_ID,
       artifactId: created.summary.id,
       draftId: draft.id,
       expectedEditRevision: draft.editRevision,
       operationId: "archived-drafts:submit-after"
-    }), "invalid_request").message, /Restore "Archived Drafts" before submitting drafts/);
+    }), "invalid_request").message, /Restore "Archived Drafts" before submitting proposals/);
     assert.match(expectError(await h.service.updateDraftRoster("gera", {
       conversationId: CONVERSATION_ID,
       artifactId: created.summary.id,
@@ -489,7 +489,7 @@ test("only required authors are held back, and a held-back owner cannot drop the
     assert.match(expectError(await h.service.updateDraftRoster("gera", {
       ...selfRemoval,
       operationId: "roster-gate:self-removal"
-    }), "access_denied").message, /Submit your own draft before removing yourself/);
+    }), "access_denied").message, /Submit your own proposal before removing yourself/);
     expectError(await h.service.readDraft("gera", { ...ref, draftId: codexSubmitted.id }), "access_denied");
 
     expectOk(await h.service.updateDraftRoster("user", { ...selfRemoval, operationId: "roster-gate:user-change" }));

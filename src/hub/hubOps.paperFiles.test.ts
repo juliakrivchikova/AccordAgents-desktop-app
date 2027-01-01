@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ArtifactFile } from "../shared/types";
+import type { ArtifactFile, PaperSummary } from "../shared/types";
 import { answerOf, artifactOp, createChat, hub, id } from "./hubOps/test/hubOpsFixtures";
 
-type Paper = { version: { version: number }; files?: ArtifactFile[]; summary: { id: string; headVersion: number; approval: { signedCurrent: string[] } } };
+type Paper = { version: { version: number }; files?: ArtifactFile[]; summary: { id: string; headVersion: number; paper: PaperSummary } };
 
 /** A chat with one paper of @desk, on the User's server. */
 async function paperOf(t: test.TestContext, content = "Plan") {
@@ -15,15 +15,16 @@ async function paperOf(t: test.TestContext, content = "Plan") {
     const answer = answerOf(await h.write(h.owner, artifactOp(kind, "chat", actor, { artifactId, ...request })));
     return { file: (answer?.value as { file?: ArtifactFile } | undefined)?.file, value: answer?.value as unknown as Paper, error: answer?.error };
   };
-  const add = (actor: string, filename: string, extra: Partial<ArtifactFile> = {}) => ask("artifact.file.add", actor, { file: {
+  const add = (actor: string, filename: string, extra: Partial<ArtifactFile> = {}) => ask("artifact.file.add", actor, { draft: true, file: {
     id: id("file"), filename, mimeType: "image/png", sizeBytes: 10, storageKey: "attachments/11111111-1111-4111-8111-111111111111.png", createdAt: "2026-12-31T00:00:00.000Z", addedBy: "nobody", ...extra
   } });
   const files = async () => (await h.ops.artifacts.store.files("chat")).map(({ filename, inText, addedBy }) => [filename, Boolean(inText), addedBy]);
-  return { h, artifactId, ask, add, files };
+  const head = async () => h.ops.artifacts.store.getVersion(artifactId, (await h.ops.artifacts.store.getById(artifactId))!.headVersion);
+  return { h, artifactId, ask, add, files, head };
 }
 
-test("files come into a paper beside its versions: no new version, no signature lost, nobody but its people adds one", async (t) => {
-  const { ask, add, files } = await paperOf(t);
+test("files come into a paper with its next Draft: the version in force keeps its signature and its own files, and nobody but its people adds one", async (t) => {
+  const { h, artifactId, ask, add, files } = await paperOf(t);
   await ask("artifact.sign", "desk", { version: 1 });
   assert.equal((await add("desk", "a.png")).file?.filename, "a.png");
   assert.equal((await add("user", "A.png", { sizeBytes: 11 })).file?.filename, "A 2.png", "a text finds a file by its name");
@@ -32,19 +33,22 @@ test("files come into a paper beside its versions: no new version, no signature 
   // The same file once more: an answer was lost, the tool was called again.
   assert.equal((await add("desk", "a.png")).file?.filename, "a.png");
   assert.equal((await files()).length, 2);
-  const { headVersion, approval } = (await ask("artifact.file.remove", "user", { fileId: "none" })).value.summary;
-  assert.deepEqual([headVersion, approval.signedCurrent], [1, ["desk"]]);
+  const { summary: { headVersion, paper } } = (await ask("artifact.file.remove", "user", { draft: true, fileId: "none" })).value;
+  assert.deepEqual([headVersion, paper.status, paper.inForce?.version, paper.inForce?.approval.signedCurrent], [2, "draft", 1, ["desk"]]);
+  const inForce = (await h.ops.artifacts.store.getVersion(artifactId, 1))!;
+  assert.deepEqual((await h.ops.artifacts.store.marksOf(inForce.versionEventId))?.files, []);
   assert.match((await add("desk", "big.png", { sizeBytes: 26 * 1024 * 1024 })).error!.message, /up to 25 MB/);
 });
 
 test("a picture a version shows belongs to the text for good; only the User takes away the others", async (t) => {
-  const { ask, add, files } = await paperOf(t, "Look: ![a](a.png)");
+  const { ask, add, files, head } = await paperOf(t, "Look: ![a](a.png)");
   const [shown, extra, later] = [await add("desk", "a.png"), await add("desk", "extra.pdf", { mimeType: "application/pdf" }), await add("desk", "later.png", { sizeBytes: 12 })];
-  await ask("artifact.revise", "desk", { baseVersion: 1, content: "Now ![b](later.png)" });
+  const { version, versionEventId } = (await head())!;
+  await ask("artifact.revise", "desk", { baseVersion: version, baseVersionEventId: versionEventId, draft: true, content: "Now ![b](later.png)" });
   assert.deepEqual(await files(), [["a.png", true, "desk"], ["extra.pdf", false, "desk"], ["later.png", true, "desk"]]);
   assert.equal((await ask("artifact.file.remove", "desk", { fileId: extra.file!.id })).error?.code, "access_denied");
   for (const { file } of [shown, later]) assert.match((await ask("artifact.file.remove", "user", { fileId: file!.id })).error!.message, /stands in the text/);
-  assert.equal((await ask("artifact.file.remove", "user", { fileId: extra.file!.id })).value.version.version, 2);
+  assert.equal((await ask("artifact.file.remove", "user", { fileId: extra.file!.id })).value.summary.paper.status, "published", "a program of before Drafts removes it from the version at once");
   assert.deepEqual((await files()).map(([name]) => name), ["a.png", "later.png"]);
 });
 

@@ -14,7 +14,7 @@ import type { ArtifactRecord } from "../artifactStore";
 import { carriedDecisions, sayRemoved } from "./artifactDecisions";
 import { archivedMutationError, artifactEvent, canManageAccess, requireContributor } from "./artifactRules";
 import { concerned, freed, keptFrom } from "./paperGate";
-import { isDraftNow, standOf, versionInForce, withSignature, withState, withText } from "./paperMoves";
+import { isAsRead, isDraftNow, standOf, versionInForce, withSignature, withState, withText } from "./paperMoves";
 import { fail, invalid } from "./results";
 import {
   isVersionNumber, normalizeLabels, normalizeNote, validateContent, validateMemberSets, validateName, validateRationale
@@ -74,9 +74,14 @@ export class ArtifactChanges {
       }
       const baseVersion = Math.floor(request.baseVersion);
       const at = await artifactLookups.paperNow(record);
-      if (!at || baseVersion !== record.headVersion || (request.baseVersionEventId !== undefined && request.baseVersionEventId !== at.head.versionEventId) ||
-          (request.baseContentHash !== undefined && request.baseContentHash !== at.head.contentHash)) {
-        return artifactLookups.staleVersionError(record, baseVersion, request.draft ? await this.movedOn(record, request.baseVersionEventId) : undefined);
+      const base = request.baseVersionEventId;
+      const isCurrent = base === undefined ? baseVersion === record.headVersion
+        : at !== undefined && isAsRead(at, base) && baseVersion === (base === at.head.versionEventId ? record.headVersion : versionInForce(record));
+      if (!at || !isCurrent || (request.baseContentHash !== undefined && request.baseContentHash !== at.head.contentHash)) {
+        return artifactLookups.staleVersionError(record, baseVersion, request.draft ? await this.movedOn(record, base) : undefined);
+      }
+      if (base === undefined && isDraftNow(record)) {
+        return invalid(`Nothing was saved: the edits of a Draft have no numbers, so say which text yours is made on. Read "${record.name}" and pass its versionEventId as baseVersionEventId.`);
       }
       const now = artifactMutations.now();
       const locks = artifactLocks.carried(record, actor, at.head.content, request.content);
@@ -118,7 +123,7 @@ export class ArtifactChanges {
     const before = base === undefined ? undefined : await this.deps.store.getRevision(record.id, base);
     const again = `Nothing was saved. Read "${record.name}" again and make your change on what it says now.`;
     if (!isDraftNow(record)) return `"${record.name}" was changed since you read it: v${record.headVersion} is the version in force now, and there is no Draft beside it. ${again}`;
-    if (before && !before.superseded) return `"${record.name}" has a Draft beside v${before.version} already. ${again}`;
+    if (before && !before.superseded && before.contentHash !== head?.contentHash) return `"${record.name}" has a Draft beside v${before.version} already. ${again}`;
     if (!before || before.contentHash !== head?.contentHash) return `"${record.name}" was changed since you read it: its Draft has another text now. ${again}`;
     const answers = (record.decisions ?? []).flatMap((decision) => {
       const sent = sentAnswer(decision);
