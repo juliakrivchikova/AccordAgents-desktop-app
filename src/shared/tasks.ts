@@ -696,6 +696,9 @@ export interface TaskChatTarget {
   artifactId?: string;
 }
 
+/** Why a chat the server knows was not opened (after "Not found: "). */
+export const CHAT_NOT_HERE = "Its chat is not on this computer.";
+
 /** What the windows are told when tasks may have changed (tasks:updated). */
 export interface TasksUpdatedEvent {
   /** The server's latest change, when known. */

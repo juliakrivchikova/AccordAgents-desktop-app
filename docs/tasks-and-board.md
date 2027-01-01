@@ -392,7 +392,9 @@ machines and members reach them through it; nothing keeps a copy.
     `ArtifactClient.chatOf` finds its chat in this computer's copy of the
     papers, else on the server, which gives it to the copy. One that is gone
     or whose chat this computer does not have, or a server that does not
-    answer, is said in a notice. A link in a chat
+    answer, is said in a notice, as with any link to such a chat (Open in
+    chat, a member's session, a card from another chat: `openTaskChat`), and
+    what is open stays. A link in a chat
     (its messages, a paper's text, an Accord's subject) goes the same way: a
     paper of that chat opens beside it, one of another chat in that chat
     (the User, 2027-01-01).

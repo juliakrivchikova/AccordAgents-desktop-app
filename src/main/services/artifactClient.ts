@@ -54,6 +54,7 @@ import type {
 import { ARTIFACT_USER_MEMBER } from "../../shared/types";
 import { allowsLockedChange, askedLockOf } from "../../shared/lockedChange";
 import { lockedWithin } from "../../shared/lockedPieces";
+import { CHAT_NOT_HERE } from "../../shared/tasks";
 import { ArtifactService, artifactCreateMixedFieldError } from "./artifacts";
 import { serverStateProblem, type ArtifactStore } from "./artifactStore";
 import { newOpId } from "./chatServerOps";
@@ -224,7 +225,7 @@ export class ArtifactClient implements ArtifactOperations {
     try {
       const state = await this.requireLink().artifact(artifactId);
       if (!state) return notFound(`No paper with id ${artifactId}.`);
-      if (!await this.deps.hasChat(state.record.conversationId)) return notFound("Its chat is not on this computer.");
+      if (!await this.deps.hasChat(state.record.conversationId)) return notFound(CHAT_NOT_HERE);
       await this.refresh(state.record.conversationId, artifactId);
       return { ok: true, value: state.record.conversationId };
     } catch (error) {

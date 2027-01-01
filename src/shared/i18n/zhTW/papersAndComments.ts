@@ -118,6 +118,7 @@ export const zhTWPapersAndComments = {
   "Attach paper": "附加文件",
   "Paper, version {version}": "文件，版本 {version}",
   "Take the paper off": "移除文件",
+  "Its chat is not on this computer.": "其所屬對話不在這台電腦上。",
   "This chat has no other papers.": "此對話沒有其他文件。",
   "This chat has no papers yet.": "此對話尚無文件。",
   "Your server is older than papers on tasks; it keeps them once it updates.": "目前伺服器版本較舊，尚不支援為任務附加文件；伺服器更新後即可保留。",

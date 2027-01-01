@@ -13,6 +13,7 @@ import type { ConversationSummary } from "../../../../shared/types";
 import { PaperLinks } from "../../artifacts/open-paper";
 import { ListedChatsContext, OpenChatContext } from "../../chat/listed-chats-context";
 import { IconButton } from "../../primitives";
+import { openTaskChat } from "../open-task-chat";
 import { TaskChecklist } from "../task-checklist";
 import { TaskComments, TaskSubscribers } from "../task-comments";
 import { TaskFieldRow, TaskSelect, taskColumnOptions, type TaskUpdate } from "../task-fields";
@@ -54,7 +55,7 @@ export const BoardPanel = ({ taskId, board, onClose }: BoardPanelProps): JSX.Ele
   const ids = board.lanes.flatMap((lane) => lane.cards.map((card) => card.task.id));
   const index = ids.indexOf(taskId);
   const openInChat = (at?: Omit<TaskChatTarget, "conversationId">): void => {
-    if (conversationId) void window.consensus.openTaskChat({ conversationId, ...at });
+    if (conversationId) void openTaskChat({ conversationId, ...at });
   };
   return (
     <aside className="tasks-board-drawer" aria-label={t("Task")} data-testid="tasks-board-drawer">
@@ -85,7 +86,7 @@ export const BoardPanel = ({ taskId, board, onClose }: BoardPanelProps): JSX.Ele
   );
 };
 
-const openChat = (conversationId: string): void => void window.consensus.openTaskChat({ conversationId });
+const openChat = (conversationId: string): void => void openTaskChat({ conversationId });
 
 /** The task's column, priority and type under its title. */
 const PICKER = "h-7 border-ui-border";
