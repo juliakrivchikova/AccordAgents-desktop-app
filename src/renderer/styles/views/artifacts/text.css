@@ -52,7 +52,12 @@
   margin-top: 16px;
 }
 
-/* A word joiner keeps the lock on the line of the last locked word. */
+/* A word joiner keeps the lock on the line of the last locked word; Chrome
+   heeds it only where the lock itself does not wrap. */
+.locked-text > .text-lock {
+  white-space: nowrap;
+}
+
 .locked-text > .text-lock::before {
   content: "\2060";
 }
@@ -184,18 +189,30 @@
   align-items: center;
   gap: 0 12px;
   min-width: 0;
-  padding: 0 8px;
+  padding-left: 8px;
   white-space: nowrap;
 }
 
-.artifact-text-strip-since {
+.artifact-text-strip-since,
+.artifact-text-strip-approved {
   display: inline-flex;
   align-items: center;
 }
 
-.artifact-text-strip > label[for] {
-  margin-right: 6px;
-  white-space: nowrap;
+/* Goes to the second line whole when the panel is narrow (the User, 2026-12-31). */
+.artifact-text-strip-changes {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+}
+
+.artifact-text-strip-approved {
+  gap: 6px;
+}
+
+.artifact-text-strip-changes > .artifact-text-strip-since {
+  margin-right: auto;
 }
 
 .artifact-text-strip strong {
@@ -204,13 +221,13 @@
 }
 
 @container (width < 460px) {
-  .artifact-text-strip-words:has(strong) ~ label[for] {
+  .artifact-text-strip-words:has(> [role="status"]) label[for] {
     display: none;
   }
 }
 
 @container (width < 310px) {
-  .artifact-text-strip > label[for] {
+  .artifact-text-strip-changes > label[for] {
     display: none;
   }
 }

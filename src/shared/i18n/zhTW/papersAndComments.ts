@@ -32,7 +32,7 @@ export const zhTWPapersAndComments = {
   "Signed by you": "由你簽署",
   "{name} (Recommended)": "{name}（推薦）",
   "Locked": "已鎖定",
-  "Lock": "鎖定",
+  "Approve & lock": "核准並鎖定",
   "Unlock": "解除鎖定",
   "Unlock this text?": "要解除這段文字的鎖定嗎？",
   "Agents will be able to change it without your permission.": "代理程式將無需你的允許即可變更它。",
@@ -63,6 +63,7 @@ export const zhTWPapersAndComments = {
   // The system's window that asks for Touch ID, Windows Hello or the password.
   "AccordAgents is trying to {reason}.": "AccordAgents 正嘗試{reason}。",
   "remove a lock in “{name}”": "移除「{name}」中的一處鎖定",
+  "unlock text in “{name}”": "解除鎖定「{name}」中的文字",
   "allow a change of locked text in “{name}”": "允許變更「{name}」中的鎖定文字",
   "allow {count} changes of locked text": "允許 {count} 處鎖定文字變更",
   "This system has no way to confirm that it is you.": "此系統無法確認是你本人。",
@@ -90,6 +91,7 @@ export const zhTWPapersAndComments = {
   // Sentences the app builds of its words and values (../sentences.ts).
   "{count} decision needed": "{count} 項待決定",
   "{count} decisions needed": "{count} 項待決定",
+  "{percent}% approved": "已核准 {percent}%",
   "removed line {count}": "已刪除的第 {count} 行",
   "removed lines {min}-{max}": "已刪除的第 {min}-{max} 行",
   "line {count}": "第 {count} 行",

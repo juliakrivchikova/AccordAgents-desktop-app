@@ -85,11 +85,8 @@ export function useArtifactChanges({ summary: { id, headVersion }, version, read
   const before = version.version === headVersion ? read : undefined;
   const list = useMemo(() => (before ? documentChanges(documentWords(before.content), documentWords(version.content)) : []), [before, version.content]);
   if (!before) return undefined;
-  const hide = (hidden: boolean): void => {
-    keepVersion(hiddenVersions, id, hidden ? headVersion : undefined);
-    // Whatever she does with the marks, she has the version before her.
-    markArtifactShown(id, headVersion);
-  };
+  // Only whether the marks are drawn: which version this one or the next is compared with never depends on it (the User, 2027-01-01).
+  const hide = (hidden: boolean): void => keepVersion(hiddenVersions, id, hidden ? headVersion : undefined);
   const compareWith = (earlier: number): void => {
     hide(false);
     markArtifactSeen(id, earlier);

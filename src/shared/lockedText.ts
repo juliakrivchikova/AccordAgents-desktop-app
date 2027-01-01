@@ -12,17 +12,17 @@ import type { ArtifactLock, ChangedPiece, Passage } from "./types";
  */
 
 /** Words `start`..`end` of a document. */
-interface Range { start: number; end: number }
+export interface Range { start: number; end: number }
 
 /** Where a passage stands in the content it was taken from, in whole words.
  *  Counted by an older program, it is found again by its words. */
-function rangeOf(document: WordedDocument, passage: Passage): Range | undefined {
+export function rangeOf(document: WordedDocument, passage: Passage): Range | undefined {
   if (document.text.startsWith(passage.quote, passage.from)) return wordsWithin(document.words, passage.from, passage.to);
   const held = locatePassage(document.text, passage);
   return held.found ? wordsWithin(document.words, held.from, held.to) : undefined;
 }
 
-const placeOf = ({ text, words }: WordedDocument, { start, end }: Range): Passage | undefined => passageOf(text, words[start]!.from, words[end - 1]!.to);
+export const placeOf = ({ text, words }: WordedDocument, { start, end }: Range): Passage | undefined => passageOf(text, words[start]!.from, words[end - 1]!.to);
 
 /** The place of a selection as a lock takes it: a word is locked whole. */
 export function lockablePlace(content: string, from: number, to: number): Passage | undefined {
@@ -88,7 +88,7 @@ const newPlaceOf = (same: readonly CommonRun[], word: number): number | undefine
   return run && run.after + word - run.before;
 };
 
-const isApart = (one: Range, other: Range): boolean => one.end <= other.start || one.start >= other.end;
+export const isApart = (one: Range, other: Range): boolean => one.end <= other.start || one.start >= other.end;
 
 /**
  * Where the words of `range` stand in a new version, or undefined when the
@@ -167,15 +167,6 @@ export function locksIn(
 export function lockedTextOf(document: WordedDocument, passage: Passage): string {
   const range = rangeOf(document, passage);
   return range ? textOfWords(document, range.start, range.end) : passage.quote;
-}
-
-/** The locks once `passage` is locked too. What it overlaps becomes one lock with it. */
-export function withLock(content: string, locks: readonly ArtifactLock[], added: ArtifactLock): ArtifactLock[] {
-  const apart = locks.filter(({ passage }) => passage.to <= added.passage.from || passage.from >= added.passage.to);
-  if (apart.length === locks.length) return [...locks, added];
-  const joined = [added, ...locks.filter((lock) => !apart.includes(lock))].map(({ passage }) => passage);
-  const passage = lockablePlace(content, Math.min(...joined.map(({ from }) => from)), Math.max(...joined.map(({ to }) => to)));
-  return passage ? [...apart, { ...added, passage }] : [...locks];
 }
 
 /** Whether what these locks hold in `now` still holds `passage` of `agreed`, word for word. */

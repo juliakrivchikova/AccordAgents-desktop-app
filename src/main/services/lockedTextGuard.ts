@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { documentWords } from "../../shared/documentWords";
 import type { HubArtifactHead, HubArtifactImportRows, HubArtifactRestore, HubArtifactState, HubOp } from "../../shared/hubOps";
+import { withoutLockOn } from "../../shared/lockedPieces";
 import { lockedTextChange, lockedTextKept, wordingKept } from "../../shared/lockedText";
-import type { ArtifactLock, ArtifactResult, LockedChangeAsked, RestoredLockedText, UndoneChange } from "../../shared/types";
+import type { ArtifactLock, ArtifactResult, LockedChangeAsked, RestoredLockedText, UndoneChange, UnlockArtifactTextRequest } from "../../shared/types";
 import type { ArtifactServerLink } from "./artifactClient";
 import { artifactContentHash } from "./artifactRevisions";
 import type { ArtifactStore } from "./artifactStore";
@@ -66,12 +68,24 @@ const isKept = (agreed: HubArtifactHead, now: HubArtifactHead | undefined, allow
 /** A change of locked text the User allowed at this computer. */
 interface AllowedHere { artifactId: string; lockId: string; asked: Pick<LockedChangeAsked, "id" | "to"> }
 
+/** A lock the User is taking off. */
+interface Released {
+  artifactId: string;
+  /** What she leaves locked of it, as locks of their own. */
+  rest: ArtifactLock[];
+  /** No answer came, so the server's copy tells. */
+  unsure?: boolean;
+}
+
+/** The locks that go by one unlocking, each with what was released of it before. */
+export type Releasing = ReadonlyMap<string, Released | undefined>;
+
 /** What the file holds. */
 interface Agreed {
   agreed: HubArtifactHead[];
   undone: [artifactId: string, RestoredLockedText][];
   allowed: AllowedHere[];
-  released: [lockId: string, artifactId: string][];
+  released: [lockId: string, artifactId: string, rest?: ArtifactLock[]][];
   lost: [artifactId: string, conversationId: string][];
 }
 
@@ -103,8 +117,8 @@ export class LockedTextGuard {
   private unreadBecause?: string;
   /** By the lock; until the change is made or is asked no more. */
   private readonly allowedHere = new Map<string, AllowedHere>();
-  /** Locks the User is taking off, until the copy is without them. `unsure`: no answer came, so the server's copy tells. */
-  private readonly released = new Map<string, { artifactId: string; unsure?: boolean }>();
+  /** By the lock, until the copy is without it. */
+  private readonly released = new Map<string, Released>();
   /** Documents with a lock whose agreed text is not known, by their chats: the server is asked for it. */
   private readonly lost = new Map<string, string>();
   /** Documents put back here by the guard: their copy is read again from the server. */
@@ -128,23 +142,51 @@ export class LockedTextGuard {
     });
   }
 
-  /** The User takes a lock off: before it is written. */
-  release(lockId: string, artifactId: string): Promise<void> {
-    this.released.set(lockId, { artifactId });
-    return this.serially(() => this.save());
+  /** The User takes a lock off, or unlocks a part of locked text: before it is written. */
+  async release(request: UnlockArtifactTextRequest & { artifactId: string }): Promise<Releasing> {
+    const { artifactId, conversationId } = request;
+    const going = new Map<string, Released | undefined>();
+    const release = (lockId: string, rest: ArtifactLock[]): void => {
+      going.set(lockId, this.released.get(lockId));
+      this.released.set(lockId, { artifactId, rest });
+    };
+    if ("lockId" in request) release(request.lockId, []);
+    else {
+      const head = await this.standsHere(conversationId, artifactId);
+      // Selected in another version: the server refuses that.
+      for (const lock of head?.revision.versionEventId === request.versionEventId ? locksOf(head) : []) {
+        // This copy may not show yet what she unlocked of it a moment ago.
+        const left = this.released.get(lock.id)?.rest ?? [lock];
+        const rest = withoutLockOn(head!.revision.content, left, request.from, request.to, randomUUID);
+        if (rest.length !== left.length || rest.some((one, index) => one !== left[index])) release(lock.id, rest);
+      }
+    }
+    await this.serially(() => this.save());
+    return going;
   }
 
-  /** That was refused: it stays on. */
-  async hold(lockId: string, conversationId: string): Promise<void> {
-    this.released.delete(lockId);
+  /** The agreed version; while the file cannot be read, this computer's copy, which is what she selected in. */
+  private async standsHere(conversationId: string, artifactId: string): Promise<HubArtifactHead | undefined> {
+    await this.settle(conversationId);
+    return this.loaded ? this.agreed.get(artifactId) : (await this.deps.store.heldHeads([artifactId], conversationId)).find(({ record }) => record.id === artifactId);
+  }
+
+  /** That was refused: they stay on. */
+  async hold(going: Releasing, conversationId: string): Promise<void> {
+    for (const [lockId, before] of going) {
+      if (before) this.released.set(lockId, before);
+      else this.released.delete(lockId);
+    }
     await this.serially(() => this.save());
     await this.settle(conversationId);
   }
 
   /** No answer came to that: what the server holds tells whether it was done. */
-  async unsure(lockId: string): Promise<void> {
-    const released = this.released.get(lockId);
-    if (released) released.unsure = true;
+  async unsure(going: Releasing): Promise<void> {
+    for (const lockId of going.keys()) {
+      const released = this.released.get(lockId);
+      if (released) released.unsure = true;
+    }
     void this.checkServer();
   }
 
@@ -269,7 +311,7 @@ export class LockedTextGuard {
     // Still there: taking it off never reached the server.
     for (const { id } of unsure) {
       if (hasLock(now, id)) this.released.delete(id);
-      else this.released.set(id, { artifactId });
+      else this.released.get(id)!.unsure = false;
     }
     if (unsure.length) {
       await this.serially(() => this.save());
@@ -327,10 +369,12 @@ export class LockedTextGuard {
     this.undoneIn.set(artifactId, { at: new Date().toISOString(), version, changes, ...(unverified ? { unverified } : {}) });
   }
 
-  /** The agreed version without the locks the User is taking off, but for those `now` still has. */
+  /** The agreed version with what stays of the locks the User is taking off, but for those `now` still has. */
   private standing(agreed: HubArtifactHead, now?: HubArtifactHead): HubArtifactHead {
-    const locks = locksOf(agreed).filter(({ id }) => !this.released.has(id) || hasLock(now, id));
-    return locks.length === locksOf(agreed).length ? agreed : { ...agreed, record: { ...agreed.record, locks } };
+    const isGoing = ({ id }: ArtifactLock): boolean => this.released.has(id) && !hasLock(now, id);
+    if (!locksOf(agreed).some(isGoing)) return agreed;
+    const locks = locksOf(agreed).flatMap((lock) => (isGoing(lock) ? this.released.get(lock.id)!.rest : [lock]));
+    return { ...agreed, record: { ...agreed.record, locks } };
   }
 
   private keep(head: HubArtifactHead): true {
@@ -377,7 +421,7 @@ export class LockedTextGuard {
     for (const [artifactId, shown] of undone) this.undoneIn.set(artifactId, shown);
     for (const one of allowed) if (!this.allowedHere.has(one.lockId)) this.allowedHere.set(one.lockId, one);
     // What came of these the app did not see.
-    for (const [lockId, artifactId] of released) if (!this.released.has(lockId)) this.released.set(lockId, { artifactId, unsure: true });
+    for (const [lockId, artifactId, rest = []] of released) if (!this.released.has(lockId)) this.released.set(lockId, { artifactId, rest, unsure: true });
     for (const [artifactId, conversationId] of lost) this.lost.set(artifactId, conversationId);
   }
 
@@ -397,7 +441,7 @@ export class LockedTextGuard {
   private save(): Promise<void> {
     const kept: Agreed = {
       agreed: [...this.agreed.values()], undone: [...this.undoneIn], allowed: [...this.allowedHere.values()],
-      released: [...this.released].map(([lockId, { artifactId }]) => [lockId, artifactId]), lost: [...this.lost]
+      released: [...this.released].map(([lockId, { artifactId, rest }]) => [lockId, artifactId, rest]), lost: [...this.lost]
     };
     return this.deps.file.save(JSON.stringify(kept)).catch((error: unknown) => this.deps.log("artifact.locks.file-unwritten", { message: messageOf(error) }));
   }
