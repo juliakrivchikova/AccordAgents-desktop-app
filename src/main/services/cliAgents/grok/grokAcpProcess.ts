@@ -7,7 +7,7 @@ import { acpSystemPromptWay, type AcpSessionInstructions } from "../acp/acpSyste
 import { grokAutoAnswer, grokMcpServers, grokPermissionPolicy, grokSessionMeta, grokSessionMode } from "./grokLaunch";
 import {
   GROK_CANCEL_META, GROK_INITIALIZE_META, GROK_PERMISSION_METHOD, GROK_PLAN_APPROVAL_METHOD, grokContextUsage, grokModelState,
-  grokToolActivity, isGrokSessionMissing
+  grokToolActivity, isGrokSessionMissing, noteGrokBegunCalls, type GrokBegunCalls
 } from "./grokAcpEvents";
 import { endCliStatusRow, errorText, type CliStatusRows } from "../runs/outputText";
 import { handleGrokNotice } from "./grokNotices";
@@ -52,6 +52,8 @@ export class GrokAcpProcess extends AcpAgentProcess {
   private readonly appPromptIds = new Set<string>();
   /** Its status lines (grokNotices.ts): they end with the turn. */
   private readonly rows: CliStatusRows = {};
+  /** The calls its model is writing now (noteGrokBegunCalls). */
+  private readonly begunCalls: GrokBegunCalls = { ids: new Set() };
 
   /** A message sent now joins the running turn, as Grok's own Send now in
    *  its agents window does ("delivered at the next tool call", the turn not
@@ -216,6 +218,7 @@ export class GrokAcpProcess extends AcpAgentProcess {
     const mine = turn?.sessionId ?? this.sessionId;
     if (sid && mine && sid !== mine && (method === "_x.ai/session_notification" || method.startsWith("_x.ai/mcp"))) return true;
     const out = turn ? (turn.compaction ? undefined : turn.onOutput) : this.startOutput;
+    if (method === "_x.ai/session_notification" || (method === "session/update" && sid === mine)) noteGrokBegunCalls(this.begunCalls, asRecord(params.update) ?? {}, out);
     if (handleGrokNotice(method, params, this.rows, out, (what, data) => void this.launch.debugLogs?.write(`cli.grok.${what}`, data))) return true;
     if (method === "_x.ai/session_notification") {
       const update = asRecord(params.update);
@@ -246,6 +249,7 @@ export class GrokAcpProcess extends AcpAgentProcess {
   }
 
   protected override turnEnding(turn: AcpTurn, failed: boolean): void {
+    this.begunCalls.ids.clear();
     endCliStatusRow(this.rows, turn.onOutput, failed ? "failed" : "completed");
     endCliStatusRow(this.rows, turn.onOutput, "failed", "compactionRow");
     endCliStatusRow(this.rows, turn.onOutput, "remove", "mcpRow");

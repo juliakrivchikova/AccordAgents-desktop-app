@@ -43,6 +43,9 @@ export interface ClaudeToolActivityContext {
   openingSites?: Map<string, ChatOpenedSite[]>;
   /** What the CLI said in `system/init` its session can use. */
   toolSurface?: AgentToolSurface;
+  /** The calls the member is writing now, by their ids, and the message they
+   *  are in (claude/begunCalls.ts). */
+  begunCalls?: { ids: Set<string>; messageId?: string };
 }
 
 /** Text on one line: newlines and runs of spaces read as one space. */
@@ -255,6 +258,25 @@ export function claudeToolActivity(
       return row(name, "tool", jsonDetail(input));
     }
   }
+}
+
+/** What Claude Code's line says while the model still writes one of these
+ *  calls (2.1.355, its real terminal, 2027-01-01). Its other calls have no
+ *  line there until they are whole. */
+const CLAUDE_BEGUN_LABELS: Readonly<Record<string, string>> = {
+  Bash: "Running 1 shell command…",
+  PowerShell: "Running 1 shell command…",
+  Read: "Reading 1 file…",
+  Grep: "Searching for 1 pattern…",
+  Glob: "Searching for 1 pattern…"
+};
+
+/** A call the member began to write, its arguments not known yet: the CLI's
+ *  words for it, else what its row says without them ("Write", "papers -
+ *  revise_paper (MCP)"). */
+export function claudeBegunToolActivity(name: string, context: ClaudeToolActivityContext = {}): CliToolActivity {
+  const { kind, label } = claudeToolActivity(name, undefined, context);
+  return { kind, label: CLAUDE_BEGUN_LABELS[name] ?? label };
 }
 
 // Codex 0.155.1's TUI (verified in a real interactive session): a shell

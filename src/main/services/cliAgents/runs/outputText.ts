@@ -83,6 +83,16 @@ export function startingRow(onOutput: CliAgentOutputCallback | undefined, cli: s
   return { onOutput: onOutput && ((event) => { end(); onOutput(event); }), end };
 }
 
+/** The member began to write this call (CliAgentOutputEvent.activityBegun): its row till the call itself comes. */
+export function emitBegunCall(onOutput: CliAgentOutputCallback | undefined, itemId: string, label: string, activityKind: ChatAgentActivityKind): void {
+  onOutput?.({ kind: "tool", text: label, activityKind, activityStatus: "started", activityItemId: itemId, activityBegun: true });
+}
+
+/** A call that was begun and never came (its request was cut or is made again): its row goes. */
+export function takeBackBegunCall(onOutput: CliAgentOutputCallback | undefined, itemId: string): void {
+  onOutput?.({ kind: "tool", text: "", activityItemId: itemId, activityRemove: true });
+}
+
 /** A CLI's warning ("⚠ …" in Codex's terminal) where it came, in its own words. */
 export function emitWarningRow(onOutput: CliAgentOutputCallback | undefined, text: string | undefined, detail?: string): void {
   if (text?.trim()) emitLiveOutput(onOutput, "tool", `${text.trim()}\n`, undefined, { activityKind: "warning", activityStatus: "completed", ...(detail?.trim() ? { activityDetail: detail.trim() } : {}) });

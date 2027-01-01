@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { normalizeAgentToolSurface, type AgentToolSurface } from "../../../../shared/agentToolSurface";
 import { claudeContextWindowFromResult, claudeMainThreadContext } from "../../cliContextUsage";
-import {
-  CLAUDE_TOOLS_WITHOUT_ROW, claudeToolActivity, mcpServerToolPrefix, mcpToolParts, type ClaudeToolActivityContext, type CliToolActivity
-} from "../../cliToolActivity";
+import { claudeToolActivity, mcpServerToolPrefix, mcpToolParts, type ClaudeToolActivityContext, type CliToolActivity } from "../../cliToolActivity";
+import { claudeToolHasRow, noteClaudeBegunCalls } from "./begunCalls";
 import { CLAUDE_WARM_CANCELLED_MESSAGE, CLAUDE_WARM_WITHDRAWN_MESSAGE } from "./constants";
 import type { ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
 import { emitLiveOutput, reportSessionId } from "../runs/outputText";
@@ -251,6 +250,7 @@ export function emitClaudeToolRows(onOutput: CliAgentOutputCallback | undefined,
   for (const planOp of claudePlanOps(event)) onOutput?.({ kind: "tool", text: "", planOp });
   for (const fileEdit of claudeFileEdits(event)) onOutput?.({ kind: "tool", text: "", fileEdit });
   for (const openedSite of claudeOpenedSites(event, toolContext)) onOutput?.({ kind: "tool", text: "", openedSite });
+  noteClaudeBegunCalls(onOutput, event, toolContext);
   for (const call of claudeToolCalls(event, toolContext)) {
     emitLiveOutput(onOutput, "tool", `${call.label}\n`, undefined, {
       activityKind: call.kind,
@@ -342,11 +342,6 @@ function isPatchHunk(value: unknown): value is StructuredPatchHunk {
     && Array.isArray(hunk!.lines) && hunk!.lines.every((line) => typeof line === "string");
 }
 
-/** Top-level Claude Code task-list tools that feed `claudePlanOps` and the
- *  live plan card directly; subagent calls (`parent_tool_use_id` set) still
- *  emit ordinary activity rows because they do not drive the member's plan. */
-const CLAUDE_PLAN_TOOLS: ReadonlySet<string> = new Set(["TodoWrite", "TaskCreate", "TaskUpdate"]);
-
 function claudeToolCalls(event: unknown, toolContext: ClaudeToolActivityContext): Array<CliToolActivity & { id?: string }> {
   const record = asRecord(event);
   if (!record) {
@@ -365,7 +360,7 @@ function claudeToolCalls(event: unknown, toolContext: ClaudeToolActivityContext)
       continue;
     }
     const name = stringField(blockRecord, "name");
-    if (name && !CLAUDE_TOOLS_WITHOUT_ROW.has(name) && (isSubagent || !CLAUDE_PLAN_TOOLS.has(name))) {
+    if (name && claudeToolHasRow(name, isSubagent)) {
       const id = stringField(blockRecord, "id");
       calls.push({ ...claudeToolActivity(name, asRecord(blockRecord.input), toolContext), ...(id ? { id } : {}) });
     }
