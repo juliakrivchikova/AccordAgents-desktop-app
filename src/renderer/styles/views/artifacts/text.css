@@ -290,12 +290,12 @@
 }
 
 .artifact-text-strip-rows > .artifact-text-strip-asks:has(+ .artifact-text-strip-approved) {
-  margin-right: 12px;
+  margin-right: 8px;
 }
 
-/* Under the signs of the arrows, which stand in from the edge of theirs. */
-.artifact-text-strip-rows > .artifact-text-strip-approved:first-child {
-  margin-left: 4px;
+/* In a row of its own its ring is under the signs of the arrows, which stand in from the edge of theirs. */
+.artifact-text-strip-rows > .artifact-text-strip-approved {
+  padding-left: 4px;
 }
 
 .artifact-text-strip-rows > .artifact-text-strip-actions {
@@ -343,11 +343,28 @@
   margin-right: 6px;
 }
 
-/* Too narrow for one row whatever it says: there the name it is compared with gives way, and the switch is never cut. */
+/* Too narrow for one row whatever it says: there the name it is compared with gives way, and the switch is never cut.
+   With no room for a word of that name it goes under "1 change since", its letters under those. */
 @container (width < 500px) {
   .artifact-text-strip-rows > .artifact-text-strip-changes {
     clear: both;
     min-width: 0;
+  }
+
+  .artifact-text-strip-since {
+    flex: 1;
+    flex-wrap: wrap;
+    margin-right: 8px;
+  }
+
+  .artifact-text-strip-since > [role="status"] {
+    margin-right: 7px;
+  }
+
+  .artifact-text-strip-since > button {
+    flex: 1 1 72px;
+    max-width: max-content;
+    margin-left: -7px;
   }
 
   .artifact-text-strip-rows > :is(.artifact-text-strip-asks:not(:has(+ .artifact-text-strip-approved)), .artifact-text-strip-approved) {
