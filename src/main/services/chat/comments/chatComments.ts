@@ -15,9 +15,9 @@ import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 import { type AnsweredPaper, batchOf, queuedSends, withQueued } from "./batch";
 
-/** How long a message she sends anew waits to leave its member's queue: one on another device leaves there first. */
-const LEAVES_QUEUE_MS = 10_000;
-const LEAVES_QUEUE_STEP_MS = 50;
+/** How long a send waits for the server's word on a message before it: one sent anew leaves its member's queue first, on another device too. */
+const SERVER_SAYS_MS = 10_000;
+const SERVER_SAYS_STEP_MS = 50;
 
 /**
  * The User's comments on files, changes, artifacts and replies. Until she sends
@@ -166,7 +166,7 @@ export class ChatComments {
     const queued = one ? [] : queuedSends(conversation.messages);
     for (const group of groups.values()) group.instead = queued.filter(({ metadata }) => metadata?.comments?.every(({ to }) => to === group.to) && metadata.chatThreadRootId === group.thread?.chatThreadRootId);
     const changes = lockedChangeAnswers([...groups.values()].flatMap(({ comments, instead = [] }) => withQueued(comments, instead)));
-    if (!await this.confirmed(changes)) return commentsOf(conversation);
+    if (!await this.confirmed(changes)) return { ...commentsOf(conversation), declined: true };
     for (const [key, group] of groups) {
       const left = await Promise.all(group.instead!.map(async (message) => (await this.takeOutOfQueue(conversation, message.id) ? [message] : [])));
       group.comments = withQueued(group.comments, left.flat());
@@ -176,9 +176,10 @@ export class ChatComments {
     if (papers.length > 0 && groups.size === 0) throw new Error("Nothing is left to send with it: your answers are the ones already sent. Publish or sign the paper itself.");
     const warnings: string[] = [];
     let after = groups.size === 0 ? await this.chat.store.requireChat(conversationId) : conversation;
-    const messages = [...groups].flatMap(([key, group]) => byMessage(group.comments).map((comments, index, { length }) => ({ ...group, comments, key: index === 0 ? key : `${key}-${index + 1}`, goesOn: index < length - 1 })));
+    const messages = papersFirst([...groups].flatMap(([key, group]) =>
+      byMessage(group.comments).map((comments, part, { length }) => ({ ...group, comments, part, key: part === 0 ? key : `${key}-${part + 1}`, goesOn: part < length - 1 }))), papers);
     const published = papersByMessage(messages, papers);
-    for (const { key, to, thread, comments, goesOn } of messages) {
+    for (const [index, { key, to, thread, comments, goesOn }] of messages.entries()) {
       try {
         const sent = await this.chat.messageSending.sendMessage({
           conversationId, content: "", comments, targetParticipantIds: [to], ...thread, runId: messages.length === 1 ? runId : `${runId}-${key}`,
@@ -186,6 +187,8 @@ export class ChatComments {
         }, signal, progress);
         warnings.push(...sent.warnings);
         after = sent.conversation;
+        // Refused, the message says why, and what was to go after it waits on.
+        if (published.has(key) && index < messages.length - 1 && await this.isRefused(after)) return { ...commentsOf(await this.chat.store.requireChat(conversationId)), warnings };
       } catch (error) {
         // One sent at once that did not go stays with the others: her words are not lost.
         if (one) await this.changeWaiting(conversationId, (waiting) => withWaitingComment(waiting, one)).catch(() => undefined);
@@ -202,9 +205,26 @@ export class ChatComments {
     const here = new Set(chatParticipants(conversation).filter((member) => this.chat.host.runsHere(member)).map(({ id }) => id));
     if (waits.length === 0 || waits.some(({ participantId, runId }) => here.has(participantId) && !this.chat.activeRuns.messageWaits(runId))) return false;
     for (const { runId } of waits) this.chat.runCancel.cancelRun(runId);
-    for (const until = Date.now() + LEAVES_QUEUE_MS; Date.now() < until;) {
-      if (!await this.deps.storage.conversationMessageById(conversationId, messageId)) return true;
-      await new Promise((resolve) => setTimeout(resolve, LEAVES_QUEUE_STEP_MS));
+    return this.comesTrue(async () => !await this.deps.storage.conversationMessageById(conversationId, messageId));
+  }
+
+  /** Whether her server refused the message that publishes, the last of `conversation`. */
+  private async isRefused({ id, messages }: Conversation): Promise<boolean> {
+    const publishes = messages.filter(({ metadata }) => metadata?.papersSent).at(-1);
+    if (!publishes || !this.chat.serverLink.current) return false;
+    let isRefused = false;
+    await this.comesTrue(async () => {
+      const metadata = (await this.deps.storage.conversationMessageById(id, publishes.id))?.metadata;
+      isRefused = Boolean(metadata?.serverRejected);
+      return isRefused || metadata?.serverSeq !== undefined;
+    });
+    return isRefused;
+  }
+
+  private async comesTrue(isTrue: () => Promise<boolean>): Promise<boolean> {
+    for (const until = Date.now() + SERVER_SAYS_MS; Date.now() < until;) {
+      if (await isTrue()) return true;
+      await new Promise((resolve) => setTimeout(resolve, SERVER_SAYS_STEP_MS));
     }
     return false;
   }
@@ -273,19 +293,31 @@ export function setWaitingComments(conversation: Conversation, waiting: ChatComm
 /** What goes to one member, and her messages it takes the place of. */
 interface CommentGroup { to: string; thread?: CommentThread; comments: ChatComment[]; instead?: ChatMessage[] }
 
-/** Each paper is published by the last message about it: by then the server has all of her answers. */
+type IsAbout = (comment: ChatComment) => boolean;
+const isOn = (papers: readonly PaperSent[]): IsAbout => ({ place }) => "artifactId" in place && papers.some(({ artifactId }) => artifactId === place.artifactId);
+
+/** What publishes a paper goes before all else, her answers first: no member is at work on the paper by then, and refused, nothing was sent. */
+function papersFirst<T extends { part: number; comments: readonly ChatComment[] }>(messages: readonly T[], papers: readonly PaperSent[]): T[] {
+  const rank = ({ part, comments }: T): number => {
+    const about = comments.filter(isOn(papers));
+    return part > 0 ? 3 : about.some(isDecisionComment) ? 0 : about.length > 0 ? 1 : 2;
+  };
+  return [...messages].sort((one, other) => rank(one) - rank(other));
+}
+
+/** Each paper is published by the last message with an answer to it: by then the server has all of them. */
 function papersByMessage(messages: readonly { key: string; comments: readonly ChatComment[] }[], papers: readonly PaperSent[]): Map<string, PaperSent[]> {
-  const last = [...messages].reverse();
   const by = new Map<string, PaperSent[]>();
   for (const paper of papers) {
-    const key = (last.find(({ comments }) => comments.some(({ place }) => "artifactId" in place && place.artifactId === paper.artifactId)) ?? last[0])?.key;
+    const about = messages.filter(({ comments }) => comments.some(isOn([paper])));
+    const key = (about.filter(({ comments }) => comments.filter(isOn([paper])).some(isDecisionComment)).at(-1) ?? about[0] ?? messages[0])?.key;
     if (key) by.set(key, [...by.get(key) ?? [], paper]);
   }
   return by;
 }
 
 /** A member's comments as the messages they go in: one, unless their pictures are more than a message of hers takes.
- *  Her answers go in the last, with the paper it publishes: none is there without the other. */
+ *  Her answers go in the first, with the paper it publishes: none is there without the other. */
 function byMessage(comments: readonly ChatComment[]): ChatComment[][] {
   const messages: ChatComment[][] = [[]];
   for (const comment of comments.filter((one) => !isDecisionComment(one))) {
@@ -294,7 +326,7 @@ function byMessage(comments: readonly ChatComment[]): ChatComment[][] {
     if (isOver && comment.images?.length && messages.at(-1)!.length > 0) messages.push([]);
     messages.at(-1)!.push(comment);
   }
-  messages.at(-1)!.push(...comments.filter(isDecisionComment));
+  messages[0]!.push(...comments.filter(isDecisionComment));
   return messages;
 }
 

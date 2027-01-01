@@ -7,7 +7,7 @@ import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../.
 import { DEFAULT_CHAT_PROMPT_CONTEXT } from "../../shared/chatPromptContext";
 import { fileCommentPlace, waitingCommentsOf } from "../../shared/chatComments";
 import { refusal } from "../../shared/lockedChange";
-import type { ChatComment, ChatMessage, ChatParticipant, ChatRoleConfig, Conversation, ParticipantConfig } from "../../shared/types";
+import type { ChatComment, ChatMessage, ChatMessageMetadata, ChatParticipant, ChatRoleConfig, Conversation, ParticipantConfig, SendChatMessageRequest } from "../../shared/types";
 import { waitingMessagesOfAll } from "../../shared/waitingMessages";
 import { ChatService } from "./chat";
 import type { AnsweredPaper } from "./chat/comments/batch";
@@ -180,7 +180,8 @@ test("an answer that lets locked text change is sent only once the User confirme
   let confirmed = false;
   h.service.comments.confirmLockedChanges = async (answers) => { assert.equal(answers.length, 1); return confirmed; };
   for (const waiting of [comment("c1", ann.id, "One"), allow]) await h.change({ action: "save", comment: waiting });
-  assert.deepEqual((await h.change({ action: "send", runId: "run-1", comment: allow })).waiting?.map(({ id }) => id), ["c1", "d1"], "nothing sent, both wait");
+  const kept = await h.change({ action: "send", runId: "run-1", comment: allow });
+  assert.deepEqual([kept.declined, kept.waiting?.map(({ id }) => id)], [true, ["c1", "d1"]], "nothing sent, both wait");
   assert.equal(h.own().length, 0);
   confirmed = true;
   await h.change({ action: "send", runId: "run-2" });
@@ -364,7 +365,7 @@ test("pictures on a comment wait with it as files, go to its member with its mes
   assert.deepEqual(h.runs.slice(2).map((run) => /the rest comes in her next message/.test(run.prompt)), [true, false]);
 });
 
-test("taken out of the queue, a comment waits again with its pictures; of a batch more than one message takes, her answers go in the last with the paper it publishes", async (t) => {
+test("taken out of the queue, a comment waits again with its pictures; of a batch more than one message takes, her answers go in the first with the paper it publishes", async (t) => {
   let finish = () => {};
   const busy = new Promise<void>((resolve) => { finish = resolve; });
   const h = harness([], async (_member, prompt) => { if (prompt.includes("Start")) await busy; });
@@ -392,18 +393,44 @@ test("taken out of the queue, a comment waits again with its pictures; of a batc
   await h.change({ action: "save", comment: onPaper("c2", "a1"), images: many(9) });
   await h.change({ action: "send", runId: "run-2", papers: [{ artifactId: "a1", versionEventId: "v", sign: true }] });
   await inQueue(h, 2);
-  assert.deepEqual(sent(), [[["c1"], 2, "goes-on", undefined], [["c2", "Friday"], 9, true, 1]]);
-  // The first part is taken back, what the second did to the paper stays.
-  await takeOut(0, 1);
-  assert.deepEqual([sent().length, waiting().map((one) => [one.id, one.images])], [1, [["c1", images]]]);
+  const published = [["c1", "Friday"], 2, "goes-on", 1];
+  assert.deepEqual(sent(), [published, [["c2"], 9, true, undefined]]);
+  // The rest is taken back, what the first did to the paper stays.
+  await takeOut(1, 1);
+  assert.deepEqual([sent(), waiting().map((one) => [one.id, one.images?.length])], [[published], [["c2", 9]]]);
   h.service.comments.answeredPapers = async () => [];
   await h.change({ action: "send", runId: "run-3" });
   await inQueue(h, 2);
-  assert.deepEqual(sent(), [[["c2", "Friday"], 9, true, 1], [["c1"], 2, true, undefined]]);
+  assert.deepEqual(sent(), [published, [["c2"], 9, true, undefined]]);
   finish();
   await h.settle(3);
   await files(11);
-  assert.deepEqual(h.runs.slice(1).map((run) => run.images?.length), [9, 2]);
+  assert.deepEqual(h.runs.slice(1).map((run) => run.images?.length), [2, 9]);
+});
+
+test("what publishes a paper goes before all else; refused by her server, the rest stays with her", async () => {
+  const h = harness();
+  h.service.comments.answeredPapers = async () => [paperAnswered("a1", "Friday")];
+  for (const waiting of [comment("file", bob.id, "Why?"), onPaper("c1", "a1")]) await h.change({ action: "save", comment: waiting });
+  const { messageSending, serverLink } = chatParts(h.service);
+  const { sendMessage } = messageSending;
+  const asked: string[] = [];
+  let says: Partial<ChatMessageMetadata> = { serverRejected: "Changed since you opened it" };
+  messageSending.sendMessage = async ({ targetParticipantIds, comments, papersSent }: SendChatMessageRequest) => {
+    asked.push(targetParticipantIds![0]!);
+    const message = { id: `m-${asked.length}`, role: "user", content: "", createdAt: NOW, status: "done", metadata: { comments, papersSent } } as ChatMessage;
+    const conversation = { ...h.storage.current, messages: [...h.storage.current.messages, message] };
+    setTimeout(() => { h.storage.current = { ...conversation, messages: conversation.messages.map((one) => (one === message ? { ...one, metadata: { ...one.metadata, ...says } } : one)) }; }, 20);
+    return { conversation, warnings: [] };
+  };
+  (serverLink as { current?: unknown }).current = {};
+  const papers = [{ artifactId: "a1", versionEventId: "v", sign: true as const }];
+  const { waiting } = await h.change({ action: "send", runId: "run-1", papers });
+  assert.deepEqual([asked, waiting!.some(({ id }) => id === "file")], [[ann.id], true]);
+  says = { serverSeq: 7 };
+  await h.change({ action: "send", runId: "run-2", papers });
+  assert.deepEqual(asked, [ann.id, ann.id, bob.id]);
+  messageSending.sendMessage = sendMessage;
 });
 
 test("the comments of a member who left go to a present one, and a new one is for the file's last author", async () => {

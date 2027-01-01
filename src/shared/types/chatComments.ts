@@ -150,5 +150,7 @@ export interface ChatCommentsResult {
   /** The answer to the others: the batch and the sent comments after it. */
   waiting?: readonly ChatComment[];
   sent?: readonly SentComment[];
+  /** She did not confirm a change of locked text: nothing was sent. */
+  declined?: true;
   warnings?: string[];
 }
