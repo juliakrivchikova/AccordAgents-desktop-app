@@ -3,7 +3,7 @@
    Approved mockup: docs/design/comments-and-decisions, 11. */
 
 .paper-picture {
-  display: inline-block;
+  display: block;
   box-sizing: border-box;
   max-width: 100%;
   padding: 0;
@@ -13,7 +13,6 @@
   background: transparent;
   color: var(--ui-text-3);
   font: inherit;
-  vertical-align: middle;
   cursor: pointer;
 }
 
@@ -30,16 +29,16 @@
 }
 
 /* A mark on the words of a picture is a frame around it. */
-:is(.added-text, .commented-text, .locked-text) > .paper-picture {
+:is(.added-text, .commented-text, .locked-text) > .commentable-picture > .paper-picture {
   outline: 3px solid color-mix(in srgb, var(--ui-success) 42%, transparent);
   outline-offset: 1px;
 }
 
-.commented-text > .paper-picture {
+.commented-text > .commentable-picture > .paper-picture {
   outline-color: color-mix(in srgb, var(--ui-primary) 42%, transparent);
 }
 
-.locked-text > .paper-picture {
+.locked-text > .commentable-picture > .paper-picture {
   outline-color: color-mix(in srgb, var(--ui-text) 16%, transparent);
 }
 

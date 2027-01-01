@@ -66,9 +66,9 @@ export function paperQuestionSet(card: DecisionCard, name: string, content: stri
 }
 
 /** Where such a question stands. */
-export const paperQuestionPlace = (card: DecisionCard, paper: Pick<TaskPaper, "artifactId" | "name" | "version">): DecisionPlace => ({
+export const paperQuestionPlace = (card: DecisionCard, paper: Pick<TaskPaper, "artifactId" | "name" | "version"> & Pick<DecisionPlace, "conversationId">): DecisionPlace => ({
   kind: "decision", artifactId: paper.artifactId, name: paper.name, version: paper.version, decisionId: card.id, question: card.question,
-  ...(card.lock ? { wording: card.lock.asked.to } : {})
+  ...(card.lock ? { wording: card.lock.asked.to } : {}), ...(paper.conversationId ? { conversationId: paper.conversationId } : {})
 });
 
 /** The User's answer to the card, as an answer to the paper's question; none

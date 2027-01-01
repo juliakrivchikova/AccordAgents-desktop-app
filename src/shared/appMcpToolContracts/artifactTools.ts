@@ -170,7 +170,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
             "items": {
               "type": "string"
             },
-            "description": "Members whose signatures approve a version. Only they can sign."
+            "description": "Members whose signatures approve a version. Only they and User can sign."
           },
           "labels": {
             "type": "array",
@@ -493,7 +493,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Sign Paper Version",
-      "description": "Sign a specific version (defaults to current) to record your approval. Only members of the paper's required-signer set can sign. A signature sticks to the version it was made on; later revisions start unsigned while earlier signatures stay in history. The paper is fully approved when every required signer has signed the current version.",
+      "description": "Sign a specific version (defaults to current) to record your approval. Only members of the paper's required-signer set can sign; User can sign any paper unasked, and then counts among that version's signers. A signature sticks to the version it was made on; later revisions start unsigned while earlier signatures stay in history. The paper is fully approved when every required signer has signed the current version.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { LockIcon, ShieldWarningIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { askedChange, type AskedLock } from "../../../shared/lockedChange";
 import type { ChangedPiece, RestoredLockedText } from "../../../shared/types";
@@ -13,30 +14,52 @@ import { ChatTime } from "../chat/chat-time";
 export interface ArtifactLocking {
   /** False when it was not locked. */
   lock?: (piece: { from: number; to: number }) => Promise<boolean>;
-  /** After her finger or password. */
-  unlock?: (lockId: string) => Promise<void>;
+  /** A whole lock, or a piece of a version's text. After her finger or password; false when it stays locked. */
+  unlock?: (what: { lockId: string } | UnlockedPiece) => Promise<boolean>;
   /** She read what was undone in her locked text. */
   seen: () => void;
 }
 
-/** The lock on a locked text: a press takes it off. */
-export const TextLock = ({ onUnlock }: { onUnlock?: () => Promise<void> }): JSX.Element => {
+/** Text the User selected to unlock, in the version it was selected in. */
+export interface UnlockedPiece { versionEventId: string; from: number; to: number }
+
+/** Asked before any text is unlocked; then the system makes sure that it is the User (the User, 2026-12-31: a lock that a press takes off surprises). */
+export const UnlockQuestion = ({ open, onClose, onUnlock }: { open: boolean; onClose: () => void; onUnlock: () => void }): JSX.Element => (
+  <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+    <DialogContent className="settings-delete-dialog" showCloseButton={false}>
+      <DialogHeader>
+        <DialogTitle>{t("Unlock this text?")}</DialogTitle>
+        <DialogDescription>{t("Agents will be able to change it without your permission.")}</DialogDescription>
+      </DialogHeader>
+      <DialogFooter>
+        <DialogClose asChild><Button type="button" variant="outline" size="sm">{t("Cancel")}</Button></DialogClose>
+        <Button type="button" size="sm" onClick={onUnlock}>{t("Unlock")}</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
+);
+
+/** The lock on a locked text: a press unlocks the whole of it. */
+export const TextLock = ({ onUnlock }: { onUnlock?: () => Promise<unknown> }): JSX.Element => {
   useLocale();
-  const [asking, setAsking] = useState(false);
+  const [asked, setAsked] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const lock = <LockIcon size={12} weight="fill" aria-hidden />;
   if (!onUnlock) return <span className="text-lock"><span role="img" aria-label={t("Locked")}>{lock}</span></span>;
   const unlock = (): void => {
-    setAsking(true);
-    void onUnlock().finally(() => setAsking(false));
+    setAsked(false);
+    setConfirming(true);
+    void onUnlock().finally(() => setConfirming(false));
   };
   return (
     <span className="text-lock">
       <Tooltip>
         <TooltipTrigger asChild>
-          <button type="button" aria-label={t("Unlock")} aria-busy={asking || undefined} disabled={asking} onClick={unlock}>{lock}</button>
+          <button type="button" aria-label={t("Unlock")} aria-busy={confirming || undefined} disabled={confirming} onClick={() => setAsked(true)}>{lock}</button>
         </TooltipTrigger>
         <TooltipContent>{t("Unlock")}</TooltipContent>
       </Tooltip>
+      <UnlockQuestion open={asked} onClose={() => setAsked(false)} onUnlock={unlock} />
     </span>
   );
 };

@@ -51,10 +51,10 @@ export function textsOfBlock(block: MarkdownBlock): readonly string[] {
 }
 
 /** A text of a block as it reads; each line is markdown by itself, code is as written. */
-const wordsOf = (block: MarkdownBlock, text: string): string =>
-  block.type === "code" ? text : text.split("\n").map((line) => markdownInlinePlainText(line, DOCUMENT_INLINE)).join("\n");
+const wordsOf = (block: MarkdownBlock, text: string, inline: MarkdownInlineOptions): string =>
+  block.type === "code" ? text : text.split("\n").map((line) => markdownInlinePlainText(line, inline)).join("\n");
 
-function placed(blocks: readonly MarkdownBlock[], from: number): DocumentText {
+function placed(blocks: readonly MarkdownBlock[], from: number, inline: MarkdownInlineOptions): DocumentText {
   let text = "";
   const at = (): number => from + text.length;
   let first = true;
@@ -65,14 +65,14 @@ function placed(blocks: readonly MarkdownBlock[], from: number): DocumentText {
     first = false;
     const start = at();
     if (block.type === "quote") {
-      const inner = placed(block.blocks, start);
+      const inner = placed(block.blocks, start, inline);
       text += inner.text;
       return { block, at: start, end: at(), starts: [], inner: inner.blocks };
     }
     const starts = textsOfBlock(block).map((item, position) => {
       if (position > 0) text += "\n";
       const begins = at();
-      text += wordsOf(block, item);
+      text += wordsOf(block, item, inline);
       return begins;
     });
     return { block, at: start, end: at(), starts, inner: [] };
@@ -80,8 +80,10 @@ function placed(blocks: readonly MarkdownBlock[], from: number): DocumentText {
   return { text, blocks: placedBlocks };
 }
 
-export function documentText(content: string): DocumentText {
-  return placed(markdownBlocks(content), 0);
+/** A paper's text; of a message in the chat, which reads its lines and its
+ *  visualizations its own way, by how it is drawn (drawnText, markdown.tsx). */
+export function documentText(content: string, inline = DOCUMENT_INLINE, visualizations = false): DocumentText {
+  return placed(markdownBlocks(content, 0, visualizations), 0, inline);
 }
 
 /** What a place keeps of a long selection, and of the text on each side of it. */
@@ -135,6 +137,17 @@ export function locatePassage(text: string, passage: Passage): { from: number; t
   const at = beside(text, before, (words, size) => words.slice(-size), true) ?? beside(text, after, (words, size) => words.slice(0, size), false)
     ?? Math.min(passage.from, text.length);
   return { from: at, to: at, found: false };
+}
+
+/** Where a passage of a text stands in `stretch`, a part cut out of that same
+ *  text: what was around it may end at the cut. Undefined, it is not in it. */
+export function locateInStretch(stretch: string, { from, to, quote, before, after }: Passage): { from: number; to: number; found: boolean } | undefined {
+  for (let at = stretch.indexOf(quote); at !== -1; at = stretch.indexOf(quote, at + 1)) {
+    const end = Math.min(at + to - from, stretch.length);
+    const [head, tail] = [stretch.slice(0, at), stretch.slice(end)];
+    if ((head.endsWith(before) || before.endsWith(head)) && (tail.startsWith(after) || after.startsWith(tail))) return { from: at, to: end, found: true };
+  }
+  return undefined;
 }
 
 /** The end (`past`) or the start of the longest telling part of `words` that is still in the text. */

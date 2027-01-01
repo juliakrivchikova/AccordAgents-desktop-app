@@ -96,13 +96,14 @@ export function storedMessage(message: ChatMessage, server: { serverSeq: number;
   const metadata: Record<string, unknown> = { ...(message.metadata ?? {}) };
   for (const key of LOCAL_MESSAGE_METADATA_KEYS) delete metadata[key];
   delete metadata.reactions;
-  // An urgent alert's card, a task's notice (a comment, a move) and a message
+  // An urgent alert's card, a task's or a paper's notice and a message
   // from another chat are the server's alone: a device cannot make one, nor
   // put words in the User's or another chat's member's mouth.
   if (server.serverWriter !== HUB_SERVER_WRITER) {
     delete metadata.urgentAlert;
     delete metadata.taskNotice;
     delete metadata.crossChat;
+    delete metadata.paperNotice;
   }
   // How the members' devices answered her edit of a queued message: only
   // her server writes it, from their answers (turn.edit); a device's copy

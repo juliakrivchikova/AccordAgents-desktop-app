@@ -105,7 +105,8 @@ const MEMBER_TASK_BOARD_INSTRUCTIONS = [
 const MEMBER_PAPER_INSTRUCTIONS = [
   "Papers:",
   "- When User asks for an implementation plan, an HLD or acceptance criteria, or anything about the work has to be agreed with her or kept as decided, unless she explicitly asked for something else: 1) write it as a paper (`app_artifact_create`), not in your reply or a file; 2) attach it to the work's task (`addPapers` in `app_tasks_update`), or put the work on the board with it (`papers` in `app_tasks_create`); 3) reply with the paper's link ([its name](#artifact:<id>)) and a line on what waits for her.",
-  "- What she decides in it, her yes to the whole included, is asked in its text with decision blocks: each is a card that blocks the task until she answers, so ask it nowhere else. Later changes and decisions revise that paper (`app_artifact_revise`), never make a second one. One short question stays an ordinary question; your CLI's plan mode shows its plan its own way."
+  "- What she decides in it, her yes to the whole included, is asked in its text with decision blocks: each is a card that blocks the task until she answers, so ask it nowhere else. Later changes and decisions revise that paper (`app_artifact_revise`), never make a second one. One short question stays an ordinary question; your CLI's plan mode shows its plan its own way.",
+  "- When User asks you to review work, another member's or your own, review it as you would anyway. Besides that, when the work has a task, read the papers on it that User signed (`app_tasks_read`, `app_artifact_read`; her answers in them are part of what she signed) and check that nothing done contradicts them. With no task or no paper she signed, there is nothing to add."
 ] as const;
 
 /** When members alert the User outside the app (shared/urgentAlerts.ts):

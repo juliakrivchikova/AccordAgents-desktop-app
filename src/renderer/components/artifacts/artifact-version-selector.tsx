@@ -3,8 +3,8 @@ import { SealCheckIcon, CheckIcon, CaretRightIcon, ClockCounterClockwiseIcon } f
 import { DropdownMenu } from "radix-ui";
 
 import { t, useLocale, type AppText, appSentence, tOwn } from "@/renderer/lib/i18n";
-import type { ArtifactDraftView, ArtifactVersionMeta } from "../../../shared/types";
-import { artifactMemberLabel } from "../../../shared/artifacts";
+import { ARTIFACT_USER_MEMBER, type ArtifactDraftView, type ArtifactVersionMeta } from "../../../shared/types";
+import { artifactMemberLabel, computeArtifactApproval, versionSigners } from "../../../shared/artifacts";
 
 export interface ArtifactPickerEntry {
   value: string;
@@ -38,6 +38,16 @@ function formatWhen(value: string): string {
     : value;
 }
 
+/** Who wrote a version and when. */
+export const artifactVersionMeta = ({ author, createdAt }: Pick<ArtifactVersionMeta, "author" | "createdAt">): string =>
+  `${tOwn(artifactMemberLabel(author), "User")} · ${formatWhen(createdAt)}`;
+
+/** Marks the versions the User signed among those to compare with (the User, 2026-12-31). */
+export const signedByUserMark = ({ signatures }: Pick<ArtifactVersionMeta, "signatures">): JSX.Element | undefined =>
+  signatures.some(({ signer }) => signer === ARTIFACT_USER_MEMBER)
+    ? <span className="artifact-version-signed is-complete"><SealCheckIcon size={13} aria-hidden />{t("Signed by you")}</span>
+    : undefined;
+
 export function artifactDraftLabel(draft: ArtifactDraftView): string {
   return t("Draft by {author}", { author: tOwn(artifactMemberLabel(draft.author), "User") });
 }
@@ -53,15 +63,16 @@ export function artifactPickerEntries(props: {
   headVersion?: number;
   requiredSigners?: string[];
 }): { versions: ArtifactPickerEntry[]; drafts: ArtifactPickerEntry[] } {
-  const required = props.requiredSigners ?? [];
+  const signedOf = ({ signatures }: ArtifactVersionMeta): ArtifactPickerEntry["signed"] => {
+    const signers = versionSigners(computeArtifactApproval(props.requiredSigners ?? [], signatures));
+    return signers.length ? { count: signers.filter(({ signed }) => signed).length, required: signers.length } : undefined;
+  };
   const versions = [...props.history].sort((left, right) => right.version - left.version).map((version) => ({
     value: artifactVersionEntryValue(version.version),
     title: version.version === props.headVersion ? t("v{version} · Current", { version: version.version }) : `v${version.version}`,
-    meta: `${tOwn(artifactMemberLabel(version.author), "User")} · ${formatWhen(version.createdAt)}`,
+    meta: artifactVersionMeta(version),
     note: version.note,
-    signed: required.length > 0
-      ? { count: version.signatures.filter((signature) => required.includes(signature.signer)).length, required: required.length }
-      : undefined
+    signed: signedOf(version)
   }));
   const drafts = props.drafts.map((draft) => ({
     value: artifactDraftEntryValue(draft.id),

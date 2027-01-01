@@ -10,7 +10,7 @@ import {
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
-import { followsLatestAfterScroll, isScrollKey, SUBPIXEL_PX } from "./chat-timeline-follow";
+import { followsLatestAfterScroll, isScrollKey, isWrittenIn, SUBPIXEL_PX, watchCommentPress } from "./chat-timeline-follow";
 import { unmeasuredRowClip } from "./chat-timeline-row-clip";
 import { useAnchoredVirtualItems, useStableRowKeys } from "./chat-timeline-scroll";
 import {
@@ -90,6 +90,9 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
     lastScrollTopRef.current = scrollTop;
   }, []);
 
+  const followsNow = useCallback(
+    () => stickToBottom && stuckRef.current && Date.now() > userScrollUntilRef.current && !isWrittenIn(bodyRef.current), [stickToBottom]);
+
   const cancelPinFrame = useCallback((): void => {
     if (pinFrameRef.current !== undefined) {
       window.cancelAnimationFrame(pinFrameRef.current);
@@ -161,7 +164,7 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
   const virtualItems = useAnchoredVirtualItems(
     virtualizer,
     virtualScrollElRef,
-    () => stickToBottom && stuckRef.current && Date.now() > userScrollUntilRef.current,
+    followsNow,
     noteScrollWritten
   );
 
@@ -179,11 +182,11 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
     }
     pinFrameRef.current = window.requestAnimationFrame(() => {
       pinFrameRef.current = undefined;
-      if (stickToBottom && stuckRef.current && Date.now() > userScrollUntilRef.current) {
+      if (followsNow()) {
         pinToBottomNow();
       }
     });
-  }, [pinToBottomNow, stickToBottom]);
+  }, [pinToBottomNow, followsNow]);
 
   useImperativeHandle(listRef, () => ({
     scrollToBottom: () => {
@@ -203,9 +206,9 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
     }
   }), [schedulePinToBottom, stickToBottom, virtualizer]);
 
-  useEffect(() => () => {
-    cancelPinFrame();
-    cancelFocusWork();
+  useEffect(() => {
+    const press = virtualScrollElRef.current && watchCommentPress(virtualScrollElRef.current, () => { stuckRef.current = false; });
+    return () => { press?.stop(); cancelPinFrame(); cancelFocusWork(); };
   }, [cancelFocusWork, cancelPinFrame]);
 
   // Keep bottom pinned if composer height changes while following.
@@ -218,13 +221,13 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
       const nextHeight = body.clientHeight;
       if (nextHeight === lastHeight) return;
       lastHeight = nextHeight;
-      if (stuckRef.current && Date.now() > userScrollUntilRef.current) {
+      if (followsNow()) {
         schedulePinToBottom();
       }
     });
     observer.observe(body);
     return () => observer.disconnect();
-  }, [schedulePinToBottom, stickToBottom]);
+  }, [schedulePinToBottom, followsNow, stickToBottom]);
 
   const focusVisibleKeys = hasResolvableFocus
     ? virtualItems.map((item) => item.key).join("\u0000")
@@ -316,10 +319,10 @@ export const ChatVirtualPanelList = <Row extends { id: string }>(
       }
     }
 
-    if (stickToBottom && stuckRef.current && Date.now() > userScrollUntilRef.current) {
+    if (followsNow()) {
       schedulePinToBottom();
     }
-  }, [cancelFocusWork, cancelPinFrame, clearFocusHighlight, focus?.messageId, focus?.nonce, focusVisibleKeys, followKey, noteScrollWritten, restoreAnchor?.nonce, restoreAnchor?.offsetInRow, restoreAnchor?.rowId, rows.length, schedulePinToBottom, stickToBottom, virtualizer]);
+  }, [cancelFocusWork, cancelPinFrame, clearFocusHighlight, focus?.messageId, focus?.nonce, focusVisibleKeys, followKey, noteScrollWritten, restoreAnchor?.nonce, restoreAnchor?.offsetInRow, restoreAnchor?.rowId, rows.length, schedulePinToBottom, followsNow, virtualizer]);
 
   const measureItem = useCallback((node: HTMLDivElement | null): void => {
     if (!node || node.getAttribute("data-index") !== null) {

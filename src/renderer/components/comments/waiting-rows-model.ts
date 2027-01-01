@@ -1,0 +1,46 @@
+import type { AwaitingPaper } from "../../../shared/awaitingItems";
+import { isDecisionComment } from "../../../shared/chatComments";
+import type { ArtifactSummary, ChatComment, SentComment } from "../../../shared/types";
+
+/** One line above the composer: a paper that asks the User or that she wrote on, or her comments on files and replies. */
+export interface WaitingRow {
+  key: string;
+  paper?: { artifactId: string; name: string; /** Named by a card: the paper may be another chat's. */ taskId?: string };
+  /** Its questions that wait for her, and how many of them have an answer that is not sent. */
+  open: number;
+  answered: number;
+  /** Since when they wait. */
+  askedAt?: string;
+  /** What else of hers is not sent: comments, and answers that change a decision. */
+  comments: number;
+  answers: number;
+}
+
+export const hasUnsent = ({ answered, comments, answers }: WaitingRow): boolean => answered + comments + answers > 0;
+
+type Papers = ReadonlyMap<string, Pick<ArtifactSummary, "name" | "openDecisionIds">>;
+
+/** The lines, the papers that ask first and what is on files and replies last. `waiting`: her batch, `sent`: what went out of it, which the cards of the task may not know yet. */
+export function waitingRows(asked: readonly AwaitingPaper[], waiting: readonly ChatComment[], sent: readonly SentComment[], papers: Papers | undefined): WaitingRow[] {
+  const paperOf = ({ place }: ChatComment): { artifactId: string; name: string } | undefined => (place.kind === "file" || place.kind === "reply" ? undefined : place);
+  const paperRow = (artifactId: string): WaitingRow => {
+    const ask = asked.find((paper) => paper.artifactId === artifactId);
+    const questions = ask?.questions.filter(({ decisionId, askedAt }) =>
+      !sent.some((comment) => isDecisionComment(comment) && comment.place.artifactId === artifactId && comment.place.decisionId === decisionId && comment.createdAt > askedAt));
+    const own = waiting.filter((comment) => paperOf(comment)?.artifactId === artifactId);
+    const answers = own.filter(isDecisionComment);
+    const known = papers?.get(artifactId);
+    const open = questions?.map(({ decisionId }) => decisionId) ?? known?.openDecisionIds ?? [];
+    const answered = open.filter((id) => answers.some(({ place }) => place.decisionId === id)).length;
+    return {
+      key: artifactId, open: open.length, answered, askedAt: questions?.[0]?.askedAt, comments: own.length - answers.length, answers: answers.length - answered,
+      paper: { artifactId, name: known?.name ?? ask?.name ?? paperOf(own[0]!)!.name, taskId: ask?.taskId }
+    };
+  };
+  const ids = new Set([...asked.map(({ artifactId }) => artifactId), ...waiting.flatMap((comment) => paperOf(comment)?.artifactId ?? [])]);
+  const others = waiting.filter((comment) => !paperOf(comment)).length;
+  return [
+    ...[...ids].map(paperRow).filter((row) => row.open > 0 || hasUnsent(row)),
+    ...(others ? [{ key: "files", open: 0, answered: 0, comments: others, answers: 0 }] : [])
+  ];
+}

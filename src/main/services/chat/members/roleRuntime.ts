@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { crossChatOfMessage } from "../../../../shared/crossChat";
+import { paperNoticeOf } from "../../../../shared/paperNotices";
 import { taskNoticeOfMessage } from "../../../../shared/tasks";
 import type {
   ChatAgentMode, ChatAgentPermissions, ChatBehaviorRuleSnapshot, ChatMessage, ChatParticipant, ChatParticipantRequestPermission,
@@ -429,9 +430,11 @@ export function postJoinsRunningTurn(participant: Pick<ChatParticipant, "kind" |
 }
 
 /** Written into the chat from outside it, for the member it wakes: by a
- *  scheduled task, or by a member of another chat (shared/crossChat.ts). */
+ *  scheduled task, by a member of another chat (shared/crossChat.ts), or by
+ *  the server as the User unlocked text it asked to change: it must know
+ *  before it goes on with the paper (shared/paperNotices.ts). */
 export function isPostFromOutside(message: ChatMessage): boolean {
-  return message.role === "script" || crossChatOfMessage(message) !== undefined;
+  return message.role === "script" || crossChatOfMessage(message) !== undefined || paperNoticeOf(message) !== undefined;
 }
 
 /** A comment under a task the member works on or follows reaches it as the

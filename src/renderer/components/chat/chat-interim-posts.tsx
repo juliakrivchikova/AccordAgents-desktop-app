@@ -2,6 +2,7 @@ import { memo, useMemo } from "react";
 import { HardDrivesIcon } from "@phosphor-icons/react";
 
 import { t, useLocale, type AppText } from "@/renderer/lib/i18n";
+import { ReplyText } from "../comments/reply-text";
 import { MarkdownText } from "../content/markdown-text";
 import { ChatImageAttachmentStrip } from "./chat-image-attachments";
 import { StreamingMessageContent } from "./chat-streaming";
@@ -55,7 +56,7 @@ export const ChatInterimPostBlock = memo(function ChatInterimPostBlock(props: {
   const pictures = ids.length > 0 ? props.attachments.filter((attachment) => ids.includes(attachment.id)) : [];
   return (
     <div className="chat-interim-post" data-post-id={props.post.id}>
-      {props.post.content.trim() && <MarkdownText content={props.post.content} />}
+      {props.post.content.trim() && <ReplyText content={props.post.content} part={props.post.id} />}
       {pictures.length > 0 && <ChatImageAttachmentStrip conversationId={props.conversationId} attachments={pictures} />}
     </div>
   );

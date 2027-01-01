@@ -31,7 +31,7 @@ export interface ArtifactActionsMenuProps {
 
 // Which actions the title menu offers. Edit and copy stay on the content itself; Sign is
 // deliberately in both places — here for discoverability, and as a shortcut on the content
-// surface — so the two share one gate in the panel (see menuSignVersion).
+// surface — so the two share one gate in the panel (see signVersion).
 export function artifactMenuActions(props: Pick<ArtifactActionsMenuProps, "signVersion" | "canRename" | "canManage" | "archived">): ArtifactMenuAction[] {
   const actions: ArtifactMenuAction[] = [];
   if (props.signVersion !== undefined) {

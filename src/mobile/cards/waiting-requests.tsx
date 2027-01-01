@@ -1,3 +1,4 @@
+import { FileTextIcon } from "@phosphor-icons/react";
 import { useRef, useState } from "react";
 import { machineStartTitle } from "../../shared/machineStartTexts";
 import { sessionsViewSummaryText, type SessionsViewNames } from "../../shared/sessionsViewText";
@@ -13,7 +14,7 @@ import { Sheet, type Reading } from "../kit/sheet";
 import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import { sentence } from "../protocol/failures";
-import { answerLabel, askerOf, cardLabel, requesterOf, waitsOf, type Standing } from "../view/cards";
+import { answerLabel, askedOnce, askerOf, cardLabel, requesterOf, waitsOf, type Asked, type Standing } from "../view/cards";
 import { MachineSheet } from "./machine-sheet";
 import { ClosedSheet, RequestSheet } from "./request-sheet";
 import { useNames } from "../app/use-names";
@@ -34,6 +35,8 @@ interface Item {
   note?: string;
   /** It holds a task: the line above the composer says who asked and how long it waits. */
   isHolding?: boolean;
+  /** A paper that asks: it opens, and is answered there. `asks`: how much. */
+  paper?: { id: string; asks: string };
 }
 
 const cardItem = (card: Card, chat: Chat, names: SessionsViewNames | undefined, now: number): Item => {
@@ -44,6 +47,15 @@ const cardItem = (card: Card, chat: Chat, names: SessionsViewNames | undefined, 
     start: member && <ProviderMark provider={member.kind} size={18} />
   };
 };
+
+const askedItem = (asked: Asked, chat: Chat, names: SessionsViewNames | undefined, now: number): Item => {
+  const { paper, card } = asked;
+  if (!paper) return cardItem(card, chat, names, now);
+  return { id: card.id, label: paper.name, note: waitsOf(card, now), isHolding: true, paper: { id: paper.artifactId, asks: asked.asks }, start: <FileTextIcon size={18} aria-hidden className="text-ui-warning" /> };
+};
+
+/** Under what it is about: how much a paper asks, who asked, how long it waits. */
+const ItemNote = ({ item: { paper, note } }: { item: Item }): JSX.Element => <>{paper && <span className="text-ui-warning">{paper.asks}</span>}{paper && note && " · "}{note}</>;
 
 const machineItem = ({ requestId, machineName }: MachineStart): Item => ({ id: MACHINE_START + requestId, label: machineStartTitle(machineName), note: "Remote VM" });
 
@@ -59,16 +71,20 @@ export const WaitingRequests = ({ chat, memberId }: WaitingRequestsProps): JSX.E
   const names = useNames(chat);
   const requests = useRequests(chat);
   const { asking, settling, asksToStart, standing, now } = requests;
-  const items = [...(chat ? asking.map((card) => cardItem(card, chat, names, now)) : []), ...asksToStart.map(machineItem)];
+  const items = [...(chat ? askedOnce(asking).map((asked) => askedItem(asked, chat, names, now)) : []), ...asksToStart.map(machineItem)];
   const answered = chat ? settling.map((card) => ({ ...cardItem(card, chat, names, now), note: settlingWords(card, standing(card.id), names) })) : [];
   const [first] = items;
   const last = settling.at(-1);
   // Where each request was read, for as long as its chat is on the screen.
   const readings = useRef<Record<string, Reading>>({});
   const review = (id?: string): void => nav.show({ name: "requests", id });
+  const open = ({ id, paper }: Item): void => {
+    if (chat && paper) nav.go({ kind: "document", chatId: chat.id, documentId: paper.id });
+    else review(id);
+  };
 
   const draw = ({ name, id }: OpenLayer): JSX.Element => {
-    if (!id) return <IndexSheet items={items} answered={answered} chat={chat} requests={requests} onOpen={review} />;
+    if (!id) return <IndexSheet items={items} answered={answered} chat={chat} requests={requests} onOpen={open} />;
     if (id.startsWith(MACHINE_START)) {
       return <MachineRequest key={id} id={id.slice(MACHINE_START.length)} removes={name === "machine-remove"} chat={chat} requests={requests} onOpen={review} />;
     }
@@ -87,13 +103,13 @@ export const WaitingRequests = ({ chat, memberId }: WaitingRequestsProps): JSX.E
         <div className="grid shrink-0 grid-cols-[minmax(0,1fr)] gap-1 px-4 py-1">
           {first && (
             <div className="flex divide-x divide-ui-border rounded-ui-8 border border-ui-border bg-ui-panel">
-              <Button variant="text" className="min-w-0 flex-1 justify-start gap-2 px-3 py-2 text-note text-ui-text" onClick={() => review(first.id)}>
+              <Button variant="text" className="min-w-0 flex-1 justify-start gap-2 px-3 py-2 text-note text-ui-text" onClick={() => open(first)}>
                 <SignalMark signal="waiting" />
                 <span className="min-w-0 flex-1 text-start">
                   <span className="line-clamp-2">{first.label}</span>
-                  {first.isHolding && <span className="block truncate text-caption text-quiet">{first.note}</span>}
+                  {first.isHolding && <span className="block truncate text-caption text-quiet"><ItemNote item={first} /></span>}
                 </span>
-                <span className="font-medium text-ui-link">Review</span>
+                <span className="font-medium text-ui-link">{first.paper ? "Open" : "Review"}</span>
               </Button>
               {items.length > 1 && (
                 <Button variant="text" className="min-w-11 px-2 text-label" aria-label={`All ${items.length} requests`} onClick={() => review()}>+{items.length - 1}</Button>
@@ -132,7 +148,7 @@ interface IndexSheetProps {
   answered?: readonly Item[];
   chat: Chat | undefined;
   requests: Requests;
-  onOpen: (id: string) => void;
+  onOpen: (item: Item) => void;
 }
 
 /** Everything that waits, to be taken in any order. */
@@ -140,7 +156,7 @@ const IndexSheet = ({ items, answered = [], chat, requests, onOpen }: IndexSheet
   if (items.length + answered.length === 0) return <ClosedSheet title="Requests" chat={chat} requests={requests} />;
   const rowsOf = (label: string, rows: readonly Item[]): JSX.Element | false => rows.length > 0 && (
     <Rows label={label}>
-      {rows.map(({ id, label: title, note, start }) => <Row key={id} title={<span className="line-clamp-2">{title}</span>} note={note} start={start} onClick={() => onOpen(id)} />)}
+      {rows.map((item) => <Row key={item.id} title={<span className="line-clamp-2">{item.label}</span>} note={(item.paper || item.note) && <ItemNote item={item} />} start={item.start} onClick={() => onOpen(item)} />)}
     </Rows>
   );
   return (
@@ -192,6 +208,6 @@ const MachineRequest = ({ id, removes, chat, requests, onOpen }: MachineRequestP
   // Named no more after her answer, it is done, whatever becomes of the call that brought it.
   const shown = start ?? (held?.answer && "act" in held.answer ? { ...held, answer: { ...held.answer, state: "taken" as const } } : undefined);
   if (shown) return <MachineSheet start={shown} removes={removes} inChat={chat !== undefined} />;
-  if (!wanted && asksToStart.length > 1) return <IndexSheet items={asksToStart.map(machineItem)} chat={chat} requests={requests} onOpen={onOpen} />;
+  if (!wanted && asksToStart.length > 1) return <IndexSheet items={asksToStart.map(machineItem)} chat={chat} requests={requests} onOpen={({ id: start }) => onOpen(start)} />;
   return <ClosedSheet title="Machine start" chat={chat} requests={requests} isReading={!starts} />;
 };

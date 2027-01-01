@@ -75,12 +75,13 @@ export function computeArtifactApproval(
   requiredSigners: string[],
   headSignatures: ArtifactSignature[]
 ): ArtifactApproval {
-  const required = [...requiredSigners];
   const signedSet = new Set(headSignatures.map((signature) => signature.signer));
+  const required = [...requiredSigners];
+  const userSignedUnasked = signedSet.has(ARTIFACT_USER_MEMBER) && !required.includes(ARTIFACT_USER_MEMBER);
   const signedCurrent = required.filter((signer) => signedSet.has(signer));
   let state: ArtifactApproval["state"];
   if (required.length === 0) {
-    state = "none-required";
+    state = userSignedUnasked ? "approved" : "none-required";
   } else if (signedCurrent.length === 0) {
     state = "unsigned";
   } else if (signedCurrent.length < required.length) {
@@ -88,8 +89,14 @@ export function computeArtifactApproval(
   } else {
     state = "approved";
   }
-  return { state, requiredSigners: required, signedCurrent };
+  return { state, requiredSigners: required, signedCurrent, ...(userSignedUnasked ? { userSignedUnasked } : {}) };
 }
+
+/** Who stands under a version: those asked to sign it, and the User when she signed unasked. */
+export const versionSigners = ({ requiredSigners, signedCurrent, userSignedUnasked }: ArtifactApproval): { handle: string; signed: boolean }[] => [
+  ...requiredSigners.map((handle) => ({ handle, signed: signedCurrent.includes(handle) })),
+  ...(userSignedUnasked ? [{ handle: ARTIFACT_USER_MEMBER, signed: true }] : [])
+];
 
 export function artifactApprovalShortLabel(approval: ArtifactApproval): string {
   if (approval.state === "none-required") {
@@ -98,11 +105,15 @@ export function artifactApprovalShortLabel(approval: ArtifactApproval): string {
   if (approval.state === "approved") {
     return "fully approved";
   }
-  return `${approval.signedCurrent.length}/${approval.requiredSigners.length} signed`;
+  const signers = versionSigners(approval);
+  return `${signers.filter(({ signed }) => signed).length}/${signers.length} signed`;
 }
 
 /** How many of a paper's questions wait for the User. */
 export const decisionsNeeded = (open: number): AppText => appSentence(`${open} ${open === 1 ? "decision" : "decisions"} needed`);
+
+/** How much of a paper's text the User approved (approvedPercent). */
+export const textApproved = (percent: number): AppText => appSentence(`${percent}% approved`);
 
 export function artifactSummaryStatusLabel(
   summary: Pick<ArtifactSummary, "lifecycle" | "submittedDraftCount" | "requiredDraftCount" | "headVersion" | "approval">

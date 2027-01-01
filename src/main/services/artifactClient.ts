@@ -53,16 +53,18 @@ import type {
 } from "../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../shared/types";
 import { allowsLockedChange, askedLockOf } from "../../shared/lockedChange";
+import { lockedWithin } from "../../shared/lockedPieces";
 import { ArtifactService, artifactCreateMixedFieldError } from "./artifacts";
 import { serverStateProblem, type ArtifactStore } from "./artifactStore";
 import { newOpId } from "./chatServerOps";
-import { type AgreedTextFile, LockedTextGuard } from "./lockedTextGuard";
+import { type AgreedTextFile, LockedTextGuard, type Releasing } from "./lockedTextGuard";
 import type { HubOpOutcome } from "./hubOpsClient";
 
 /** How long a document action waits for the server's answer before it is
  *  taken back and reported as not made (Д13). Under the minute a member's
  *  command line gives a tool call. */
 export const ARTIFACT_SERVER_WAIT_MS = 45_000;
+const OLDER_SERVER = "Your server runs an older program that does not know this paper action yet: update your server, then try again.";
 /** The User waits for a large file to go up a slow line; a tool call cannot. */
 const USER_FILE_WAIT_MS = 5 * 60_000;
 /** How long an accepted action waits for this device's copy to show it, so
@@ -264,13 +266,23 @@ export class ArtifactClient implements ArtifactOperations {
   }
 
   async unlock(actor: string, request: UnlockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>> {
-    if (request.artifactId) await this.guard?.release(request.lockId, request.artifactId);
-    const answer = await this.write("artifact.unlock", actor, request, (kept, member) => this.readBack(member, request, kept)).catch(async (error: unknown) => {
-      await this.guard?.unsure(request.lockId);
+    const { artifactId } = request;
+    const going: Releasing = artifactId ? await this.guard?.release({ ...request, artifactId }) ?? new Map() : new Map();
+    let readHere = false;
+    const given = await this.write("artifact.unlock", actor, request, (kept, member) => {
+      readHere = true;
+      return this.readBack(member, request, kept);
+    }).catch(async (error: unknown) => {
+      await this.guard?.unsure(going);
       throw error;
     });
+    const stays = "from" in request && given.ok && given.value.lifecycle === "published" &&
+      lockedWithin(given.value.version.content, given.value.locks ?? [], request.from, request.to).locked;
+    // Read in this copy, which may be behind: what the server holds tells.
+    if (stays && readHere) await this.guard?.unsure(going);
+    const answer = stays && !readHere ? invalid<ArtifactReadResult>(OLDER_SERVER) : given;
     // Not confirmed is not refused: the server may have taken the lock off.
-    if (!answer.ok) await (answer.error.code === "server_unavailable" ? this.guard?.unsure(request.lockId) : this.guard?.hold(request.lockId, request.conversationId));
+    if (!answer.ok) await (answer.error.code === "server_unavailable" ? this.guard?.unsure(going) : this.guard?.hold(going, request.conversationId));
     return answer;
   }
 
@@ -388,7 +400,7 @@ export class ArtifactClient implements ArtifactOperations {
     if (outcome.status === "rejected") {
       // A server of an older program than this device's (it updates with the app).
       if (outcome.reason === HUB_UNKNOWN_OP_KIND) {
-        return invalid("Your server runs an older program that does not know this paper action yet: update your server, then try again.");
+        return invalid(OLDER_SERVER);
       }
       return (outcome.artifact?.result as ArtifactResult<T> | undefined) ?? invalid(outcome.reason);
     }

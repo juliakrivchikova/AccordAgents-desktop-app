@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ChatTextIcon, LockIcon, type Icon } from "@phosphor-icons/react";
+import { ChatTextIcon, LockIcon, LockOpenIcon, type Icon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -15,8 +15,14 @@ interface TextAction {
 /** What can be done with selected text of an artifact, in the words the User approved (2026-12-30). */
 export const TEXT_ACTIONS = {
   comment: { icon: ChatTextIcon, name: "Comment", about: "Ask the agent about this text or say what to change" },
-  lock: { icon: LockIcon, name: "Lock", about: "Agents can't change this text without your permission" }
+  lock: { icon: LockIcon, name: "Approve & lock", about: "Agents can't change this text without your permission" }
 } satisfies Record<string, TextAction>;
+
+/** A picture takes the comment whole. */
+export const COMMENT_ON_PICTURE: TextAction = { ...TEXT_ACTIONS.comment, about: "Ask the agent about this picture or say what to change" };
+
+/** With selected text that is locked, or has locked text in it. */
+export const UNLOCK_ACTION: TextAction = { icon: LockOpenIcon, name: "Unlock", about: "Agents will be able to change it without your permission." };
 
 export const TextActionButton = ({ action: { icon: Mark, name, about }, disabled, onPress }: { action: TextAction; disabled?: boolean; onPress: () => void }): JSX.Element => {
   useLocale();

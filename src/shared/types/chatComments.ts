@@ -36,6 +36,12 @@ export interface Passage {
   after: string;
 }
 
+/** A picture a comment is on, the whole of it: its file, by the name it is shown under. */
+export interface CommentedPicture {
+  id: string;
+  filename: string;
+}
+
 /** A piece of a version of an artifact. */
 export interface ArtifactCommentPlace {
   kind: "artifact";
@@ -44,6 +50,25 @@ export interface ArtifactCommentPlace {
   name: string;
   version: number;
   passage: Passage;
+  /** On this picture of the artifact: `passage` is where it stands in the text. */
+  picture?: CommentedPicture;
+}
+
+/** A member's reply in the chat, and who wrote it. */
+export interface CommentedReply {
+  messageId: string;
+  author: { id: string; /** Its handle then. */ handle: string };
+}
+
+/** A piece of a reply, or a picture in it. */
+export interface ReplyCommentPlace extends CommentedReply {
+  kind: "reply";
+  /** Which of the reply's texts `passage` is a piece of: none, its final one;
+   *  else one it wrote during its turn (ReplyText, src/renderer). */
+  part?: string;
+  /** Of a picture: its name. */
+  passage: Passage;
+  picture?: CommentedPicture;
 }
 
 /** A question to the User that stands in an artifact: the comment is her answer. */
@@ -60,10 +85,12 @@ export interface DecisionPlace {
   option?: DecisionOption;
   /** The question asks to change locked text: what that text would become. */
   wording?: string;
+  /** The chat the paper was written in, where a task of another chat asks its question. */
+  conversationId?: string;
 }
 
 /** What a comment is about. */
-export type CommentPlace = FileCommentPlace | ArtifactCommentPlace | DecisionPlace;
+export type CommentPlace = FileCommentPlace | ArtifactCommentPlace | ReplyCommentPlace | DecisionPlace;
 
 /** The User's comment on a place, or her answer to a question, for one member. Until it is sent it waits
  *  with its chat (ConversationMetadata.waitingComments); then it is part of
