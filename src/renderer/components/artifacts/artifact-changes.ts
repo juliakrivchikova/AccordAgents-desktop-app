@@ -3,26 +3,8 @@ import { useCallback, useEffect, useMemo, useState, type RefObject } from "react
 import { documentChanges, type DocumentChange } from "../../../shared/documentChanges";
 import { documentWords } from "../../../shared/documentWords";
 import type { ArtifactReadResult, PublishedArtifactReadResult } from "../../../shared/types";
-import { storedValue, type StoredValue } from "../../lib/stored-value";
 import { cancelTrailingFrames, createTrailingFrames, runInNextFrames } from "../../lib/trailing-frames";
-import { comparePaperWith, markPaperShown, type PaperTextId } from "./paper-memory";
-
-/** Artifacts remembered; the ones not opened for longest go first. */
-const KEPT_MAX = 500;
-
-/** A version of each artifact. */
-type Versions = Readonly<Record<string, number>>;
-
-const storedVersions = (key: string): StoredValue<Versions> => storedValue<Versions>(key, (kept) =>
-  Object.fromEntries(Object.entries(kept ?? {}).filter((entry): entry is [string, number] => typeof entry[1] === "number")));
-
-/** The one whose marks she hid. She can have them back until a newer one comes. */
-const hiddenVersions = storedVersions("accordagents.artifacts.hiddenChanges.v1");
-
-function keepVersion(versions: StoredValue<Versions>, artifactId: string, version: number | undefined): void {
-  const { [artifactId]: before, ...others } = versions.read();
-  if (before !== version) versions.write(Object.fromEntries([...Object.entries(others).slice(1 - KEPT_MAX), ...(version === undefined ? [] : [[artifactId, version]])]));
-}
+import { comparePaperWith, hidePaperMarks, markPaperShown, usePaperMarksHidden, type PaperTextId } from "./paper-memory";
 
 /** A version that only flashed by, before a newer one came or she left, is not read yet. */
 const READ_AFTER_MS = 10_000;
@@ -66,17 +48,14 @@ export interface ArtifactChanges {
 
 /** `reload` reads the artifact again, with the text it is now compared with. */
 export function useArtifactChanges({ summary: { id }, version, read: before }: PublishedArtifactReadResult & Pick<OpenedArtifact, "read">, reload: () => void): ArtifactChanges | undefined {
-  const isHidden = hiddenVersions.use()[id] === version.version;
+  const isHidden = usePaperMarksHidden(id, version.versionEventId);
   const list = useMemo(() => (before ? documentChanges(documentWords(before.content), documentWords(version.content)) : []), [before, version.content]);
   if (!before) return undefined;
-  // Only whether the marks are drawn: which version this one or the next is compared with never depends on it (the User, 2027-01-01).
-  const hide = (hidden: boolean): void => keepVersion(hiddenVersions, id, hidden ? version.version : undefined);
   const compareWith = (text: PaperTextId): void => {
-    hide(false);
     comparePaperWith(id, text);
     reload();
   };
-  return { list, since: before.id, compareWith, isHidden, toggle: () => hide(!isHidden) };
+  return { list, since: before.id, compareWith, isHidden, toggle: () => hidePaperMarks(id, !isHidden) };
 }
 
 /** Where the arrows over a text stop: at each change, and, by arrows of their own, at each decision that waits. */

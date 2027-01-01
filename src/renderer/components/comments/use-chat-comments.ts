@@ -44,10 +44,11 @@ export function useChatComments(props: {
   const waiting = useMemo(() => (answers.waiting.length ? [...comments, ...answers.waiting] : comments), [comments, answers.waiting]);
   const sent = current?.sent ?? sentComments ?? NONE;
 
-  const waitingNow = useRef<readonly ChatComment[]>(NONE);
-  waitingNow.current = waiting;
+  const waitingNow = useRef({ waiting, comments });
+  waitingNow.current = { waiting, comments };
   const change = useCallback((request: ChatCommentsRequest, takesBack = false) => doing((async () => {
-    const { current: before } = waitingNow;
+    // Its answer names these alone: what papers keep is not gone when it is not among them.
+    const { current: { comments: before } } = waitingNow;
     const { waiting: left, sent: out, warnings } = await window.consensus.chatComments(request);
     if (left && out) {
       setAhead({ of: shown.current, waiting: left, sent: out });
@@ -59,7 +60,7 @@ export function useChatComments(props: {
   return useMemo((): ChatCommentsView => {
     /** `text`: none takes the answer back. */
     const answer = (comment: DecisionComment, text: string | undefined, takesBack = false): Promise<void> => doing((async () => {
-      const { current: before } = waitingNow;
+      const { current: { waiting: before } } = waitingNow;
       const after = await answers.answer(comment.place, text);
       if (!takesBack) recordComments({ conversationId, action: "save", comment: { ...comment, id: answerId(comment.place) } }, before, { waiting: after, sent: NONE });
       // One that waits with the chat since before papers kept them gives way to it.

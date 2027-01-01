@@ -65,8 +65,8 @@ export function useArtifactViewActions(args: ArtifactViewActionsArgs) {
       setDiffBusy(false);
       return;
     }
-    const fromVersion = detail.version.version - 1;
-    const toVersion = detail.version.version;
+    const { version: toVersion, versionEventId: toRevision } = detail.version;
+    const fromVersion = toVersion - 1;
     setDiffBusy(true);
     void loadArtifactDiff({
       bridge: window.consensus,
@@ -82,10 +82,10 @@ export function useArtifactViewActions(args: ArtifactViewActionsArgs) {
       setDiffBusy(false);
       if (!result.ok) {
         setError(result.error);
-        setCompare({ fromVersion, toVersion });
+        setCompare({ fromVersion, toVersion, toRevision });
         return;
       }
-      setCompare({ fromVersion, toVersion, diff: result.value.diff });
+      setCompare({ fromVersion, toVersion, toRevision, diff: result.value.diff });
     });
   }
   return { pinVersion, showVersion, showDraft, changeShowDiff };

@@ -19,7 +19,7 @@ export interface WaitingRow {
 
 export const hasUnsent = ({ answered, comments, answers }: WaitingRow): boolean => answered + comments + answers > 0;
 
-type Papers = ReadonlyMap<string, Pick<ArtifactSummary, "name" | "openDecisionIds" | "paper">>;
+type Papers = ReadonlyMap<string, Pick<ArtifactSummary, "name" | "openDecisionIds" | "paper" | "archivedAt">>;
 
 /** The lines, the papers that ask first and what is on files and replies last. `waiting`: her batch, `sent`: what went out of it, which the cards of the task may not know yet. */
 export function waitingRows(asked: readonly AwaitingPaper[], waiting: readonly ChatComment[], sent: readonly SentComment[], papers: Papers | undefined): WaitingRow[] {
@@ -33,8 +33,8 @@ export function waitingRows(asked: readonly AwaitingPaper[], waiting: readonly C
     const known = papers?.get(artifactId);
     const asks = questions?.map(({ decisionId }) => decisionId) ?? known?.openDecisionIds ?? [];
     const open = known?.paper ? [...new Set([...asks, ...answers.map(({ place }) => place.decisionId)])] : asks;
-    // Counted by the paper, and not read here (yet). The cards of a task count them among what it asks.
-    const unread = Math.max(0, (known?.paper?.unsentAnswers ?? 0) - answers.length);
+    // Counted by the paper, and not read here (yet); an archived one sends none. The cards of a task count them among what it asks.
+    const unread = Math.max(0, (known?.archivedAt ? 0 : known?.paper?.unsentAnswers ?? 0) - answers.length);
     const answered = open.filter((id) => answers.some(({ place }) => place.decisionId === id)).length + unread;
     return {
       key: artifactId, open: questions ? Math.max(open.length, answered) : open.length + unread, answered, askedAt: questions?.[0]?.askedAt, comments: own.length - answers.length, answers: answers.length + unread - answered,

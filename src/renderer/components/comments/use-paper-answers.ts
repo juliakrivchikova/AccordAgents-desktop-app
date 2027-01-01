@@ -60,7 +60,8 @@ export function usePaperAnswers(conversationId: string, papers: readonly Artifac
     const { id } = detail.summary;
     if (number < (last.current.get(id) ?? 0)) return;
     last.current.set(id, number);
-    const waits = unsentDecisions(detail.decisions).length > 0;
+    // An archived one is not sent, nor changed, until it is brought back.
+    const waits = !detail.summary.archivedAt && unsentDecisions(detail.decisions).length > 0;
     const paper = waits && detail.summary.paper ? await withSigned(detail, now.current.get(id)) : undefined;
     if (shown.current !== detail.summary.conversationId || last.current.get(id) !== number) return;
     setKept((current) => {
@@ -76,7 +77,7 @@ export function usePaperAnswers(conversationId: string, papers: readonly Artifac
     void published({ conversationId, artifactId }).then((detail) => detail && keep(detail, number));
   }, [conversationId, keep]);
   useEffect(() => {
-    for (const { id, paper } of papers) if (paper?.unsentAnswers || now.current.has(id)) read(id);
+    for (const { id, paper, archivedAt } of papers) if ((paper?.unsentAnswers && !archivedAt) || now.current.has(id)) read(id);
   }, [papers, read]);
 
   const waitingIn = useCallback(({ summary, version, decisions, locks }: PublishedArtifactReadResult): DecisionComment[] => {

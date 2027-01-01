@@ -10,6 +10,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ArtifactSummary, DecidePaperChangeRequest, PaperChange, PublishedArtifactReadResult } from "../../../shared/types";
 import { draftsOnGoneText } from "../comments/use-gone-words";
 import { ArtifactsPanel } from "./artifacts-panel";
+import type { ArtifactFocusRequest } from "./use-artifacts";
 
 const NOW = "2027-01-01T12:00:00.000Z";
 
@@ -60,8 +61,8 @@ async function open({ summary }: Pick<ReturnType<typeof server>, "summary">) {
   document.body.append(host);
   const root = createRoot(host);
   /** The list of papers is read again, as after every change on the server. */
-  const changed = async (): Promise<void> => {
-    await act(async () => root.render(<TooltipProvider><ArtifactsPanel conversationId="chat" members={["main"]} artifacts={[summary()]} selectedId="p" onSelect={() => undefined} onClose={() => undefined} /></TooltipProvider>));
+  const changed = async (focus?: ArtifactFocusRequest): Promise<void> => {
+    await act(async () => root.render(<TooltipProvider><ArtifactsPanel conversationId="chat" members={["main"]} artifacts={[summary()]} selectedId="p" focus={focus} onSelect={() => undefined} onClose={() => undefined} /></TooltipProvider>));
     await settled();
   };
   await changed();
@@ -69,6 +70,8 @@ async function open({ summary }: Pick<ReturnType<typeof server>, "summary">) {
     changed,
     text: () => host.querySelector('[data-testid="artifact-version-content"] .markdown-text')?.textContent,
     line: () => host.querySelector(".newer-paper-line")?.textContent,
+    since: () => host.querySelector(".artifact-text-strip-since")?.textContent,
+    marks: () => host.querySelector<HTMLInputElement>('input[aria-label="Show changes"]'),
     window: () => document.querySelector('[role="dialog"] h2')?.textContent,
     press: async (name: string) => {
       // What is pressed as the window comes answers nothing.
@@ -112,6 +115,30 @@ test("a version stays on screen while the next one is written, and each kind of 
   await panel.close();
 });
 
+test("the next version is marked against the one she stayed on, also beside a Draft after it, and marks she hid are back with the next text", async () => {
+  const paper = server();
+  const panel = await open(paper);
+  // A press on her comment in the list above the composer: the version it is on stays as any other.
+  await panel.changed({ artifactId: "p", seq: 1, place: { version: 1, at: "comment" } });
+  paper.texts.push({ id: "v2", author: "main", content: "Second" }, { id: "d3", author: "main", content: "Third" });
+  paper.at.isDraft = true;
+  await panel.changed();
+  assert.deepEqual([panel.text(), panel.window()], ["First", "v2 has just been published"]);
+  await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  await settled();
+  assert.equal(panel.window(), "v2 has just been published", "not seen yet");
+  await panel.press("Open v2");
+  assert.deepEqual([panel.since()?.includes("since"), panel.line()], [true, "A new draft has been createdOpen draft"]);
+
+  await panel.press("Open draft");
+  await act(async () => panel.marks()!.click());
+  assert.equal(panel.marks()!.checked, false);
+  paper.texts[2] = { id: "d3b", author: "main", content: "Third, again" };
+  await panel.changed();
+  assert.equal(panel.marks()!.checked, true, "the same number, another text");
+  await panel.close();
+});
+
 test("the Draft the User began herself takes the place of the version", async () => {
   const paper = server();
   const panel = await open(paper);
@@ -149,6 +176,6 @@ test("only what she writes on words or a question that are gone goes to the comp
   const day = { kind: "decision" as const, artifactId: "p", name: "Plan", version: 1, decisionId: "day", question: "Which day?" };
   const gone = draftsOnGoneText([
     draft("stays", on("Bring", 0)), draft("gone", on("a laptop", 6)), draft("waits", on("a laptop", 6), { editing: "batch" }), draft("own", day), draft("other", { ...day, artifactId: "q" })
-  ], "p", `Bring a laptop\n\n${question}`, "Bring a pen");
+  ], `Bring a laptop\n\n${question}`, { summary: { id: "p" }, version: { content: "Bring a pen" } } as PublishedArtifactReadResult);
   assert.deepEqual(gone.map(({ draft: { id }, words }) => [id, words]), [["gone", "a laptop"], ["own", "Which day?"]]);
 });

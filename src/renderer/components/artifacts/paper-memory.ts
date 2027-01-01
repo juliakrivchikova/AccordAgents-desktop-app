@@ -18,6 +18,8 @@ interface Reading {
   shown?: string;
   /** What she picked to compare with, until the next version. */
   picked?: PaperTextId;
+  /** She hid the marks of what is new in it; she can have them back until the next one comes. */
+  hidden?: boolean;
 }
 
 const readings = storedValue<Readonly<Record<string, Reading>>>("accordagents.papers.read.v1", (kept) =>
@@ -27,6 +29,7 @@ const readings = storedValue<Readonly<Record<string, Reading>>>("accordagents.pa
 const numbers = (key: string) => storedValue<Record<string, unknown>>(`accordagents.artifacts.${key}.v1`, (kept) => ({ ...(kept ?? {}) as object }));
 const seenVersions = numbers("seenVersions");
 const shownVersions = numbers("shownVersions");
+const hiddenVersions = numbers("hiddenChanges");
 
 function keep(artifactId: string, reading: Reading): void {
   const { [artifactId]: _, ...others } = readings.read();
@@ -46,7 +49,7 @@ function readingOf(detail: PublishedArtifactReadResult): Reading {
   if (before?.head === head) return before;
   const reading: Reading = before
     ? { head, version, since: before.shown ?? before.since, shown: before.shown, picked: before.version === version ? before.picked : undefined }
-    : { head, version, since: readBefore(detail) };
+    : { head, version, since: readBefore(detail), hidden: hiddenVersions.read()[id] === version };
   keep(id, reading);
   return reading;
 }
@@ -67,14 +70,17 @@ export function comparedText(detail: PublishedArtifactReadResult): PaperTextId |
   return version === undefined ? `revision:${since}` : `version:${version}`;
 }
 
-/** Whether this is the newest text of the paper she has opened: a version she reads on while a newer one waits for her is. */
-export const isNewestOpened = ({ summary: { id, headVersion }, version: { version, versionEventId } }: PublishedArtifactReadResult): boolean =>
-  version === headVersion || readings.read()[id]?.head === versionEventId;
+/** Whether this is the newest text of the paper she has opened: a version she reads on beside a newer one, or moves on to beside the Draft of the next, is. */
+export function isNewestOpened({ summary: { id, headVersion, paper }, version: { version, versionEventId } }: PublishedArtifactReadResult): boolean {
+  const opened = readings.read()[id];
+  return version === headVersion || opened?.head === versionEventId || (opened !== undefined && version > opened.version && version === paper?.inForce?.version);
+}
 
 /** She wrote this text herself: nothing in it is new to her. */
 export function markPaperWritten({ summary: { id }, version: { version, versionEventId: head } }: PublishedArtifactReadResult): void {
   const before = readings.read()[id];
-  keep(id, { head, version, shown: head, picked: before?.version === version ? before.picked : undefined });
+  const { picked, hidden } = before?.version === version ? before : {} as Partial<Reading>;
+  keep(id, { head, version, shown: head, picked, hidden });
 }
 
 /** It stood on screen for a while. */
@@ -86,5 +92,16 @@ export function markPaperShown(artifactId: string, versionEventId: string): void
 /** Compares with what she picked until the next version comes. She reads the newest one by that, so it is what she saw last. */
 export function comparePaperWith(artifactId: string, picked: PaperTextId): void {
   const reading = readings.read()[artifactId];
-  if (reading) keep(artifactId, { ...reading, picked, shown: reading.head });
+  if (reading) keep(artifactId, { ...reading, picked, shown: reading.head, hidden: false });
+}
+
+/** Only whether the marks are drawn: what this text or the next is compared with never depends on it (the User, 2027-01-01). */
+export function hidePaperMarks(artifactId: string, hidden: boolean): void {
+  const reading = readings.read()[artifactId];
+  if (reading) keep(artifactId, { ...reading, hidden });
+}
+
+export function usePaperMarksHidden(artifactId: string, versionEventId: string): boolean {
+  const reading = readings.use()[artifactId];
+  return reading?.head === versionEventId && Boolean(reading.hidden);
 }

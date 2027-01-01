@@ -44,10 +44,11 @@ export interface TaskWaits {
 export function taskWaits(all: readonly TaskCard[], { metadata }: Pick<Conversation, "metadata">, papers: readonly TaskPaper[] = [], now?: ReadonlyMap<string, ArtifactSummary>): TaskWaits {
   const asked = all.flatMap((card): ChatAwaitingItem[] => card.kind === "approval" && askedPaperOf(card.approval)
     ? [{ kind: "approval", id: card.approval.id, askedAt: card.at, approval: card.approval }] : []);
-  const rows = waitingRows(awaitingPapers(asked).papers, waitingCommentsOf(metadata), metadata.sentComments ?? [], new Map(papers.map(({ artifactId, name }) => [artifactId, { name, paper: now?.get(artifactId)?.paper }])));
+  const asking = awaitingPapers(asked).papers;
+  const rows = waitingRows(asking, waitingCommentsOf(metadata), metadata.sentComments ?? [], new Map(papers.map(({ artifactId, name }) => [artifactId, { name, paper: now?.get(artifactId)?.paper }])));
   return {
     // Only the questions hold the task, and the box says since when.
-    papers: rows.filter(({ open }) => open > 0).map((row) => ({ ...row, askedAt: undefined, comments: 0, answers: 0, paper: row.paper && { ...row.paper, conversationId: papers.find(({ artifactId }) => artifactId === row.key)?.conversationId } })),
+    papers: rows.filter(({ key, open }) => open > 0 && asking.some(({ artifactId }) => artifactId === key)).map((row) => ({ ...row, askedAt: undefined, comments: 0, answers: 0, paper: row.paper && { ...row.paper, conversationId: papers.find(({ artifactId }) => artifactId === row.key)?.conversationId } })),
     cards: all.filter((card) => !asked.some(({ id }) => id === taskCardKey(card)))
   };
 }

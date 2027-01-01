@@ -32,6 +32,8 @@ import { appSentence, t, tOwn, useLocale } from "@/renderer/lib/i18n";
 export interface ArtifactCompareState {
   fromVersion: number;
   toVersion: number;
+  /** Of `toVersion`: a Draft changes under one number. */
+  toRevision: string;
   diff?: string;
 }
 
@@ -170,7 +172,7 @@ export function ArtifactDetailView(props: {
   // pair is still in `compare`. Caption, aria-label and body all read from `diffPair`, so
   // they can never describe one pair while showing another; a mismatch reads as loading
   // until the panel's recompute lands.
-  const staleDiff = props.compare !== undefined && props.compare.toVersion !== detail.version.version;
+  const staleDiff = props.compare !== undefined && props.compare.toRevision !== detail.version.versionEventId;
   const diffPair = staleDiff ? undefined : props.compare;
   // The newest text she opened is on screen as it is read; a newer one may wait for her.
   const reading = !selectedDraft && (!viewingOlder || detail.read !== undefined) && props.mode !== "revise" && !props.showDiff;
@@ -184,7 +186,8 @@ export function ArtifactDetailView(props: {
   const cardStops = useTextStops(body, CARD_STOP);
   useGoneWords(detail);
   const { newer, isAsked, stay } = props.newerText ?? {};
-  const change = reading && !viewingOlder ? detail.summary.paper?.change : undefined;
+  // Over its differences too: the server holds the change for as long as the Draft is on screen in any way.
+  const change = !selectedDraft && !viewingOlder && props.mode !== "revise" ? detail.summary.paper?.change : undefined;
   const openNewer = (): void => {
     stay!();
     props.onShowVersion(newer!.version);

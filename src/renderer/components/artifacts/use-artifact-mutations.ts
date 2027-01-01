@@ -97,12 +97,14 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
     if (!detail || detail.lifecycle !== "published" || detail.summary.archivedAt) {
       return false;
     }
+    // The same text under another number is the Draft that a file of this very edit began.
+    const base = detail.version.contentHash === reviseIdentity?.contentHash ? detail.version : { ...reviseIdentity, version: reviseBase };
     const value = await run(() => window.consensus.reviseArtifact({
       conversationId: args.conversationId,
       artifactId: detail.summary.id,
-      baseVersion: reviseBase,
-      baseVersionEventId: reviseIdentity?.versionEventId,
-      baseContentHash: reviseIdentity?.contentHash,
+      baseVersion: base.version,
+      baseVersionEventId: base.versionEventId,
+      baseContentHash: base.contentHash,
       content,
       note,
       // Into the Draft, which wakes nobody: she publishes it herself once she is done (the User, 2027-01-01).

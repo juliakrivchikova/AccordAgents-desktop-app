@@ -2,16 +2,16 @@ import { useContext, useEffect, useRef } from "react";
 
 import { chatDraftKey, draftKey, isEmptyDraftText, setStoredDraft } from "../../app/composer-draft-store";
 import { requestComposerFocus } from "../../app/composer-focus-request";
-import { decisionCards } from "../../../shared/decisionCards";
 import { documentText, locatePassage } from "../../../shared/documentText";
+import { askedCards } from "../../../shared/lockedChange";
 import type { PublishedArtifactReadResult } from "../../../shared/types";
 import { ChatCommentsContext } from "./chat-comments-context";
 import { asideId, useCommentDrafts, type CommentDraft } from "./use-comment-drafts";
 
 /** Of what she is writing on a paper, what stands on words or a question the next text no longer has; `words`: those, as she read them. */
-export function draftsOnGoneText(drafts: readonly CommentDraft[], artifactId: string, before: string, after: string): { draft: CommentDraft; words: string }[] {
-  const [was, is] = [documentText(before).text, documentText(after).text];
-  const questions = new Set(decisionCards(after).map(({ id }) => id));
+export function draftsOnGoneText(drafts: readonly CommentDraft[], before: string, { summary: { id: artifactId }, version: { content }, locks }: PublishedArtifactReadResult): { draft: CommentDraft; words: string }[] {
+  const [was, is] = [documentText(before).text, documentText(content).text];
+  const questions = new Set(askedCards(content, locks).map(({ id }) => id));
   return drafts.flatMap((draft) => {
     const { place, editing } = draft;
     // The comment she is changing stays in the batch, where she can go on with it.
@@ -42,7 +42,7 @@ export function useGoneWords(detail: PublishedArtifactReadResult): void {
     const isThrough = before.summary.paper?.change && before.summary.paper.change.id !== detail.summary.paper?.change?.id;
     if (!conversationId || !isThrough || before.version.content === detail.version.content) return;
     let length: number | undefined;
-    for (const { draft, words } of draftsOnGoneText(drafts, detail.summary.id, before.version.content, detail.version.content)) {
+    for (const { draft, words } of draftsOnGoneText(drafts, before.version.content, detail)) {
       close(draft.id);
       const text = draft.text.trim();
       if (!text) continue;

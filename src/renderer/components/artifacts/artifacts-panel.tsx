@@ -129,7 +129,8 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
     loadDetail,
     setSelectedDraftId,
     setViewVersion: (version) => {
-      if (version === undefined) newerText.release();
+      // Without one held there is nothing to read: the newest she knows of is on screen.
+      if (version === undefined && viewVersion !== undefined) newerText.release();
       setViewVersion(version);
     },
     setShowDiff,
@@ -151,6 +152,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
     showVersion: pinVersion,
     showDraft,
     reload: (version) => {
+      if (version === undefined) newerText.release();
       if (props.selectedId) void loadDetail(props.selectedId, version);
     }
   });
@@ -180,14 +182,14 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
     setListStatus
   });
   const files = usePaperFiles({ conversationId: props.conversationId, detail, clearTransient, setDetail, setError });
-  // A background refresh can bring a new head while Changes is open; recompute the diff for it.
-  const shownVersion = detail?.lifecycle === "published" ? detail.version.version : undefined;
+  // A background refresh can bring a new text while Changes is open; recompute the diff for it.
+  const shownRevision = detail?.lifecycle === "published" ? detail.version.versionEventId : undefined;
   useEffect(() => {
-    if (showDiff && compare && shownVersion !== undefined && compare.toVersion !== shownVersion) {
+    if (showDiff && compare && shownRevision !== undefined && compare.toRevision !== shownRevision) {
       changeShowDiff(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showDiff, compare?.toVersion, shownVersion]);
+  }, [showDiff, compare?.toRevision, shownRevision]);
   const {
     isArchived, canManageArtifact, canEdit, detailTitle, activeArtifacts, archivedArtifacts, visibleArtifacts,
     isListMode, publishedDetail, selectedDraft, signVersion, isDraftRead, subtitle, titleTag, menuMeta

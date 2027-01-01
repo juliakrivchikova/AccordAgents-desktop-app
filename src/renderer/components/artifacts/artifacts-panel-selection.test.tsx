@@ -364,7 +364,7 @@ test("a diff for a superseded pair is never captioned as the current one", async
     canEdit: true,
     reviseBase: 4,
     // What the panel holds for one render after a background publish moves the head to v4.
-    compare: { fromVersion: 2, toVersion: 3, diff: "+stale line" },
+    compare: { fromVersion: 2, toVersion: 3, toRevision: published(3).version.versionEventId, diff: "+stale line" },
     showDiff: true,
     onStartRevise: noop,
     files: NO_PAPER_FILES, onSubmitRevise: async () => true, onCancelForm: noop,
@@ -384,7 +384,7 @@ test("a diff for a superseded pair is never captioned as the current one", async
 
     // Once the matching pair arrives, caption, aria-label and body agree.
     await act(async () => {
-      root.render(<TooltipProvider><ArtifactDetailView {...props} compare={{ fromVersion: 3, toVersion: 4, diff: "+fresh line" }} /></TooltipProvider>);
+      root.render(<TooltipProvider><ArtifactDetailView {...props} compare={{ fromVersion: 3, toVersion: 4, toRevision: props.detail.version.versionEventId, diff: "+fresh line" }} /></TooltipProvider>);
     });
     const settled = container.textContent ?? "";
     assert.match(settled, /Changes from v3 to v4/);

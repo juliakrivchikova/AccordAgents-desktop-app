@@ -114,8 +114,9 @@ test("the version note is shown with the version content", () => {
 
 test("show diff replaces the version content and offers the way back", () => {
   const shown: boolean[] = [];
-  const compare = { fromVersion: 1, toVersion: 1, diff: "+added line" };
-  const renderer = renderDetail(detailProps({ showDiff: true, compare, onShowDiffChange: (next) => shown.push(next) }));
+  const detail = publishedDetail("artifact-a", "Artifact A", "BODY", false);
+  const compare = { fromVersion: 1, toVersion: 1, toRevision: detail.version.versionEventId, diff: "+added line" };
+  const renderer = renderDetail(detailProps({ detail, showDiff: true, compare, onShowDiffChange: (next) => shown.push(next) }));
   const ids = testIds(renderer);
   assert.ok(ids.includes("artifact-version-diff"));
   assert.ok(!ids.includes("artifact-version-content"));
