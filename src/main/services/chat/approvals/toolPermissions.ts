@@ -7,6 +7,7 @@ import {
   userQuestionAnswersSummary, userQuestionSummary
 } from "../../../../shared/userQuestions";
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import type { ChatAppToolApproval, ChatParticipant, Conversation, RespondToChatAppToolApprovalRequest } from "../../../../shared/types";
 import { normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
@@ -64,11 +65,18 @@ interface ToolPermissionRequestOutcome {
  *  is checked: closed by then, the reply reached nobody. */
 const QUESTION_TAKEN_CHECK_MS = 1_000;
 
+/** How long a decision no call received waits for the same call to ask
+ *  again (its connection was cut, its turn goes on) before her server keeps
+ *  for good what came of it. */
+const REPEATED_CALL_WAIT_MS = 5_000;
+
 /** Permission prompts a member's CLI waits on while it works. */
 export class ToolPermissions {
   private readonly toolPermissionResolvers = new Map<string, Set<(decision: ToolPermissionDecision) => void>>();
   /** Permission cards a member's call waits on now, with how many calls. */
   private readonly toolPermissionWaiters = new Map<string, number>();
+  /** Answered cards whose call asked again and got the decision then. */
+  private readonly takenByRepeat = new Set<string>();
 
   constructor(
     private readonly chat: Pick<ChatModules, "activeRuns" | "approvalDecisions" | "claudeModes" | "host" | "runOwners" | "questionMessages" | "store">,
@@ -110,8 +118,11 @@ export class ToolPermissions {
           prepared.request.nativeOccurrenceId
         );
         if (existing) {
-          const decision = toolPermissionDecisionForApproval(await this.receivedNow(conversation, existing));
-          if (decision) return { prepared, route: "terminal-replay", approval: existing, decision };
+          const decision = toolPermissionDecisionForApproval(existing);
+          if (decision) {
+            if (!abandoned?.aborted) await this.noteTakenByRepeat(conversation, existing);
+            return { prepared, route: "terminal-replay", approval: existing, decision };
+          }
           // Waited on again from here, before an answer can be routed: one
           // given now goes into this call, not as a message too.
           this.noteToolPermissionWaiter(existing.id, 1);
@@ -267,14 +278,33 @@ export class ToolPermissions {
     return toolPermissionAllowed(outcome.prepared, decision);
   }
 
-  /** A card whose decision its call had not received, asked again by the
-   *  same call: it gets the decision now, so the card no longer says it did not. */
-  private async receivedNow(conversation: Conversation, approval: ChatAppToolApproval): Promise<ChatAppToolApproval> {
-    if (!approval.decisionNotReceived) return approval;
+  /** An answered card's call asks again and gets the decision now: the card
+   *  does not say any more that it was not received. */
+  private async noteTakenByRepeat(conversation: Conversation, approval: ChatAppToolApproval): Promise<void> {
+    this.takenByRepeat.add(approval.id);
+    if (!approval.decisionNotReceived) return;
     const { decisionNotReceived: _missed, error: _notice, ...received } = approval;
     upsertAppToolApproval(conversation, { ...received, updatedAt: laterThan(approval.updatedAt) });
-    await this.chat.store.saveConversation(conversation);
-    return received;
+    try {
+      await this.chat.store.saveConversation(conversation);
+    } catch (error) {
+      // The call gets its decision whatever the card says of it.
+      void this.deps.debugLogs.write("chat.claude.permission-prompt.notice-kept", {
+        conversationId: conversation.id, approvalId: approval.id, message: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
+
+  /** No call received her decision: the card says so at once. Her server
+   *  takes what came of a card only once, as this returns (`settles`), so
+   *  while the turn goes on its call may still ask again first. */
+  private async decisionMissed(conversation: Conversation, approval: ChatAppToolApproval, settles: boolean): Promise<void> {
+    const taken = (): boolean => this.takenByRepeat.has(approval.id);
+    const requester = chatParticipants(conversation).find((participant) => participant.id === approval.requesterParticipantId);
+    await saveDecisionNotReceived(this.chat.store, conversation, approval.id, PLAN_USAGE_CLI_NAMES[requester?.kind ?? "claude-code"], taken);
+    const runId = approval.resumeContext?.runId;
+    const until = Date.now() + REPEATED_CALL_WAIT_MS;
+    while (settles && runId && !taken() && this.chat.activeRuns.chatRunControllers.has(runId) && Date.now() < until) await delay(100);
   }
 
   /** Her answer goes to the call now. A moment after its reply was written,
@@ -526,8 +556,7 @@ export class ToolPermissions {
     // Its call ended as the decision was being recorded. A question's close
     // sends her answer on as a message (saveMissedAnswer).
     if (!received && !chatUserQuestionSet(decidedApproval.request)) {
-      const requester = chatParticipants(conversation).find((participant) => participant.id === decidedApproval?.requesterParticipantId);
-      await saveDecisionNotReceived(this.chat.store, conversation, request.approvalId, PLAN_USAGE_CLI_NAMES[requester?.kind ?? "claude-code"]);
+      await this.decisionMissed(conversation, decidedApproval, execution?.awaitNativeDelivery === true);
     }
     return conversation;
   }

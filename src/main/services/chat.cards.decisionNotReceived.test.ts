@@ -102,6 +102,57 @@ for (const approve of [true, false]) {
   });
 }
 
+test("a Claude Code call that asks again: the card never says its decision was missed when it got it, and keeps saying so when that call is gone too", async () => {
+  const participant = chatParticipant("claude-code");
+  const conversation = chatConversation([participant]);
+  const { service, storage } = testService({ conversation });
+  const actor = toolPermissionActor(participant, conversation);
+  const kept = (id: string): ChatAppToolApproval => (storage.current.metadata.pendingAppToolApprovals as ChatAppToolApproval[]).find((item) => item.id === id)!;
+  const answeredAsItsCallEnds = async (toolUseId: string, during: () => void, awaitNativeDelivery = false) => {
+    const gone = new AbortController();
+    const ask = { tool_name: "Bash", input: { command: `git push ${toolUseId}` }, tool_use_id: toolUseId };
+    void service.requestToolPermissionFromTool(actor, ask, gone.signal);
+    await waitFor(() => storage.current.metadata.pendingAppToolApprovals?.some((item: ChatAppToolApproval) => item.status === "pending"));
+    const { id } = (storage.current.metadata.pendingAppToolApprovals as ChatAppToolApproval[]).find((item) => item.status === "pending")!;
+    const answered = service.respondToAppToolApproval({ conversationId: conversation.id, approvalId: id, approve: true, scope: "once" }, undefined,
+      { awaitNativeDelivery, beforeApply: async () => { gone.abort(); during(); } });
+    return { id, ask, answered };
+  };
+  // It asks again while the answer is still being recorded: that call gets it.
+  let again: Promise<Record<string, unknown>> | undefined;
+  const raced = await answeredAsItsCallEnds("toolu_1", () => { again = service.requestToolPermissionFromTool(actor, { tool_name: "Bash", input: { command: "git push toolu_1" }, tool_use_id: "toolu_1" }); });
+  await raced.answered;
+  assert.deepEqual([(await again!).behavior, kept(raced.id).status, kept(raced.id).decisionNotReceived], ["allow", "approved", undefined]);
+
+  // The call that asks again is gone as well: nobody got it still.
+  const lost = await answeredAsItsCallEnds("toolu_2", () => undefined);
+  await lost.answered;
+  await service.requestToolPermissionFromTool(actor, lost.ask, AbortSignal.abort());
+  assert.equal(kept(lost.id).decisionNotReceived, true);
+  // The card cannot be saved without the notice: the call gets its decision all the same.
+  const save = storage.saveConversation;
+  storage.saveConversation = async () => { throw new Error("database is locked"); };
+  const unsaved = await service.requestToolPermissionFromTool(actor, lost.ask);
+  storage.saveConversation = save;
+  assert.equal(unsaved.behavior, "allow");
+
+  // While its turn goes on, her server hears what came of the card only after the call had its time to ask again.
+  const runs = chatParts(service).activeRuns.chatRunControllers;
+  runs.set(actor.runId!, new Set([new AbortController()]));
+  const cut = await answeredAsItsCallEnds("toolu_3", () => undefined, true);
+  await waitFor(() => kept(cut.id).decisionNotReceived === true);
+  assert.equal(await Promise.race([cut.answered.then(() => "settled"), Promise.resolve("waits")]), "waits");
+  assert.equal((await service.requestToolPermissionFromTool(actor, cut.ask)).behavior, "allow");
+  await cut.answered;
+  assert.equal(kept(cut.id).decisionNotReceived, undefined);
+  // Its turn over, nobody asks again: settled at once.
+  const ended = await answeredAsItsCallEnds("toolu_4", () => { runs.delete(actor.runId!); }, true);
+  const since = Date.now();
+  await ended.answered;
+  assert.ok(Date.now() - since < 2_000);
+  assert.equal(kept(ended.id).decisionNotReceived, true);
+});
+
 for (const received of [true, false]) {
   test(`a turn that fails right after she answered keeps her decision on the card, ${received ? "received" : "not received"}`, async () => {
     const participant = chatParticipant("codex-cli");

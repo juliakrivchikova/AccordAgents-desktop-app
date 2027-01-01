@@ -248,13 +248,14 @@ export function newAppToolApproval(
 
 /** A member's CLI never got the decision given on its card (a question's
  *  answer goes as a message instead): the card keeps the decision and says
- *  so, on every device and after a restart. */
+ *  so, on every device and after a restart. `receivedSince`: it got it after
+ *  all, before this was saved. */
 export async function saveDecisionNotReceived(
-  store: Pick<ChatStore, "saveChatChange">, conversation: Conversation, approvalId: string, cli: string
+  store: Pick<ChatStore, "saveChatChange">, conversation: Conversation, approvalId: string, cli: string, receivedSince?: () => boolean
 ): Promise<void> {
   await store.saveChatChange(conversation, () => {
     const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
-    if (!approval || approval.status === "pending") return;
+    if (!approval || approval.status === "pending" || receivedSince?.()) return;
     upsertAppToolApproval(conversation, {
       ...approval, decisionNotReceived: true, error: `${cli} did not receive this decision.`, updatedAt: laterThan(approval.updatedAt)
     });

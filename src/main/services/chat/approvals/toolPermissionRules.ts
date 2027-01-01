@@ -220,7 +220,8 @@ export function toolPermissionDecisionForApproval(approval: ChatAppToolApproval)
     return {
       approve: false,
       source: "user",
-      reason: approval.error ?? (plan && approval.status === "denied"
+      // A card's word that its call did not receive this is no reason of hers.
+      reason: (approval.decisionNotReceived ? undefined : approval.error) ?? (plan && approval.status === "denied"
         ? claudePlanRejectionMessage(approval.planDecision?.feedback)
         : question && approval.status === "denied" ? CLAUDE_REJECT_STOP : "User denied this tool request.")
     };

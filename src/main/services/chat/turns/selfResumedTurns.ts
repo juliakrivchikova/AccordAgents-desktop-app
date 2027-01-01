@@ -7,7 +7,7 @@ import { cliFailureNoticeText } from "../../../../shared/warnings";
 import { pendingChoiceFromAgentReply } from "../choices/choiceRecords";
 import { updateParticipantContextUsage } from "../compaction/contextUsage";
 import { updateParticipantToolSurface } from "../members/toolSurfaces";
-import { chatParticipants, chatSessions } from "../members/identity";
+import { chatParticipants, chatSessions, upsertSession } from "../members/identity";
 import { recordReplySessionCut } from "../sessions/forkNotes";
 import { recordLastMessageByParticipant } from "../store/lastMessages";
 import { createChatMessage } from "../store/messages";
@@ -235,6 +235,8 @@ export class SelfResumedTurns {
         // A compaction in this reply: the member's next turn says again what
         // the summary may have lost (TurnPrompt).
         this.chat.turnPrompt.finishSelfResumedCompactionState(conversation.id, participant, session);
+        // The chat may have been read again since (its cards closed as saved now).
+        upsertSession(conversation, session);
       }
       this.chat.executorLeases.releaseParticipantExecutorLease(conversation, executionLease);
       // Written on its own after it answered a request (a background command
