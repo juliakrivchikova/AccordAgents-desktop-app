@@ -222,6 +222,10 @@
 
 .chat-message .markdown-text {
   gap: 8px;
+}
+
+/* A message's words, read or edited in the queue: one size for both. */
+.chat-message :is(.markdown-text, .chat-queued-editor-text) {
   font-size: var(--ui-fs-14);
   line-height: var(--ui-lh-14);
 }
@@ -298,8 +302,8 @@
 
 .chat-queued-editor-text {
   width: 100%;
-  min-height: 3lh;
-  padding: 10px 14px;
+  /* With its border, the bubble's 9px 14px (sessions-view.css). */
+  padding: 8px 13px;
   border: 1px solid var(--app-border);
   border-radius: 12px;
   background: var(--app-surface);
@@ -324,5 +328,5 @@
 .chat-queued-editor-reason {
   margin-right: auto;
   color: var(--app-danger);
-  font-size: 12px;
+  font-size: var(--ui-fs-12);
 }

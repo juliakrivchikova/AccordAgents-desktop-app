@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { documentWords } from "../../shared/documentWords";
 import { ALLOW_LOCKED_CHANGE, askedCards, KEEP_LOCKED_TEXT } from "../../shared/lockedChange";
 import { paperQuestionPlace } from "../../shared/taskPapers";
 import type { ArtifactResult, ChatMessage, DecisionPlace, LockedChangeOutcome } from "../../shared/types";
-import { APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL } from "./appMcp";
+import { APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL } from "./appMcp";
+import type { ArtifactServerLink } from "./artifactClient";
 import { phoneConfirmed } from "./artifacts/test/phoneConfirmed";
 import { takeLockedChangeOutcomes } from "./chat/server/lockedChangeOutcomes";
 import { LOCKED_CHAT as chat, lockedDocument, rewrite } from "./chat/test/lockedTextFixtures";
@@ -129,6 +131,43 @@ test("her computer, off meanwhile, follows a change of words that were written a
   const [asked, whole] = [{ id: "a", from: "old", to: "new" }, { id: "a", to: JSON.stringify(["old", "new"]) }];
   const signed = phoneConfirmed(phone, at.artifactId, asked);
   assert.deepEqual([asked, whole].map((change) => isConfirmedOnPhone(signed, phone.publicKeyDerBase64, at.artifactId, change)), [true, false]);
+});
+
+test("a part of the locked text is unlocked while requests stand: what was asked about it goes, the rest stays asked and is made, whatever this computer heard", async (t) => {
+  const { h, at, tool, read, ask, answer, allowOnPhone, server, outcomesOf, settled, onServer } = await asking(t);
+  const [gone, stays] = [await ask("one action", "two steps"), await ask("5 minutes", "10 minutes")];
+  const { version: { versionEventId, content } } = await read();
+  const from = documentWords(content).text.indexOf("Saved in");
+  const { link } = h.desktopArtifacts as unknown as { link: ArtifactServerLink };
+  const write = link.write.bind(link);
+  link.write = async (op, waitMs) => { await write(op, waitMs); return { status: "unconfirmed", reason: "The answer was lost." }; };
+  assert.ok(!(await h.desktopArtifacts.unlock("user", { ...at, versionEventId, from, to: from + "Saved in one action".length })).ok);
+  link.write = write;
+  const [left, ...more] = (await onServer()).record.locks!;
+  assert.deepEqual([left.passage.quote, left.asks?.map((one) => one.from), more], [LOCKED.slice("Saved in one action".length), ["5 minutes"], []]);
+  await until(() => tool(APP_ARTIFACT_READ_TOOL, {}), (seen) => seen.ok && seen.value.lockedTextRequests?.map(({ oldText }) => oldText).join() === "5 minutes");
+  // The part that stays has another id here than on the server, which changes it meanwhile.
+  await allowOnPhone(stays);
+  const text = LOCKED.replace("5 minutes", "10 minutes");
+  assert.deepEqual(await settled(2), [text, undefined]);
+  assert.match(JSON.stringify(await outcomesOf(await answer(h.desktopIdentity, "owner", [{ place: gone }]))), /nobody asks for it any more/);
+  assert.deepEqual([(await server()).version, (await server()).text], [2, text]);
+});
+
+test("she unlocks a part of a text that begins as another one did before its change: that change is not taken for one of this text", async (t) => {
+  const { h, at, tool, read, ask, allowOnPhone, settled } = await asking(t, "# Waiting\n\nWait 5 minutes at the door.\n\nThen call.", "Wait 5 minutes at the door.");
+  await allowOnPhone(await ask("5 minutes", "10 minutes"));
+  await settled(2);
+  assert.ok((await tool(APP_ARTIFACT_REVISE_TOOL, { baseVersion: 2, edits: [{ oldText: "Then call.", newText: "Wait 5 minutes at the desk." }] })).ok);
+  await settled(3);
+  const { version: { versionEventId, content } } = await read();
+  const { text } = documentWords(content);
+  const on = (words: string) => ({ ...at, versionEventId, from: text.indexOf(words), to: text.indexOf(words) + words.length });
+  assert.ok((await h.desktopArtifacts.lock("user", on("Wait 5 minutes at the desk."))).ok);
+  await settled(3);
+  assert.ok((await h.desktopArtifacts.unlock("user", on("at the desk."))).ok);
+  assert.deepEqual(await settled(3), ["Wait 10 minutes at the door.", undefined]);
+  assert.deepEqual((await read()).locks?.map(({ passage }) => passage.quote), ["Wait 10 minutes at the door.", "Wait 5 minutes"]);
 });
 
 test("a member hears of a change also from an answer that came after the one that let it through", async () => {

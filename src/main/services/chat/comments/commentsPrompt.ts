@@ -1,13 +1,21 @@
-import type { ArtifactCommentPlace, ChatComment, ChatMessageMetadata, FileCommentPlace } from "../../../../shared/types";
+import type { ChatComment, ChatMessageMetadata, CommentPlace, DecisionPlace } from "../../../../shared/types";
 import { commentQuote, isDecisionComment } from "../../../../shared/chatComments";
-import { APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
+import { APP_ARTIFACT_READ_FILE_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL, APP_CHAT_READ_MESSAGES_TOOL, APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
 import { isLockedChange } from "../../../../shared/lockedChange";
 import { paperAnswersNote, paperOf, requestedChange } from "../../../../shared/paperAnswerNote";
 
-/** What a comment is on, as its member can find it. */
-function placeSentence(place: FileCommentPlace | ArtifactCommentPlace): string {
-  if (place.kind === "artifact") {
-    return `text of ${paperOf(place)}. Her words are on what stands between [[ and ]], here as it reads, without its markdown:`;
+/** What a comment is on, as its member `to` can find it. */
+function placeSentence(place: Exclude<CommentPlace, DecisionPlace>, to: string): string {
+  if (place.kind !== "file") {
+    const isPaper = place.kind === "artifact";
+    const where = isPaper ? paperOf(place) : `${place.author.id === to ? "your" : `@${place.author.handle}'s`} reply (message ${place.messageId})`;
+    if (!place.picture) {
+      return `text of ${where}. Her words are on what stands between [[ and ]], here as it reads, without its markdown${isPaper ? "" : ` (\`${APP_CHAT_READ_MESSAGES_TOOL}\` with the message's id${place.part ? " and detail \"turn\"" : ""} gives the whole reply)`}:`;
+    }
+    const { id, filename } = place.picture;
+    // Its member may never have seen it, or have lost it to a compaction.
+    const open = isPaper ? `\`${APP_ARTIFACT_READ_FILE_TOOL}\` (artifactId ${place.artifactId}, file ${id})` : `\`${APP_CHAT_READ_ATTACHMENT_TOOL}\` (attachmentId ${id})`;
+    return `the whole of the picture "${filename}" in ${where}. Open it with ${open}.${isPaper ? " It stands between [[ and ]] in the paper's text:" : ""}`;
   }
   const file = place.displayPath === place.path ? place.path : `${place.displayPath} (${place.path})`;
   const signs = place.lines.some((line) => line.kind) ? "\nA change made in this chat: + a line it added, - one it removed." : "";
@@ -15,9 +23,9 @@ function placeSentence(place: FileCommentPlace | ArtifactCommentPlace): string {
 }
 
 /** What stands above the User's words: a comment's text or lines, an answer's question. */
-function quoted({ id, place }: ChatComment): string {
+function quoted({ id, place, to }: ChatComment): string {
   if (place.kind === "decision" && isLockedChange(place)) return `Your request to change locked text in ${paperOf(place)}. ${requestedChange(place)}`;
-  if (place.kind !== "decision") return `Comment ${id} is on ${placeSentence(place)}\n\n${commentQuote(place)}`;
+  if (place.kind !== "decision") return `Comment ${id} is on ${placeSentence(place, to)}${place.kind === "reply" && place.picture ? "" : `\n\n${commentQuote(place)}`}`;
   const meaning = !place.option ? "\n\nUser answers in her own words." : place.option.description ? `\n\nThe option she picked means: ${place.option.description}` : "";
   return `Question "${place.decisionId}" in ${paperOf(place)}:\n\n${place.question}${meaning}`;
 }
@@ -28,7 +36,8 @@ function whatNext(comments: readonly ChatComment[], lockedChanges: ChatMessageMe
   const lines: string[] = [];
   if (asked.length > 0) {
     const [one, many] = [asked.length === 1, asked.map(({ id }) => id).join(", ")];
-    lines.push(`User wrote ${one ? "this comment on the text quoted above it" : `these ${asked.length} comments, each on the text quoted above it`}. ` +
+    const on = asked.some(({ place }) => "picture" in place) ? "text or picture" : "text";
+    lines.push(`User wrote ${one ? `this comment on the ${on} quoted above it` : `these ${asked.length} comments, each on the ${on} quoted above it`}. ` +
       `Once ${one ? "it is" : "each is"} done, or its question answered in your reply, take ${one ? "it" : "them"} off with \`${APP_COMMENT_DONE_TOOL}\` (${one ? "id" : "ids"} ${many}): until then User sees ${one ? "it" : "them"} on its place as waiting for you.`);
   }
   lines.push(...paperAnswersNote(decided.map(({ id, place }) => ({ ...place, ...(lockedChanges?.[id] ? { outcome: lockedChanges[id] } : {}) }))));

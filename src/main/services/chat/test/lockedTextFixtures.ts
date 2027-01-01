@@ -42,7 +42,7 @@ export async function lockedDocument(t: test.TestContext, desktopWaitMs?: number
     before.guard = undefined;
     const client = running = documents(h.desktopStorage, h.desktopDb, h.desktopChat, "desktop", undefined, agreedText, phone);
     client.setServerLink(before.link);
-    return { check: () => client.checkLockedText(), seen: () => client.seenRestored(at), read: async () => published(await client.read("user", at)) };
+    return { check: () => client.checkLockedText(), seen: () => client.seenRestored(at), read: async () => published(await client.read("user", at)), unlock: (part: { versionEventId: string; from: number; to: number }) => client.unlock("user", { ...at, ...part }) };
   };
   /** Her answers to questions of papers, as a message of hers from one of her devices. */
   const answer = async (device: HubSigningIdentity, role: "owner" | "phone", answers: { place: DecisionPlace; confirmation?: PhoneConfirmation }[], status = "accepted") => {

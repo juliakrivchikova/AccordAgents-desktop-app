@@ -30,6 +30,12 @@ export const markArtifactSeen = (artifactId: string, version: number): void => k
 
 export const markArtifactShown = (artifactId: string, version: number): void => keepVersion(shownVersions, artifactId, version);
 
+/** Compares `head` with the version the User picked. She reads `head` by that, so the one she had on screen before it came no longer counts. */
+export function compareArtifactWith(artifactId: string, head: number, picked: number): void {
+  markArtifactShown(artifactId, head);
+  markArtifactSeen(artifactId, picked);
+}
+
 /** What to compare `head`, the current version, with: the one the User had on screen before it came. */
 export function seenArtifactVersion(artifactId: string, head: number): number | undefined {
   const seen = seenVersions.read()[artifactId];
@@ -85,14 +91,11 @@ export function useArtifactChanges({ summary: { id, headVersion }, version, read
   const before = version.version === headVersion ? read : undefined;
   const list = useMemo(() => (before ? documentChanges(documentWords(before.content), documentWords(version.content)) : []), [before, version.content]);
   if (!before) return undefined;
-  const hide = (hidden: boolean): void => {
-    keepVersion(hiddenVersions, id, hidden ? headVersion : undefined);
-    // Whatever she does with the marks, she has the version before her.
-    markArtifactShown(id, headVersion);
-  };
+  // Only whether the marks are drawn: which version this one or the next is compared with never depends on it (the User, 2027-01-01).
+  const hide = (hidden: boolean): void => keepVersion(hiddenVersions, id, hidden ? headVersion : undefined);
   const compareWith = (earlier: number): void => {
     hide(false);
-    markArtifactSeen(id, earlier);
+    compareArtifactWith(id, headVersion, earlier);
     reload();
   };
   return { list, since: before.version, compareWith, isHidden, toggle: () => hide(!isHidden) };

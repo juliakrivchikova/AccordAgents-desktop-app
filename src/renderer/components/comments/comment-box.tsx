@@ -14,13 +14,15 @@ interface CommentBoxProps {
   draft: CommentDraft;
   /** Who it is for unless the User picks another member. */
   defaultTo?: string;
+  /** Takes no focus as it is drawn: the User did not open it just now. */
+  quiet?: boolean;
   onChange: (next: { text: string } | { to: string }) => void;
   onClose: () => void;
 }
 
 /** Where a comment is written: its text, who gets it, and whether it goes at
  *  once or waits with the others. */
-export const CommentBox = ({ draft, defaultTo, onChange, onClose }: CommentBoxProps): JSX.Element | null => {
+export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: CommentBoxProps): JSX.Element | null => {
   const chat = useContext(ChatCommentsContext);
   const field = useRef<HTMLTextAreaElement>(null);
   useLocale();
@@ -28,6 +30,7 @@ export const CommentBox = ({ draft, defaultTo, onChange, onClose }: CommentBoxPr
   const [error, setError] = useState<string>();
   // The editor would scroll to the top for a field focused by itself.
   useEffect(() => {
+    if (quiet) return;
     const { current } = field;
     current?.focus({ preventScroll: true });
     current?.setSelectionRange(current.value.length, current.value.length);

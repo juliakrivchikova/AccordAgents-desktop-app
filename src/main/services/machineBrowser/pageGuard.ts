@@ -289,6 +289,7 @@ export interface PageFrame {
   urlFragment?: string;
   /** The address of an error page. */
   unreachableUrl?: string;
+  loaderId?: string;
 }
 
 /** The page's own first. */

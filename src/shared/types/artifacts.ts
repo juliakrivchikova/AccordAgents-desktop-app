@@ -69,6 +69,8 @@ export interface ArtifactLock {
   made?: LockedPieceMade[];
   /** It reads as it does because the User allowed that from her phone: her computer checks it. */
   allowed?: LockedChangeAllowed;
+  /** How many letters beside its ends the User unlocked out of the same lock: locked again, they are one lock with it. */
+  opened?: { before?: number; after?: number };
 }
 
 /** One change of a locked text that a member asks the User for. What she
@@ -210,6 +212,24 @@ export interface RestoredLockedText {
   unverified?: true;
 }
 
+/** Where one of the chat's Accords stands by the record of its document, whatever the chat has loaded of its lines. */
+export interface AccordRecord {
+  launchMessageId: string;
+  artifactId: string;
+  name: string;
+  owner: string;
+  createdAt: string;
+  /** Who has to write a draft, and whose is in. */
+  draftAuthors: string[];
+  submitted: string[];
+  /** The newest published version. */
+  version?: { number: number; author: string; note?: string };
+  requiredSigners: string[];
+  /** Who signed that version. */
+  signed: string[];
+  archived?: true;
+}
+
 export interface ArtifactSummary {
   id: string;
   conversationId: string;
@@ -234,6 +254,8 @@ export interface ArtifactSummary {
   openDecisionIds?: string[];
   /** On the User's computer only. */
   restored?: RestoredLockedText;
+  /** Of a document of the chat's Accords, for the User's screens only. */
+  accordRecord?: AccordRecord;
 }
 
 export interface PublishedArtifactReadResult {
@@ -411,9 +433,8 @@ export interface LockArtifactTextRequest extends ArtifactReferenceRequest {
   to: number;
 }
 
-export interface UnlockArtifactTextRequest extends ArtifactReferenceRequest {
-  lockId: string;
-}
+/** Takes a whole lock off, or unlocks `from`..`to` of a version's text and leaves the rest of what was locked there locked. */
+export type UnlockArtifactTextRequest = ArtifactReferenceRequest & ({ lockId: string } | { versionEventId: string; from: number; to: number });
 
 /** Puts a file whose bytes this device holds into a paper. */
 export interface AddArtifactFileRequest extends ArtifactReferenceRequest {

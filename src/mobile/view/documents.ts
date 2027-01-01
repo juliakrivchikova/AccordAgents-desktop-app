@@ -2,7 +2,7 @@ import { accordFoldedNoteKeys, accordsFrom, dockedAccordOf, type DockedAccord } 
 import { accordLaunchCardForMessage, type AccordLaunchCard } from "../../shared/accordLaunchCard";
 import { artifactNoteVersion, parseArtifactNoteCard, type ArtifactNoteCard } from "../../shared/artifactNoteCard";
 import { artifactNoteProgressById, type ArtifactNoteProgress } from "../../shared/artifactNoteProgress";
-import type { OpenDecisions } from "../../shared/types";
+import type { ChatPage } from "../data/page";
 import { waitingAlerts } from "./alerts";
 import type { Row } from "./rows";
 
@@ -41,8 +41,8 @@ export const launchOf = (row: Row): AccordLaunchCard | undefined => row.role ===
 export const noteOf = (row: Row): ArtifactNoteCard | undefined =>
   row.role === "system" && !row.finishedNote && !row.accordClosed ? parseArtifactNoteCard(row.content) : undefined;
 
-/** `closedOnServer`: the Accords the list knows as closed, also by lines the phone has not read. `openDecisions`: as the page names them. */
-export const documentsOf = (rows: readonly Row[], closedOnServer: readonly string[] = [], openDecisions: readonly OpenDecisions[] = []): ChatDocuments => {
+/** `closedOnServer`: the Accords the list knows as closed, also by lines the phone has not read. The page: what the server says of the documents themselves. */
+export const documentsOf = (rows: readonly Row[], closedOnServer: readonly string[] = [], { openDecisions = [], accords: records = [] }: Pick<ChatPage, "openDecisions" | "accords"> = {}): ChatDocuments => {
   const notes = rows.filter((row) => noteOf(row) !== undefined)
     .map((row) => ({ key: row.id, id: row.id, content: row.content, createdAt: row.createdAt, accordLaunchMessageId: row.accordLaunchMessageId, accordLaunch: row.accordLaunch }));
   const launches = rows.flatMap((row) => {
@@ -52,7 +52,7 @@ export const documentsOf = (rows: readonly Row[], closedOnServer: readonly strin
   const closings = rows.flatMap((row) => row.accordClosed ? [{ id: row.id, launchId: row.accordClosed.launchMessageId }] : []);
   const closed = new Set([...closedOnServer, ...closings.map(({ launchId }) => launchId)]);
   const repeated = closings.filter(({ launchId }, index) => closings.findIndex((line) => line.launchId === launchId) !== index);
-  const accords = accordsFrom(launches, notes);
+  const accords = accordsFrom(launches, notes, records);
   // An Accord from before its notes named it keeps them in the chat, and nothing stands for it.
   const newest = dockedAccordOf(accords);
   const apart = [...accordFoldedNoteKeys(notes), ...repeated.map(({ id }) => id), ...waitingAlerts(rows).map(({ id }) => id)];

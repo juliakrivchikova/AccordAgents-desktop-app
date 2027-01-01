@@ -35,7 +35,8 @@ async function startHub({ owner, machines = [] } = {}) {
     phone: new HubPhoneApi({
       store: storage, feed, progress: new HubProgress(),
       machineNames: async () => new Map((await storage.hub().devices()).filter((device) => device.machineId).map((device) => [device.machineId, device.name])),
-      openDecisions: async () => []
+      openDecisions: async () => [],
+      accords: async () => []
     })
   });
   const http = await server.listenHttp(0, "127.0.0.1");

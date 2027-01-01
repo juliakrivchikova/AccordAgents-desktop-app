@@ -21,6 +21,7 @@ import { answerLabel, approves, askerOf, cardLabel, proposalOf, requesterOf, typ
 import { givenBy, picksOf } from "../view/picks";
 import { clockOf } from "../view/time";
 import { visible } from "../view/visible";
+import { openAsked } from "./open-asked";
 import { NoteButton } from "./picks";
 import { RequestBody } from "./request-body";
 import { useCardDraft, type ChangeDraft } from "./use-card-draft";
@@ -221,22 +222,19 @@ interface NextRequestProps {
 /** On to what else waits: in this chat, else in the one with the newest activity, which takes the place of this one. */
 const NextRequest = ({ id, requests: { asking, elsewhere }, names, isReady, room }: NextRequestProps): JSX.Element | null => {
   const nav = useNav();
-  const here = asking.find((card) => card.id !== id);
+  const here = asking.find(({ card }) => card.id !== id);
   const there = here ? undefined : elsewhere[0];
-  const next = here ?? there?.card;
+  const next = here ?? there?.asked;
   if (!next) return null;
-  const paper = next.blocksTask?.paper;
   const goOn = (): void => {
     if (there) nav.open([{ kind: "chat", chatId: there.chat.id }]);
     else nav.close();
-    // What a paper asks is answered in it.
-    if (paper) nav.go({ kind: "document", chatId: next.conversationId, documentId: paper.artifactId });
-    else nav.show({ name: "requests", id: next.id });
+    openAsked(nav, next);
   };
   return (
     <div className={isReady ? undefined : "invisible"} style={{ paddingBottom: room }}>
       <Button variant="text" className="w-full min-w-0 justify-start px-0 text-ui-link" onClick={goOn}>
-        <span className="min-w-0 truncate">Next: {there ? there.chat.title : paper?.name ?? cardLabel(next, names)}</span><ArrowRightIcon />
+        <span className="min-w-0 truncate">Next: {there ? there.chat.title : next.paper?.name ?? cardLabel(next.card, names)}</span><ArrowRightIcon />
       </Button>
     </div>
   );

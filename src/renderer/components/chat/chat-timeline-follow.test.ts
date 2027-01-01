@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { followsLatestAfterScroll } from "./chat-timeline-follow";
+import { followsLatestAfterScroll, watchCommentPress } from "./chat-timeline-follow";
 
 test("a scroll up by the User leaves the end of the chat at once, even a few pixels from it", () => {
   const cases: Array<[string, Parameters<typeof followsLatestAfterScroll>[0], boolean]> = [
@@ -28,5 +28,22 @@ test("a scroll up by the User leaves the end of the chat at once, even a few pix
   ];
   for (const [name, scroll, follows] of cases) {
     assert.equal(followsLatestAfterScroll(scroll), follows, name);
+  }
+});
+
+test("a comment box pressed or left takes the chat off its end only when more than the box came below", async () => {
+  // A box that closes, its comment sent, loses the focus as well.
+  for (const [kind, isConnected] of [["click", true], ["keydown", true], ["focusout", true], ["focusout", false]] as const) {
+    for (const [below, isMore] of [[200, false], [400, true]] as const) {
+      const box = { offsetHeight: 150, isConnected };
+      const scroller = Object.assign(new EventTarget(), { scrollHeight: 1000 + below, scrollTop: 400, clientHeight: 600, closest: () => box });
+      let left = false;
+      const press = watchCommentPress(scroller as unknown as HTMLElement, () => { left = true; });
+      scroller.dispatchEvent(new Event(kind));
+      await Promise.resolve();
+      assert.equal(left, isMore && isConnected, `${kind}, ${below}px below`);
+      assert.equal(press.isRecent(), kind !== "focusout", kind);
+      press.stop();
+    }
   }
 });

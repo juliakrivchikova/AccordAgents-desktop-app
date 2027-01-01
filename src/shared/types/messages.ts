@@ -146,6 +146,9 @@ export interface ChatMessageMetadata {
   /** A message a member of another chat of the project sent this one
    *  (shared/crossChat.ts CrossChatNotice), written the same way. */
   crossChat?: import("../crossChat").CrossChatNotice;
+  /** What the User did to a paper that ends something a member asked of her
+   *  there (shared/paperNotices.ts), written the same way, never shown. */
+  paperNotice?: import("../paperNotices").PaperNotice;
   /** The chat's main session stopped or killed a member
    *  (app_chat_stop_participant): shown in the chat, desktop and phone. */
   memberStop?: ChatMemberStopNote;

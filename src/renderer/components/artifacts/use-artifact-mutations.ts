@@ -134,7 +134,7 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
   const locking: ArtifactLocking | undefined = detail?.lifecycle === "published" ? {
     ...(isArchived ? {} : {
       lock: ({ from, to }) => changeLocks((at) => window.consensus.lockArtifactText({ ...at, versionEventId: detail.version.versionEventId, from, to })),
-      unlock: async (lockId) => void await changeLocks((at) => window.consensus.unlockArtifactText({ ...at, lockId }))
+      unlock: (what) => changeLocks((at) => window.consensus.unlockArtifactText({ ...at, ...what }))
     }),
     seen: () => void window.consensus.artifactRestoredSeen({ conversationId: args.conversationId, artifactId: detail.summary.id })
   } : undefined;

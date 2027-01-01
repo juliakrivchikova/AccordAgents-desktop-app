@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openAgreedText } from "../desktopApp/agreedTextFile";
+import { documentWords } from "../../shared/documentWords";
 import { ALLOW_LOCKED_CHANGE } from "../../shared/lockedChange";
 import type { ArtifactReadResult, ArtifactResult, ChangedPiece, DecisionPlace, PublishedArtifactReadResult } from "../../shared/types";
 import { APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL } from "./appMcp";
@@ -184,6 +185,53 @@ test("a lock taken off without an answer of the server: its text is guarded unti
   const off = await until(read, ({ locks }) => !locks);
   assert.equal(off.summary.restored, undefined);
   assert.equal((await onServer()).record.locks, undefined);
+});
+
+test("a part of locked text taken off without an answer: the rest is guarded all the while, after a restart too", async (t) => {
+  const { h, at, lock, read, onServer, restart } = await lockedDocument(t);
+  const { link } = h.desktopArtifacts as unknown as { link: ArtifactServerLink };
+  const from = documentWords(CONTENT).text.indexOf("action");
+  const part = { ...at, versionEventId: (await read()).version.versionEventId, from, to: from + "action".length };
+  const write = link.write.bind(link);
+  link.write = async (op, waitMs) => { await write(op, waitMs); return { status: "unconfirmed", reason: "The answer was lost." }; };
+  assert.ok(!(await h.desktopArtifacts.unlock("user", part)).ok);
+  link.write = write;
+  // The lock that was left is taken off around the app, before the computer heard of it.
+  for (const db of [h.desktopDb, h.hubDb]) await sql(db, "update artifacts set locks_json = null;");
+  const after = restart();
+  const back = await until(async () => { await after.check(); return after.read(); }, ({ locks }) => Boolean(locks));
+  assert.deepEqual(back.locks?.map(({ passage }) => passage.quote), ["one"]);
+  assert.deepEqual((await onServer()).record.locks?.map(({ passage }) => passage.quote), ["one"]);
+  assert.ok(!back.locks?.some(({ id }) => id === lock.id));
+});
+
+test("text unlocked in two goes before this copy shows the first, and while the agreed text cannot be read, stays unlocked", async (t) => {
+  const { h, at, read, onServer, file, restart } = await lockedDocument(t);
+  const { link } = h.desktopArtifacts as unknown as { link: ArtifactServerLink };
+  const { text } = documentWords(CONTENT);
+  const { versionEventId } = (await read()).version;
+  const on = (words: string) => ({ versionEventId, from: text.indexOf(words), to: text.indexOf(words) + words.length });
+  const quotes = (locks: Array<{ passage: { quote: string } }> | undefined) => locks?.map(({ passage }) => passage.quote);
+  assert.deepEqual(quotes(published(await h.desktopArtifacts.lock("user", { ...at, ...on("Saved in one action") })).locks), ["Saved in one action"]);
+  const [artifact, applied, write] = [link.artifact.bind(link), link.applied.bind(link), link.write.bind(link)];
+  let catchUp = (): void => undefined;
+  const behind = new Promise<void>((resolve) => { catchUp = resolve; });
+  // The server kept no answer of its own, and its changes come late.
+  Object.assign(link, { applied: async () => false, artifact: async (id: string) => { await behind; return artifact(id); },
+    write: async (...args: Parameters<typeof write>) => ({ ...await write(...args), artifact: undefined }) });
+  for (const words of ["Saved", "action"]) assert.ok((await h.desktopArtifacts.unlock("user", { ...at, ...on(words) })).ok);
+  Object.assign(link, { artifact, applied, write });
+  catchUp();
+  const now = await until(read, ({ locks }) => quotes(locks)?.[0] === "in one");
+  assert.equal(now.summary.restored, undefined);
+
+  file.unread = true;
+  const after = restart();
+  assert.ok((await after.unlock(on("in"))).ok);
+  file.unread = false;
+  await after.check();
+  const last = await after.read();
+  assert.deepEqual([quotes(last.locks), last.summary.restored, quotes((await onServer()).record.locks)], [["one"], undefined, ["one"]]);
 });
 
 test("the file with the agreed text counts only as this app sealed it", () => {

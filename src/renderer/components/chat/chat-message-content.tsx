@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { ChatAccordLaunchCard } from "./chat-accord-launch-card";
 import { ChatExpandedProcessingTranscript, ChatInlineTranscript } from "./chat-streaming";
 import { ChatInterimPostList, StreamingContentWithInterimPosts } from "./chat-interim-posts";
+import { ReplyText } from "../comments/reply-text";
 import { SentComments } from "../comments/sent-comments";
 import { MarkdownText } from "../content/markdown-text";
 import { ChatDelegationRows } from "./chat-delegation-fold";
@@ -89,18 +90,16 @@ export function ChatMessageContent({ props, d }: {
                   <SentComments comments={message.metadata.comments} />
                 ) : continued && !sessions && activityEvents.length > 0 ? (
                   // The classic view's part its turn went on from: "N steps ›", which opens to its steps between its words.
-                  <ChatStepsFold count={activityEvents.length} folded={<><ChatReplyCardList events={placedActivityEvents} /><MarkdownText content={displayContent} /></>}>
+                  <ChatStepsFold count={activityEvents.length} folded={<><ChatReplyCardList events={placedActivityEvents} /><ReplyText content={displayContent} /></>}>
                     <ChatInlineTranscript activityDisclosure={props.activityDisclosure} content={displayContent} activityEvents={placedActivityEvents} />
                   </ChatStepsFold>
                 ) : repliedRows ?? (
                   <>
                     {/* The classic view: its answered cards above its final text, which came after them (the sessions view has them in its fold). */}
                     {!sessions && <ChatReplyCardList events={placedActivityEvents} />}
-                    <MarkdownText
-                      content={displayContent}
-                      visualizationMessageId={importedCodexReply ? message.id : undefined}
-                      recognizedCommand={message.role === "user" ? message.metadata?.nativeCommand?.name : undefined}
-                    />
+                    {message.role === "user"
+                      ? <MarkdownText content={displayContent} recognizedCommand={message.metadata?.nativeCommand?.name} />
+                      : <ReplyText content={displayContent} visualizationMessageId={importedCodexReply ? message.id : undefined} />}
                   </>
                 )}
               </>

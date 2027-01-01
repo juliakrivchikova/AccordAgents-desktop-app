@@ -142,6 +142,9 @@ export interface CliAgentOutputEvent {
   activityItemId?: string;
   /** The row `activityItemId` is taken away: it showed only while it lasted (Codex's thinking). */
   activityRemove?: true;
+  /** The call `activityItemId` is still being written, its arguments not known yet: `text` stands for its row until
+   *  the call itself comes (an event of the same id) or is taken back. Shown live only, never kept in the reply. */
+  activityBegun?: true;
   /** A change of the member's own plan, as its CLI reports it (shared/taskPlan.ts). */
   planOp?: import("../../../shared/taskPlan").PlanOp;
   /** An edit of a file, as its CLI reports it (shared/fileChanges.ts): the
@@ -399,6 +402,9 @@ export interface WarmAgentEntry {
      *  Grok's hand-over): told at once, not when its reply ends. */
     onTaken?: () => void
   ) => Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined>;
+  /** Codex: settles when a card's answer leaves its turn running without what it asked for (the Cancel of an MCP
+   *  tool's call; a command's ends the turn). A message that came back `after-turn` is steered then. */
+  turnFreed?: () => Promise<void>;
   /** Claude only: the context the live session holds now, as the CLI's own `/context` counts it
    *  (`get_context_usage`); after a `/compact`, the compacted figure. Undefined when the CLI does not answer it. */
   contextUsage?: (signal?: AbortSignal) => Promise<AgentContextUsage | undefined>;

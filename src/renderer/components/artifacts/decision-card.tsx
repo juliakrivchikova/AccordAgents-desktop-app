@@ -10,6 +10,7 @@ import type { DecisionAnswer, DecisionCard } from "../../../shared/types";
 import { appSentence, t, tMessage, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { ChatTime } from "../chat/chat-time";
+import { PictureCommentsContext } from "../comments/commentable-picture";
 import { useMarkdownParts } from "../content/markdown-text";
 import { STOP_ID } from "./artifact-changes";
 import { ArtifactDecisionsContext, type CardAnswer } from "./artifact-decisions";
@@ -165,7 +166,8 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
   );
 };
 
-const drawCard = (card: DecisionCard): JSX.Element => <DecisionCardView card={card} />;
+/** A question is answered, not commented on: nor are the pictures in it. */
+const drawCard = (card: DecisionCard): JSX.Element => <PictureCommentsContext.Provider value={undefined}><DecisionCardView card={card} /></PictureCommentsContext.Provider>;
 
 /** How a paper is drawn: as a message is, with its questions as cards and its pictures in their places. */
 export const usePaperParts = (): MarkdownParts => {

@@ -177,15 +177,6 @@ export function lockedTextOf(document: WordedDocument, passage: Passage): string
   return range ? textOfWords(document, range.start, range.end) : passage.quote;
 }
 
-/** The locks once `passage` is locked too. What it overlaps becomes one lock with it. */
-export function withLock(content: string, locks: readonly ArtifactLock[], added: ArtifactLock): ArtifactLock[] {
-  const apart = locks.filter(({ passage }) => passage.to <= added.passage.from || passage.from >= added.passage.to);
-  if (apart.length === locks.length) return [...locks, added];
-  const joined = [added, ...locks.filter((lock) => !apart.includes(lock))].map(({ passage }) => passage);
-  const passage = lockablePlace(content, Math.min(...joined.map(({ from }) => from)), Math.max(...joined.map(({ to }) => to)));
-  return passage ? [...apart, { ...added, passage }] : [...locks];
-}
-
 /** Whether what these locks hold in `now` still holds `passage` of `agreed`, word for word. */
 export function lockedTextKept(agreed: WordedDocument, passage: Passage, now: WordedDocument, locks: readonly Passage[]): boolean {
   const range = rangeOf(agreed, passage);

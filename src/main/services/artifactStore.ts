@@ -1,4 +1,4 @@
-import type { ArtifactDecision, ArtifactFile, ArtifactLock, OpenDecisions } from "../../shared/types";
+import type { AccordRecord, ArtifactDecision, ArtifactFile, ArtifactLock, OpenDecisions } from "../../shared/types";
 import type { ArtifactRevision } from "./artifactRevisions";
 import type { HubArtifactHead, HubArtifactImportRows, HubArtifactRestore, HubArtifactRevision, HubArtifactState } from "../../shared/hubOps";
 import { deleteByConversationSql, operationCommittedSql } from "./artifactStore/artifactSql";
@@ -69,6 +69,10 @@ export class ArtifactStore {
 
   openDecisions(conversationId: string): Promise<OpenDecisions[]> {
     return this.modules.artifactRecords.openDecisions(conversationId);
+  }
+
+  accordRecords(conversationId: string): Promise<AccordRecord[]> {
+    return this.modules.artifactRecords.accordRecords(conversationId);
   }
 
   getVersion(artifactId: string, version: number): Promise<ArtifactRevision | undefined> {

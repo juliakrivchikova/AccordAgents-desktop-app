@@ -11,6 +11,8 @@ export interface DocumentWord {
   key: string;
   /** Nothing to read: a space or the edge of a line, an item, a cell or a block. */
   blank: boolean;
+  /** A picture's words (its name or what stands for it), not text of the paper. */
+  picture?: true;
 }
 
 export interface WordedDocument extends DocumentText {
@@ -40,10 +42,10 @@ const blockStyle = (block: MarkdownBlock): string =>
 function wordsOf({ text, blocks }: DocumentText, anyBlock: boolean): DocumentWord[] {
   const words: DocumentWord[] = [];
   let at = 0;
-  const take = (piece: string, style: string, exact: boolean): void => {
+  const take = (piece: string, style: string, exact: boolean, picture = false): void => {
     for (const [word] of piece.matchAll(WORDS)) {
       const blank = !word.trim();
-      words.push({ from: at, to: at + word.length, key: blank && !exact ? " " : `${style}\n${word}`, blank });
+      words.push({ from: at, to: at + word.length, key: blank && !exact ? " " : `${style}\n${word}`, blank, ...(picture ? { picture } : {}) });
       at += word.length;
     }
   };
@@ -55,7 +57,7 @@ function wordsOf({ text, blocks }: DocumentText, anyBlock: boolean): DocumentWor
   const takeNodes = (nodes: readonly MarkdownInlineNode[], style: string): void => {
     for (const node of nodes) {
       if ("children" in node) takeNodes(node.children, `${style}, ${node.type}`);
-      else take(inlineNodeText(node), `${style}, ${styleOf(node)}`, node.type === "code");
+      else take(inlineNodeText(node), `${style}, ${styleOf(node)}`, node.type === "code", node.type === "picture");
     }
   };
   const takeBlocks = (placed: readonly PlacedBlock[], around: string): void => {

@@ -66,7 +66,7 @@ export const TextSelectionMenu = ({ selection, children }: { selection: TextSele
     const area = current?.offsetParent;
     if (!current || !area) return;
     const { offsetWidth, offsetHeight } = current;
-    const scroller = current.closest(".artifact-detail") ?? area;
+    const scroller = current.closest(".artifact-detail, .virtual-timeline") ?? area;
     const over = selection.top - GAP - offsetHeight;
     const fits = area.getBoundingClientRect().top + over >= scroller.getBoundingClientRect().top;
     setPlace({ left: Math.max(0, Math.min(selection.left, area.clientWidth - offsetWidth - GAP)), top: fits ? over : selection.bottom + GAP, side: fits ? "top" : "bottom" });

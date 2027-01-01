@@ -2,6 +2,7 @@ import { memo, useMemo, type ReactNode } from "react";
 import { HardDrivesIcon } from "@phosphor-icons/react";
 
 import { t, useLocale, tMessage, type AppText } from "@/renderer/lib/i18n";
+import { ReplyText } from "../comments/reply-text";
 import { MarkdownText } from "../content/markdown-text";
 import { chatLiveReplyPieces, finishedTurnBlocks } from "../../../shared/liveReplyOrder";
 import { SESSIONS_WORK_STATUS_LABELS } from "../../../shared/mainSessionView";
@@ -89,7 +90,7 @@ export const ChatSessionsFinishedTurn = memo(function ChatSessionsFinishedTurn(p
           // Keyed by the block before it, so a block opening does not redraw every paragraph.
           const before = blocks[index - 1];
           const anchor = before && before.kind !== "text" ? (before.kind === "activity" ? before.event.id : before.events[0]?.id) : undefined;
-          return <div className="chat-sessions-activity-words" key={`text-${anchor ?? `start-${index}`}`}><MarkdownText content={block.text} /></div>;
+          return <div className="chat-sessions-activity-words" key={`text-${anchor ?? `start-${index}`}`}><ReplyText content={block.text} part={`turn ${blocks.slice(0, index).filter(({ kind }) => kind === "text").length}`} /></div>;
         }
         if (block.kind === "activity") {
           return <ChatSessionsActivityRows events={[block.event]} key={block.event.id} />;

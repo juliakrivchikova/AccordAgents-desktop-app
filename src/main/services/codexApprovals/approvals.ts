@@ -1,7 +1,7 @@
 import type { ChatCodexApprovalMethod, ChatCodexApprovalOption } from "../../../shared/types";
 import {
-  ANTIGRAVITY_PERMISSION_APPROVAL_METHOD, CODEX_USER_INPUT_METHOD, GROK_PERMISSION_APPROVAL_METHOD, GROK_PLAN_APPROVAL_METHOD, GROK_USER_QUESTION_METHOD,
-  isCodexGuardianDeniedApprovalMethod, isCodexGuardianTimedOutApprovalMethod
+  ANTIGRAVITY_PERMISSION_APPROVAL_METHOD, CODEX_MCP_REQUEST_METHOD, CODEX_USER_INPUT_METHOD, GROK_PERMISSION_APPROVAL_METHOD, GROK_PLAN_APPROVAL_METHOD,
+  GROK_USER_QUESTION_METHOD, isCodexGuardianDeniedApprovalMethod, isCodexGuardianTimedOutApprovalMethod
 } from "../../../shared/codexApproval";
 import { CODEX_USER_INPUT_UNANSWERED, GROK_ASK_USER_QUESTION_CANCELLED } from "../../../shared/userQuestions";
 import { prepareCodexUserInputQuestion, prepareGrokUserQuestion } from "./userQuestions";
@@ -15,6 +15,7 @@ import {
 import { commandActionSummary, displayArgv, displayString, fileChangeSummary, permissionSummary } from "./display";
 import { optionalNullableString, record, requiredRecord, requiredString } from "./fields";
 import { prepareGuardianDeniedApproval, prepareGuardianTimedOutApproval } from "./guardian";
+import { isCodexMcpToolApproval, mcpToolCallCancelled, prepareMcpToolApproval } from "./mcpToolApproval";
 import { commonV2Fields, prepared } from "./preparedApproval";
 import type { CodexApprovalCorrelation, CodexInboundServerRequest, PreparedCodexApproval } from "./types";
 import {
@@ -28,7 +29,14 @@ export function isCodexApprovalMethod(method: string): method is ChatCodexApprov
     method === "item/permissions/requestApproval" ||
     method === "applyPatchApproval" ||
     method === "execCommandApproval" ||
-    method === CODEX_USER_INPUT_METHOD;
+    method === CODEX_USER_INPUT_METHOD ||
+    method === CODEX_MCP_REQUEST_METHOD;
+}
+
+/** Whether a request of Codex's is asked on a card. An MCP server's request is
+ *  one only when it is Codex's approval of a tool call. */
+export function isCodexApprovalServerRequest(method: string, params: unknown): method is ChatCodexApprovalMethod {
+  return isCodexApprovalMethod(method) && (method !== CODEX_MCP_REQUEST_METHOD || isCodexMcpToolApproval(params));
 }
 
 export function codexApprovalCancellationResult(method: ChatCodexApprovalMethod): unknown {
@@ -38,6 +46,7 @@ export function codexApprovalCancellationResult(method: ChatCodexApprovalMethod)
   // A question nobody answered: Codex hears no answers, Grok its cancelled outcome.
   if (method === CODEX_USER_INPUT_METHOD) return CODEX_USER_INPUT_UNANSWERED;
   if (method === GROK_USER_QUESTION_METHOD) return GROK_ASK_USER_QUESTION_CANCELLED;
+  if (method === CODEX_MCP_REQUEST_METHOD) return mcpToolCallCancelled("interrupted");
   if (isCodexGuardianDeniedApprovalMethod(method) || isCodexGuardianTimedOutApprovalMethod(method)) {
     return { decision: "keepDenied" };
   }
@@ -72,6 +81,9 @@ export function prepareCodexApproval(input: Pick<CodexInboundServerRequest, "id"
   if (input.method === CODEX_USER_INPUT_METHOD) {
     return prepareCodexUserInputQuestion(input.id, input.params);
   }
+  if (input.method === CODEX_MCP_REQUEST_METHOD) {
+    return prepareMcpToolApproval(input.id, input.params);
+  }
   if (!isCodexApprovalMethod(input.method)) {
     throw new Error(`Unsupported Codex approval method: ${input.method}`);
   }
@@ -102,10 +114,11 @@ export function validateCodexApprovalCorrelation(
 ): CodexApprovalCorrelation {
   const params = requiredRecord(value, `${method} params`);
   validateApprovalParams(method, params);
-  const v2 = method.startsWith("item/");
+  const mcp = method === CODEX_MCP_REQUEST_METHOD;
+  const v2 = mcp || method.startsWith("item/");
   const threadId = requiredString(v2 ? params.threadId : params.conversationId, v2 ? "threadId" : "conversationId");
-  const turnId = v2 ? requiredString(params.turnId, "turnId") : undefined;
-  const itemId = requiredString(v2 ? params.itemId : params.callId, v2 ? "itemId" : "callId");
+  const turnId = mcp ? optionalNullableString(params.turnId, "turnId") ?? undefined : v2 ? requiredString(params.turnId, "turnId") : undefined;
+  const itemId = mcp ? undefined : requiredString(v2 ? params.itemId : params.callId, v2 ? "itemId" : "callId");
   const approvalId = optionalNullableString(params.approvalId, "approvalId") ?? undefined;
   if (threadId !== expectedThreadId) {
     throw new Error(`${method} belongs to thread ${threadId}, not the active thread ${expectedThreadId}.`);

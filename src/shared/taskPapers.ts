@@ -6,10 +6,11 @@ import type { ArtifactLock, ChatTaskBlock, ChatUserQuestionAnswer, ChatUserQuest
  * Papers attached to a task (the User, 2026-12-30: «к таске должно быть можно
  * приаттачить артефакт, тогда десиженс из артефакта отображаются в задаче»).
  * While a task is open and somebody works on it, each open question of its
- * papers is one of the ordinary cards that block it (taskCards.ts): the
- * server raises them, and closes them once the question is answered in the
- * paper, reworded or gone, or the paper is taken off. Answered on the task, a
- * question is answered in its paper too, by the User alone.
+ * papers blocks it as its cards do (taskCards.ts): the server raises them, and
+ * closes them once the question is answered in the paper, reworded or gone, or
+ * the paper is taken off. She sees them as one row that opens the paper; an
+ * older app shows each card, and answered there a question is answered in its
+ * paper too, by the User alone.
  */
 export const TASK_PAPERS_MAX = 20;
 

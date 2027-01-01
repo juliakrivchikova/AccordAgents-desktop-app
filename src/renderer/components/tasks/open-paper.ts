@@ -11,7 +11,7 @@ type PaperPlace = Pick<TaskPaper, "artifactId"> & { conversationId?: string; tas
 /** Opens a paper beside the chat that is shown, or, from the board or of another chat, in its own chat. */
 export async function openPaper(artifacts: ArtifactsContextValue | undefined, { artifactId, conversationId, taskId }: PaperPlace): Promise<void> {
   if (artifacts?.byId.has(artifactId)) return artifacts.openArtifact(artifactId);
-  const task = taskId ? await tasksRequest<TaskRecord>({ action: "read", taskId }) : undefined;
+  const task = taskId && !conversationId ? await tasksRequest<TaskRecord>({ action: "read", taskId }) : undefined;
   const chatId = conversationId ?? (task?.ok ? task.value.papers?.find((paper) => paper.artifactId === artifactId)?.conversationId : undefined);
   if (chatId) await window.consensus.openTaskChat({ conversationId: chatId, artifactId });
   else artifacts?.openArtifact(artifactId);

@@ -6,7 +6,7 @@ import { spawnNativeProcess } from "../../nativeProcess";
 import { usesNativeProcessRegistry } from "../../nativeProcessRegistry";
 import { type ClaudePermissionMode, isClaudePermissionMode } from "../claude/permissionModes";
 import type { ParticipantRunResult } from "../../providers";
-import type { CliAgentOutputCallback, CliAgentRunOptions, CodexMcpSignIn, MemberMcpServers, MemberRunArgs, WarmAgentEntry } from "../types";
+import type { CliAgentOutputCallback, CliAgentRunOptions, CodexMcpSignIn, MemberMcpServers, MemberRunArgs, WarmAgentEntry, WarmSteer } from "../types";
 import { ClaudeMcpServers } from "../claude/claudeMcpServers";
 import { canTakeTurns, claudeBypassKey, processExited, warmAgentKey, warmAgentScopeKey, warmConversationId, warmKeyAgentEnvKey } from "./warmKeys";
 import { WarmEnvironment } from "./warmEnvironment";
@@ -223,8 +223,15 @@ export class WarmAgents {
     options: CliAgentRunOptions,
     earlier: Promise<void>
   ): Promise<ParticipantRunResult | undefined> {
-    const taken = await entry.steer?.(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, options.onCodexServerRequest, options.images?.items, options.onPromptSent)
-      .catch(() => undefined);
+    const steer = async (): ReturnType<WarmSteer> => entry.steer?.(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs,
+      options.onCodexServerRequest, options.images?.items, options.onPromptSent).catch(() => undefined);
+    let taken = await steer();
+    while (taken === "after-turn" && entry.turnFreed && !signal?.aborted) {
+      const freed = entry.turnFreed().then(() => true);
+      steering("after-turn");
+      if (!await Promise.race([freed, earlier.then(() => false, () => false)])) return undefined;
+      taken = signal?.aborted ? undefined : await steer();
+    }
     const steered = taken === "after-turn" ? undefined : taken;
     // Stopped meanwhile: nothing is cut for it.
     if (!signal?.aborted || steered) steering(steered ? "steered" : taken === "after-turn" ? "after-turn" : "not-steered");

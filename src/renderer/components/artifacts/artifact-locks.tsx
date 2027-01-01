@@ -14,14 +14,33 @@ import { ChatTime } from "../chat/chat-time";
 export interface ArtifactLocking {
   /** False when it was not locked. */
   lock?: (piece: { from: number; to: number }) => Promise<boolean>;
-  /** After her finger or password. */
-  unlock?: (lockId: string) => Promise<void>;
+  /** A whole lock, or a piece of a version's text. After her finger or password; false when it stays locked. */
+  unlock?: (what: { lockId: string } | UnlockedPiece) => Promise<boolean>;
   /** She read what was undone in her locked text. */
   seen: () => void;
 }
 
-/** The lock on a locked text. A press asks first, then the system makes sure that it is the User (the User, 2026-12-31: a lock that a press takes off surprises). */
-export const TextLock = ({ onUnlock }: { onUnlock?: () => Promise<void> }): JSX.Element => {
+/** Text the User selected to unlock, in the version it was selected in. */
+export interface UnlockedPiece { versionEventId: string; from: number; to: number }
+
+/** Asked before any text is unlocked; then the system makes sure that it is the User (the User, 2026-12-31: a lock that a press takes off surprises). */
+export const UnlockQuestion = ({ open, onClose, onUnlock }: { open: boolean; onClose: () => void; onUnlock: () => void }): JSX.Element => (
+  <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+    <DialogContent className="settings-delete-dialog" showCloseButton={false}>
+      <DialogHeader>
+        <DialogTitle>{t("Unlock this text?")}</DialogTitle>
+        <DialogDescription>{t("Agents will be able to change it without your permission.")}</DialogDescription>
+      </DialogHeader>
+      <DialogFooter>
+        <DialogClose asChild><Button type="button" variant="outline" size="sm">{t("Cancel")}</Button></DialogClose>
+        <Button type="button" size="sm" onClick={onUnlock}>{t("Unlock")}</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
+);
+
+/** The lock on a locked text: a press unlocks the whole of it. */
+export const TextLock = ({ onUnlock }: { onUnlock?: () => Promise<unknown> }): JSX.Element => {
   useLocale();
   const [asked, setAsked] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -40,18 +59,7 @@ export const TextLock = ({ onUnlock }: { onUnlock?: () => Promise<void> }): JSX.
         </TooltipTrigger>
         <TooltipContent>{t("Unlock")}</TooltipContent>
       </Tooltip>
-      <Dialog open={asked} onOpenChange={setAsked}>
-        <DialogContent className="settings-delete-dialog" showCloseButton={false}>
-          <DialogHeader>
-            <DialogTitle>{t("Unlock this text?")}</DialogTitle>
-            <DialogDescription>{t("Agents will be able to change it without your permission.")}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <DialogClose asChild><Button type="button" variant="outline" size="sm">{t("Cancel")}</Button></DialogClose>
-            <Button type="button" size="sm" onClick={unlock}>{t("Unlock")}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <UnlockQuestion open={asked} onClose={() => setAsked(false)} onUnlock={unlock} />
     </span>
   );
 };

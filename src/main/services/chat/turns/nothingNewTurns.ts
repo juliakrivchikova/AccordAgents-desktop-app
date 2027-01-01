@@ -10,7 +10,7 @@ import { isUsersOwnWords } from "./promptSections";
 /** Whom a turn owes an answer: a member whose request it serves, else the
  *  User, whose own words it answers; those of the running turn it joins
  *  included. None for a turn the app or a scheduled task woke. */
-export function answerOwedTo(conversation: Pick<Conversation, "messages">, participant: ChatParticipant, triggers: readonly ChatMessage[], continuesRunIds: readonly string[] = []): "member" | "user" | undefined {
+export function answerOwedTo(conversation: Pick<Conversation, "messages" | "metadata">, participant: ChatParticipant, triggers: readonly ChatMessage[], continuesRunIds: readonly string[] = []): "member" | "user" | undefined {
   if (triggers.some((trigger) => servedRequestId(conversation, trigger, participant.id))) return "member";
   let hers = triggers.some((trigger) => isUsersOwnWords(participant, trigger));
   // Each joined run once: every message sent into a running turn names all the runs before it.
@@ -30,7 +30,7 @@ export function answerOwedTo(conversation: Pick<Conversation, "messages">, parti
 /**
  * Whether the main session is told that its turn may end without a word to
  * the User (the User, 2026-12-26): when a member's answer or card, a task, a
- * scheduled task or another chat woke it, and it owes no answer.
+ * paper, a scheduled task or another chat woke it, and it owes no answer.
  */
 export function mayHaveNothingNew(participant: Pick<ChatParticipant, "roleConfigId">, triggers: readonly ChatMessage[], owes: boolean): boolean {
   return participant.roleConfigId === MAIN_SESSION_ROLE_ID && !owes && triggers.length > 0 && triggers.every(wakesByItself);
@@ -38,7 +38,7 @@ export function mayHaveNothingNew(participant: Pick<ChatParticipant, "roleConfig
 
 function wakesByItself({ role, metadata }: ChatMessage): boolean {
   if (role === "script") return true;
-  return role === "system" && Boolean(metadata?.fromMemberIds?.length || metadata?.taskWake || metadata?.taskNotice || metadata?.crossChat);
+  return role === "system" && Boolean(metadata?.fromMemberIds?.length || metadata?.taskWake || metadata?.taskNotice || metadata?.crossChat || metadata?.paperNotice);
 }
 
 /** What the main session is told with the message of such a turn. */

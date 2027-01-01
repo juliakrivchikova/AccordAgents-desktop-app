@@ -1,19 +1,22 @@
-import type { ChatComment, ChatCommentsRequest, ChatCommentsResult, ChatMessage, Conversation, DecisionPlace } from "../../../../shared/types";
+import type { ChatComment, ChatCommentsRequest, ChatCommentsResult, ChatMessage, CommentPlace, Conversation, DecisionPlace } from "../../../../shared/types";
 import { commentPlaceName, commentQuote, isDecisionComment, mergeCommentsDone, openComments, presentRecipient, sentCommentsOf, waitingCommentsOf, withWaitingComment } from "../../../../shared/chatComments";
 import { APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
+import { chatMessageVisualThreadRootId } from "../../../../shared/chatParticipantRequestThreads";
 import { lockedChangeAnswers } from "../../../../shared/lockedChange";
+import { isMainSessionChat } from "../../../../shared/mainSession";
 import { chatParticipants } from "../members/identity";
 import { runningReplyOf } from "../tools/runningReply";
-import type { ChatAppMcpActor, ProgressCallback } from "../types";
+import type { ChatAppMcpActor, ChatDispatchReplyContext, ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
 
 /**
- * The User's comments on files, changes and artifacts. Until she sends them they wait
- * with the chat (metadata.waitingComments), so neither closing the panel nor
- * a restart loses one; sent, they are one message of hers to each member
- * (metadata.comments), which leaves the batch in the same save. The member
- * marks each one it dealt with on its own reply (metadata.commentsDone),
- * which travels as every reply does, so a cloud member's marks do too.
+ * The User's comments on files, changes, artifacts and replies. Until she sends
+ * them they wait with the chat (metadata.waitingComments), so neither closing
+ * the panel nor a restart loses one; sent, they are one message of hers to each
+ * member (metadata.comments; in the classic view, in each thread), which leaves
+ * the batch in the same save. The member marks each one it dealt with on its own
+ * reply (metadata.commentsDone), which travels as every reply does, so a cloud
+ * member's marks do too.
  */
 export class ChatComments {
   /** Sends of one chat go one after another: a second press finds nothing left. */
@@ -56,21 +59,24 @@ export class ChatComments {
     const conversation = await this.chat.store.requireChat(conversationId);
     if (one && wasSent(conversation, one)) return commentsOf(conversation);
     const members = chatParticipants(conversation);
-    const byMember = new Map<string, ChatComment[]>();
+    const groups = new Map<string, { to: string; thread?: CommentThread; comments: ChatComment[] }>();
     for (const comment of one ? [one] : waitingCommentsOf(conversation.metadata)) {
       const to = presentRecipient(members, comment.to)?.id;
       if (!to) throw new Error("This chat has no member to send comments to.");
       // A decision is made when it is sent, however long it waited.
-      byMember.set(to, [...byMember.get(to) ?? [], { ...comment, to, ...(isDecisionComment(comment) ? { createdAt: new Date().toISOString() } : {}) }]);
+      const sent = { ...comment, to, ...(isDecisionComment(comment) ? { createdAt: new Date().toISOString() } : {}) };
+      const thread = threadOf(conversation, comment.place);
+      const key = thread ? `${to}-${thread.chatThreadRootId}` : to;
+      groups.set(key, { to, thread, comments: [...groups.get(key)?.comments ?? [], sent] });
     }
-    const changes = lockedChangeAnswers([...byMember.values()].flat());
+    const changes = lockedChangeAnswers([...groups.values()].flatMap(({ comments }) => comments));
     if (!await this.confirmed(changes)) return commentsOf(conversation);
     const warnings: string[] = [];
     let after = conversation;
-    for (const [to, comments] of byMember) {
+    for (const [key, { to, thread, comments }] of groups) {
       try {
         const sent = await this.chat.messageSending.sendMessage(
-          { conversationId, content: "", comments, targetParticipantIds: [to], runId: byMember.size === 1 ? runId : `${runId}-${to}` }, signal, progress);
+          { conversationId, content: "", comments, targetParticipantIds: [to], ...thread, runId: groups.size === 1 ? runId : `${runId}-${key}` }, signal, progress);
         warnings.push(...sent.warnings);
         after = sent.conversation;
       } catch (error) {
@@ -99,7 +105,7 @@ export class ChatComments {
   private async list(actor: ChatAppMcpActor): Promise<Record<string, unknown>> {
     const conversation = await this.chat.store.requireChat(actor.conversationId);
     return { ok: true, comments: openFor(conversation, actor).map(({ id, place, text, messageId, createdAt }) => ({
-      id, on: commentPlaceName(place), ...(place.kind === "file" ? { path: place.path } : { artifactId: place.artifactId, version: place.version }),
+      id, on: commentPlaceName(place), ...placeIds(place),
       quote: commentQuote(place), comment: text, messageId, writtenAt: createdAt
     })) };
   }
@@ -133,6 +139,28 @@ export class ChatComments {
 export function setWaitingComments(conversation: Conversation, waiting: ChatComment[]): void {
   if (waiting.length > 0) conversation.metadata.waitingComments = waiting;
   else delete conversation.metadata.waitingComments;
+}
+
+type CommentThread = Required<Pick<ChatDispatchReplyContext, "threadId" | "parentMessageId" | "chatThreadRootId">>;
+
+/** The classic view's thread the commented reply stands in: the comment and its
+ *  answer go there, as from that thread's own composer. */
+function threadOf(conversation: Conversation, place: CommentPlace): CommentThread | undefined {
+  if (place.kind !== "reply" || isMainSessionChat(conversation.metadata)) return undefined;
+  const reply = conversation.messages.find(({ id }) => id === place.messageId);
+  const rootId = reply && chatMessageVisualThreadRootId(conversation, reply);
+  const root = conversation.messages.find(({ id }) => id === rootId);
+  return root && root !== reply ? { threadId: root.metadata?.threadId ?? root.id, parentMessageId: root.id, chatThreadRootId: root.id } : undefined;
+}
+
+/** What a member finds a comment's place by. */
+function placeIds(place: CommentPlace): Record<string, unknown> {
+  switch (place.kind) {
+    case "file": return { path: place.path };
+    case "reply": return { replyMessageId: place.messageId, ...(place.picture ? { pictureAttachmentId: place.picture.id } : {}) };
+    case "artifact": return { artifactId: place.artifactId, version: place.version, ...(place.picture ? { pictureFileId: place.picture.id } : {}) };
+    case "decision": return { artifactId: place.artifactId, version: place.version };
+  }
 }
 
 function wasSent({ messages }: Conversation, { id }: ChatComment): boolean {

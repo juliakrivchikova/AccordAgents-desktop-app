@@ -198,6 +198,7 @@ export class AppServerTurns {
       run: (...args) => this.run(...args).then((result) => this.server.tools.withSurface(result)),
       steer: (...args) => this.steer(...args)
           .then((taken) => typeof taken === "object" ? { reply: taken.reply.then((result) => this.server.tools.withSurface(result)) } : taken),
+      turnFreed: () => this.server.approvals.nextMcpCallCancelled(),
       servesJoinedReply: () => this.pendingTurn?.steered === true
     };
     // Nothing of ours runs on it again: retired now, as a Claude member's is,

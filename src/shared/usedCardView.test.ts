@@ -118,6 +118,15 @@ test("which used cards leave a line: as each CLI's own history keeps a record", 
   assert.equal(usedApprovalInTimeline(approval({ toolName: "codex_auto_review_approval" })), true);
   assert.equal(usedApprovalInTimeline(approval({ toolName: "app_scripts_request_change" })), true);
   assert.equal(usedApprovalInTimeline(approval({ status: "pending", toolName: "app_scripts_request_change" })), false);
+  // A card that blocks a task leaves one; what a paper asks, answered or closed without an answer, has none (issue #49).
+  const blocking = (paper?: object, status: ChatAppToolApproval["status"] = "approved"): ChatAppToolApproval => approval({
+    status,
+    toolName: "app_chat_ask_user",
+    request: { ...questionRequest, kind: "userQuestion", blocksTask: { taskId: "t", participantId: "p", handle: "main", title: "Plan", ...(paper ? { paper } : {}) } } as unknown as ChatAppToolApproval["request"]
+  });
+  assert.equal(usedApprovalInTimeline(blocking()), true);
+  const asked = { artifactId: "a", versionEventId: "v", version: 1, name: "Rules", decisionId: "late", question: "What if someone is late?" };
+  assert.deepEqual([blocking(asked), blocking({ ...asked, wording: "Nobody waits." }), blocking(asked, "cancelled")].map(usedApprovalInTimeline), [false, false, false]);
 });
 
 test("the phone's used card stands under the reply that asked it, its plan cut short", () => {

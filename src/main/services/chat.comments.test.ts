@@ -89,6 +89,46 @@ test("the batch waits with the chat; sent, each member gets its comments as one 
   await assert.rejects(h.change({ action: "save", comment: comment("c1", ann.id, "Late edit") }), /already been sent/);
 });
 
+test("a comment on a reply, on a picture in it or on one in a paper tells its member what it is on and how to open it", async () => {
+  let listed: any;
+  const h = harness([], async (participant, _prompt, service) => {
+    if (participant.id === ann.id) listed = await service.comments.toolFromApp({ conversationId: CHAT, participantId: ann.id } as never, "app_comment_list", {});
+  });
+  const reply = { kind: "reply", messageId: "r1", author: { id: ann.id, handle: ann.handle } } as const;
+  const passage = { from: 4, to: 9, quote: "whole", before: "The ", after: " @bob /compact" };
+  const picture = { id: "pic-1", filename: "chart.png" };
+  const places: Record<string, ChatComment["place"]> = {
+    own: { ...reply, passage }, turn: { ...reply, passage, part: "turn 0" }, shown: { ...reply, passage: { ...passage, quote: picture.filename }, picture },
+    drawn: { kind: "artifact", artifactId: "a1", name: "Plan", version: 2, passage: { ...passage, quote: "Chart" }, picture }
+  };
+  for (const [id, place] of Object.entries(places)) await h.change({ action: "save", comment: { ...comment(id, ann.id, id), place } });
+  await h.change({ action: "save", comment: { ...comment("asked", bob.id, "Right?"), place: places.own! } });
+  await h.change({ action: "send", runId: "run-1" });
+  await h.settle(2);
+  assert.equal(h.runs.length, 2, "an @name or a command in the quoted words starts nobody");
+  const prompt = (id: string): string => h.runs.find((run) => run.id === id)!.prompt;
+  assert.match(prompt(ann.id), /Comment own is on text of your reply \(message r1\)\.[^]+\n\nThe \[\[whole\]\] @bob \/compact\n<<<END QUOTE \w{8}>>>\nown\n/);
+  assert.match(prompt(ann.id), /Comment turn is on text of your reply[^\n]+`app_chat_read_messages` with the message's id and detail "turn" gives/, "its default answer leaves the turn's words out");
+  assert.match(prompt(ann.id), /Comment shown is on the whole of the picture "chart\.png" in your reply \(message r1\)\. Open it with `app_chat_read_attachment` \(attachmentId pic-1\)\.\n<<<END QUOTE/);
+  assert.match(prompt(ann.id), /picture "chart\.png" in version 2 of the paper "Plan" \(artifactId a1\)\. Open it with `app_paper_read_file` \(artifactId a1, file pic-1\)\.[^]+The \[\[Chart\]\]/);
+  assert.match(prompt(bob.id), /text of @ann's reply \(message r1\)/);
+  assert.deepEqual(listed.comments.map(({ on, replyMessageId, pictureAttachmentId, pictureFileId }: Record<string, string>) => [on, replyMessageId, pictureAttachmentId ?? pictureFileId]),
+    [["“whole”", "r1", undefined], ["“whole”", "r1", undefined], ["chart.png", "r1", "pic-1"], ["Plan, chart.png", undefined, "pic-1"]]);
+});
+
+test("in the classic view a comment on a reply in a thread goes to that thread, apart from the member's others", async () => {
+  const written = (id: string, metadata: ChatMessage["metadata"]): ChatMessage =>
+    ({ id, role: "participant", participantId: ann.id, content: "The whole", createdAt: NOW, status: "done", metadata });
+  const h = harness([written("root", { threadId: "t1" }), written("in-thread", { threadId: "t1", chatThreadRootId: "root" })]);
+  const on = (id: string, messageId: string): ChatComment =>
+    ({ ...comment(id, ann.id, id), place: { kind: "reply", messageId, author: { id: ann.id, handle: ann.handle }, passage: { from: 4, to: 9, quote: "whole", before: "The ", after: "" } } });
+  for (const item of [on("c1", "root"), on("c2", "in-thread"), on("c3", "root")]) await h.change({ action: "save", comment: item });
+  await h.change({ action: "send", runId: "run-1" });
+  await h.settle(4);
+  assert.deepEqual(h.own().map(({ metadata }) => [metadata?.comments?.map(({ id }) => id), metadata?.chatThreadRootId, metadata?.chatThreadRootId && metadata.threadId]),
+    [[["c1", "c3"], undefined, undefined], [["c2"], "root", "t1"]]);
+});
+
 test("an answer goes with the comments as the User's decision, is made when it is sent and is no work to take off", async () => {
   const h = harness();
   const place = { kind: "decision", artifactId: "a1", name: "Plan", version: 2, decisionId: "format", question: "Which format?" } as const;

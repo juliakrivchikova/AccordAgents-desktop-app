@@ -26,7 +26,8 @@
 }
 
 .virtual-timeline-item:has(.agent-avatar-wrap:hover),
-.virtual-timeline-item:has(.agent-avatar-wrap:focus-within) {
+.virtual-timeline-item:has(.agent-avatar-wrap:focus-within),
+.virtual-timeline-item:has(.reply-text > .text-selection-menu) {
   z-index: 20;
 }
 

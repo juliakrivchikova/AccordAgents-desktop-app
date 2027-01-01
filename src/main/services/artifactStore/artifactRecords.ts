@@ -1,7 +1,7 @@
 import { artifactRevision, revisionInsertSql, revisionProjectionInsertSql } from "../artifactRevisions";
 import { openDecisionCount } from "../../../shared/decisionCards";
-import type { ArtifactDecision, ArtifactFile, ArtifactLock, OpenDecisions } from "../../../shared/types";
-import { ARTIFACT_SELECT, type ArtifactRow, listText, parseDecisions, parseFiles } from "./artifactRows";
+import type { AccordRecord, ArtifactDecision, ArtifactFile, ArtifactLock, OpenDecisions } from "../../../shared/types";
+import { ARTIFACT_SELECT, type ArtifactRow, listText, parseDecisions, parseFiles, parseStringArray } from "./artifactRows";
 import {
   deletePendingOperationSql, insertEventSql, insertOperationSql, operationAppliedSql, operationIdentitySql, operationPendingSql,
   recordFromRow
@@ -9,6 +9,11 @@ import {
 import { sqlString } from "./sqlText";
 import type { ArtifactEventRecord, ArtifactOperationRecord, ArtifactRecord, ArtifactVersionRecord } from "./types";
 import type { ArtifactStoreModules } from "./modules";
+
+/** A record of one of the chat's Accords as the database gives it: its lists as JSON. */
+type AccordRow = Pick<AccordRecord, "launchMessageId" | "artifactId" | "name" | "owner" | "createdAt">
+  & Record<"draftAuthors" | "submitted" | "requiredSigners" | "signed", string>
+  & { version: number | null; author: string | null; note: string | null; archivedAt: string | null };
 
 /** Documents themselves. */
 export class ArtifactRecords {
@@ -171,6 +176,33 @@ export class ArtifactRecords {
     );
     return rows.map(({ id, headVersion, decisionsJson }) => ({ artifactId: id, version: Number(headVersion), open: openDecisionCount(parseDecisions(decisionsJson)) }))
       .filter(({ open }) => open > 0);
+  }
+
+  /** The chat's Accords by their documents, the oldest first. No body is read. */
+  async accordRecords(conversationId: string): Promise<AccordRecord[]> {
+    await this.store.artifactDatabase.init();
+    const rows = await this.store.artifactDatabase.queryJson<AccordRow>(`
+      select a.origin_message_id as launchMessageId, a.id as artifactId, a.name, a.owner, a.created_at as createdAt,
+        a.required_draft_authors_json as draftAuthors, a.required_signers_json as requiredSigners, a.archived_at as archivedAt,
+        p.version, r.author, r.note,
+        (select json_group_array(distinct d.author) from artifact_drafts d where d.artifact_id = a.id and d.state = 'submitted') as submitted,
+        (select json_group_array(s.signer) from artifact_bound_signatures s
+          where s.artifact_id = a.id and s.version_event_id = r.version_event_id and s.content_hash = r.content_hash) as signed
+      from artifacts a
+      left join artifact_version_projection p on p.artifact_id = a.id and p.version = a.head_version
+      left join artifact_revisions r on r.version_event_id = p.version_event_id
+      where a.conversation_id = ${sqlString(conversationId)} and a.origin_message_id is not null
+      order by a.created_at, a.id;
+    `);
+    return rows.map(({ version, author, note, archivedAt, draftAuthors, submitted, requiredSigners, signed, ...record }) => ({
+      ...record,
+      draftAuthors: parseStringArray(draftAuthors),
+      submitted: parseStringArray(submitted),
+      ...(version !== null && author !== null ? { version: { number: Number(version), author, ...(note ? { note } : {}) } } : {}),
+      requiredSigners: parseStringArray(requiredSigners),
+      signed: parseStringArray(signed),
+      ...(archivedAt ? { archived: true as const } : {})
+    }));
   }
 
   async updateName(

@@ -406,6 +406,7 @@ made realistically tall.
 | PM-11 | Codex command approval options | Exactly the advertised `availableDecisions`; installed union only as fallback; duplicates fail closed. | CODE-OK |
 | PM-12 | Codex file-change approval | accept / acceptForSession / decline / cancel; patch contents not leaked to logs. | CODE-OK |
 | PM-13 | Codex approval resumes the turn | *"Auto-reviewing approval request"* must never appear and then stall forever. | CODE-OK |
+| PM-13a | Codex approval of an MCP tool call | In Ask for approval and Read Only, a call of a tool its hints do not call harmless shows a card with the server, the tool and its arguments; Allow, Allow for this session, Always allow and Cancel each reach Codex in the same turn; Cancel cancels the call and the turn goes on. Approve for me and Full Access show none. | CODE-OK |
 | PM-14 | Delivery failure | Provider disconnect at the click → the card shows the authoritative outcome, never a false "approved". | CODE-OK |
 | PM-15 | Guardian denied override | One bounded card with approve-one-retry and keep-denied; a re-denying continuation produces **no** successor Approve card and exactly one continuation run. | CODE-OK |
 | PM-16 | Guardian timed out | Terminal, non-actionable. | CODE-OK |

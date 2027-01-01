@@ -79,7 +79,7 @@ export function ChatAccordClosedLine(props: { message: Pick<ChatMessage, "id" | 
         <AccordMergeIcon className="chat-card-row-icon chat-accord-line-glyph" />
         <span className="sr-only">{`${t("Accord:")} `}</span>
         <span className="chat-card-row-preview">{title}</span>
-        <span className="chat-card-row-outcome">{t(accordLineOutcome(accord.progress))}</span>
+        {!accord.unsure && <span className="chat-card-row-outcome">{t(accordLineOutcome(accord.progress))}</span>}
         <CaretDownIcon className="chat-card-row-chevron" size={14} aria-hidden="true" />
       </button>
     </article>

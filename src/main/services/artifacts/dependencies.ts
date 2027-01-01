@@ -1,3 +1,4 @@
+import type { LockedChangeAsked } from "../../../shared/types";
 import type { ArtifactEventRecord, ArtifactStore } from "../artifactStore";
 
 export interface ArtifactServiceDeps {
@@ -34,4 +35,6 @@ export interface ArtifactCommittedChange {
   event?: ArtifactEventRecord;
   /** A draft the change wrote. */
   draftId?: string;
+  /** The changes of locked text that waited and are asked no more, as their locks are gone. */
+  unasked?: LockedChangeAsked[];
 }

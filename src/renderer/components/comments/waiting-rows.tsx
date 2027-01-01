@@ -63,7 +63,7 @@ const WaitingLine = ({ row, arrives, batch }: { row: WaitingRow; arrives: boolea
 };
 
 /** What the line is about. A paper's opens it; `alone`: nothing is sent from this line. */
-const LineHead = ({ row, alone }: { row: WaitingRow; alone: boolean }): JSX.Element => {
+export const LineHead = ({ row, alone }: { row: WaitingRow; alone: boolean }): JSX.Element => {
   useLocale();
   const now = useMinuteNow();
   const openPaper = useOpenPaper();

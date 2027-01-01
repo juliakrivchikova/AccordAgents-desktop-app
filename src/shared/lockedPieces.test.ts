@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { documentWords } from "./documentWords";
+import { approvedPercent, lockedWithin, withLock, withoutLockOn } from "./lockedPieces";
+import { lockablePlace } from "./lockedText";
+import type { ArtifactLock } from "./types";
+
+const CONTENT = "# Plan\n\nFirst step. Second step. Third step.\n\nIt stands in the menu.";
+const textOf = (content = CONTENT): string => documentWords(content).text;
+const rangeOf = (words: string, content = CONTENT): [from: number, to: number] => [textOf(content).indexOf(words), textOf(content).indexOf(words) + words.length];
+
+let count = 0;
+const lockOn = (words: string, content = CONTENT): ArtifactLock => ({ id: `lock-${++count}`, setAt: "2027-01-01T00:00:00.000Z", passage: lockablePlace(content, ...rangeOf(words, content))! });
+const lock = (locks: readonly ArtifactLock[], words: string, waits?: (one: ArtifactLock) => boolean): ArtifactLock[] => withLock(CONTENT, locks, lockOn(words), waits);
+const unlock = (locks: readonly ArtifactLock[], words: string): ArtifactLock[] => withoutLockOn(CONTENT, locks, ...rangeOf(words), () => `piece-${++count}`);
+const textsOf = (locks: readonly ArtifactLock[]): string[] => locks.map(({ passage }) => textOf().slice(passage.from, passage.to)).sort((one, other) => textOf().indexOf(one) - textOf().indexOf(other));
+
+const WHOLE = textOf();
+
+test("a part of locked text is unlocked and the rest stays locked; locked again it is one lock", () => {
+  const whole = lock([], WHOLE);
+  const open = unlock(whole, "Second step.");
+  assert.deepEqual(textsOf(open), ["Plan\n\nFirst step.", "Third step.\n\nIt stands in the menu."]);
+  assert.deepEqual(textsOf(lock(open, "Second step.")), [WHOLE]);
+  assert.deepEqual(textsOf(lock(lock(open, "Second"), "step. Third")), [WHOLE], "in two goes");
+  assert.deepEqual(textsOf(unlock(whole, "Plan")), [WHOLE.slice("Plan\n\n".length)]);
+  assert.deepEqual(textsOf(unlock(whole, "the menu")), [WHOLE.slice(0, WHOLE.indexOf(" the menu"))], "its full stop alone is no locked text");
+  assert.deepEqual(unlock(whole, WHOLE), []);
+  assert.equal(unlock(open, "Second")[0], open[0], "a lock it does not meet is as it was");
+});
+
+test("text that was approved apart stays a lock of its own, and nothing is added to one that is asked about", () => {
+  const apart = lock(lock([], "First step."), "Second step.");
+  assert.deepEqual(textsOf(apart), ["First step.", "Second step."]);
+  const open = unlock(lock([], "First step. Second step. Third step."), "Second step.");
+  assert.deepEqual(textsOf(lock(open, "It stands in the menu.")), ["First step.", "Third step.", "It stands in the menu."]);
+  assert.deepEqual(textsOf(lock(open, "Second step.", ({ id }) => id === open[1].id)), ["First step. Second step.", "Third step."]);
+  // Locked apart while text between them was open, each stays its own, in whatever order they are locked.
+  const tail = unlock(lock([], "First step. Second step."), "Second step.");
+  const menu = lock(tail, "It stands in the menu.");
+  assert.deepEqual(textsOf(lock(menu, "Third step.")), ["First step.", "Third step.", "It stands in the menu."]);
+  assert.deepEqual(textsOf(lock(lock(menu, "Third step."), "Second step.")), ["First step. Second step.", "Third step.", "It stands in the menu."]);
+  // Unlocked in two goes, and locked in two from its far end.
+  const open2 = unlock(unlock(lock([], "First step. Second step. Third step."), "Third step."), "Second step.");
+  assert.deepEqual(textsOf(open2), ["First step."]);
+  assert.deepEqual(textsOf(lock(lock(open2, "Third step."), "Second step.")), ["First step. Second step. Third step."]);
+});
+
+test("what is asked about a piece stays with the part that holds it; what was made is known in both, and once where they are one again", () => {
+  const ask = (words: string) => ({ id: words, from: words, to: "x", by: "drew", at: "", passage: lockablePlace(CONTENT, ...rangeOf(words))! });
+  const made = [{ id: "made", from: "a", to: "b", start: 0, version: 2, at: "", messageId: "m" }];
+  const [whole] = lock([], "First step. Second step. Third step.");
+  const asked = { ...whole, asks: ["First", "Second step", "Third"].map(ask), made, asked: { ...ask("First"), id: "whole" } };
+  const open = unlock([asked], "step. Second");
+  assert.deepEqual(open.map(({ asks, asked: all, made: done }) => [asks?.map(({ id }) => id), all, done]), [[["First"], undefined, made], [["Third"], undefined, made]]);
+  const again = lock(open, "step. Second");
+  assert.deepEqual(again.map(({ asks, made: done }) => [asks?.map(({ id }) => id), done]), [[["First", "Third"], made]]);
+});
+
+test("one selection across two locks and open text: each keeps what is outside it", () => {
+  const two = lock(lock([], "First step."), "Third step.");
+  assert.deepEqual(lockedWithin(CONTENT, two, ...rangeOf("step. Second step. Third")), { locked: true, unlocked: true });
+  assert.deepEqual(textsOf(unlock(two, "step. Second step. Third")), ["First", "step."]);
+  assert.deepEqual(lockedWithin(CONTENT, two, ...rangeOf("First")), { locked: true, unlocked: false });
+  assert.deepEqual(lockedWithin(CONTENT, two, ...rangeOf("Second")), { locked: false, unlocked: true });
+});
+
+test("the percent counts the letters of the text, not pictures and questions, and is 100 only when all of it is locked", () => {
+  const paper = ["Half one.", "![a long name of a picture](shot.png)", "```decision\nid: a\nquestion: Which of them?\noption: One\noption: Two\n```", "Half two."].join("\n\n");
+  assert.equal(approvedPercent(paper, []), undefined);
+  assert.equal(approvedPercent(paper, [lockOn("Half one.", paper)]), 50);
+  assert.equal(approvedPercent(paper, [lockOn("Half one.", paper), lockOn("Half two", paper)]), 100);
+  const long = `${"word ".repeat(999)}end`;
+  assert.equal(approvedPercent(long, [lockOn("end", long)]), 1);
+  assert.equal(approvedPercent(long, [lockOn("word ".repeat(999), long)]), 99);
+});

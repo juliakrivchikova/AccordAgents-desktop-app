@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { act, create } from "react-test-renderer";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { ChatMessage, ChatParticipant, Conversation } from "../../../shared/types";
+import type { ArtifactSummary, ChatMessage, ChatParticipant, Conversation } from "../../../shared/types";
 import { parseAccordLaunchCard } from "../../../shared/accordLaunchCard";
 import { ACCORD_CLOSED_SOURCE, accordLineOutcome, accordOfMessages, accordProgressFromNotes } from "../../../shared/accordProgress";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
@@ -12,6 +12,8 @@ import { accordDockClosing, resetAccordDockStoreForTests, setAccordDockClosing }
 import { useDockedAccord } from "./use-accord-progress";
 import { chatTopLevelMessages } from "./chat-thread-data";
 import { NOW, launch, textOf } from "./chat-accord-launch-card.test-helpers";
+
+const NO_DOCUMENTS: ArtifactSummary[] = [];
 
 /** A page's storage and window for one test, put back after it. */
 function stubPage(t: test.TestContext, window?: Record<string, unknown>): Map<string, string> {
@@ -212,13 +214,13 @@ test("the pinned card follows the chat's record of its lines: one written on ano
   }) as unknown as ChatMessage;
   const participants = [{ id: "p-taylor", handle: "taylor", roleConfigId: "software-engineer", kind: "claude-code" }] as unknown as ChatParticipant[];
   let seen: ReturnType<typeof useDockedAccord> | undefined;
-  function Harness(props: { messages: ChatMessage[]; closed?: string[] }): JSX.Element {
-    seen = useDockedAccord(props.messages, props.messages.filter((message) => message.role === "system").map((message) => message.id).join(","), participants, props.closed);
+  function Harness(props: { messages: ChatMessage[]; closed?: string[]; documents?: ArtifactSummary[] }): JSX.Element {
+    seen = useDockedAccord(props.messages, props.messages.filter((message) => message.role === "system").map((message) => message.id).join(","), participants, props.documents ?? NO_DOCUMENTS, props.closed);
     return <ChatAccordDockSlot docked={seen.docked} conversationId="chat-1" participants={participants} />;
   }
   let renderer: ReturnType<typeof create> | undefined;
-  const show = (messages: ChatMessage[], closed?: string[]) => act(() => {
-    const tree = <TooltipProvider><Harness messages={messages} closed={closed} /></TooltipProvider>;
+  const show = (messages: ChatMessage[], closed?: string[], documents?: ArtifactSummary[]) => act(() => {
+    const tree = <TooltipProvider><Harness messages={messages} closed={closed} documents={documents} /></TooltipProvider>;
     if (renderer) renderer.update(tree);
     else renderer = create(tree);
   });
@@ -244,4 +246,12 @@ test("the pinned card follows the chat's record of its lines: one written on ano
   assert.equal(pinned(), 0);
   show(notes, ["launch-1"]);
   assert.equal(accordDockClosing("launch-1"), false, "the chat's record has it now");
+  // Its document's record knows what the loaded notes do not: the signature above them, a signer taken off.
+  const document = (requiredSigners: string[]) => [{ accordRecord: { launchMessageId: "launch-1", artifactId: "art-1", name: "Ship or wait", owner: "taylor", createdAt: NOW,
+    draftAuthors: ["taylor", "drew"], submitted: ["taylor", "drew"], version: { number: 1, author: "taylor" }, requiredSigners, signed: ["taylor", "drew"] } }] as unknown as ArtifactSummary[];
+  const given = () => [seen!.listed.map(({ progress }) => progress.signatures.given), accordLineOutcome(seen!.accordLines.accordOf("launch-1")!.progress)];
+  show([notes[2]!], ["launch-1"], document(["taylor", "drew", "gera"]));
+  assert.deepEqual(given(), [[2], "v1 · 2/3 signed"]);
+  show([notes[2]!], ["launch-1"], document(["taylor", "drew"]));
+  assert.deepEqual(given(), [[2], "Accord reached · v1"]);
 });

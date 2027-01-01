@@ -8,6 +8,7 @@ import { ArtifactStore } from "../main/services/artifactStore";
 import { StorageService } from "../main/services/storage";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
 import { HubOps } from "./hubOps";
+import { PaperNotices } from "./paperNotices";
 import { HubMemory } from "./hubMemory";
 import { HubCrossChat } from "./hubCrossChat";
 import { HubTasks } from "./hubTasks";
@@ -95,7 +96,7 @@ function finish(result: unknown): Promise<never> {
 /** Who the hub's pushes say they come from. */
 const PUSH_SUBJECT = "mailto:push@accordagents.com";
 /** Changes of a paper that write nothing into its chat (`artifact.import`: the User answered its questions, or it was put back whole). */
-const PAPER_CHANGES_WITHOUT_NOTE = ["artifact.rationale", "artifact.restore", "artifact.unlock", "artifact.ask", "artifact.file.add", "artifact.file.remove", "artifact.import"];
+const PAPER_CHANGES_WITHOUT_NOTE = ["artifact.access", "artifact.roster", "artifact.rationale", "artifact.restore", "artifact.lock", "artifact.unlock", "artifact.ask", "artifact.file.add", "artifact.file.remove", "artifact.import"];
 
 export function hubId(dir = userDataPath()): string {
   const file = path.join(dir, "hub-id.json");
@@ -263,6 +264,7 @@ export function composeHub(options: {
       .filter((device) => device.role === "machine" && device.machineId)
       .map((device) => [device.machineId as string, device.name])),
     openDecisions: (conversationId) => ops.artifacts.store.openDecisions(conversationId),
+    accords: (conversationId) => ops.artifacts.store.accordRecords(conversationId),
     paperFiles: (conversationId) => ops.artifacts.store.files(conversationId),
     log
   });
@@ -280,6 +282,9 @@ export function composeHub(options: {
   tasks.useNotices(ops);
   // The cards that block tasks are the server's own (shared/taskCards.ts).
   tasks.useCards(ops);
+  const paperNotices = new PaperNotices(ops, storage.hubOps(), log);
+  ops.onApplied(({ entry }) => void paperNotices.applied(entry));
+  void paperNotices.reconcile();
   // Messages between chats, and chats a main session starts (shared/crossChat.ts).
   const crossChat = new HubCrossChat(storage, ops, log);
   // Urgent alerts: Telegram, then calls (shared/urgentAlerts.ts).

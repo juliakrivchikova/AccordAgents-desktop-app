@@ -11,7 +11,7 @@ import { Delayed } from "@/components/ui/delayed";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { markTyped } from "../../../lib/unsaved-text";
 import { ChatSessionsPresentationContext } from "../../chat/chat-member-mark";
-import { taskCardMember, taskCards, type TaskCard } from "../task-cards-data";
+import { taskCardMember, taskCards, taskWaits, type TaskWaits } from "../task-cards-data";
 import { TaskWaitCards } from "../task-wait-cards";
 
 /** Messages of a chat the panel reads its cards from: the newest. */
@@ -70,9 +70,12 @@ export const BoardTaskCards = ({ task, conversationId, onOpenInChat }: BoardTask
   // Once answered here, the task goes on in a moment: there is nothing to look for in the chat.
   const answered = useRef(false);
   if (conversation && settings && cards.length > 0) {
+    const waits = taskWaits(cards, conversation, task.papers);
+    // All its papers ask is answered and sent: the task goes on in a moment.
+    if (waits.papers.length + waits.cards.length === 0) return null;
     return (
       <section className="task-waitbox tasks-board-questions" aria-label={t("Waits for answer")} onInput={markTyped} data-testid="task-waiting">
-        <AnsweredCards title={task.title} conversation={conversation} settings={settings} cards={cards} onOpenInChat={onOpenInChat} reload={reload}
+        <AnsweredCards title={task.title} conversation={conversation} settings={settings} waits={waits} onOpenInChat={onOpenInChat} reload={reload}
           onAnswered={() => { answered.current = true; }} />
       </section>
     );
@@ -93,14 +96,14 @@ interface AnsweredCardsProps {
   title: string;
   conversation: Conversation;
   settings: AppSettings;
-  cards: TaskCard[];
+  waits: TaskWaits;
   reload: () => Promise<void>;
   onAnswered: () => void;
   onOpenInChat: BoardTaskCardsProps["onOpenInChat"];
 }
 
 /** A question about members it mentioned is answered in the chat. */
-const AnsweredCards = ({ title, conversation, settings, cards, reload, onAnswered, onOpenInChat }: AnsweredCardsProps): JSX.Element => {
+const AnsweredCards = ({ title, conversation, settings, waits, reload, onAnswered, onOpenInChat }: AnsweredCardsProps): JSX.Element => {
   useLocale();
   /** The cards answered: on their way, or taken while the chat was as this read of it had it. */
   const [answers, setAnswers] = useState<ReadonlyMap<string, "sending" | Conversation>>(new Map());
@@ -139,7 +142,7 @@ const AnsweredCards = ({ title, conversation, settings, cards, reload, onAnswere
     // Its chat is shown in the sessions view: its cards look as they do there (no handles, no roles).
     <ChatSessionsPresentationContext.Provider value={shownInSessionsView(conversation)}>
       <TaskWaitCards
-        cards={cards}
+        waits={waits}
         participants={chatParticipants(conversation)}
         savedParticipants={settings.chatParticipantConfigs}
         roles={settings.chatRoleConfigs}

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { OPEN_CARDS_MAX } from "../../main/services/hubOpsStore";
 import type { HubDevice } from "../../shared/hubProtocol";
 import type { HubCard, HubFeedEntry, HubOp, HubOpEffect, HubOpResult } from "../../shared/hubOps";
 import { isApprovalAnsweredBy, isHubApprovalCardAnswer, isServerCard, type HubApprovalCardPayload } from "../../shared/hubCards";
@@ -102,7 +103,7 @@ export class ServerCards {
   }
 
   async openCards(conversationId?: string): Promise<HubCard[]> {
-    return this.deps.storage.hubOps().openCards(conversationId, OPEN_TASK_CARDS_MAX, { raisedBy: HUB_SERVER_WRITER });
+    return this.deps.storage.hubOps().openCards(conversationId, OPEN_CARDS_MAX, { raisedBy: HUB_SERVER_WRITER });
   }
 
   /** The first answer to such a card, from the User (any of her devices) or
@@ -131,9 +132,6 @@ export class ServerCards {
     }
   }
 }
-
-/** More than all tasks' open cards ever come to. */
-const OPEN_TASK_CARDS_MAX = 10_000;
 
 const answeredWith = (approval: ChatAppToolApproval, questionAnswers: ChatUserQuestionAnswers, at: string): ChatAppToolApproval => ({ ...approval, status: "approved", approvalScope: "once", questionAnswers, updatedAt: at });
 

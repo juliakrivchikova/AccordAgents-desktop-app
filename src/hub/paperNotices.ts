@@ -1,0 +1,84 @@
+import { normalizeArtifactMember } from "../shared/artifacts";
+import { APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL } from "../shared/appMcpToolContracts/toolNames";
+import type { HubFeedEntry } from "../shared/hubOps";
+import { turnSourceIds } from "../shared/taskCards";
+import { turnStartOf } from "../shared/timelineBottom";
+import type { ChatMessage, ChatParticipant, Conversation, LockedChangeAsked } from "../shared/types";
+import { isWaitingReply } from "../shared/waitingMessages";
+import type { HubOpsStore } from "../main/services/hubOpsStore";
+import { NOTICE_EXISTS, NOTICE_REMOVED } from "./hubOps/constants";
+import type { HubOps } from "./hubOps";
+import { seededId } from "./seededId";
+
+/** How much of a wording the member asked for is repeated to it. */
+const WORDING_SHOWN = 600;
+
+/** Tells a member at once that text it asked to change was unlocked, and its
+ *  request with it (shared/paperNotices.ts), on whatever device it runs. */
+export class PaperNotices {
+  constructor(
+    private readonly ops: Pick<HubOps, "chat" | "writeServerNotice" | "artifacts">,
+    private readonly order: Pick<HubOpsStore, "endedRequests">,
+    private readonly log: (event: string, payload: Record<string, unknown>) => void,
+    private readonly now: () => Date = () => new Date()
+  ) {}
+
+  /** Once at the server's start: what a stop right after the unlocking left untold. A member is told once. */
+  async reconcile(): Promise<void> {
+    const entries = await this.order.endedRequests().catch((error: unknown) => {
+      this.log("hub.papers.ended-requests-unread", { message: error instanceof Error ? error.message : String(error) });
+      return [];
+    });
+    for (const entry of entries) await this.applied(entry);
+  }
+
+  /** Follows what the server accepted. */
+  async applied({ conversationId, effect }: Pick<HubFeedEntry, "conversationId" | "effect">): Promise<void> {
+    if (effect.kind !== "artifact.unlock" || !effect.unasked?.length) return;
+    const { artifactId, unasked } = effect;
+    try {
+      const [chat, paper] = [await this.ops.chat(conversationId), await this.ops.artifacts.store.getById(artifactId)];
+      const members = (chat?.metadata?.participants ?? []) as ChatParticipant[];
+      for (const by of new Set(unasked.map((asked) => asked.by))) {
+        const participantId = members.find(({ handle }) => normalizeArtifactMember(handle) === by)?.id;
+        if (!chat || !paper || !participantId) continue;
+        const asked = unasked.filter((one) => one.by === by);
+        const sourceMessageId = askedFor(chat, participantId, asked.at(-1)!.at);
+        const message: ChatMessage = {
+          id: seededId(`paper-request-gone\n${asked.map(({ id }) => id).join("\n")}`), role: "system", content: requestGoneText(paper, asked),
+          createdAt: this.now().toISOString(), status: "done",
+          metadata: { paperNotice: { kind: "request-gone", participantId, artifactId }, askedParticipantIds: [participantId], hiddenFromTimeline: true, ...(sourceMessageId ? { sourceMessageId } : {}) }
+        };
+        const outcome = await this.ops.writeServerNotice(conversationId, message, participantId);
+        if ("refused" in outcome && outcome.refused !== NOTICE_EXISTS && outcome.refused !== NOTICE_REMOVED) this.notTold(artifactId, outcome.refused);
+      }
+    } catch (error) {
+      this.notTold(artifactId, error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  private notTold(artifactId: string, reason: string): void {
+    this.log("hub.papers.request-gone-not-told", { artifactId, reason: reason.slice(0, 200) });
+  }
+}
+
+/** What the turn in which the member asked was answering: it goes on with that, so its reply answers the same request and its task is at work. */
+function askedFor({ messages }: Conversation, participantId: string, at: string): string | undefined {
+  const turns = messages.filter((message) => message.role === "participant" && message.participantId === participantId && !isWaitingReply(message) && turnStartOf(message) <= at && turnSourceIds(message).length > 0);
+  return turns.length ? turnSourceIds(turns.reduce((last, turn) => (turnStartOf(turn) > turnStartOf(last) ? turn : last)))[0] : undefined;
+}
+
+const wording = (text: string): string => `"""\n${text.length > WORDING_SHOWN ? `${text.slice(0, WORDING_SHOWN)}...` : text}\n"""`;
+
+/** It holds however late it is read: where the text stands now is in the paper. */
+function requestGoneText(paper: { id: string; name: string }, asked: readonly LockedChangeAsked[]): string {
+  const what = asked.some(({ from }) => from !== undefined) ? "change" : "wording";
+  const gone = asked.length > 1 ? `Your requests went with the lock and need no answer any more. They asked for these ${what}s:`
+    : `Your request went with the lock and needs no answer any more. It asked for this ${what}:`;
+  return [
+    `User unlocked text in the paper "${paper.name}" (artifactId ${paper.id}) that you had asked her to change with ${APP_ARTIFACT_REQUEST_CHANGE_TOOL}. ${gone}`,
+    ...asked.map(({ from, to }) => (from === undefined ? wording(to) : `${wording(from)}\n${to ? `to become\n${wording(to)}` : "to be taken out"}`)),
+    `Read the paper with ${APP_ARTIFACT_READ_TOOL} now: lockedText names what is still locked, and everything else is open. Make the changes you wanted in the open text yourself with ${APP_ARTIFACT_REVISE_TOOL}. ` +
+      `If text that is still locked has to change too, ask for that text again with ${APP_ARTIFACT_REQUEST_CHANGE_TOOL}.`
+  ].join("\n\n");
+}

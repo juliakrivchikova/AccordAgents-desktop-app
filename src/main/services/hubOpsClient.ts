@@ -791,6 +791,8 @@ export class HubOpsClient {
           this.options.log("hub.feed.gone", { after: cursor });
           const head = await this.options.resync();
           await this.options.cursor.set(String(head));
+          // Another server's order may be shorter: nothing past its head is here yet.
+          this.appliedSeq = undefined;
           this.noteApplied(head);
           continue;
         } finally {
