@@ -25,7 +25,7 @@ const paper = (id: string, patch: Partial<ArtifactSummary> = {}): ArtifactSummar
 async function mounted(t: test.TestContext, papers: TaskRecord["papers"], listed: ArtifactSummary[], context?: ArtifactsContextValue) {
   const [changes, opened]: [TaskChange[], unknown[]] = [[], []];
   const before = window.consensus;
-  window.consensus = { ...before, listArtifacts: async () => ({ ok: true, value: listed }), openTaskChat: async (target: unknown) => { opened.push(target); } } as unknown as typeof window.consensus;
+  window.consensus = { ...before, listArtifacts: async () => ({ ok: true, value: listed }), openTaskChat: async (target: unknown) => opened.push(target) > 0 } as unknown as typeof window.consensus;
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);

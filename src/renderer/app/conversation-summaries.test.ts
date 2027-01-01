@@ -160,11 +160,13 @@ test("a live update rings the chat's bell while an urgent alert stands open, and
   assert.equal(upsertConversationSummary([], chat([asked, card("acknowledged", "2026-12-09T06:03:00.000Z")]))[0].openUrgentAlert, undefined, "Got it");
 });
 
-test("a live update names the provider of the chat's main session, as the stored list does", () => {
-  const member = (id: string, kind: string, roleConfigId: string) => ({ id, handle: id, kind, roleConfigId });
+test("a live update names the chat's main session and its members as the stored list does", () => {
+  const member = (id: string, kind: string, roleConfigId: string) => ({ id, handle: id, kind, roleConfigId, taskTitle: `${id}'s task` });
   const kindOf = (metadata: Record<string, unknown>) => upsertConversationSummary([], chat([asked], metadata))[0]?.mainSessionKind;
   // By role, not by position: the main session here runs on Antigravity, its member on Codex.
   assert.equal(kindOf({ participants: [member("worker", "codex-cli", "engineer"), member("main", "gemini-cli", MAIN_SESSION_ROLE_ID)], mainSessionParticipantId: "main" }), "gemini-cli");
+  const [listed] = upsertConversationSummary([], chat([asked], { participants: [member("main", "gemini-cli", MAIN_SESSION_ROLE_ID)] }));
+  assert.deepEqual([listed.mainSessionId, listed.chatParticipants], ["main", [{ id: "main", handle: "main", kind: "gemini-cli", taskTitle: "main's task" }]]);
   assert.equal(kindOf({ participants: [member("assistant", "codex-cli", "chat-assistant")] }), undefined, "a classic chat with its Assistant");
 });
 

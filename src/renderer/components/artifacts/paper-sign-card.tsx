@@ -15,7 +15,7 @@ import { useSessionsViewLabel } from "../chat/chat-sessions-links";
 import { ChatTime } from "../chat/chat-time";
 import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantReference } from "../conversation/conversation-display";
-import { useOpenPaper } from "../tasks/open-paper";
+import { useOpenPaper } from "./open-paper";
 import { ArtifactsContext } from "./artifacts-context";
 
 interface SignCardProps {

@@ -303,6 +303,42 @@ test("a paper linked in a task's description, checklist or comment opens in its 
     await view.click("[data-testid=task-comments] [data-testid=artifact-link]");
     assert.equal(view.opened.length, 2);
     assert.equal(toast.getHistory().length, said + 1);
+    // A chat the server knows and this computer does not have: from the chat's name, and from a paper attached.
+    await view.elsewhere({ conversationId: "elsewhere", papers: [{ artifactId: "far", conversationId: "elsewhere", name: "Far", version: 1 }] });
+    await view.click("[data-testid=tasks-board-open-in-chat]");
+    await view.click("[data-testid=task-paper] button");
+    assert.deepEqual([view.opened.length, ...toast.getHistory().slice(said + 1).map((one) => "title" in one && one.title)],
+      [2, "Not found: Its chat is not on this computer.", "Not found: Its chat is not on this computer."]);
+  } finally {
+    await view.done();
+  }
+});
+
+test("a chat and a member named in a task's text open from it, each by its name as it is now; what nobody can open stays as written", async () => {
+  const view = await openPanel();
+  const member = (id: string, handle: string, taskTitle?: string) => ({ id, handle, kind: "claude-code" as const, taskTitle });
+  view.listed.push(
+    { id: "own", title: "Bug Fix", mainSessionId: "m-main", chatParticipants: [member("m-main", "main"), member("m-1", "claude", "Search in papers")] },
+    { id: "mock", title: "Mockups, renamed", chatParticipants: [member("m-3", "main")] }, { id: "classic", title: "Old chat", chatParticipants: [member("m-2", "drew")] }
+  );
+  const text = "In [Mockups](#chat:mock), not [Gone](#chat:gone): @claude, @main, @nobody, a@claude.dev, @claude/cli.";
+  try {
+    await view.elsewhere({ conversationId: "own", notes: text, checklist: [{ id: "i-1", text: "Ask @claude", done: false }] });
+    const notes = view.find("[data-testid=task-notes] .markdown-text");
+    assert.equal(notes.textContent, "In Mockups, renamed, not Gone: Search in papers, Bug Fix, @nobody, a@claude.dev, @claude/cli.");
+    await settle(() => notes.querySelectorAll("button").forEach((chip) => chip.click()));
+    await view.click("[data-testid=task-checklist] [data-testid=chat-member-chip]");
+    assert.deepEqual(view.opened, [
+      { conversationId: "mock" }, { conversationId: "own", participantId: "m-1" }, { conversationId: "own", participantId: "m-main" }, { conversationId: "own", participantId: "m-1" }
+    ]);
+    assert.deepEqual([view.tasks.get("a")!.checklist![0]!.done, view.updates()], [false, 0], "the item is not ticked");
+    const comment = (seq: number, chat: { id: string }) => ({ id: `c-${seq}`, taskId: "a", chain: 0, seq, by: "@main", chat, at: "2027-01-01T09:00:00.000Z", body: "@main told @claude", deliveries: [] });
+    await view.elsewhere({ commentCount: 2, comments: [comment(1, { id: "own" }), comment(2, { id: "mock" })] });
+    assert.deepEqual([...view.find("[data-testid=task-comments]").querySelectorAll(".task-comment-body")].map((body) => body.textContent?.trim()),
+      ["Bug Fix told Search in papers", "@main told Search in papers"], "another chat's member may mean its own @main");
+    await view.elsewhere({ conversationId: "classic", notes: "Ask @drew" });
+    await view.click("[data-testid=task-notes] [data-testid=chat-member-chip]");
+    assert.deepEqual(view.opened.at(-1), { conversationId: "classic" }, "a classic chat has no sessions");
   } finally {
     await view.done();
   }

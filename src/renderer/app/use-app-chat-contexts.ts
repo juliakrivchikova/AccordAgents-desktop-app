@@ -1,3 +1,5 @@
+import { leaveByLink } from "../components/chat/chat-reading-place";
+import { openTaskChat } from "../components/tasks/open-task-chat";
 import { type SubagentProvidersActions } from "../components/chat/subagent-providers-context";
 import * as React from "react";
 import type { AppState } from "./app-state";
@@ -39,5 +41,13 @@ export function useAppChatContexts(state: AppState, chatActions: ChatActions, na
     () => new Map(state.summaries.filter((summary) => summary.kind === "chat").map((summary) => [summary.id, summary])),
     [state.summaries]
   );
-  return { forkToNewChat, openChat, listedChats, subagentActions, urgentAlertActions };
+  const listedRef = React.useRef(listedChats);
+  listedRef.current = listedChats;
+  const openLinkedChat = React.useCallback((conversationId: string): void => {
+    // Not in the list, it may not be on this computer: that is asked first.
+    if (!listedRef.current.has(conversationId)) return void openTaskChat({ conversationId });
+    leaveByLink(conversationId);
+    openChat(conversationId);
+  }, [openChat]);
+  return { forkToNewChat, openChat: openLinkedChat, listedChats, subagentActions, urgentAlertActions };
 }

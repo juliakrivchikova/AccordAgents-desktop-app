@@ -6,6 +6,7 @@ import type { ArtifactApproval, ChatParticipant } from "../../../shared/types";
 import { ExternalLinkContext } from "../browser/external-link-context";
 import { ArtifactSubject, subjectRepeatsName } from "./artifact-subject";
 import { ArtifactsContext, type ArtifactsContextValue } from "./artifacts-context";
+import { PaperLinks } from "./open-paper";
 
 const PARTICIPANTS = [
   { id: "p-taylor", handle: "taylor", kind: "claude-code" },
@@ -80,8 +81,11 @@ test("with no signers only the subject; a subject that repeats the name leaves t
   assert.equal(subjectRepeatsName("A\n b", "a b"), true);
 });
 
-test("a document the subject points to shows as its link with its current name, never as markup; the rest stays as written", () => {
-  const opened: string[] = [];
+test("a document the subject points to shows as its link with its current name, never as markup; one of another chat opens there", async () => {
+  const opened: unknown[] = [];
+  window.consensus = {
+    artifactChat: async (id: string) => ({ ok: true, value: `chat of ${id}` }), openTaskChat: async (target: unknown) => opened.push(target) > 0
+  } as unknown as typeof window.consensus;
   const artifacts = {
     byId: new Map([["plan-1", { id: "plan-1", name: "Pythia plan", approval: approval([], []) }]]),
     openArtifact: (artifactId: string) => opened.push(artifactId)
@@ -91,8 +95,10 @@ test("a document the subject points to shows as its link with its current name, 
     renderer = create(
       <TooltipProvider>
         <ArtifactsContext.Provider value={artifacts}>
-          <ArtifactSubject participants={PARTICIPANTS} name="Accord" approval={approval([], [])}
-            subject={"The plan\nContext: version 10 of [the plan](#artifact:plan-1), see **notes** and #artifact:gone"} />
+          <PaperLinks>
+            <ArtifactSubject participants={PARTICIPANTS} name="Accord" approval={approval([], [])}
+              subject={"The plan\nContext: version 10 of [the plan](#artifact:plan-1), see **notes** and #artifact:other"} />
+          </PaperLinks>
         </ArtifactsContext.Provider>
       </TooltipProvider>
     );
@@ -103,7 +109,8 @@ test("a document the subject points to shows as its link with its current name, 
   const links = renderer!.root.findAll(isPaperLink);
   assert.equal(links.length, 2);
   act(() => links[0]!.props.onClick());
-  assert.deepEqual(opened, ["plan-1"]);
+  await act(async () => links[1]!.props.onClick());
+  assert.deepEqual(opened, ["plan-1", { conversationId: "chat of other", artifactId: "other" }]);
 });
 
 test("while the document is edited its subject names the documents it points to but opens none, so the edit is not lost", () => {

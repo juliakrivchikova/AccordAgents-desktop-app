@@ -10,7 +10,7 @@ import type { ArtifactSummary } from "../../../shared/types";
 import { t, tMessage, useLocale } from "../../lib/i18n";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
 import { IconButton } from "../primitives";
-import { useOpenPaper } from "./open-paper";
+import { useOpenPaper } from "../artifacts/open-paper";
 
 /** Where a task's papers stand now: a task knows only their versions. Read in the chats they were written in, as those change. */
 export function usePapersNow(papers: readonly TaskPaper[]): ReadonlyMap<string, ArtifactSummary> {

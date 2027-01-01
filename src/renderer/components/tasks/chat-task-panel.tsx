@@ -5,10 +5,10 @@ import { mainSessionParticipantId } from "../../../shared/mainSession";
 import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type { TaskBoard, TaskLive, TaskRecord } from "../../../shared/tasks";
 import type { ChatParticipant, Conversation } from "../../../shared/types";
+import { PaperLinks } from "../artifacts/open-paper";
 import { useFocusChatMessage } from "../content/markdown-text";
 import type { ChatPanelMessageContext } from "../chat/chat-panel-message-props";
 import { IconButton, PanelBackButton } from "../primitives";
-import { TaskPaperLinks } from "./open-paper";
 import { ApprovalLinkContext } from "./task-card-links";
 import { taskCardMember, taskCards, taskWaits, type TaskWaits } from "./task-cards-data";
 import { TaskView } from "./task-view";
@@ -72,7 +72,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
       </header>
       <div className="chat-thread-body chat-task-panel-body">
         {task && board ? (
-          <TaskPaperLinks>
+          <PaperLinks>
             <TaskView
               task={task}
               board={board}
@@ -80,6 +80,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
               update={update}
               rewrite={rewrite}
               reload={reload}
+              shownChatId={props.conversation.id}
               assignees={task.conversationId === props.conversation.id ? assignees : undefined}
               cards={waits.papers.length + waits.cards.length > 0 ? <ChatTaskCards conversationId={props.conversation.id} waits={waits} mainSessionId={mainId} messageContext={props.messageContext} /> : undefined}
               {...(assigneeId && memberHere && assigneeId !== mainId ? { onOpenSession: () => props.onOpenMember(assigneeId) } : {})}
@@ -89,7 +90,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
                 onOpenMember: (participantId) => { if (here.has(participantId)) props.onOpenMember(participantId); }
               }}
             />
-          </TaskPaperLinks>
+          </PaperLinks>
         ) : error ? (
           <p className="chat-members-empty" role="alert">{tMessage(error)}</p>
         ) : null}

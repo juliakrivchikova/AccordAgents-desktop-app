@@ -482,8 +482,8 @@ export interface AppBridge {
   openTasksBoard(target?: import("../tasks").TasksBoardTarget): Promise<void>;
   /** The board window: told where to go when it is opened again. */
   onTasksBoardTarget(callback: (target: import("../tasks").TasksBoardTarget) => void): () => void;
-  /** From the board: the main window comes forward on a chat. */
-  openTaskChat(target: import("../tasks").TaskChatTarget): Promise<void>;
+  /** From the board: the main window comes forward on a chat. False, and nothing moves, when this computer does not have it. */
+  openTaskChat(target: import("../tasks").TaskChatTarget): Promise<boolean>;
   /** The main window: a chat the board asked for (also one asked for while
    *  it was opening). */
   onTaskChatOpen(callback: (target: import("../tasks").TaskChatTarget) => void): () => void;

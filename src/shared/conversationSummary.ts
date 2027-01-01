@@ -1,6 +1,6 @@
 import { isChatProviderKind } from "./chatProviders";
 import { mainSessionMemberOf } from "./mainSession";
-import type { ChatProviderKind, ConversationSummary, ConversationSummaryChatParticipant } from "./types";
+import type { ConversationSummary, ConversationSummaryChatParticipant } from "./types";
 
 /** An async list read can finish after a newer pushed outcome. Preserve any
  * chat changed since that read began, including additions, archive and removal. */
@@ -41,21 +41,23 @@ export function normalizeConversationSummaryChatParticipants(value: unknown): Co
       ? record.participantConfigId.trim() || undefined
       : undefined;
     participants.push({
+      ...(typeof record.id === "string" ? { id: record.id } : {}),
       ...(participantConfigId ? { participantConfigId } : {}),
       handle,
-      kind
+      kind,
+      ...(typeof record.taskTitle === "string" && record.taskTitle.trim() ? { taskTitle: record.taskTitle } : {})
     });
   }
   return participants.length > 0 ? participants : undefined;
 }
 
-/** The provider of the chat's main session among its stored members, found
- *  as `mainSessionMemberOf` finds it (by role; the one the chat names when
- *  there are more), for the chat list's glyph. */
-export function conversationSummaryMainSessionKind(participants: unknown, namedId: unknown): ChatProviderKind | undefined {
+/** The chat's main session among its stored members, found as
+ *  `mainSessionMemberOf` finds it (by role; the one the chat names when
+ *  there are more): its provider, for the chat list's glyph, and its id. */
+export function conversationSummaryMainSession(participants: unknown, namedId: unknown): Pick<ConversationSummary, "mainSessionKind" | "mainSessionId"> {
   const parsed = parseParticipantList(participants);
   if (!Array.isArray(parsed)) {
-    return undefined;
+    return {};
   }
   const members = parsed.flatMap((item) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return [];
@@ -63,8 +65,8 @@ export function conversationSummaryMainSessionKind(participants: unknown, namedI
     if (typeof record.id !== "string") return [];
     return [{ id: record.id, roleConfigId: typeof record.roleConfigId === "string" ? record.roleConfigId : undefined, kind: record.kind }];
   });
-  const kind = mainSessionMemberOf(members, typeof namedId === "string" ? namedId : undefined)?.kind;
-  return isChatProviderKind(kind) ? kind : undefined;
+  const main = mainSessionMemberOf(members, typeof namedId === "string" ? namedId : undefined);
+  return main && isChatProviderKind(main.kind) ? { mainSessionKind: main.kind, mainSessionId: main.id } : {};
 }
 
 function parseParticipantList(value: unknown): unknown {

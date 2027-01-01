@@ -4,7 +4,7 @@ import type { ChatThreadSummary } from "./chat-thread-data";
 import { activeRunSummaryForConversation } from "../../../shared/chatActiveRuns";
 import { usedApprovalInTimeline } from "../../../shared/usedCardView";
 import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel } from "../../../shared/mainSessionView";
-import { openPaper } from "../tasks/open-paper";
+import { openPaper } from "../artifacts/open-paper";
 import { useTaskChatFocus } from "../tasks/use-task-chat-opens";
 import { buildChatTimelineRows, chatAppToolApprovals, chatContinuedMentionRequestIds, chatContextUsageByParticipant, chatInferredParticipantRequestBatchesByTrigger, chatMentionDirectory, chatParticipants, chatSessionsByParticipant, chatThinkingRows, chatThreadSummaryMap, chatTopLevelMessages, latestNonMessageProgress, liveMessageProgressById } from "./chat-conversation-data";
 import { chatAwaitingItems, chatPinnedRowIds } from "../../../shared/awaitingItems";

@@ -120,6 +120,7 @@ export const zhCNPapersAndComments = {
   "Attach paper": "关联文档",
   "Paper, version {version}": "文档，版本 {version}",
   "Take the paper off": "取消关联文档",
+  "Its chat is not on this computer.": "其所属对话不在此电脑上。",
   "This chat has no other papers.": "当前对话没有其他文档。",
   "This chat has no papers yet.": "当前对话暂无文档。",
   "Your server is older than papers on tasks; it keeps them once it updates.": "当前服务器版本尚不支持任务关联文档，升级服务器后即可保存。",

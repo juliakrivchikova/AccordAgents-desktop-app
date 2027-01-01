@@ -91,10 +91,13 @@ function loadBoard(window: BrowserWindow, target: TasksBoardTarget): void {
  * it was closed) on the chat, at a message of it. The chat waits here until
  * the main window's page takes it (takeTaskChat): told now when it listens,
  * else it asks as it starts, so a window still loading does not miss it.
+ * False for a chat this computer does not have: what is open stays.
  */
-export function openTaskChat(desktopApp: DesktopApp, raw: unknown): void {
+export async function openTaskChat(desktopApp: DesktopApp, raw: unknown): Promise<boolean> {
   const value = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
-  if (typeof value.conversationId !== "string" || !value.conversationId) return;
+  if (typeof value.conversationId !== "string" || !value.conversationId) return false;
+  // One that could not be looked up opens as usual, and the main window says what is wrong.
+  if (await desktopApp.storageService.conversationRepoPath(value.conversationId).catch(() => ({})) === undefined) return false;
   const target: TaskChatTarget = {
     conversationId: value.conversationId,
     ...(typeof value.messageId === "string" && value.messageId ? { messageId: value.messageId } : {}),
@@ -109,11 +112,12 @@ export function openTaskChat(desktopApp: DesktopApp, raw: unknown): void {
     createWindow(desktopApp);
     window = desktopApp.mainWindow;
   }
-  if (!window || window.isDestroyed()) return;
+  if (!window || window.isDestroyed()) return true;
   if (window.isMinimized()) window.restore();
   bringWindowForward(window, { stealFocus: true });
   desktopApp.pendingTaskChat = target;
   sendToMainWindow(desktopApp, "tasks:open-chat");
+  return true;
 }
 
 /** The chat a main window that just opened is to show (asked once by its page). */

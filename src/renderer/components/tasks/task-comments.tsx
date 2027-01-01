@@ -9,6 +9,7 @@ import { TASK_COMMENT_MAX_CHARS, taskFollowLabel, type TaskComment, type TaskRec
 import { MarkdownText } from "../content/markdown-text";
 import { AppSelect, IconButton } from "../primitives";
 import { TaskSectionHead } from "./task-sections";
+import { CommentTextLinks } from "./task-text-links";
 import { postTaskComment, setTaskSubscriber, useOlderComments, useProjectMembers } from "./use-task-comments";
 
 /** Who follows the task and what wakes each (the columns it named, the
@@ -103,8 +104,8 @@ export const TaskComments = (props: {
       {comments.length > 0 && (
         <ol className="task-comments">
           {comments.map((comment) => (
-            <TaskCommentItem key={comment.id} comment={comment} answered={comments.find((item) => item.id === comment.replyTo)} now={now}
-              onReply={() => setReplyTo(comment)} />
+            <TaskCommentItem key={comment.id} comment={comment} foreignChatId={comment.chat?.id === props.task.conversationId ? undefined : comment.chat?.id}
+              answered={comments.find((item) => item.id === comment.replyTo)} now={now} onReply={() => setReplyTo(comment)} />
           ))}
         </ol>
       )}
@@ -125,9 +126,10 @@ export function shownComments(older: readonly TaskComment[], latest: readonly Ta
   return [...joined, ...latest];
 }
 
-const TaskCommentItem = (props: { comment: TaskComment; answered?: TaskComment; now: number; onReply: () => void }): JSX.Element => {
+const TaskCommentItem = (props: { comment: TaskComment; foreignChatId?: string; answered?: TaskComment; now: number; onReply: () => void }): JSX.Element => {
   useLocale();
-  const { comment } = props;
+  const { comment, foreignChatId } = props;
+  const text = <MarkdownText content={comment.body} />;
   const problems = commentProblems(comment);
   return (
     <li className="task-comment" data-testid="task-comment" data-comment-id={comment.id}>
@@ -143,7 +145,7 @@ const TaskCommentItem = (props: { comment: TaskComment; answered?: TaskComment; 
           {t("Reply to {author}", { author: props.answered ? (props.answered.by === "User" ? t("User") : props.answered.by) : t("an earlier comment") })}
         </p>
       )}
-      <div className="task-comment-body"><MarkdownText content={comment.body} /></div>
+      <div className="task-comment-body">{foreignChatId ? <CommentTextLinks chatId={foreignChatId}>{text}</CommentTextLinks> : text}</div>
       {problems.map((problem) => <p key={problem} className="task-comment-problem" data-testid="task-comment-problem">{problem}</p>)}
     </li>
   );

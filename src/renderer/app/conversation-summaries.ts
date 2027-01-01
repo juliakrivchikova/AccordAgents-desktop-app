@@ -2,7 +2,7 @@ import type { ConversationSummary, ConversationUpdate } from "../../shared/types
 import { chatCardWaits, isPendingReply } from "../../shared/chatActiveRuns";
 import { chatActivityIso, chatActivityTime, chatLastMessageAt } from "../../shared/chatLastMessage";
 import { chatWorkWaitsForUser } from "../../shared/chatWaitsForUser";
-import { conversationSummaryMainSessionKind, normalizeConversationSummaryChatParticipants } from "../../shared/conversationSummary";
+import { conversationSummaryMainSession, normalizeConversationSummaryChatParticipants } from "../../shared/conversationSummary";
 import { isOpenUrgentAlertMessage } from "../../shared/urgentAlerts";
 import type { ProjectSessionGroup } from "../components/shell";
 import { NO_PROJECT_GROUP_KEY } from "./constants";
@@ -93,6 +93,8 @@ function sameChatParticipants(
     const a = left[i]!;
     const b = right[i]!;
     if (
+      a.id !== b.id ||
+      a.taskTitle !== b.taskTitle ||
       a.participantConfigId !== b.participantConfigId ||
       a.handle !== b.handle ||
       a.kind !== b.kind
@@ -120,6 +122,7 @@ function sameVisibleSummary(left: ConversationSummary, right: ConversationSummar
     Boolean(left.waitsForUser) === Boolean(right.waitsForUser) &&
     Boolean(left.openUrgentAlert) === Boolean(right.openUrgentAlert) &&
     left.mainSessionKind === right.mainSessionKind &&
+    left.mainSessionId === right.mainSessionId &&
     formatCompactRelativeTime(chatActivityIso(left)) === formatCompactRelativeTime(chatActivityIso(right)) &&
     sameChatParticipants(left.chatParticipants, right.chatParticipants)
   );
@@ -205,9 +208,9 @@ function summaryFromConversation(conversation: ConversationUpdate): Conversation
   const chatParticipants = conversation.kind === "chat"
     ? normalizeConversationSummaryChatParticipants(conversation.metadata?.participants)
     : undefined;
-  const mainSessionKind = conversation.kind === "chat"
-    ? conversationSummaryMainSessionKind(conversation.metadata?.participants, conversation.metadata?.mainSessionParticipantId)
-    : undefined;
+  const mainSession = conversation.kind === "chat"
+    ? conversationSummaryMainSession(conversation.metadata?.participants, conversation.metadata?.mainSessionParticipantId)
+    : {};
   return {
     id: conversation.id,
     title: conversation.title,
@@ -224,6 +227,6 @@ function summaryFromConversation(conversation: ConversationUpdate): Conversation
     ...(waitsForUser ? { waitsForUser: true } : {}),
     ...(openUrgentAlert ? { openUrgentAlert: true } : {}),
     ...(chatParticipants ? { chatParticipants } : {}),
-    ...(mainSessionKind ? { mainSessionKind } : {})
+    ...mainSession
   };
 }

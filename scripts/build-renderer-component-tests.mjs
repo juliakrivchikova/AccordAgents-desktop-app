@@ -94,6 +94,7 @@ await build({
     "renderer/components/side-panel/side-panel-mcp-data.test.ts",
     "renderer/components/side-panel/side-panel-sections.test.tsx",
     "renderer/components/side-panel/side-panel-hooks.test.tsx",
+    "renderer/components/chat/chat-reading-place.test.ts",
     "renderer/components/chat/chat-right-panel-store.test.tsx",
     "renderer/components/chat/chat-right-panel-store.artifacts.test.tsx",
     "renderer/components/tasks/chat-tasks.test.tsx",
