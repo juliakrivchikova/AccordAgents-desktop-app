@@ -62,7 +62,7 @@ function whatNext(comments: readonly ChatComment[], { lockedChanges, paperOutcom
   lines.push(...paperAnswersNote(decided.map(({ id, place }) => ({ ...place, ...(lockedChanges?.[id] ? { outcome: lockedChanges[id] } : {}) }))));
   const nameOf = (artifactId: string): string | undefined => comments.flatMap(({ place }) => ("artifactId" in place && place.artifactId === artifactId ? [place.name] : []))[0];
   lines.push(...Object.entries(paperOutcomes).map(([artifactId, outcome]) => paperSentNote({ artifactId, name: nameOf(artifactId) }, outcome)));
-  if (sentAll === "goes-on") lines.push("This is the first part of what User sent you at once (Send all): the rest comes in her next message. Publish nothing until you have read it.");
+  if (sentAll === "goes-on") lines.push("This is the first part of what User sent you at once (Send all): the rest comes in her next message. Publish nothing until you have read it; if it does not come, ask her in the chat whether that is all.");
   else if (sentAll) lines.push(`User sent you all she had at once (Send all): she is done with this round.${onPaper ? PAPER_ROUND_DONE : " Go on with your work."}`);
   else if (onPaper && asked.length > 0) lines.push(PAPER_COMMENT_ALONE);
   return lines.join("\n");
