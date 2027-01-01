@@ -1,6 +1,7 @@
 import type { MobileChatListItem, MobileChatMember } from "../../main/services/mobileTimeline";
 import { readCard } from "./cards";
 import type { ChatParticipant } from "../../shared/types";
+import { readSignRequests } from "./papers";
 import { asSent, list, moment, name, or, providerKind, shape, words, yes, yesOrNo, type Reader } from "./read";
 import { readEvent } from "./timeline";
 
@@ -51,6 +52,7 @@ export const readChat: Reader<Chat> = shape<Chat>({
   members: list(readMember),
   activity: list(readEvent),
   pendingCards: list(readCard),
+  signRequests: readSignRequests,
   pinned: yes,
   pinnedAt: moment,
   waitingChoice: yes,

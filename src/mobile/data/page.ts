@@ -2,7 +2,7 @@ import type { PageAnswer } from "../protocol/answers";
 import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import type { TimelineEvent } from "../protocol/timeline";
-import type { AccordRecord, OpenDecisions } from "../../shared/types";
+import type { AccordRecord, OpenDecisions, OpenSignRequest, PaperOnPage } from "../../shared/types";
 import { keepSame } from "./store";
 
 /** What the phone holds of a chat: its messages without a hole, from some moment to the newest page. Kept whole on the phone. */
@@ -12,6 +12,10 @@ export interface ChatPage {
   cards: Card[];
   /** Its documents with questions that wait for her. */
   openDecisions?: OpenDecisions[];
+  /** Its papers she is asked to sign. */
+  signRequests?: OpenSignRequest[];
+  /** Where its papers stand. */
+  papers?: PaperOnPage[];
   /** Where its Accords stand, also those whose lines are above what is held. */
   accords?: AccordRecord[];
   archived?: true;
@@ -50,6 +54,8 @@ export const withNewest = (held: ChatPage | undefined, conversationId: string, a
     events,
     cards: [...used, ...answer.cards ?? []],
     ...(answer.openDecisions ? { openDecisions: answer.openDecisions } : {}),
+    ...(answer.signRequests ? { signRequests: answer.signRequests } : {}),
+    ...(answer.papers ? { papers: answer.papers } : {}),
     ...(answer.accords ? { accords: answer.accords } : {}),
     ...(answer.archived ? { archived: true } : {}),
     ...(before ? { before } : {}),

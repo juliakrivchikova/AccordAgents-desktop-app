@@ -53,7 +53,7 @@ export const QueuedMessage = ({ row, chat, queued: { turns, asked, isRemoving, s
         <div className="flex flex-wrap justify-end">
           {text.trim() && <CopyButton text={text} label="Copy" />}
           {!row.comments && <Button variant="text" disabled={isLocked || turns.length === 0} onClick={startEdit}>Edit</Button>}
-          <Button variant="text" className="text-ui-danger" disabled={isLocked || asked.length === 0} onClick={() => act(asked.flatMap((turn) => stopTurn(chat.id, turn)))}>Remove from queue</Button>
+          {!row.staysSent && <Button variant="text" className="text-ui-danger" disabled={isLocked || asked.length === 0} onClick={() => act(asked.flatMap((turn) => stopTurn(chat.id, turn)))}>Remove from queue</Button>}
         </div>
       )}
       {sendAll && (

@@ -39,7 +39,7 @@ export const AccordSteps = ({ accord: { card, progress }, chat }: { accord: Acco
             <div className="min-w-0 flex-1">
               <p>{key === "reached" && version && reached ? `${label}, v${version.number}` : label}</p>
               {detail && <p className="text-note text-ui-text-2 wrap-anywhere">{wordsIn(names, detail)}</p>}
-              {members.length > 0 && <div className="pt-1"><Contributors chat={chat} members={members} label={key === "drafts" ? "Draft in" : "Signed"} complete={state === "done"} /></div>}
+              {members.length > 0 && <div className="pt-1"><Contributors chat={chat} members={members} label={key === "drafts" ? "Proposal in" : "Signed"} complete={state === "done"} /></div>}
             </div>
           </li>
         ))}

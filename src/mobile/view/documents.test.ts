@@ -44,6 +44,12 @@ test("the note of a document's current version says how many of its questions wa
   assert.deepEqual(documentsOf([plan, revised], [], { openDecisions: [{ artifactId: "p", version: 2, open: 3 }] }).open, { r7: 3 });
 });
 
+test("a paper that became a Draft without a word in the chat says so on its newest note alone, with the questions that wait", () => {
+  const revised = row(7, "@taylor revised [Plan](#artifact:p) · v2 — shorter");
+  const { drafts, open } = documentsOf([plan, revised], [], { openDecisions: [{ artifactId: "p", version: 3, open: 1 }], papers: [{ artifactId: "p", headVersion: 3, status: "draft" }] });
+  assert.deepEqual([drafts, open], [{ r7: true }, { r7: 1 }]);
+});
+
 test("an Accord started with a picture is a message, which shows it", () => {
   assert.deepEqual(launchOf(launch)?.members, ["drew", "gera"]);
   assert.equal(launchOf({ ...launch, attachments: [{ id: "i", filename: "a.png", mimeType: "image/png" }] as Row["attachments"] }), undefined);

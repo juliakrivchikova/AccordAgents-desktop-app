@@ -171,7 +171,7 @@ test("DET-2: a document opens from its link and from its note at its current ver
     note("m-note", `User revised [Plan](#artifact:${artifactId}) · v2`, 4),
     reply("m-plain", TAYLOR, `Also [Notes](#artifact:${unsigned})`, 3), reply("m-pointing", TAYLOR, `Then [Second round](#artifact:${pointing})`, 2)
   ]);
-  const now = { title: "Plan", state: "v2 by User, 0/1 signed", subject: "Review PR #41 at abc123", stage: "Signed 0/1", signers: ["@taylor"], words: "Plan v2 Step one", details: "Because of the logs." };
+  const now = { title: "Plan", state: "v2 · Published", subject: "Review PR #41 at abc123", stage: "Signed 0/1", signers: ["@taylor"], words: "Plan v2 Step one", details: "Because of the logs." };
   const reads = (expected, why) => eventually(async () => assert.deepEqual(await phone.documents.read(), expected, why));
 
   await phone.openChat("Docs");
@@ -186,7 +186,7 @@ test("DET-2: a document opens from its link and from its note at its current ver
   await reads(now);
   await sign(artifactId, (await hub.call("GET", `/v3/artifact?artifactId=${artifactId}`)).artifact.revisions[1]);
   await hub.addMessages("conv-doc", [note("m-signed", `@taylor signed [Plan](#artifact:${artifactId}) v2 (fully approved)`, 1)]);
-  const approved = { ...now, state: "v2 by User, fully approved", stage: "Signed 1/1" };
+  const approved = { ...now, state: "v2 · Signed", stage: "Signed 1/1" };
   await reads(approved, "signed while it is open");
   await act("artifact.rationale", "user", { artifactId, rationale: "Checked again." });
   await reads({ ...approved, details: "Checked again." }, "no note is written of this, the open document follows it all the same");

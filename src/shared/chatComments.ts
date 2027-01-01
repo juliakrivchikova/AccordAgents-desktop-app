@@ -138,6 +138,24 @@ const NONE: readonly never[] = [];
 const isSameComment = (one: ChatComment, other: ChatComment): boolean =>
   one.id === other.id || (isDecisionComment(one) && isDecisionComment(other) && decisionKey(one.place) === decisionKey(other.place));
 
+/** Of each comment, and of each question, the last one. */
+export const lastOfEach = (...lists: readonly (readonly ChatComment[])[]): ChatComment[] =>
+  [...new Map(lists.flat().map((comment) => [isDecisionComment(comment) ? decisionKey(comment.place) : comment.id, comment])).values()];
+
+/** What she sends, with what a message it takes the place of carried: her last word on each. An answer she took back to what its member knows is none. */
+export function withUnread(batch: readonly ChatComment[], unread: readonly ChatComment[]): ChatComment[] {
+  const last = lastOfEach(unread);
+  const now = batch.map((comment): ChatComment => {
+    const carried = last.find((item) => isSameComment(item, comment));
+    if (!carried || !isDecisionComment(carried) || !isDecisionComment(comment)) return comment;
+    // Its member never read the answer that waited.
+    const { before: _unread, ...place } = comment.place;
+    const known = carried.place.before;
+    return { ...comment, place: { ...place, ...(known === undefined ? {} : { before: known }) } };
+  });
+  return lastOfEach(unread, now).filter((comment) => !(isDecisionComment(comment) && comment.place.before === comment.text));
+}
+
 /** The batch with a comment put in, in its old place when it was there. */
 export function withWaitingComment(waiting: readonly ChatComment[], comment: ChatComment): ChatComment[] {
   return waiting.some((item) => isSameComment(item, comment)) ? waiting.map((item) => (isSameComment(item, comment) ? comment : item)) : [...waiting, comment];

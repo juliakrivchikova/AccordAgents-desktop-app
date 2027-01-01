@@ -17,6 +17,7 @@ import { compactingInTurn } from "../../shared/chatRosterStatus";
 import { APP_CHAT_SEND_MESSAGE_TOOL } from "../../shared/appMcpToolContracts";
 import { commentedPicture, commentPlaceName } from "../../shared/chatComments";
 import { chatInterimPostsOf } from "../../shared/interimPosts";
+import { canTakeBack } from "../../shared/paperStatus";
 import { phoneLiveOrder, phoneWorkedOrder, type PhoneLiveOrder, type PhoneWorkedPiece } from "../../shared/liveReplyOrder";
 import { replyCardsOfMessage, withReplyCardEvents } from "../../shared/replyCards";
 import type { ChatComment, ChatMessageMetadata, CommentedPicture, OpenSignRequest } from "../../shared/types";
@@ -234,6 +235,8 @@ export interface MobileTimelineEvent {
   /** The User's message that carries comments: each with its place, in
    *  place of `content`, which says the same with the lines quoted. */
   comments?: MobileComment[];
+  /** It published, signed or changed a paper: it is not taken back from the queue (canTakeBack). */
+  staysSent?: true;
   /** A member's request to other members, as the sessions view's task card
    *  and the members list show it. */
   participantRequest?: MobileTaskBatch;
@@ -622,6 +625,7 @@ function timelineEventFromMessage(
     ...(message.role === "user" && message.metadata?.queueEdit ? { queueEdit: message.metadata.queueEdit } : {}),
     ...(message.role === "user" && message.metadata?.comments
       ? { comments: message.metadata.comments.map(mobileComment) } : {}),
+    ...(message.role === "user" && !canTakeBack(message) ? { staysSent: true as const } : {}),
     ...(request ? { participantRequest: request } : {}),
     ...(message.role === "participant" && message.metadata?.accordLaunchByMainSession === true ? { accordLaunchByMainSession: true as const } : {}),
     ...(message.role === "participant" && message.status !== "pending" && typeof message.metadata?.workedMs === "number" &&

@@ -48,28 +48,31 @@ export const decisionsIn = (cards: readonly DecisionCard[], known: readonly Arti
     const sent = unread.filter(({ decisionId, question, answer }) => decisionId === card.id && isAnswerTo(card, question, answer)).at(-1);
     const kept = known?.find(({ id }) => id === card.id)?.answer;
     const made = laterAnswer(kept, sent?.answer);
-    const stands = made && offeredAnswer(card, made);
-    const pick = pickOf(card, draft, stands);
-    const given = answerBy(card, pick);
-    return {
-      card,
-      ...(made ? { made } : {}),
-      ...(made && made === sent?.answer && sent.isOnItsWay ? { isOnItsWay: true } : {}),
-      ...(isBeingMade(card, made, kept) ? { isApplying: true } : {}),
-      pick,
-      ...(given && answerText(given) !== (stands && answerText(stands)) ? { given } : {})
-    };
+    return decisionOf(card, pickOf(card, draft, made && offeredAnswer(card, made)), made, made === kept ? undefined : sent);
   });
 
+/** `unread`: `made` is not in the document as it was read, and whether her server has it. */
+export const decisionOf = (card: DecisionCard, pick: Picked, made: DecisionAnswer | undefined, unread?: { isOnItsWay?: boolean }): Decision => {
+  const given = answerBy(card, pick);
+  return {
+    card,
+    ...(made ? { made } : {}),
+    ...(made && unread?.isOnItsWay ? { isOnItsWay: true } : {}),
+    ...(unread && isBeingMade(card, made, undefined) ? { isApplying: true } : {}),
+    pick,
+    ...(given && answerText(given) !== (made && answerText(offeredAnswer(card, made))) ? { given } : {})
+  };
+};
+
 /** What she answers with a pick: nothing while she has not picked, or has written no words of her own yet. */
-const answerBy = (card: DecisionCard, { options: [option], isOwn, own }: Picked): AnswerWords | undefined => {
+export const answerBy = (card: DecisionCard, { options: [option], isOwn, own }: Picked): AnswerWords | undefined => {
   const words = own?.trim();
   if (option !== undefined) return { option, ...(words && asksWhy(card, option) ? { why: words } : {}) };
   return isOwn && words ? { words } : undefined;
 };
 
 /** What she picked and has not sent, else what she decided. An option the card has no more is no pick. */
-const pickOf = (card: DecisionCard, draft: Draft | undefined, made: AnswerWords | undefined): Picked => {
+export const pickOf = (card: DecisionCard, draft: Draft | undefined, made: AnswerWords | undefined): Picked => {
   const begun = draft?.picks?.[questionKey(card)];
   // Words of her own, begun while a change of locked text still took them, say what is wrong with it.
   if (card.lock && begun?.isOwn && begun.own?.trim()) return { options: [KEEP_LOCKED_TEXT], own: begun.own };
@@ -80,7 +83,7 @@ const pickOf = (card: DecisionCard, draft: Draft | undefined, made: AnswerWords 
 
 /** The picks with one of them changed. Her own words stay while an option is picked instead. */
 export const withDecision = (draft: Draft | undefined, { card, pick }: Decision, change: Partial<Picked>): Partial<Draft> =>
-  ({ picks: { ...draft?.picks, [questionKey(card)]: { ...pick, ...change } }, problem: undefined });
+  ({ picks: { ...draft?.picks, [questionKey(card)]: { ...pick, ...change, saved: undefined } }, problem: undefined });
 
 const allows = ({ card, given }: Decision): boolean => card.lock !== undefined && given?.option === ALLOW_LOCKED_CHANGE;
 
@@ -110,8 +113,11 @@ export const answersMessages = (
       ...(confirmation && allows(decision) ? { confirmation } : {})
     }] : [];
   });
-  return [...new Set(comments.map(({ to }) => to))].map((to) => {
-    const own = comments.filter((comment) => comment.to === to);
-    return { content: commentsText(own), comments: own, targetParticipantIds: [to] };
-  });
+  return byMember(comments);
 };
+
+/** One message for each member these go to. */
+export const byMember = (comments: readonly ChatComment[]): Array<Payloads["message.created"]> => [...new Set(comments.map(({ to }) => to))].map((to) => {
+  const own = comments.filter((comment) => comment.to === to);
+  return { content: commentsText(own), comments: own, targetParticipantIds: [to] };
+});

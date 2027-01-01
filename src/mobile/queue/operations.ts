@@ -1,12 +1,12 @@
 import { accordClosedLine } from "../../shared/accordProgress";
 import { hubTurnMessageId, hubTurnOfRun, type HubConversationFields, type HubOp } from "../../shared/hubOps";
 import { newChatIntro, newChatMetadata } from "../../shared/newChat";
-import type { ChatMessage, ChatParticipant, ChatViewMode, PhoneConfirmation } from "../../shared/types";
+import { ARTIFACT_USER_MEMBER, type ChatMessage, type ChatParticipant, type ChatViewMode, type PhoneConfirmation } from "../../shared/types";
 import type { Card } from "../protocol/cards";
 import { memberOf, type Chat, type Member } from "../protocol/chats";
 import type { TimelineEvent } from "../protocol/timeline";
 import { answerOf, type CardAnswer } from "./card-answer";
-import type { Act, NewEntry, OfKind, Payloads, TurnName } from "./entry";
+import type { Act, NewEntry, OfKind, PaperAct, Payloads, TurnName } from "./entry";
 import { deliveryOf, handlesOf, messageOf, type UploadedFiles } from "./message";
 
 /*
@@ -83,6 +83,9 @@ export const answerCard = (card: Card, given: CardAnswer, confirmation?: PhoneCo
   return [written({ kind: "card.answer", payload: { cardId: card.id, cardKind: card.kind, answer: { ...answer, ...(confirmation ? { confirmation } : {}) }, label } }, card.conversationId)];
 };
 
+/** One thing she does to a paper: nothing of it is a message. */
+export const actOnPaper = (conversationId: string, act: PaperAct): NewEntry[] => [written({ kind: "paper.act", payload: act }, conversationId)];
+
 export const removeNote = (conversationId: string, messageId: string): NewEntry[] => [written({ kind: "message.remove", payload: { messageId } }, conversationId)];
 
 /** Folds an Accord into the chat for every device: the line it leaves there, at the end as the chat stands now. */
@@ -141,6 +144,10 @@ export const operationOf = (entry: NewEntry, handles: readonly string[] = [], fi
       return { ...base, kind: "card.answer", cardId: entry.payload.cardId, answer: entry.payload.answer };
     case "message.remove":
       return { ...base, kind: "message.remove", messageId: entry.payload.messageId };
+    case "paper.act": {
+      const { op, artifactId, request } = entry.payload;
+      return { ...base, kind: op, actor: ARTIFACT_USER_MEMBER, request: { conversationId: entry.conversationId, artifactId, ...request } };
+    }
     case "conversation.pin":
       return entry.payload.pinned
         ? { ...base, kind: "conversation.update", metadata: { pinned: true, pinnedAt: entry.payload.pinnedAt } }

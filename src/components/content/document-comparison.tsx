@@ -1,5 +1,6 @@
 import { ArrowsOutSimpleIcon } from "@phosphor-icons/react";
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { decisionCardOf } from "../../shared/decisionCards";
 import type { ComparedPlace, ComparedRow, ComparisonPart, DocumentComparison, FoldedRows } from "../../shared/documentComparison";
 import type { DocumentRow } from "../../shared/documentRows";
 import type { DecisionCard } from "../../shared/types";
@@ -208,7 +209,7 @@ const Cell = ({ side, row, isSame, marks = [], own, parts, whole, hasHeads }: Ce
       {whole && <span className="comparison-line" aria-hidden>{row.line}</span>}
       <span className="comparison-sign" aria-hidden>{isSame ? null : isGone ? "−" : "+"}</span>
       <div className="comparison-text" data-no-heads={(row.kind === "table" && !hasHeads) || undefined}>
-        {hasHeads && block.type === "code" && block.language && <span className="comparison-language">{block.language}</span>}
+        {hasHeads && block.type === "code" && block.language && !(parts.card && decisionCardOf(block)) && <span className="comparison-language">{block.language}</span>}
         <Block block={block} parts={parts} placed={row.placed} notes={notes} />
       </div>
     </div>
