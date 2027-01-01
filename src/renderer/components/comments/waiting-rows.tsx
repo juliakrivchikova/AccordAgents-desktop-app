@@ -18,7 +18,7 @@ import { ChatProviderMark } from "../chat/chat-member-mark";
 import { useFocusChatMessage } from "../content/markdown-links";
 import { FileChangesPanelContext } from "../files/file-panel-context";
 import { IconButton } from "../primitives";
-import { useOpenPaper } from "../tasks/open-paper";
+import { useOpenPaper } from "../artifacts/open-paper";
 import { ChatCommentsContext, type CommentMember } from "./chat-comments-context";
 import { CommentBox } from "./comment-box";
 import { useCommentRemoval } from "./comment-card";

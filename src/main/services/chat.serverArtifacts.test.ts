@@ -318,7 +318,7 @@ test("a deleted chat's documents go from the server and from every device", asyn
   assert.equal(await new ArtifactStore(path.join(h.dir, "desktop.sqlite3")).getById(created.summary.id), undefined);
 });
 
-test("the chat of a paper is found by the paper's id alone: in this copy, else on the server, which may have none or not answer", async (t) => {
+test("the chat of a paper is found by the paper's id alone: in this copy, else on the server, which may have none, one of a chat not here, or not answer", async (t) => {
   const h = await setup(t, localChat("chat-h"));
   const { id } = published(await h.desktopArtifacts.create("user", { conversationId: "chat-h", name: "Linked", content: "Text" })).summary;
   assert.equal(value<string>(await h.desktopArtifacts.chatOf(id)), "chat-h");
@@ -328,6 +328,9 @@ test("the chat of a paper is found by the paper's id alone: in this copy, else o
   await new ArtifactStore(path.join(h.dir, "desktop.sqlite3")).applyServerStates("chat-h", [], new Map(), { replaceConversation: true });
   const none = await h.desktopArtifacts.chatOf("nothing");
   assert.equal(!none.ok && none.error.code, "not_found");
+  await h.desktopStorage.deleteConversation("chat-h");
+  const elsewhere = await h.desktopArtifacts.chatOf(id);
+  assert.equal(!elsewhere.ok && elsewhere.error.message, "Its chat is not on this computer.");
   await h.stopHub();
   const unknown = await h.desktopArtifacts.chatOf(id);
   assert.equal(!unknown.ok && unknown.error.code, "server_unavailable");

@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { defaultTaskBoard, type HubTasksRequest, type TaskListValue, type TaskRecord, type TasksUpdatedEvent } from "../../../../shared/tasks";
-import type { Conversation } from "../../../../shared/types";
+import type { Conversation, ConversationSummary } from "../../../../shared/types";
 import { TasksBoardApp } from "./tasks-board-app";
 
 globalThis.requestAnimationFrame ??= (callback: FrameRequestCallback): number => setTimeout(() => callback(Date.now()), 0) as unknown as number;
@@ -39,6 +39,7 @@ export async function openPanel(shown = <TasksBoardApp />) {
   const chat: { read?: Partial<Conversation> } = {};
   const creates: Array<() => void> = [];
   const opened: unknown[] = [];
+  const listed: Array<Partial<ConversationSummary>> = [];
   let updates = 0;
   (window as unknown as { consensus: unknown }).consensus = {
     tasksRequest: async (request: HubTasksRequest) => {
@@ -65,7 +66,7 @@ export async function openPanel(shown = <TasksBoardApp />) {
     },
     getSettings: async () => ({ chatParticipantConfigs: [], chatRoleConfigs: [], cliProviderHosts: [] }),
     respondToChatChoice: () => new Promise((_resolve, reject) => { answers.push(reject); }),
-    listConversations: async () => [],
+    listConversations: async () => [...listed],
     artifactChat: async (id: string) => id === "gone" ? { ok: false, error: { code: "not_found", message: "No paper with id gone." } } : { ok: true, value: `chat of ${id}` },
     openTaskChat: async (target: unknown) => { opened.push(target); }
   };
@@ -82,7 +83,7 @@ export async function openPanel(shown = <TasksBoardApp />) {
     return found;
   };
   return {
-    tasks, chats, creates, answers, chat, opened, find,
+    tasks, chats, creates, answers, chat, opened, listed, find,
     updates: () => updates,
     /** Changes sent from now on arrive when the function given back is called. */
     hold: (): (() => Promise<void>) => {

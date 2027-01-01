@@ -3,7 +3,7 @@ import { applyConversationUpdate, messagePageAfterUpdate, rememberConversationRo
 import type { ConversationUpdate } from "../../shared/types";
 import type { AgentDetectionRequest, AgentHealth, ChatSearchMessageMatch, Conversation, ConversationSummary } from "../../shared/types";
 import { reconcileConversationSummaryRefresh } from "../../shared/conversationSummary";
-import { CONVERSATION_MESSAGE_PAGE_SIZE } from "../lib/conversation-message-pages";
+import { CONVERSATION_MESSAGE_PAGE_SIZE, mergeLoadedMessagePage, prependMissingMessages, readMessagesDownTo } from "../lib/conversation-message-pages";
 import { errorText } from "./conversation-helpers";
 import type { AppState } from "./app-state";
 import { compareConversationSummaries } from "./conversation-summaries";
@@ -17,7 +17,8 @@ export interface ConversationActions {
   refreshAll: () => Promise<void>;
   refreshAgents: (request?: AgentDetectionRequest) => Promise<AgentHealth[]>;
   refreshConversations: () => Promise<void>;
-  openConversation: (id: string) => Promise<void>;
+  /** `messageId`: an older message it opens with, its page read before the chat is shown. */
+  openConversation: (id: string, messageId?: string) => Promise<void>;
   openConversationAndFocusMessage: (target: Pick<ChatSearchMessageMatch, "conversationId" | "messageId" | "threadRootId">) => Promise<void>;
   markConversationViewed: (conversation: Conversation) => void;
   clearChatMessageFocus: () => void;
@@ -117,12 +118,12 @@ export function useConversationActions(state: AppState): ConversationActions {
     }
   }
 
-  async function openConversation(id: string): Promise<void> {
+  async function openConversation(id: string, messageId?: string): Promise<void> {
     clearChatMessageFocus();
-    await openConversationForSelection(id);
+    await openConversationForSelection(id, messageId);
   }
 
-  async function openConversationForSelection(id: string): Promise<Conversation | undefined> {
+  async function openConversationForSelection(id: string, messageId?: string): Promise<Conversation | undefined> {
     const requestId = state.openConversationRequestRef.current + 1;
     state.openConversationRequestRef.current = requestId;
     state.openConversationTargetRef.current = id;
@@ -148,6 +149,16 @@ export function useConversationActions(state: AppState): ConversationActions {
       let page = result?.messagePage;
       if (next && result) {
         rememberConversationRowHashes(next.messages, result.rowHashes);
+        if (messageId && page?.hasMoreBefore && page.oldestSequence !== undefined && !next.messages.some((message) => message.id === messageId)) {
+          const isCurrent = (): boolean => requestId === state.openConversationRequestRef.current;
+          const older = await readMessagesDownTo(id, page.oldestSequence, messageId, isCurrent).catch(() => undefined);
+          if (!isCurrent()) return undefined;
+          if (older) {
+            next = { ...next, messages: prependMissingMessages(next.messages, older.messages) };
+            page = mergeLoadedMessagePage(page, older.lastPage);
+            older.acknowledge();
+          }
+        }
         for (const update of early) {
           if (update.revision !== undefined && result.revision !== undefined && update.revision <= result.revision) continue;
           const applied = applyConversationUpdate(next, update);

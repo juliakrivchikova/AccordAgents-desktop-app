@@ -17,6 +17,5 @@ export interface ArtifactsContextValue {
 
 export const ArtifactsContext = createContext<ArtifactsContextValue | undefined>(undefined);
 
-/** How a link opens its paper where it may be of any chat: what is written on
- *  a task (TaskPaperLinks). Elsewhere it opens beside the chat it stands in. */
+/** How a link opens its paper, which may be of any chat (PaperLinks). */
 export const PaperLinkContext = createContext<((artifactId: string) => void) | undefined>(undefined);

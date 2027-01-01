@@ -98,11 +98,16 @@ too much room, then this chip, her choice of three.)
 - The chip has a chat's icon and the chat's title as it is now, whatever words
   the message has for it (`ChatLink` on the desktop, `chat/chatLinks.js` on the
   phone). It is drawn wherever a message's text is, also while a reply is still
-  being written; a document or a task's notes keep the words.
+  being written, and in what is written on a task (`TaskTextLinks`, the User,
+  2027-01-01); a document keeps the words.
 - Only the words, for the chat on screen and for a chat this device does not
   have (deleted, or never there). What is in code is an example, and an id
   without a title (`#chat:<id>`) stays as written.
 - The desktop lists archived chats too and opens them. The phone's list has no
   archived chats, so a reference to one is only words there.
+- The window's Back returns to the chat such a link was pressed in (or a link
+  to a paper of another chat, or "Open chat" on a card from one) at the place
+  the User was reading, its side panel too (`chat-reading-place.ts`, the User,
+  2027-01-01). Left in any other way, a chat still opens at its newest message.
 - A line may break beside a chip, so the bracket, quote or full stop next to it
   is kept on its line (`chipEdges`), a member's mention included.

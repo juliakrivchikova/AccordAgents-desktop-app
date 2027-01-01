@@ -224,6 +224,7 @@ export class ArtifactClient implements ArtifactOperations {
     try {
       const state = await this.requireLink().artifact(artifactId);
       if (!state) return notFound(`No paper with id ${artifactId}.`);
+      if (!await this.deps.hasChat(state.record.conversationId)) return notFound("Its chat is not on this computer.");
       await this.refresh(state.record.conversationId, artifactId);
       return { ok: true, value: state.record.conversationId };
     } catch (error) {

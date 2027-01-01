@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { goBackToReadingPlace } from "../components/chat/chat-reading-place";
 import type { ScreenNavigation } from "../components/shell/title-row-controls";
 import type { AppState } from "./app-state";
 import { EMPTY_HISTORY, arriveAt, placeKey, stepFrom, visitPlace, type AppPlace, type NavigationHistory, type NavigationStep } from "./navigation-history";
@@ -64,7 +65,7 @@ export function useScreenNavigation(
       navigation.returnToSettings(target.section);
     } else if (target.kind === "chat") {
       navigation.showView("chats");
-      await actions.openConversation(target.conversationId);
+      await actions.openConversation(target.conversationId, goBackToReadingPlace(target.conversationId));
     } else if (!state.conversation && !state.openingConversationId) {
       navigation.returnToChats();
     } else {

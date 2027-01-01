@@ -120,22 +120,30 @@ export function useBoardLists(ask: BoardListsAsk | undefined): Loaded<BoardLists
   return loaded;
 }
 
-/** The chats as this computer lists them, read again when tasks change: a
- *  chat's title, whether it runs or went to the archive. */
+/** What useChatSummaries gives until the first answer. */
+export const CHATS_NOT_READ: ReadonlyMap<string, ConversationSummary> = new Map();
+
+/** The chats as this computer lists them, read again when tasks change and
+ *  when she comes back to the board (from a chat she renamed): a chat's
+ *  title, its members, whether it runs or went to the archive. */
 export function useChatSummaries(): ReadonlyMap<string, ConversationSummary> {
-  const [summaries, setSummaries] = useState<ReadonlyMap<string, ConversationSummary>>(new Map());
+  const [summaries, setSummaries] = useState(CHATS_NOT_READ);
   useEffect(() => {
     let live = true;
     const read = (): void => {
       void window.consensus?.listConversations?.().then((list) => {
         if (live) setSummaries(new Map(list.map((summary) => [summary.id, summary])));
-      }, () => undefined);
+      }, () => {
+        if (live) setSummaries((known) => known === CHATS_NOT_READ ? new Map() : known);
+      });
     };
     read();
     const off = window.consensus?.onTasksUpdated?.(read);
+    window.addEventListener("focus", read);
     return () => {
       live = false;
       off?.();
+      window.removeEventListener("focus", read);
     };
   }, []);
   return summaries;
