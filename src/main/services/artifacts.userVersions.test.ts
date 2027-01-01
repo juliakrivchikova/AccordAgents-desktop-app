@@ -153,3 +153,36 @@ test("locked text she took out is not put back when her computer hears of it aft
   const { version: number, text, locked, restored } = await now();
   assert.deepEqual([number, text, locked, restored], [3, content.replace("in the menu", "on the toolbar"), [], undefined]);
 });
+
+test("her change is known to be hers also while the computer cannot read what she agreed to", async (t) => {
+  const { h, file, reword, now } = await paper(t);
+  const { guard } = h.desktopArtifacts as unknown as { guard: { loaded: boolean; agreed: Map<string, unknown> } };
+  // The app started while the system's store of secrets did not answer.
+  [guard.loaded, file.unread] = [false, true];
+  guard.agreed.clear();
+  published(await reword("one action", "two steps"));
+  file.unread = false;
+  const { text, restored } = await now();
+  assert.deepEqual([text, restored], [CONTENT.replace("one action", "two steps"), undefined]);
+});
+
+test("words she wrote once do not let a program take the lock off while her change is on its way", async (t) => {
+  const { h, at, read, versions, now, reword } = await paper(t, 300);
+  const without = CONTENT.replace(`${LOCKED}\n\n`, "");
+  const write = async (content: string) => {
+    const { version } = await read();
+    published(await versions.revise({ ...at, baseVersion: version.version, baseVersionEventId: version.versionEventId, content }));
+  };
+  await write(without);
+  await write(CONTENT);
+  const { version } = await read();
+  const from = documentText(CONTENT).text.indexOf(LOCKED);
+  published(await h.desktopArtifacts.lock("user", { ...at, versionEventId: version.versionEventId, from, to: from + LOCKED.length }));
+  await h.stopHub();
+  assert.ok(!(await reword(LOCKED, "")).ok);
+  await sql(h.desktopDb, "update artifacts set locks_json = null;");
+  await h.desktopArtifacts.checkLockedText();
+  assert.ok((await read()).summary.restored);
+  await h.startHub();
+  await until(now, ({ locked }) => locked.length === 1);
+});

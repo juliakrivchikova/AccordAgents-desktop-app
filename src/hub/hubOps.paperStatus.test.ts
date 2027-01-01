@@ -109,6 +109,17 @@ test("taken out of the queue, a message leaves her answers picked and not sent, 
   assert.equal(await stands(), "v1 published");
 });
 
+test("an answer taken back with its message is not sent in a question that is put back either", async (t) => {
+  const { pick, sendAll, takeBack, write, publish, answers } = await paperStand(t);
+  await pick("day", "Friday");
+  const { message } = await sendAll();
+  await write("box", "Meet.");
+  assert.equal(await takeBack(message), undefined);
+  await write("desk", `Meet.\n\n${DAY}`);
+  assert.deepEqual(await answers(), { day: "Friday?" });
+  assert.match((await publish("desk"))!, /still choosing/);
+});
+
 test("Send and sign: her answers, the version and her signature are one act, or none of it", async (t) => {
   const { pick, sendAll, takeBack, read, answers, stands, publish, sign, write, messages, told, h } = await paperStand(t);
   await pick("day", "Friday");
