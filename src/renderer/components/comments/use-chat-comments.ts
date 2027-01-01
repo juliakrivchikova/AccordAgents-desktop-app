@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
-import { decisionKey, isDecisionComment, leftToSend, presentRecipient, waitingCommentsOf } from "../../../shared/chatComments";
+import { decisionKey, isDecisionComment, presentRecipient, waitingCommentsOf } from "../../../shared/chatComments";
 import type { ArtifactSummary, ChatComment, ChatCommentsRequest, ChatParticipant, Conversation, DecisionComment, SentComment } from "../../../shared/types";
 import { sessionsViewLabel, type SessionsViewNames } from "../../../shared/sessionsViewText";
 import { t, useLocale } from "../../lib/i18n";
@@ -12,7 +12,6 @@ import { draftPictures, keepEdits } from "./use-comment-drafts";
 
 const NONE: readonly SentComment[] = [];
 const NOTHING_SENT: readonly string[] = [];
-const NO_MESSAGES: Conversation["messages"] = [];
 
 /** The pictures a comment has now in its box. */
 const picturesOf = (conversationId: string, { id }: ChatComment) => ({ images: imageInputsOf(draftPictures(conversationId, id)) });
@@ -49,13 +48,14 @@ export function useChatComments(props: {
 
   const answers = usePaperAnswers(conversationId, papers, members);
   const comments = current?.waiting ?? waitingCommentsOf({ waitingComments });
-  // What a message of hers carries is sent, as the chat shows, also while her server cannot be reached.
-  const carrying = answers.waiting.length > 0 && leftToSend(answers.waiting, conversation.messages).length < answers.waiting.length ? conversation.messages : NO_MESSAGES;
-  const { waiting, underway } = useMemo(() => {
-    const left = leftToSend(answers.waiting, carrying);
-    return { waiting: left.length ? [...comments, ...left] : comments, underway: answers.waiting.filter((answer) => !left.includes(answer)) };
-  }, [comments, answers.waiting, carrying]);
   const sent = current?.sent ?? sentComments ?? NONE;
+  const { waiting, underway } = useMemo(() => {
+    // What a message of hers carries is sent, as the chat shows, though its paper does not say so yet: her server cannot be reached, or it has the message and the paper is read again.
+    const isCarried = ({ place, text, createdAt }: DecisionComment): boolean =>
+      sent.some((comment) => isDecisionComment(comment) && decisionKey(comment.place) === decisionKey(place) && comment.text === text && comment.createdAt >= createdAt);
+    const left = answers.waiting.filter((answer) => !isCarried(answer));
+    return { waiting: left.length ? [...comments, ...left] : comments, underway: answers.waiting.filter(isCarried) };
+  }, [comments, answers.waiting, sent]);
 
   const waitingNow = useRef({ waiting, comments });
   waitingNow.current = { waiting, comments };

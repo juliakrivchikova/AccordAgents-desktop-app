@@ -117,13 +117,13 @@ test("Publish takes what she is still changing of that paper as it reads now, an
   await unmount();
 });
 
-test("an answer in a message that waits for her server is sent, and waits again when the message does not carry it", async () => {
+test("an answer in a message of hers is sent before the paper says so, another one or one picked again later is not", async () => {
   const place = { kind: "decision", artifactId: "paper", name: "Plan", version: 2, decisionId: "day", question: "Which day?", option: { label: "Friday" } };
   const content = "```decision\nid: day\nquestion: Which day?\noption: Friday\noption: Saturday\n```";
   const summary = { id: "paper", name: "Plan", owner: "main", conversationId: "away-chat", paper: { unsentAnswers: 1 } };
-  const stands = async (option: string): Promise<unknown[]> => {
-    const message = { id: "m", role: "user", metadata: { comments: [{ id: "a", to: "main", text: option, createdAt: "2026-12-30T20:00:00.000Z", place: { ...place, option: { label: option } } }] } };
-    const { chat, unmount } = await mountChat({ id: "away-chat", metadata: {}, messages: [message] }, [summary], {
+  const stands = async (option: string, createdAt = "2026-12-30T20:00:01.000Z"): Promise<unknown[]> => {
+    const sentComments = [{ id: "a", to: "main", text: option, createdAt, messageId: "m", place: { ...place, option: { label: option } } }];
+    const { chat, unmount } = await mountChat({ id: "away-chat", metadata: { sentComments }, messages: [] }, [summary], {
       readArtifact: async () => ({ ok: true, value: { lifecycle: "published", summary, version: { version: 2, content }, decisions: [{ id: "day", question: "Which day?", answer: { option: "Friday", at: "2026-12-30T20:00:00.000Z", unsent: true } }] } })
     });
     await act(async () => undefined);
@@ -131,5 +131,5 @@ test("an answer in a message that waits for her server is sent, and waits again 
     await unmount();
     return seen;
   };
-  assert.deepEqual([await stands("Friday"), await stands("Saturday")], [[0, 1], [1, 0]]);
+  assert.deepEqual([await stands("Friday"), await stands("Saturday"), await stands("Friday", "2026-12-30T19:00:00.000Z")], [[0, 1], [1, 0], [1, 0]]);
 });

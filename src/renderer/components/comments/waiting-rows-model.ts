@@ -22,7 +22,7 @@ export const hasUnsent = ({ answered, comments, answers }: WaitingRow): boolean 
 type Papers = ReadonlyMap<string, Pick<ArtifactSummary, "name" | "openDecisionIds" | "paper" | "archivedAt">>;
 
 /** The lines, the papers that ask first and what is on files and replies last. `waiting`: her batch, `sent`: what went out of it, which the cards of the task may not know yet,
- *  `underway`: answers in a message her server does not have yet (ChatCommentsView), which the papers still count as not sent. */
+ *  `underway`: answers in a message that the papers still count as not sent (ChatCommentsView). */
 export function waitingRows(asked: readonly AwaitingPaper[], waiting: readonly ChatComment[], sent: readonly SentComment[], papers: Papers | undefined, underway: readonly DecisionComment[] = []): WaitingRow[] {
   const paperOf = ({ place }: ChatComment): { artifactId: string; name: string } | undefined => (place.kind === "file" || place.kind === "reply" ? undefined : place);
   const paperRow = (artifactId: string): WaitingRow => {
