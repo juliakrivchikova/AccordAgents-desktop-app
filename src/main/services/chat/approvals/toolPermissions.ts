@@ -14,11 +14,13 @@ import { CliAgentRunner } from "../../cliAgents";
 import { APP_TOOL_PERMISSION_TOOL } from "../../appMcp";
 import { APP_TOOL_PERMISSION_WAIT_MS } from "../../../../shared/appMcpToolContracts";
 import { CLI_AGENT_RUN_TIMEOUT_DEFAULT_MS } from "../../../../shared/cliAgentRunSettings";
+import { PLAN_USAGE_CLI_NAMES } from "../../../../shared/planUsage";
 import {
   browserPermissionUse, chatToolPermissionIsScoped, chatToolPermissionScopeSummary, normalizeChatToolPermissionScope
 } from "../../../../shared/toolPermissionScope";
 import {
-  chatAppToolApprovals, isToolPermissionRequest, newAppToolApproval, questionLeftOpen, upsertAppToolApproval, upsertAppToolApprovalPolicy
+  chatAppToolApprovals, isToolPermissionRequest, newAppToolApproval, questionLeftOpen, saveDecisionNotReceived, upsertAppToolApproval,
+  upsertAppToolApprovalPolicy
 } from "./approvalRecords";
 import {
   chatWorkingDirectory, prepareToolPermissionRequest, toolPermissionAllowed, toolPermissionApprovalForOccurrence,
@@ -26,6 +28,7 @@ import {
 } from "./toolPermissionRules";
 import type { PreparedToolPermission, ToolPermissionDecision } from "./types";
 import { chatParticipants } from "../members/identity";
+import { laterThan } from "../members/removalRules";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor, ChatApprovalExecutionGuard, ProgressCallback } from "../types";
 import type { AnswerTurn } from "./questionMessages";
@@ -107,7 +110,7 @@ export class ToolPermissions {
           prepared.request.nativeOccurrenceId
         );
         if (existing) {
-          const decision = toolPermissionDecisionForApproval(existing);
+          const decision = toolPermissionDecisionForApproval(await this.receivedNow(conversation, existing));
           if (decision) return { prepared, route: "terminal-replay", approval: existing, decision };
           // Waited on again from here, before an answer can be routed: one
           // given now goes into this call, not as a message too.
@@ -262,6 +265,16 @@ export class ToolPermissions {
     this.logToolPermissionResolution(actor, outcome, decision);
     this.noteQuestionAnswerTaken(actor.conversationId, approval.id, decision, abandoned);
     return toolPermissionAllowed(outcome.prepared, decision);
+  }
+
+  /** A card whose decision its call had not received, asked again by the
+   *  same call: it gets the decision now, so the card no longer says it did not. */
+  private async receivedNow(conversation: Conversation, approval: ChatAppToolApproval): Promise<ChatAppToolApproval> {
+    if (!approval.decisionNotReceived) return approval;
+    const { decisionNotReceived: _missed, error: _notice, ...received } = approval;
+    upsertAppToolApproval(conversation, { ...received, updatedAt: laterThan(approval.updatedAt) });
+    await this.chat.store.saveConversation(conversation);
+    return received;
   }
 
   /** Her answer goes to the call now. A moment after its reply was written,
@@ -496,6 +509,7 @@ export class ToolPermissions {
     if (!decidedApproval || !decision) {
       throw new Error("App tool approval request could not be resolved.");
     }
+    let received: boolean;
     if (!decision.approve) {
       try {
         await this.chat.approvalDecisions.emitAppToolApprovalDecision({
@@ -504,10 +518,16 @@ export class ToolPermissions {
           status: "denied"
         });
       } finally {
-        this.resolveToolPermissionApproval(request.approvalId, decision);
+        received = this.resolveToolPermissionApproval(request.approvalId, decision);
       }
     } else {
-      this.resolveToolPermissionApproval(request.approvalId, decision);
+      received = this.resolveToolPermissionApproval(request.approvalId, decision);
+    }
+    // Its call ended as the decision was being recorded. A question's close
+    // sends her answer on as a message (saveMissedAnswer).
+    if (!received && !chatUserQuestionSet(decidedApproval.request)) {
+      const requester = chatParticipants(conversation).find((participant) => participant.id === decidedApproval?.requesterParticipantId);
+      await saveDecisionNotReceived(this.chat.store, conversation, request.approvalId, PLAN_USAGE_CLI_NAMES[requester?.kind ?? "claude-code"]);
     }
     return conversation;
   }
@@ -686,10 +706,13 @@ export class ToolPermissions {
     });
   }
 
-  resolveToolPermissionApproval(approvalId: string, decision: ToolPermissionDecision): void {
+  /** Gives the calls waiting on a card its decision. False: none waits any more. */
+  resolveToolPermissionApproval(approvalId: string, decision: ToolPermissionDecision): boolean {
+    const waited = this.callWaitsOn(approvalId);
     for (const resolve of Array.from(this.toolPermissionResolvers.get(approvalId) ?? [])) {
       resolve(decision);
     }
+    return waited;
   }
 
   private async denyPendingToolPermissionApproval(conversationId: string, approvalId: string, reason: string, question = false): Promise<void> {

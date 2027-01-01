@@ -155,7 +155,7 @@ test("a guarded Codex decision cannot report delivery before the native adapter 
   assert.equal(finished, true);
 });
 
-test("Codex approval keeps the compact decision and reports provider delivery failure through run progress", async () => {
+test("Codex approval keeps the compact decision and reports provider delivery failure through run progress and on the card", async () => {
   const participant = chatParticipant("codex-cli");
   const conversation = chatConversation([participant]);
   const { service, storage } = testService({ conversation });
@@ -212,8 +212,9 @@ test("Codex approval keeps the compact decision and reports provider delivery fa
   assert.equal(storage.current.metadata.pendingAppToolApprovals[0].status, "approved");
   rejectDelivery(new Error("stdin closed"));
   await waitFor(() => progressEvents.some((event) => event.phase === "error" && /could not receive this decision.*stdin closed/i.test(event.message)));
+  await waitFor(() => storage.current.metadata.pendingAppToolApprovals[0].decisionNotReceived === true);
   assert.equal(storage.current.metadata.pendingAppToolApprovals[0].status, "approved");
-  assert.equal(storage.current.metadata.pendingAppToolApprovals[0].error, undefined);
+  assert.equal(storage.current.metadata.pendingAppToolApprovals[0].error, "Codex did not receive this decision.");
 });
 
 test("Codex approval rejects a tampered approve flag", async () => {

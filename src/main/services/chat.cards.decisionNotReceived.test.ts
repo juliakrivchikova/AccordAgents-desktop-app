@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
+import { usedApprovalCard, usedApprovalInTimeline } from "../../shared/usedCardView";
+import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatParticipantSession } from "../../shared/types";
+import { chatParts } from "./chat/test/chatParts";
+import { approvalOf, at, chat, linkedDesktop, until } from "./chat/test/cardFixtures";
+import { chatConversation, chatParticipant, pendingToolPermission, testService, toolPermissionActor, waitFor } from "./chat/test/permissionFixtures";
+
+/** A decision its member's CLI never got: the card keeps what was decided
+ *  and says that it did not arrive, on every device. */
+
+const member = (id: string, handle: string, kind: ChatParticipant["kind"]): ChatParticipant => ({
+  id, handle, kind, roleConfigId: "software-engineer", permissions: normalizeChatAgentPermissions(defaultChatAgentPermissions())
+});
+const CODEX = member("33333333-3333-4333-8333-333333333333", "codex", "codex-cli");
+const GROK = member("44444444-4444-4444-8444-444444444444", "grok", "grok-cli");
+const AGY = member("55555555-5555-4555-8555-555555555555", "agy", "gemini-cli");
+const acpOptions = [{ optionId: "allow-once", name: "Allow", kind: "allow_once" }, { optionId: "reject-once", name: "Deny", kind: "reject_once" }];
+const ASKS = [
+  { participant: CODEX, cli: "Codex", method: "item/commandExecution/requestApproval", params: {
+    threadId: "codex-thread", turnId: "turn-1", itemId: "item-1", startedAtMs: 1, environmentId: null, command: "git push", availableDecisions: ["accept", "decline", "cancel"] } },
+  { participant: GROK, cli: "Grok", method: "grok/session/request_permission", params: {
+    sessionId: "s", toolCall: { toolCallId: "c1", kind: "execute", title: "Execute `npm test`", rawInput: { command: "npm test" } }, options: acpOptions } },
+  { participant: AGY, cli: "Antigravity", method: "antigravity/session/request_permission", params: {
+    sessionId: "s", toolCall: { toolCallId: "c2", name: "run_command", kind: "execute", title: "ls", rawInput: { CommandLine: "ls" } }, options: acpOptions } }
+];
+const session = (participant: ChatParticipant): ChatParticipantSession => ({
+  participantId: participant.id, sessionId: `${participant.handle}-session`, roleConfigId: "software-engineer", roleConfigVersion: 1,
+  roleLabel: "Software engineer", roleInstructions: "", roleAppToolCapabilities: [], participantKind: participant.kind,
+  participantAgentMode: "default", participantPermissions: participant.permissions, updatedAt: at
+}) as ChatParticipantSession;
+
+test("a decision the CLI never received says so on its card, on the computer and on the phone", async (t) => {
+  const conversationId = "cards-undelivered";
+  const h = await linkedDesktop(t, chat(conversationId, { participants: [CODEX, GROK, AGY] } as never));
+  let requestId = 100;
+  for (const { participant, cli, method, params } of ASKS) {
+    for (const status of ["approved", "denied", ...(cli === "Codex" ? ["cancelled"] : [])]) {
+      const id = requestId += 1;
+      const what = `${cli} ${status}`;
+      let fail!: (error: Error) => void;
+      const responseDelivered = new Promise<never>((_resolve, reject) => { fail = reject; });
+      void responseDelivered.catch(() => undefined);
+      const conversation = (await h.desktopStorage.getConversation(conversationId))!;
+      void chatParts(h.desktopChat).codexApprovals.requestCodexApprovalFromCli(conversation, participant, session(participant), `run-${id}`, `${conversationId}-start`,
+        { id, method, params, signal: new AbortController().signal, responseDelivered } as never).then(() => fail(new Error("stdin closed")));
+      const asked = (await until(async () => ((await h.desktopStorage.getConversation(conversationId))?.metadata.pendingAppToolApprovals as ChatAppToolApproval[] | undefined)
+        ?.find((item) => (item.request as { requestId?: unknown }).requestId === id), Boolean))!;
+      await until(() => h.card(asked.id), (item) => item?.state === "pending");
+      const options = (asked.request as { options: Array<{ id: string; outcome: string }> }).options;
+      const option = options.find((item) => item.outcome === (status === "approved" ? "approve" : status === "denied" ? "deny" : "cancel"))!;
+      await h.phoneAnswers(conversationId, asked.id, { approve: status === "approved", codexDecisionId: option.id });
+      const settled = (await until(() => h.card(asked.id), (item) => item?.state === "settled"))!;
+      const notice = `${cli} did not receive this decision.`;
+      const here = (await approvalOf(h.desktopStorage, conversationId, asked.id))!;
+      assert.deepEqual([here.status, here.decisionNotReceived, here.error], [status, true, notice], `${what}: the computer's card`);
+      const there = (settled.outcome as { approval: ChatAppToolApproval }).approval;
+      assert.deepEqual([there.status, there.decisionNotReceived, there.error], [status, true, notice], `${what}: the card on her server`);
+      const reply = { id: "r", role: "participant", participantId: participant.id, content: "", createdAt: at, metadata: { runId: `run-${id}` } } as ChatMessage;
+      const used = usedApprovalCard(there, [reply])!;
+      const word = { approved: "Approved", denied: "Denied", cancelled: "Cancelled" }[status];
+      assert.equal(used.outcome, `${word} · ${cli} did not receive this decision`, `${what}: the phone's line`);
+      assert.deepEqual([used.used?.ended, used.used?.by, used.used?.notReceived], [word, "you", true], `${what}: the phone's opened card`);
+    }
+  }
+});
+
+test("a refusal sent when nobody answered in time is not said to have been received when it was not", async () => {
+  const conversation = chatConversation([chatParticipant("codex-cli")]);
+  const { service, storage } = testService({ conversation });
+  service.setCodexApprovalWaitMsForTests(5);
+  const participant = (conversation.metadata.participants as ChatParticipant[])[0]!;
+  const responseDelivered = Promise.reject(new Error("stdin closed"));
+  void responseDelivered.catch(() => undefined);
+  await chatParts(service).codexApprovals.requestCodexApprovalFromCli(conversation, participant, session(participant), "run-late", "user-message",
+    { id: 1, method: ASKS[0]!.method, params: ASKS[0]!.params, signal: new AbortController().signal, responseDelivered } as never);
+  await waitFor(() => storage.current.metadata.pendingAppToolApprovals[0].status === "expired");
+  assert.equal(storage.current.metadata.pendingAppToolApprovals[0].error, "Timed out waiting for User approval.");
+});
+
+for (const approve of [true, false]) {
+  test(`a Claude Code permission ${approve ? "allowed" : "denied"} as its call ends leaves a line that says it was not received, until the call asks again and gets it`, async () => {
+    const participant = chatParticipant("claude-code");
+    const conversation = chatConversation([participant]);
+    const { service, storage } = testService({ conversation });
+    const actor = toolPermissionActor(participant, conversation);
+    const ask = { tool_name: "Bash", input: { command: "git push" }, tool_use_id: "toolu_1" };
+    const gone = new AbortController();
+    const first = service.requestToolPermissionFromTool(actor, ask, gone.signal);
+    const card = await pendingToolPermission(storage, "Bash");
+    const kept = (): ChatAppToolApproval => (storage.current.metadata.pendingAppToolApprovals as ChatAppToolApproval[]).find((item) => item.id === card.id)!;
+    // The call ends while the answer is being recorded.
+    await service.respondToAppToolApproval({ conversationId: conversation.id, approvalId: card.id, approve, scope: "once" }, undefined,
+      { beforeApply: async () => { gone.abort(); } });
+    assert.equal((await first).behavior, "deny");
+    assert.deepEqual([kept().status, kept().decisionNotReceived, kept().error], [approve ? "approved" : "denied", true, "Claude Code did not receive this decision."]);
+    assert.equal(usedApprovalInTimeline(kept()), true);
+    const again = await service.requestToolPermissionFromTool(actor, ask);
+    assert.deepEqual([again.behavior, again.message], approve ? ["allow", undefined] : ["deny", "User denied this tool request."]);
+    assert.deepEqual([kept().decisionNotReceived, kept().error, usedApprovalInTimeline(kept())], [undefined, undefined, false]);
+  });
+}
