@@ -1,5 +1,6 @@
-import type { AppBridge, ArtifactDraftView, ArtifactError, ArtifactReadResult, ArtifactVersionContent } from "../../../shared/types";
-import { markArtifactSeen, seenArtifactVersion, type OpenedArtifact } from "./artifact-changes";
+import type { AppBridge, ArtifactDraftView, ArtifactError, ArtifactReadResult } from "../../../shared/types";
+import type { OpenedArtifact } from "./artifact-changes";
+import { comparedText, type PaperTextId } from "./paper-memory";
 
 interface ArtifactDetailLoadCallbacks {
   onReadError: (error: ArtifactError) => void;
@@ -7,22 +8,31 @@ interface ArtifactDetailLoadCallbacks {
   onDrafts: (drafts: ArtifactDraftView[], error?: ArtifactError) => void;
 }
 
-type ReadBridge = Pick<AppBridge, "readArtifact" | "listArtifactDrafts">;
+type ReadBridge = Pick<AppBridge, "readArtifact" | "listArtifactDrafts" | "readArtifactDraft">;
 
-/** The version the User had on screen before the current one: what is new
- *  since then is marked. The first one she opens is read as it is. */
-async function readBefore(bridge: ReadBridge, detail: ArtifactReadResult): Promise<ArtifactVersionContent | undefined> {
-  const { id, conversationId, headVersion } = detail.summary;
-  if (detail.lifecycle !== "published" || detail.version.version !== headVersion) return undefined;
-  const seen = seenArtifactVersion(id, headVersion);
-  if (seen === undefined || seen >= headVersion) {
-    markArtifactSeen(id, headVersion);
-    return undefined;
+/** One text of a paper; none when it is gone. */
+export async function readPaperText(bridge: Pick<AppBridge, "readArtifact" | "readArtifactDraft">, paper: { conversationId: string; artifactId: string }, id: PaperTextId): Promise<string | undefined> {
+  const [kind, name] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
+  if (kind === "proposal") {
+    const draft = await bridge.readArtifactDraft({ ...paper, draftId: name }).catch(() => undefined);
+    return draft?.ok ? draft.value.content : undefined;
   }
-  // Without it (damaged around the app) the one just before the current: the line she picks another version in stays.
-  for (const version of new Set([seen, headVersion - 1])) {
-    const before = await bridge.readArtifact({ conversationId, artifactId: id, version }).catch(() => undefined);
-    if (before?.ok && before.value.lifecycle === "published") return before.value.version;
+  const read = await bridge.readArtifact({ ...paper, ...(kind === "version" ? { version: Number(name) } : { versionEventId: name }) }).catch(() => undefined);
+  return read?.ok && read.value.lifecycle === "published" ? read.value.version.content : undefined;
+}
+
+/** The text what is new in the newest one is marked against. */
+async function readBefore(bridge: ReadBridge, detail: ArtifactReadResult): Promise<OpenedArtifact["read"]> {
+  if (detail.lifecycle !== "published" || detail.version.version !== detail.summary.headVersion) return undefined;
+  const { id: artifactId, conversationId, headVersion, paper } = detail.summary;
+  const compared = comparedText(detail);
+  if (!compared) return undefined;
+  if (compared === `version:${headVersion}`) return { id: compared, content: detail.version.content };
+  // Without it (damaged around the app, a Draft as it was long ago) the one in force or the one just before: the line she picks another in stays.
+  const others = [paper?.inForce?.version, headVersion - 1].flatMap((version): PaperTextId[] => (version && version < headVersion ? [`version:${version}`] : []));
+  for (const id of new Set([compared, ...others])) {
+    const content = await readPaperText(bridge, { conversationId, artifactId }, id);
+    if (content !== undefined) return { id, content };
   }
   return undefined;
 }
@@ -53,7 +63,8 @@ export async function loadArtifactDetail(options: {
     options.callbacks.onDrafts(result.value.drafts);
     return result.value;
   }
-  const hasDraftCollection = (result.value.sources?.length ?? 0) > 0
+  // A paper with a status takes proposals to any version of it.
+  const hasDraftCollection = result.value.summary.paper !== undefined || (result.value.sources?.length ?? 0) > 0
     || result.value.summary.requiredDraftCount > 0
     || result.value.summary.submittedDraftCount > 0;
   if (!hasDraftCollection) {

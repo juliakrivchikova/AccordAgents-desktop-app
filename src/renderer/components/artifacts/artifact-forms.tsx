@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { SealCheckIcon, EyeIcon, FileTextIcon, PencilSimpleIcon } from "@phosphor-icons/react";
+import { SealCheckIcon, EyeIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { normalizeArtifactMember, versionSigners } from "../../../shared/artifacts";
+import { isDraft } from "../../../shared/paperStatus";
 import { artifactMemberText } from "./artifact-detail";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import type { ArtifactDraftView, ArtifactSummary } from "../../../shared/types";
@@ -139,17 +140,17 @@ export function artifactMemberStatuses(
   const statuses: ArtifactMemberStatus[] = [];
   const own = drafts.filter((draft) => normalizeArtifactMember(draft.author) === member);
   if (own.some((draft) => draft.state === "submitted")) {
-    statuses.push({ text: t("Draft submitted"), done: true });
+    statuses.push({ text: t("Proposal submitted"), done: true });
   } else if (own.some((draft) => draft.state === "editing")) {
-    statuses.push({ text: t("Draft in progress"), done: false });
+    statuses.push({ text: t("Proposal in progress"), done: false });
   } else if (own.some((draft) => draft.state === "withdrawn")) {
-    statuses.push({ text: t("Draft withdrawn"), done: false });
+    statuses.push({ text: t("Proposal withdrawn"), done: false });
   } else if (requiredDraftAuthors.map(normalizeArtifactMember).includes(member)) {
-    statuses.push({ text: t("No draft yet"), done: false });
+    statuses.push({ text: t("No proposal yet"), done: false });
   }
   if (summary.lifecycle === "published") {
     const signer = versionSigners(summary.approval).find(({ handle }) => normalizeArtifactMember(handle) === member);
-    if (signer) statuses.push({ text: t(signer.signed ? "Signed v{version}" : "Not signed v{version}", { version: summary.headVersion }), done: signer.signed });
+    if (signer && !isDraft(summary)) statuses.push({ text: t(signer.signed ? "Signed v{version}" : "Not signed v{version}", { version: summary.headVersion }), done: signer.signed });
   }
   return statuses;
 }
@@ -173,7 +174,8 @@ export function AccessArtifactForm(props: {
   const [labels, setLabels] = useState(props.summary.labels.join(", "));
   const savedOwnerMember = props.summary.owner;
   const selectedOwnerMember = normalizeArtifactMember(owner) || savedOwnerMember;
-  const canEditSigners = props.summary.lifecycle === "published";
+  const isUnsigned = props.summary.paper?.signable === false;
+  const canEditSigners = props.summary.lifecycle === "published" && !isUnsigned;
   const accessRows = [
     ...new Set([ARTIFACT_USER_MEMBER, savedOwnerMember, selectedOwnerMember, ...props.members, ...contributors, ...signerMembers].map(normalizeArtifactMember).filter(Boolean))
   ];
@@ -250,7 +252,7 @@ export function AccessArtifactForm(props: {
     <div className="artifact-access-popover" role="dialog" aria-label={t("Manage paper access")}>
       <div className="aap-head">
         <strong>{t("Manage access")}</strong>
-        <span>{t(props.readOnly ? "Archived — restore it to change access" : "Who can read or edit this paper")}</span>
+        <span>{t(props.readOnly ? "Archived — restore it to change access" : isUnsigned ? "Who can edit this paper" : "Who can edit and sign this paper")}</span>
       </div>
       <div className="aap-list">
         {memberRows.map((member) => {
@@ -282,9 +284,6 @@ export function AccessArtifactForm(props: {
                 )}
               </span>
               <div className="aap-perms">
-                <button type="button" className="aap-perm on" aria-pressed="true" title={t("All chat members can read papers")}>
-                  <FileTextIcon size={13} aria-hidden /> {t("Read")}
-                </button>
                 <button
                   type="button"
                   className={`aap-perm${canWrite ? " on" : ""}`}

@@ -21,7 +21,8 @@ export interface ChatWaitingLine {
 }
 
 interface ChatWaitingMessageActionsProps extends ChatWaitingLine {
-  onTakeBack: (runId: string) => void;
+  /** Absent for a message that cannot be taken back (publishesPaper). */
+  onTakeBack?: (runId: string) => void;
   onSendNow?: (runId: string, waitingRunId?: string) => void;
 }
 
@@ -59,15 +60,17 @@ export const ChatWaitingMessageActions = ({ runId, behindRunId, notTakenBy, onTa
           {t("Send now")}
         </Button>
       )}
-      <IconButton
-        size="xs"
-        icon={XIcon}
-        label={t("Take this message back")}
-        tooltip={t("Take back")}
-        disabled={pressed}
-        data-testid="chat-waiting-take-back"
-        onClick={() => act(runId, () => onTakeBack(runId))}
-      />
+      {onTakeBack && (
+        <IconButton
+          size="xs"
+          icon={XIcon}
+          label={t("Take this message back")}
+          tooltip={t("Take back")}
+          disabled={pressed}
+          data-testid="chat-waiting-take-back"
+          onClick={() => act(runId, () => onTakeBack(runId))}
+        />
+      )}
     </div>
   );
 };

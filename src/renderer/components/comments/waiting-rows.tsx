@@ -108,7 +108,7 @@ const Batch = ({ head, state: { open = false, sending = false, problem }, change
         if (edit && canSend(edit)) await chat.save(draftedComment(edit, edit.to ?? to));
         if (edit) close(id);
       }
-      await chat.send();
+      await chat.send({ papers: [...chat.signs] });
       onSent?.();
       changeState({ sending: false });
     } catch (cause) {
@@ -119,7 +119,7 @@ const Batch = ({ head, state: { open = false, sending = false, problem }, change
     <>
       <div className="comment-batch-head">
         {head}
-        <Button type="button" variant="ghost" size="xs" className="text-ui-link" disabled={sending} onClick={() => void sendAll()}>{t("Send all")}</Button>
+        <Button type="button" variant="ghost" size="xs" className="text-ui-link" disabled={sending} onClick={() => void sendAll()}>{t(chat.signs.length ? "Send and sign" : "Send all")}</Button>
         <IconButton size="xs" icon={open ? CaretDownIcon : CaretUpIcon} label={t(open ? "Hide the comments" : "Show the comments")} aria-expanded={open} onClick={() => changeState({ open: !open })} />
       </div>
       {problem && <p className="comment-batch-problem" role="alert">{tMessage(problem)}</p>}

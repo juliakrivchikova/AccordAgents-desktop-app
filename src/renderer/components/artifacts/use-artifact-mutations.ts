@@ -1,10 +1,10 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import type { ArtifactError, ArtifactReadResult, ArtifactReferenceRequest, ArtifactResult, ArtifactVersionContent, PublishedArtifactReadResult } from "../../../shared/types";
-import { markArtifactSeen } from "./artifact-changes";
 import type { ArtifactCompareState } from "./artifact-detail";
 import type { ArtifactAccessValues } from "./artifact-forms";
 import type { ArtifactListStatus } from "./artifact-list-tabs";
 import type { ArtifactLocking } from "./artifact-locks";
+import { markPaperWritten } from "./paper-memory";
 import { addPaperStep, doing, forgetPaperSteps } from "./paper-steps";
 
 export type PanelMode = "view" | "create" | "revise";
@@ -104,7 +104,9 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
       baseVersionEventId: reviseIdentity?.versionEventId,
       baseContentHash: reviseIdentity?.contentHash,
       content,
-      note
+      note,
+      // Into the Draft, which wakes nobody: she publishes it herself once she is done (the User, 2027-01-01).
+      ...(detail.summary.paper ? { draft: true } : {})
     }));
     if (value) {
       setMode("view");
@@ -113,7 +115,7 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
       setShowDiff(false);
       setCompare(undefined);
       compareGeneration.current += 1;
-      markArtifactSeen(value.summary.id, value.summary.headVersion);
+      if (value.lifecycle === "published") markPaperWritten(value);
       setDetail(value);
       void loadDetail(value.summary.id);
     }
@@ -226,5 +228,5 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
       void loadDetail(detail.summary.id, viewVersion);
     }
   }
-  return { run, startRevise, submitRevise, locking, undoLock, submitRename, submitSign, submitAccess, submitArchived };
+  return { run, attempt, startRevise, submitRevise, locking, undoLock, submitRename, submitSign, submitAccess, submitArchived };
 }

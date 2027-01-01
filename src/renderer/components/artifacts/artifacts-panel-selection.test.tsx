@@ -212,7 +212,7 @@ async function openPicker(container: HTMLElement): Promise<void> {
 
 async function pickDraft(container: HTMLElement): Promise<void> {
   await openPicker(container);
-  const row = menuRow((text) => text.includes("Draft by @taylor"));
+  const row = menuRow((text) => text.includes("Proposal by @taylor"));
   assert.ok(row, "the picker should offer the submitted draft");
   await chooseRow(row);
 }

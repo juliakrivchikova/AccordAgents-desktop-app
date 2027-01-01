@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useState, type RefObject } from "react
 
 import { documentChanges, type DocumentChange } from "../../../shared/documentChanges";
 import { documentWords } from "../../../shared/documentWords";
-import type { ArtifactReadResult, ArtifactVersionContent, PublishedArtifactReadResult } from "../../../shared/types";
+import type { ArtifactReadResult, PublishedArtifactReadResult } from "../../../shared/types";
 import { storedValue, type StoredValue } from "../../lib/stored-value";
+import { comparePaperWith, markPaperShown, type PaperTextId } from "./paper-memory";
 
 /** Artifacts remembered; the ones not opened for longest go first. */
 const KEPT_MAX = 500;
@@ -14,10 +15,6 @@ type Versions = Readonly<Record<string, number>>;
 const storedVersions = (key: string): StoredValue<Versions> => storedValue<Versions>(key, (kept) =>
   Object.fromEntries(Object.entries(kept ?? {}).filter((entry): entry is [string, number] => typeof entry[1] === "number")));
 
-/** The one the current version is compared with: what came after it is marked as changed. */
-const seenVersions = storedVersions("accordagents.artifacts.seenVersions.v1");
-/** The last one the User had on screen: the next version is compared with it (2026-12-31). */
-const shownVersions = storedVersions("accordagents.artifacts.shownVersions.v1");
 /** The one whose marks she hid. She can have them back until a newer one comes. */
 const hiddenVersions = storedVersions("accordagents.artifacts.hiddenChanges.v1");
 
@@ -26,37 +23,18 @@ function keepVersion(versions: StoredValue<Versions>, artifactId: string, versio
   if (before !== version) versions.write(Object.fromEntries([...Object.entries(others).slice(1 - KEPT_MAX), ...(version === undefined ? [] : [[artifactId, version]])]));
 }
 
-export const markArtifactSeen = (artifactId: string, version: number): void => keepVersion(seenVersions, artifactId, version);
-
-export const markArtifactShown = (artifactId: string, version: number): void => keepVersion(shownVersions, artifactId, version);
-
-/** Compares `head` with the version the User picked. She reads `head` by that, so the one she had on screen before it came no longer counts. */
-export function compareArtifactWith(artifactId: string, head: number, picked: number): void {
-  markArtifactShown(artifactId, head);
-  markArtifactSeen(artifactId, picked);
-}
-
-/** What to compare `head`, the current version, with: the one the User had on screen before it came. */
-export function seenArtifactVersion(artifactId: string, head: number): number | undefined {
-  const seen = seenVersions.read()[artifactId];
-  const shown = shownVersions.read()[artifactId];
-  if (shown === undefined || shown >= head || shown <= (seen ?? 0)) return seen;
-  markArtifactSeen(artifactId, shown);
-  return shown;
-}
-
 /** A version that only flashed by, before a newer one came or she left, is not read yet. */
 const READ_AFTER_MS = 10_000;
 
-/** Remembers that the User had `version` on screen, once it stood there for a while in the window she works in. */
-export function useArtifactShown(artifactId: string, version: number | undefined): void {
+/** Remembers that the User had this revision on screen, once it stood there for a while in the window she works in. */
+export function useArtifactShown(artifactId: string, versionEventId: string | undefined): void {
   useEffect(() => {
-    if (version === undefined) return undefined;
+    if (versionEventId === undefined) return undefined;
     let timer: number | undefined;
     const stop = (): void => window.clearTimeout(timer);
     const start = (): void => {
       stop();
-      if (document.hasFocus()) timer = window.setTimeout(() => markArtifactShown(artifactId, version), READ_AFTER_MS);
+      if (document.hasFocus()) timer = window.setTimeout(() => markPaperShown(artifactId, versionEventId), READ_AFTER_MS);
     };
     start();
     window.addEventListener("focus", start);
@@ -66,26 +44,26 @@ export function useArtifactShown(artifactId: string, version: number | undefined
       window.removeEventListener("focus", start);
       window.removeEventListener("blur", stop);
     };
-  }, [artifactId, version]);
+  }, [artifactId, versionEventId]);
 }
 
-/** An artifact as the panel holds it: with the version its current one is compared with. */
-export type OpenedArtifact = ArtifactReadResult & { read?: ArtifactVersionContent };
+/** An artifact as the panel holds it: with the text its newest one is compared with. */
+export type OpenedArtifact = ArtifactReadResult & { read?: { id: PaperTextId; content: string } };
 
 /** What is new in the current version since an earlier one. */
 export interface ArtifactChanges {
   list: readonly DocumentChange[];
-  /** The version it is compared with: the one the User had on screen before, or the one she picked. */
-  since: number;
-  /** Compares with another version until a newer one comes. */
-  compareWith: (version: number) => void;
+  /** What it is compared with (comparedText). */
+  since: PaperTextId;
+  /** Compares with another text until a newer version comes. */
+  compareWith: (text: PaperTextId) => void;
   /** The User hid the marks (2026-12-31: she can have them back). */
   isHidden: boolean;
   /** Hides the marks, or shows them again. */
   toggle: () => void;
 }
 
-/** `reload` reads the artifact again, with the version it is now compared with. */
+/** `reload` reads the artifact again, with the text it is now compared with. */
 export function useArtifactChanges({ summary: { id, headVersion }, version, read }: PublishedArtifactReadResult & Pick<OpenedArtifact, "read">, reload: () => void): ArtifactChanges | undefined {
   const isHidden = hiddenVersions.use()[id] === headVersion;
   const before = version.version === headVersion ? read : undefined;
@@ -93,12 +71,12 @@ export function useArtifactChanges({ summary: { id, headVersion }, version, read
   if (!before) return undefined;
   // Only whether the marks are drawn: which version this one or the next is compared with never depends on it (the User, 2027-01-01).
   const hide = (hidden: boolean): void => keepVersion(hiddenVersions, id, hidden ? headVersion : undefined);
-  const compareWith = (earlier: number): void => {
+  const compareWith = (text: PaperTextId): void => {
     hide(false);
-    compareArtifactWith(id, headVersion, earlier);
+    comparePaperWith(id, text);
     reload();
   };
-  return { list, since: before.version, compareWith, isHidden, toggle: () => hide(!isHidden) };
+  return { list, since: before.id, compareWith, isHidden, toggle: () => hide(!isHidden) };
 }
 
 /** Where the arrows stop in the text: each change, by the first thing drawn of it, and each decision that waits. */

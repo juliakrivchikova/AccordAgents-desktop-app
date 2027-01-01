@@ -6,7 +6,8 @@ import type { ArtifactSummary, ChatComment, SentComment } from "../../../shared/
 export interface WaitingRow {
   key: string;
   paper?: { artifactId: string; name: string; /** Named by a card: the paper may be another chat's. */ taskId?: string; conversationId?: string };
-  /** Its questions that wait for her, and how many of them have an answer that is not sent. */
+  /** Its questions that wait for her, and how many of them have an answer that is not sent. A paper that keeps her
+   *  answers itself counts every one that is not sent here, a changed decision too ("1 of 1 answered"). */
   open: number;
   answered: number;
   /** Since when they wait. */
@@ -18,7 +19,7 @@ export interface WaitingRow {
 
 export const hasUnsent = ({ answered, comments, answers }: WaitingRow): boolean => answered + comments + answers > 0;
 
-type Papers = ReadonlyMap<string, Pick<ArtifactSummary, "name" | "openDecisionIds">>;
+type Papers = ReadonlyMap<string, Pick<ArtifactSummary, "name" | "openDecisionIds" | "paper">>;
 
 /** The lines, the papers that ask first and what is on files and replies last. `waiting`: her batch, `sent`: what went out of it, which the cards of the task may not know yet. */
 export function waitingRows(asked: readonly AwaitingPaper[], waiting: readonly ChatComment[], sent: readonly SentComment[], papers: Papers | undefined): WaitingRow[] {
@@ -30,10 +31,13 @@ export function waitingRows(asked: readonly AwaitingPaper[], waiting: readonly C
     const own = waiting.filter((comment) => paperOf(comment)?.artifactId === artifactId);
     const answers = own.filter(isDecisionComment);
     const known = papers?.get(artifactId);
-    const open = questions?.map(({ decisionId }) => decisionId) ?? known?.openDecisionIds ?? [];
-    const answered = open.filter((id) => answers.some(({ place }) => place.decisionId === id)).length;
+    const asks = questions?.map(({ decisionId }) => decisionId) ?? known?.openDecisionIds ?? [];
+    const open = known?.paper ? [...new Set([...asks, ...answers.map(({ place }) => place.decisionId)])] : asks;
+    // Counted by the paper, and not read here (yet). The cards of a task count them among what it asks.
+    const unread = Math.max(0, (known?.paper?.unsentAnswers ?? 0) - answers.length);
+    const answered = open.filter((id) => answers.some(({ place }) => place.decisionId === id)).length + unread;
     return {
-      key: artifactId, open: open.length, answered, askedAt: questions?.[0]?.askedAt, comments: own.length - answers.length, answers: answers.length - answered,
+      key: artifactId, open: questions ? Math.max(open.length, answered) : open.length + unread, answered, askedAt: questions?.[0]?.askedAt, comments: own.length - answers.length, answers: answers.length + unread - answered,
       paper: { artifactId, name: known?.name ?? ask?.name ?? paperOf(own[0]!)!.name, taskId: ask?.taskId }
     };
   };

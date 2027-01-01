@@ -23,7 +23,7 @@ test("one selector contains every version and draft with author labels", () => {
     drafts: [publishedDraft()]
   });
   assert.deepEqual(entries.versions.map((entry) => entry.value), ["version:5", "version:1"]);
-  assert.equal(entries.drafts[0]?.title, "Draft by @author-two");
+  assert.equal(entries.drafts[0]?.title, "Proposal by @author-two");
   selectArtifactPickerEntry("version:1", (version) => selected.push(version), (draftId) => shownDrafts.push(draftId));
   selectArtifactPickerEntry("draft:draft-a", (version) => selected.push(version), (draftId) => shownDrafts.push(draftId));
   assert.deepEqual(selected, [1]);
@@ -130,7 +130,7 @@ test("a drafts load error is shown with a retry", () => {
     drafts: [], draftError: { code: "invalid_request", message: "archive unreadable" }, onReload: () => { retries += 1; }
   }));
   const alert = renderer.root.findByProps({ role: "alert" });
-  assert.match(textOf(alert), /Drafts could not be loaded: archive unreadable/);
+  assert.match(textOf(alert), /Proposals could not be loaded: archive unreadable/);
   act(() => alert.findByType("button").props.onClick());
   assert.equal(retries, 1);
   renderer.unmount();

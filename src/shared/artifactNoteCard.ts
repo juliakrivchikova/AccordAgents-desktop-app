@@ -80,12 +80,12 @@ function noteTail(action: ArtifactNoteAction, tail: string): Pick<ArtifactNoteCa
     // revision does.
     case "published":
     case "revised": {
-      const match = /^ · (v\d+)(?: — (.+))?$/s.exec(tail);
+      const match = /^ · (v\d+|Draft)(?: — (.+))?$/s.exec(tail);
       return match ? { details: [match[1]!], ...(match[2]?.trim() ? { note: match[2].trim() } : {}) } : undefined;
     }
     case "created":
     case "created-collection": {
-      const match = /^ · (v\d+|Drafts \d+\/\d+)$/.exec(tail);
+      const match = /^ · (v\d+|Draft|Drafts \d+\/\d+)$/.exec(tail);
       return match ? { details: [match[1]!] } : undefined;
     }
     case "signed": {
@@ -139,6 +139,19 @@ export function parseArtifactNoteCard(content: unknown): ArtifactNoteCard | unde
 export function artifactNoteVersion({ action, details }: ArtifactNoteCard): number | undefined {
   const [, version] = action === "created" || action === "published" || action === "revised" ? /^v(\d+)$/.exec(details[0] ?? "") ?? [] : [];
   return version === undefined ? undefined : Number(version);
+}
+
+/** Whether a note is of the paper's Draft, which has no number. */
+export const isDraftNote = ({ details }: ArtifactNoteCard): boolean => details[0] === "Draft";
+
+/** The notes that are the newest entry of their paper and of its Draft: those alone tell of the Draft as it is now. `notes`: oldest first. */
+export function newestDraftNotes(notes: readonly { id: string; content: string }[]): ReadonlySet<string> {
+  const newest = new Map<string, string | undefined>();
+  for (const { id, content } of notes) {
+    const card = parseArtifactNoteCard(content);
+    if (card && ["created", "revised", "published"].includes(card.action)) newest.set(card.artifactId, isDraftNote(card) ? id : undefined);
+  }
+  return new Set([...newest.values()].flatMap((id) => id ?? []));
 }
 
 /** The verb the card shows after who did it: "revised", "submitted a draft". */

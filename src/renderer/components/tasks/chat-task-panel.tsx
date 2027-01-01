@@ -3,7 +3,7 @@ import { KanbanIcon, XIcon } from "@phosphor-icons/react";
 
 import { mainSessionParticipantId } from "../../../shared/mainSession";
 import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
-import type { TaskBoard, TaskLive } from "../../../shared/tasks";
+import type { TaskBoard, TaskLive, TaskRecord } from "../../../shared/tasks";
 import type { ChatParticipant, Conversation } from "../../../shared/types";
 import { useFocusChatMessage } from "../content/markdown-text";
 import type { ChatPanelMessageContext } from "../chat/chat-panel-message-props";
@@ -11,6 +11,7 @@ import { IconButton, PanelBackButton } from "../primitives";
 import { ApprovalLinkContext } from "./task-card-links";
 import { taskCardMember, taskCards, taskWaits, type TaskWaits } from "./task-cards-data";
 import { TaskView } from "./task-view";
+import { usePapersNow } from "./task-papers";
 import { TaskWaitCards } from "./task-wait-cards";
 import { useTaskRecord } from "./use-tasks";
 
@@ -30,6 +31,8 @@ export interface ChatTaskPanelProps {
   onOpenOnBoard?: () => void;
 }
 
+const NO_PAPERS: NonNullable<TaskRecord["papers"]> = [];
+
 /** A task of the open chat in its side panel (mockup v5, 02): the task with
  *  the cards its assignee waits on, answered here as in the chat, each with
  *  "Open in chat"; its fields with no value are left out. */
@@ -47,8 +50,9 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
   const members = task?.conversationId === props.conversation.id ? task.members : undefined;
   const waitingOn = useMemo(() => members?.length ? members.map((member) => member.participantId) : assigneeId ? [assigneeId] : [],
     [members, assigneeId]);
-  const waits = useMemo(() => taskWaits(taskCards(props.conversation, waitingOn, props.taskId), props.conversation, task?.papers),
-    [props.conversation, waitingOn, props.taskId, task?.papers]);
+  const papersNow = usePapersNow(task?.papers ?? NO_PAPERS);
+  const waits = useMemo(() => taskWaits(taskCards(props.conversation, waitingOn, props.taskId), props.conversation, task?.papers, papersNow),
+    [props.conversation, waitingOn, props.taskId, task?.papers, papersNow]);
   const here = useMemo(() => new Map(props.participants.map((member) => [member.id, member.kind])), [props.participants]);
   return (
     <section className="chat-thread-panel chat-task-panel" aria-label={t("Task")} data-testid="chat-task-panel">
@@ -75,7 +79,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
             rewrite={rewrite}
             reload={reload}
             assignees={task.conversationId === props.conversation.id ? assignees : undefined}
-            cards={waits.papers.length + waits.cards.length > 0 ? <ChatTaskCards waits={waits} mainSessionId={mainId} messageContext={props.messageContext} /> : undefined}
+            cards={waits.papers.length + waits.cards.length > 0 ? <ChatTaskCards conversationId={props.conversation.id} waits={waits} mainSessionId={mainId} messageContext={props.messageContext} /> : undefined}
             {...(assigneeId && memberHere && assigneeId !== mainId ? { onOpenSession: () => props.onOpenMember(assigneeId) } : {})}
             members={{
               liveOf: (participantId) => props.memberLive?.(participantId),
@@ -93,7 +97,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
 
 /** The assignee's cards that wait for the User, oldest first, answered
  *  through the chat's own handlers; Open in chat marks the chat's card. */
-const ChatTaskCards = (props: { waits: TaskWaits; mainSessionId: string | undefined; messageContext: ChatPanelMessageContext }): JSX.Element => {
+const ChatTaskCards = (props: { conversationId: string; waits: TaskWaits; mainSessionId: string | undefined; messageContext: ChatPanelMessageContext }): JSX.Element => {
   const focusMessage = useFocusChatMessage();
   const focusApproval = useContext(ApprovalLinkContext);
   const { messageContext: context } = props;
@@ -101,6 +105,7 @@ const ChatTaskCards = (props: { waits: TaskWaits; mainSessionId: string | undefi
     [context.submittingApprovalIds, context.submittingChoiceIds]);
   return (
     <TaskWaitCards
+      conversationId={props.conversationId}
       waits={props.waits}
       participants={context.participants}
       savedParticipants={context.settings.chatParticipantConfigs}

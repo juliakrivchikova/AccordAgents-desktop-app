@@ -5,7 +5,7 @@ import { isWaitingMentionApproval } from "../../../shared/mainSessionView";
 import { taskBlockOf } from "../../../shared/taskCards";
 import { cardTaskFilter } from "../../../shared/taskLive";
 import type { TaskPaper } from "../../../shared/taskPapers";
-import type { ChatAppToolApproval, ChatMessage, Conversation } from "../../../shared/types";
+import type { ArtifactSummary, ChatAppToolApproval, ChatMessage, Conversation } from "../../../shared/types";
 import { chatAppToolApprovals } from "../chat/chat-app-tool-data";
 import { waitingRows, type WaitingRow } from "../comments/waiting-rows-model";
 
@@ -40,11 +40,11 @@ export interface TaskWaits {
   cards: TaskCard[];
 }
 
-/** The cards of a task (taskCards) with the questions of its papers taken together. `papers`: the task's, by the names they have now. */
-export function taskWaits(all: readonly TaskCard[], { metadata }: Pick<Conversation, "metadata">, papers: readonly TaskPaper[] = []): TaskWaits {
+/** The cards of a task (taskCards) with the questions of its papers taken together. `papers`: the task's, by the names they have now; `now`: as their chats have them. */
+export function taskWaits(all: readonly TaskCard[], { metadata }: Pick<Conversation, "metadata">, papers: readonly TaskPaper[] = [], now?: ReadonlyMap<string, ArtifactSummary>): TaskWaits {
   const asked = all.flatMap((card): ChatAwaitingItem[] => card.kind === "approval" && askedPaperOf(card.approval)
     ? [{ kind: "approval", id: card.approval.id, askedAt: card.at, approval: card.approval }] : []);
-  const rows = waitingRows(awaitingPapers(asked).papers, waitingCommentsOf(metadata), metadata.sentComments ?? [], new Map(papers.map(({ artifactId, name }) => [artifactId, { name }])));
+  const rows = waitingRows(awaitingPapers(asked).papers, waitingCommentsOf(metadata), metadata.sentComments ?? [], new Map(papers.map(({ artifactId, name }) => [artifactId, { name, paper: now?.get(artifactId)?.paper }])));
   return {
     // Only the questions hold the task, and the box says since when.
     papers: rows.filter(({ open }) => open > 0).map((row) => ({ ...row, askedAt: undefined, comments: 0, answers: 0, paper: row.paper && { ...row.paper, conversationId: papers.find(({ artifactId }) => artifactId === row.key)?.conversationId } })),

@@ -23,12 +23,14 @@ export function ArtifactSubject(props: {
   subject?: string;
   approval: ArtifactApproval;
   participants?: ChatParticipant[];
+  /** Who signs it stands in a row of its own (SignableRow). */
+  hidesSigners?: boolean;
   /** While the document is edited its links open nothing (the edit would go). */
   linksInert?: boolean;
 }): JSX.Element | null {
   useLocale();
   const { approval } = props;
-  const signers = versionSigners(approval);
+  const signers = props.hidesSigners ? [] : versionSigners(approval);
   const subject = props.subject && !subjectRepeatsName(props.subject, props.name) ? props.subject.replace(/\n\s*\n+/g, "\n") : undefined;
   const complete = approval.state === "approved";
   const machines = useMachineList();

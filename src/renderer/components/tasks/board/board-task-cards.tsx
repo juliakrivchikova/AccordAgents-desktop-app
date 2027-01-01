@@ -12,7 +12,10 @@ import { t, useLocale } from "@/renderer/lib/i18n";
 import { markTyped } from "../../../lib/unsaved-text";
 import { ChatSessionsPresentationContext } from "../../chat/chat-member-mark";
 import { taskCardMember, taskCards, taskWaits, type TaskWaits } from "../task-cards-data";
+import { usePapersNow } from "../task-papers";
 import { TaskWaitCards } from "../task-wait-cards";
+
+const NO_PAPERS: NonNullable<TaskRecord["papers"]> = [];
 
 /** Messages of a chat the panel reads its cards from: the newest. */
 const CHAT_WINDOW = 60;
@@ -65,12 +68,13 @@ export interface BoardTaskCardsProps {
 export const BoardTaskCards = ({ task, conversationId, onOpenInChat }: BoardTaskCardsProps): JSX.Element | null => {
   useLocale();
   const { conversation, settings, failed, reload } = useTaskChat(conversationId);
+  const papersNow = usePapersNow(task.papers ?? NO_PAPERS);
   const people = task.members?.length ? task.members : task.assignee ? [task.assignee] : [];
   const cards = conversation ? taskCards(conversation, people.map((member) => member.participantId), task.id) : [];
   // Once answered here, the task goes on in a moment: there is nothing to look for in the chat.
   const answered = useRef(false);
   if (conversation && settings && cards.length > 0) {
-    const waits = taskWaits(cards, conversation, task.papers);
+    const waits = taskWaits(cards, conversation, task.papers, papersNow);
     // All its papers ask is answered and sent: the task goes on in a moment.
     if (waits.papers.length + waits.cards.length === 0) return null;
     return (
@@ -142,6 +146,7 @@ const AnsweredCards = ({ title, conversation, settings, waits, reload, onAnswere
     // Its chat is shown in the sessions view: its cards look as they do there (no handles, no roles).
     <ChatSessionsPresentationContext.Provider value={shownInSessionsView(conversation)}>
       <TaskWaitCards
+        conversationId={conversationId}
         waits={waits}
         participants={chatParticipants(conversation)}
         savedParticipants={settings.chatParticipantConfigs}

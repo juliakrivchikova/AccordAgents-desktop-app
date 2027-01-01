@@ -5,7 +5,9 @@ import type { ArtifactDraftView, ArtifactReadResult, PublishedArtifactReadResult
 import { IconButton, PanelBackButton } from "../primitives";
 import { ArtifactActionsMenu } from "./artifact-actions-menu";
 import { ArtifactVersionSubmenu, type ArtifactSubtitleParts } from "./artifact-version-selector";
+import { PaperStatusPill, shownStatus } from "./paper-status";
 import type { PanelMode } from "./use-artifact-mutations";
+import type { PaperActs } from "./use-paper-acts";
 
 export function ArtifactsPanelHeader(props: {
   selectedId?: string;
@@ -21,6 +23,7 @@ export function ArtifactsPanelHeader(props: {
   selectedDraft?: ArtifactDraftView;
   showDiff: boolean;
   signVersion?: number;
+  publish?: PaperActs["publish"];
   isArchived: boolean;
   canEdit: boolean;
   canManageArtifact: boolean;
@@ -45,6 +48,7 @@ export function ArtifactsPanelHeader(props: {
 }): JSX.Element {
   useLocale();
   const { selectedId, mode, detail, subtitle, publishedDetail, selectedDraft, drafts } = props;
+  const status = publishedDetail && shownStatus(publishedDetail);
   return (
   <div data-titlebar className={`artifacts-panel-header${selectedId ? " is-detail" : ""}${props.isListMode ? " is-list" : ""}`}>
     <PanelBackButton onBack={props.onBack} />
@@ -61,7 +65,7 @@ export function ArtifactsPanelHeader(props: {
             <ArtifactActionsMenu
               title={detail.summary.name}
               tag={props.titleTag}
-              approved={detail.summary.approval.state === "approved"}
+              approved={!status && detail.summary.approval.state === "approved"}
               meta={props.menuMeta}
               versionMenu={(
                 <ArtifactVersionSubmenu
@@ -73,6 +77,7 @@ export function ArtifactsPanelHeader(props: {
                   drafts={detail.lifecycle === "collecting_drafts" ? detail.drafts : drafts}
                   selectedDraftId={selectedDraft?.id}
                   requiredSigners={detail.summary.approval.requiredSigners}
+                  hasStatus={Boolean(detail.summary.paper)}
                   disabled={mode === "revise"}
                   onShowVersion={props.onShowVersion}
                   onShowDraft={props.onShowDraft}
@@ -82,6 +87,7 @@ export function ArtifactsPanelHeader(props: {
                 ? { showDiff: props.showDiff, fromVersion: publishedDetail.version.version - 1, onChange: props.onShowDiffChange }
                 : undefined}
               signVersion={props.signVersion}
+              publish={props.publish}
               archived={props.isArchived}
               canRename={Boolean(props.canEdit)}
               canManage={props.canManageArtifact}
@@ -92,6 +98,7 @@ export function ArtifactsPanelHeader(props: {
               onOpenAccess={props.onOpenAccess}
               onArchivedChange={props.onArchivedChange}
             />
+            {status && !selectedDraft && <PaperStatusPill status={status} />}
           </h3>
         </>
       ) : (

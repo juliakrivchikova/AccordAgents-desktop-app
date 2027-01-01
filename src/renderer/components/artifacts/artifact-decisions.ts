@@ -7,6 +7,7 @@ import { isDecisionComment } from "../../../shared/chatComments";
 import type { ChatComment, DecisionAnswer, DecisionCard, DecisionComment, DecisionOption, DecisionPlace, PublishedArtifactReadResult } from "../../../shared/types";
 import { ChatCommentsContext } from "../comments/chat-comments-context";
 import { useArtifactAddressee } from "../comments/use-artifact-comments";
+import { answerId } from "../comments/use-paper-answers";
 import { asideId, canSend, draftedComment, putAside, typedOf, useCommentDrafts, type CommentDraft } from "../comments/use-comment-drafts";
 
 /** What the User said to one question of an artifact. */
@@ -42,14 +43,14 @@ interface CardAnswering {
   own: (card: DecisionCard) => Promise<void>;
   write: (card: DecisionCard, text: string) => void;
   keep: (card: DecisionCard) => Promise<void>;
-  /** This answer at once, without the rest of the batch. */
-  send: (card: DecisionCard) => Promise<void>;
+  /** This answer at once, without the rest of the batch; absent where the paper keeps her answers itself: they go with Send all alone. */
+  send?: (card: DecisionCard) => Promise<void>;
 }
 
 /** The questions of the artifact on screen. */
 export interface ArtifactDecisions {
   answerOf: (card: DecisionCard) => CardAnswer;
-  /** How many she has not decided; an answer in the batch decides nothing yet. */
+  /** How many she has not decided; an answer that is not sent decides nothing yet. */
   open: number;
   /** Absent where they only read: an older version, an archived artifact, no chat to send to. */
   answering?: CardAnswering;
@@ -63,25 +64,26 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
   const chat = useContext(ChatCommentsContext);
   const { drafts, open: openDraft, change, close } = useCommentDrafts(chat?.conversationId);
   const to = useArtifactAddressee(detail);
-  const { summary: { id: artifactId, name, headVersion, archivedAt }, version: { version, content }, decisions, locks } = detail;
+  const { summary: { id: artifactId, name, headVersion, archivedAt, paper }, version: { version, content }, decisions, locks } = detail;
   const isCurrent = version === headVersion;
   const cards = useMemo(() => askedCards(content, locks), [content, locks]);
 
   return useMemo(() => {
     const answerOfCard = (card: DecisionCard): CardAnswer => {
-      if (!isCurrent) return {};
+      const kept = decisions?.find(({ id }) => id === card.id);
+      if (!isCurrent) return { made: kept?.answer };
       const here = <T extends ChatComment>(comment: T): comment is DecisionComment<T> => isDecisionComment(comment)
         && comment.place.artifactId === artifactId && comment.place.decisionId === card.id
         && isAnswerTo(card, comment.place.question, { option: comment.place.option?.label });
       const sent = chat?.sent.find((comment) => here(comment) && comment.place.version === version);
       // Her message is in the chat a moment before the artifact has its answer.
-      const made = laterAnswer(decisions?.find(({ id }) => id === card.id)?.answer, sent && answerOf(sent as DecisionComment, sent.messageId));
+      const made = laterAnswer(kept?.answer?.unsent ? kept.sent : kept?.answer, sent && answerOf(sent as DecisionComment, sent.messageId));
       const waiting = chat?.waiting.find(here);
       const begun = drafts.filter(({ place }) => place.kind === "decision" && place.artifactId === artifactId && place.decisionId === card.id);
-      const kept = asideId({ artifactId, decisionId: card.id });
-      const draft = begun.find(({ id }) => id !== kept);
+      const put = asideId({ artifactId, decisionId: card.id });
+      const draft = begun.find(({ id }) => id !== put);
       // Written for the question as it is asked now.
-      const aside = begun.find(({ id, place, createdAt }) => id === kept && place.kind === "decision" && place.question === card.question && !(made && made.at >= createdAt));
+      const aside = begun.find(({ id, place, createdAt }) => id === put && place.kind === "decision" && place.question === card.question && !(made && made.at >= createdAt));
       // An empty field refuses a change only once she has picked that.
       const isIdle = card.lock && !made && !waiting && !draft?.text.trim();
       return { made, waiting, draft: isIdle ? undefined : draft, aside };
@@ -96,7 +98,7 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
     // The same answer under the same id for as long as it waits, whoever it was turned to.
     const started = (card: DecisionCard, text: string, place = placeOf(card)): CommentDraft => {
       const { waiting } = answerOfCard(card);
-      return { id: waiting?.id ?? crypto.randomUUID(), ...(waiting ? { to: waiting.to } : {}), text, createdAt: new Date().toISOString(), place };
+      return { id: waiting?.id ?? (paper ? answerId(place) : crypto.randomUUID()), ...(waiting ? { to: waiting.to } : {}), text, createdAt: new Date().toISOString(), place };
     };
     const recipient = (card: DecisionCard, { to: picked }: CommentDraft): string => chat.recipient(picked ?? askedBy(card))?.id ?? "";
     // On the question as it is asked now: it may have been reworded under what she writes.
@@ -163,14 +165,14 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
         else await chat.save(comment);
         close(draft.id);
       },
-      send: async (card) => {
+      ...(paper ? {} : { send: async (card) => {
         const { draft } = answerOfCard(card);
         const comment = given(card);
         if (!comment) return;
-        await chat.send(comment);
+        await chat.send({ comment });
         if (draft) close(draft.id);
-      }
+      } })
     };
     return { answerOf: answerOfCard, open, answering };
-  }, [chat, drafts, openDraft, change, close, to, artifactId, name, version, isCurrent, archivedAt, cards, decisions]);
+  }, [chat, drafts, openDraft, change, close, to, artifactId, name, version, isCurrent, archivedAt, paper, cards, decisions]);
 }

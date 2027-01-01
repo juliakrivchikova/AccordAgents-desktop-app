@@ -110,6 +110,8 @@ export const APP_SENTENCES: readonly Template[] = [
   "{signed}/{required} signed",
   "{done}/{total} submitted",
   "Drafts {submitted}/{required}",
+  "v{version} · Published",
+  "v{version} · Signed",
   "v{version} published",
   "v{version} · note by @{who}",
   "v{version} by @{who}",

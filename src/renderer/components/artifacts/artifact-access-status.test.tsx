@@ -29,16 +29,16 @@ const flatText = (node: TextNode): string => node.children.map((child) => typeof
 test("members show who signed the current version and who still has to", () => {
   const published = summary({});
   assert.deepEqual(text(artifactMemberStatuses("owner", published, [], [])), ["Signed v3"]);
-  assert.deepEqual(text(artifactMemberStatuses("taylor", published, [draft("taylor", "submitted")], [])), ["Draft submitted", "Not signed v3"]);
+  assert.deepEqual(text(artifactMemberStatuses("taylor", published, [draft("taylor", "submitted")], [])), ["Proposal submitted", "Not signed v3"]);
   assert.deepEqual(text(artifactMemberStatuses("gera", published, [], [])), []);
 });
 
 test("collecting artifacts show who submitted a draft and who has not", () => {
   const collecting = summary({ lifecycle: "collecting_drafts", headVersion: 0, approval: { state: "none-required", requiredSigners: [], signedCurrent: [] } });
   const drafts = [draft("drew", "submitted"), draft("taylor", "editing")];
-  assert.deepEqual(text(artifactMemberStatuses("drew", collecting, drafts, ["drew", "taylor", "gera"])), ["Draft submitted"]);
-  assert.deepEqual(text(artifactMemberStatuses("taylor", collecting, drafts, ["drew", "taylor", "gera"])), ["Draft in progress"]);
-  assert.deepEqual(text(artifactMemberStatuses("gera", collecting, drafts, ["drew", "taylor", "gera"])), ["No draft yet"]);
+  assert.deepEqual(text(artifactMemberStatuses("drew", collecting, drafts, ["drew", "taylor", "gera"])), ["Proposal submitted"]);
+  assert.deepEqual(text(artifactMemberStatuses("taylor", collecting, drafts, ["drew", "taylor", "gera"])), ["Proposal in progress"]);
+  assert.deepEqual(text(artifactMemberStatuses("gera", collecting, drafts, ["drew", "taylor", "gera"])), ["No proposal yet"]);
 });
 
 test("access popover lists status per member and is read-only for archived artifacts", async () => {
@@ -53,7 +53,7 @@ test("access popover lists status per member and is read-only for archived artif
   />);
   const root = renderer.root;
   const status = root.findByProps({ "data-testid": "artifact-access-status-taylor" });
-  assert.equal(flatText(status), "Draft submitted · Not signed v3");
+  assert.equal(flatText(status), "Proposal submitted · Not signed v3");
   const write = root.findByProps({ "data-testid": "artifact-access-write-taylor" });
   assert.equal(write.props.disabled, true);
   await write.props.onClick();
@@ -71,7 +71,7 @@ test("draft authors who left the chat keep their status but cannot be given acce
     onSubmit={async () => true}
   />);
   const root = renderer.root;
-  assert.equal(flatText(root.findByProps({ "data-testid": "artifact-access-status-gera" })), "Draft submitted");
+  assert.equal(flatText(root.findByProps({ "data-testid": "artifact-access-status-gera" })), "Proposal submitted");
   assert.equal(root.findByProps({ "data-testid": "artifact-access-write-gera" }).props.disabled, true);
   assert.equal(root.findAllByProps({ "data-testid": "artifact-access-sign-gera" }).length, 0);
   const ownerOptions = root.findByProps({ testId: "artifact-access-owner" }).props.options.map((option: { value: string }) => option.value);

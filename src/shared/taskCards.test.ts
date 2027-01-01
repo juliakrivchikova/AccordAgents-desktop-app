@@ -5,7 +5,7 @@ import { chatAwaitingItems, openAwaitingIds, withFoldPressed, type CardFoldChoic
 import type { TaskCard } from "./taskCards";
 import { taskMemberStatus, taskStatus } from "./taskView";
 import type { TaskLive, TaskSummary } from "./tasks";
-import type { ChatAppToolApproval, ChatMessage } from "./types";
+import type { ArtifactSummary, ChatAppToolApproval, ChatMessage, ChatTaskBlock } from "./types";
 import { proposalParts } from "./userQuestions";
 
 /** Cards that block a task, as the windows show them (the User, 2026-12-26). */
@@ -36,6 +36,18 @@ test("of the cards that wait one stands open; a message without an answer folds 
   assert.deepEqual(open(before, again), ["two"]);
   assert.deepEqual(open(wrote, again), [], "her message folds one opened by hand, too");
   assert.deepEqual(open(wrote, withFoldPressed("two", items, wrote, again)), ["two"], "opened after it, it stays");
+});
+
+test("a request to sign a paper is one card, the one its task raised for it as well, and folds with a task or without", () => {
+  const paper = (id: string, requestId: string, minute: number): ArtifactSummary => ({ id, name: id, paper: { status: "published", signable: true, signRequest: { id: requestId, version: 2, versionEventId: "e", by: "nora", at: at(minute) } } }) as unknown as ArtifactSummary;
+  const raised = card("raised", 2, "asks");
+  (raised.request as { blocksTask?: ChatTaskBlock }).blocksTask!.paper = { kind: "decision", artifactId: "plan", name: "plan", version: 2, decisionId: "sign", question: "", sign: { requestId: "r1", version: 2 } };
+  const items = chatAwaitingItems([], [raised], [paper("plan", "r1", 2), paper("report", "r2", 3)]);
+  assert.deepEqual(items.map((item) => item.kind === "sign" && [item.sign.artifactId, item.sign.taskId]), [["plan", "t"], ["report", undefined]]);
+  assert.deepEqual(chatAwaitingItems([], [raised]).map(({ id }) => id), [items[0]!.id], "the paper is another chat's");
+  const asks = says("asks", "participant", 1);
+  assert.deepEqual([...openAwaitingIds(items, [asks], new Map())], [items[0]!.id]);
+  assert.deepEqual([...openAwaitingIds(items, [asks, says("hers", "user", 5)], new Map())], []);
 });
 
 test("a proposal's question is its last sentence or line that asks, else its last one", () => {

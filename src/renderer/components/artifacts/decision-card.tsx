@@ -23,7 +23,7 @@ import { PaperPicture } from "./paper-picture";
 /**
  * A question to the User under the text it is about: the chat's question
  * card, amber until something is chosen. Choosing puts the answer into the
- * batch at once; Submit sends it alone. A decision she made is one line,
+ * batch at once; Submit, where there is one, sends it alone. A decision she made is one line,
  * which opens to the options: only she changes it, the same way, and the line
  * stays over them, so nothing moves under the pointer. `children`: what is
  * asked, where the question alone does not say it.
@@ -84,7 +84,7 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
   };
   const send = async (): Promise<void> => {
     setSending(true);
-    if (await act(() => answering!.send(card))) setUnfolded(false);
+    if (await act(() => answering!.send!(card))) setUnfolded(false);
     setSending(false);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
@@ -161,7 +161,7 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
           />
         )}
         {problem && <p className="comment-box-error" role="alert">{tMessage(problem)}</p>}
-        {answering && (
+        {answering?.send && (
           <div className="chat-choice-actions">
             <Button type="button" variant="outline" size="sm" disabled={!notSent || sending} onClick={() => void send()}>{t("Submit")}</Button>
           </div>

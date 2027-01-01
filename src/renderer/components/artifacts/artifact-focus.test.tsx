@@ -128,18 +128,18 @@ test("an open lands once: a panel drawn again later shows what she went to since
   const takeFocus = (seq: number): boolean => seq > taken && (taken = seq) > 0;
   const first = await mount(bridge, takeFocus);
   await first.render(toDraft("taylor", 1));
-  assert.match(first.text(), /Draft by @taylor/);
+  assert.match(first.text(), /Proposal by @taylor/);
   const back = [...first.container.querySelectorAll<HTMLButtonElement>("button")].find((button) => /Back to v3/.test(button.textContent ?? ""));
   assert.ok(back, "the draft offers the way back to the document");
   await act(async () => { back.click(); });
-  assert.doesNotMatch(first.text(), /Viewing a draft/);
+  assert.doesNotMatch(first.text(), /Viewing a proposal/);
   await first.unmount();
 
   const again = await mount(bridge, takeFocus);
   try {
     await again.render(toDraft("taylor", 1));
     assert.match(again.text(), /Version 3/);
-    assert.doesNotMatch(again.text(), /Viewing a draft/, "the open was taken before");
+    assert.doesNotMatch(again.text(), /Viewing a proposal/, "the open was taken before");
   } finally {
     await again.unmount();
   }
@@ -161,7 +161,7 @@ test("an open asking for a draft keeps a revision she is typing on screen", asyn
     });
     await panel.render(toDraft("taylor", 1));
     assert.equal(panel.container.querySelector<HTMLTextAreaElement>("#artifact-revise-content")?.value, "My unsaved edit");
-    assert.doesNotMatch(panel.text(), /Viewing a draft/);
+    assert.doesNotMatch(panel.text(), /Viewing a proposal/);
   } finally {
     await panel.unmount();
   }
@@ -176,7 +176,7 @@ test("an open without a place stops an earlier open's wait for a draft", async (
     await panel.render({ artifactId: ID, seq: 2 });
     await act(async () => { bridge.release?.(); });
     assert.match(panel.text(), /Version 3/);
-    assert.doesNotMatch(panel.text(), /Viewing a draft/, "the document stays as Open showed it");
+    assert.doesNotMatch(panel.text(), /Viewing a proposal/, "the document stays as Open showed it");
   } finally {
     await panel.unmount();
   }

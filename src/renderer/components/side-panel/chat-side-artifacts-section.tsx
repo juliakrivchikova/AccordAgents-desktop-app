@@ -3,6 +3,7 @@ import { FileTextIcon, PlusIcon } from "@phosphor-icons/react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { t, useLocale } from "@/renderer/lib/i18n";
+import { isDraft, paperStatusLabel } from "../../../shared/paperStatus";
 import type { ArtifactSummary } from "../../../shared/types";
 import { ArtifactApprovedMark } from "../artifacts/artifact-approval-badge";
 import { formatArtifactRelativeTimestamp } from "../artifacts/artifact-detail";
@@ -20,16 +21,16 @@ export interface ChatSideArtifactsSectionProps {
 
 const artifactCompactMeta = (artifact: ArtifactSummary): string => {
   if (artifact.lifecycle === "collecting_drafts") {
-    return t("Drafts {submitted}/{required}", { submitted: artifact.submittedDraftCount, required: artifact.requiredDraftCount });
+    return t("{submitted} of {required} proposals", { submitted: artifact.submittedDraftCount, required: artifact.requiredDraftCount });
   }
-  return `v${artifact.headVersion}`;
+  return isDraft(artifact) ? t("Draft") : `v${artifact.headVersion}`;
 };
 
 const artifactTooltipText = (artifact: ArtifactSummary): string => {
-  if (artifact.lifecycle === "collecting_drafts") {
-    return t("{name} (Drafts {submitted}/{required})", { name: artifact.name, submitted: artifact.submittedDraftCount, required: artifact.requiredDraftCount });
-  }
-  return t("{name} (v{version}, {updated})", { name: artifact.name, version: artifact.headVersion, updated: formatArtifactRelativeTimestamp(artifact.updatedAt) });
+  const { name } = artifact;
+  if (artifact.lifecycle === "collecting_drafts") return `${name} (${artifactCompactMeta(artifact)})`;
+  const updated = formatArtifactRelativeTimestamp(artifact.updatedAt);
+  return artifact.paper ? t("{name} ({status}, {updated})", { name, status: t(paperStatusLabel(artifact)), updated }) : t("{name} (v{version}, {updated})", { name, version: artifact.headVersion, updated });
 };
 
 interface SideArtifactRowProps {

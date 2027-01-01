@@ -26,6 +26,13 @@ test("a paper that asks is one line, with her answers and comments that are not 
   assert.deepEqual(shown([], [answer("made")], [], new Map([["plan", { name: "Plan", openDecisionIds: ["day", "place"] }]])), ["Plan: 0 of 2, 0 + 1"], "a made decision changed answers none of the open ones");
 });
 
+test("a paper that keeps her answers counts every one that is not sent, a changed decision and one it has not read yet too", () => {
+  const keeps = (openDecisionIds: string[], unsentAnswers: number): Parameters<typeof waitingRows>[3] => new Map([["plan", { name: "Plan", openDecisionIds, paper: { status: "draft", signable: false, unsentAnswers } }]]);
+  assert.deepEqual(shown([], [answer("day"), words], [], keeps(["day", "place"], 1)), ["Plan: 1 of 2, 1 + 0"]);
+  assert.deepEqual(shown([], [answer("made")], [], keeps([], 1)), ["Plan: 1 of 1, 0 + 0"]);
+  assert.deepEqual(shown([plan], [answer("day")], [], keeps(["day", "place", "topic"], 2)), ["Plan: 2 of 3, 0 + 0"]);
+});
+
 test("a paper on two tasks of the chat asks each question once", () => {
   const asks = (taskId: string, decisionId: string) => ({ kind: "approval", id: taskId + decisionId, askedAt: at(5), approval: { request: { kind: "userQuestion", blocksTask: { taskId, title: "T", participantId: "p", handle: "nora", paper: { artifactId: "plan", name: "Plan", decisionId } } } } }) as unknown as ChatAwaitingItem;
   const { papers, cards } = awaitingPapers([asks("a", "day"), asks("b", "day"), asks("a", "place"), asks("b", "place")]);

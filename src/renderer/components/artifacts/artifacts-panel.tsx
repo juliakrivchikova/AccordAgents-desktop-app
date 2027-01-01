@@ -4,6 +4,7 @@ import type {
   ArtifactDraftView,
   ArtifactVersionContent
 } from "../../../shared/types";
+import { isDraft } from "../../../shared/paperStatus";
 import type { OpenedArtifact } from "./artifact-changes";
 import { ArtifactDetailView, type ArtifactCompareState } from "./artifact-detail";
 import { PaperSearch } from "./paper-search";
@@ -21,9 +22,14 @@ import { ArtifactErrorBanner } from "./artifact-error-banner";
 import { ArtifactListTabs, type ArtifactListStatus } from "./artifact-list-tabs";
 import { ArtifactsPanelHeader } from "./artifacts-panel-header";
 import { ArtifactSubject } from "./artifact-subject";
+import { ArtifactsPanelResizer } from "./artifacts-panel-resizer";
+import { shownApproval } from "./paper-status";
+import { SignableRow } from "./signable-row";
 import { useArtifactAccessDismiss } from "./use-artifact-access-dismiss";
 import { useArtifactMutations, type PanelMode } from "./use-artifact-mutations";
+import { usePaperActs } from "./use-paper-acts";
 import { usePaperFiles } from "./use-paper-files";
+import { usePaperView } from "./use-paper-view";
 import { useArtifactViewActions } from "./use-artifact-view-actions";
 import { Delayed } from "@/components/ui/delayed";
 import { t, useLocale } from "@/renderer/lib/i18n";
@@ -182,7 +188,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
       if (props.selectedId) void loadDetail(props.selectedId, version);
     }
   });
-  const { run, startRevise, submitRevise, locking, undoLock, submitRename, submitSign, submitAccess, submitArchived } = useArtifactMutations({
+  const { run, attempt, startRevise, submitRevise, locking, undoLock, submitRename, submitSign, submitAccess, submitArchived } = useArtifactMutations({
     conversationId: props.conversationId,
     detail,
     viewVersion,
@@ -218,7 +224,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
   }, [showDiff, compare?.toVersion, shownVersion]);
   const {
     isArchived, canManageArtifact, canEdit, detailTitle, activeArtifacts, archivedArtifacts, visibleArtifacts,
-    isListMode, publishedDetail, selectedDraft, signVersion, subtitle, titleTag, menuMeta
+    isListMode, publishedDetail, selectedDraft, signVersion, isDraftRead, subtitle, titleTag, menuMeta
   } = deriveArtifactPanelView({
     detail,
     selectedSummary,
@@ -230,6 +236,11 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
     selectedDraftId,
     showDiff
   });
+  const { publish, setSignable } = usePaperActs({
+    conversationId: props.conversationId, detail, isDraftRead, run, attempt, reload: async () => detail && loadDetail(detail.summary.id, viewVersion)
+  });
+  const isDraftShown = publishedDetail && isDraft(publishedDetail.summary) && !selectedDraftId && publishedDetail.version.version === publishedDetail.summary.headVersion;
+  usePaperView(props.conversationId, detail?.summary.paper && !isArchived ? props.selectedId : undefined, mode === "revise" ? "editing" : isDraftShown ? "reading" : undefined);
   const isCurrent = !selectedDraftId && !showDiff && publishedDetail?.version.version === publishedDetail?.summary.headVersion;
   usePaperUndo({ panel: ownResize.panelRef, detail: mode === "view" && props.selectedId ? publishedDetail : undefined, isCurrent, undoLock, onError: setError });
   // A form opened over the list or a document goes back to it; one the side
@@ -245,20 +256,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
     <div ref={ownResize.panelRef} className="artifacts-panel" data-resizing={resizing ? "true" : undefined}
       data-loading={props.selectedId && detail?.summary.id !== props.selectedId ? "true" : undefined}
       data-testid="artifacts-panel" style={{ width: `${panelWidth}px` } as CSSProperties}>
-      <div
-        className="artifacts-panel-resizer"
-        role="separator"
-        tabIndex={0}
-        aria-label={t("Resize papers panel")}
-        aria-orientation="vertical"
-        aria-valuemin={resizeLimits.min}
-        aria-valuemax={resizeLimits.max}
-        aria-valuenow={panelWidth}
-        title={t("Resize papers panel")}
-        onPointerDown={startResize}
-        onKeyDown={resizeWithKeyboard}
-        onDoubleClick={resetWidth}
-      />
+      <ArtifactsPanelResizer width={panelWidth} limits={resizeLimits} onStart={startResize} onKeyDown={resizeWithKeyboard} onReset={resetWidth} />
       <ArtifactsPanelHeader
         selectedId={props.selectedId}
         mode={mode}
@@ -273,6 +271,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
         selectedDraft={selectedDraft}
         showDiff={showDiff}
         signVersion={signVersion}
+        publish={publish}
         isArchived={isArchived}
         canEdit={Boolean(canEdit)}
         canManageArtifact={canManageArtifact}
@@ -300,8 +299,12 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
           subject={detail.subject}
           approval={detail.summary.approval}
           participants={props.participants}
+          hidesSigners={Boolean(detail.summary.paper)}
           linksInert={mode !== "view"}
         />
+      )}
+      {props.selectedId && detail?.summary.paper && detail.summary.id === props.selectedId && mode !== "create" && (
+        <SignableRow key={`signable ${detail.summary.id}`} signable={detail.summary.paper.signable} approval={shownApproval(detail)} participants={props.participants} onChange={setSignable} busy={busy} onSign={signVersion === undefined ? undefined : () => void submitSign()} />
       )}
       {accessOpen && detail ? (
         <AccessArtifactForm
@@ -381,6 +384,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
           showDiff={showDiff}
           locking={locking}
           files={files}
+          publish={publish}
           onStartRevise={() => void startRevise()}
           onSubmitRevise={submitRevise}
           onCancelForm={() => { setMode("view"); clearTransient(); }}
