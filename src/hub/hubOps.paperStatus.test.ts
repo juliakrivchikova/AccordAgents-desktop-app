@@ -156,6 +156,33 @@ test("an answer she picked on another device meanwhile does not get into the ver
   assert.deepEqual([await stands(), await answers()], ["Draft beside v1", { day: "Saturday?/Friday", place: "Cafe?/Office" }]);
 });
 
+test("a version is what was said as it was published, alone; else what the edits of its Draft said", async (t) => {
+  const { h, artifactId, act, write, publish, read } = await paperStand(t, "Meet.");
+  const note = async () => (await read()).version.note;
+  await write("desk", "Meet at noon.", { note: "Three options to choose from" });
+  await publish("desk", { note: "The plan of the meeting" });
+  assert.equal(await note(), "The plan of the meeting");
+  await write("desk", "Meet at one.", { note: "Waits for a word" });
+  await write("desk", "Meet at two.", { note: "Two o'clock", publish: true });
+  assert.equal(await note(), "Two o'clock");
+  await write("desk", "Meet at three.", { note: "Three o'clock" });
+  await write("box", "Meet at three sharp.", { note: "Sharp!" });
+  await publish("user");
+  assert.equal(await note(), "Three o'clock. Sharp!");
+  await write("desk", "Meet at four.");
+  await publish("user");
+  assert.equal(await note(), undefined);
+  // Said of a change that waits for her: of the version it comes out as.
+  await write("desk", "Meet at five.");
+  h.ops.paperViews.tell("desktop", artifactId, "reading");
+  await write("desk", "Meet at six.", { note: "An hour later" });
+  await publish("desk", { note: "Six it is" });
+  const { change } = (await read()).summary.paper!;
+  assert.deepEqual([change!.note, change!.publish], ["An hour later", true]);
+  await act("decide", "user", { changeId: change!.id, accept: true });
+  assert.deepEqual([(await read()).summary.headVersion, await note()], [5, "Six it is"]);
+});
+
 test("an older phone app sends its answers in the message alone; they are sent answers, and a published paper gets a Draft", async (t) => {
   const { read, post, publish, answers, stands, pick, sendAll, h, artifactId } = await paperStand(t);
   await pick("day", "Friday");

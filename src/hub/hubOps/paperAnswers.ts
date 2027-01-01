@@ -11,7 +11,7 @@ import { answerOf, answerText, decisionsWith, sentAnswer } from "../../shared/de
 import type { HubDevice } from "../../shared/hubProtocol";
 import type { HubCardOutcome } from "../../shared/hubCards";
 import { type HubCard, type HubFeedEntry, type HubOpEffect, type HubOpResult, isHubOpId, isPhoneConfirmation } from "../../shared/hubOps";
-import { askedCards, askedDecisions, askedLockOf } from "../../shared/lockedChange";
+import { ALLOWED_CHANGE_NOTE, askedCards, askedDecisions, askedLockOf } from "../../shared/lockedChange";
 import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "../../shared/lockedChangeWords";
 import { sha256Hex } from "../../main/services/hubAuth";
 import { isConfirmedOnPhone } from "../../main/services/phoneConfirmation";
@@ -314,7 +314,7 @@ export class PaperAnswers {
     for (const { by, ids } of allowed?.made ?? []) {
       const version = next.record.headVersion;
       for (const id of ids) done.outcomes[id] = { version, ...(isOut ? {} : { draft: true as const }) };
-      if (!isOut) done.lines.push(`@${by} revised ${artifactReference(record.id, name)} · Draft — Allowed change of locked text`);
+      if (!isOut) done.lines.push(`@${by} revised ${artifactReference(record.id, name)} · Draft — ${ALLOWED_CHANGE_NOTE}`);
     }
     return done;
   }

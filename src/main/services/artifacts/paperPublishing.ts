@@ -1,6 +1,7 @@
 import type { ArtifactReadResult, ArtifactResult, PublishPaperRequest } from "../../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import { artifactMemberLabel, artifactReference } from "../../../shared/artifacts";
+import { ALLOWED_CHANGE_NOTE } from "../../../shared/lockedChange";
 import { joinedNotes, unsentDecisions } from "../../../shared/paperStatus";
 import type { ArtifactRecord, ArtifactStore } from "../artifactStore";
 import { archivedMutationError, artifactEvent, requireContributor } from "./artifactRules";
@@ -34,7 +35,7 @@ export class PaperPublishing {
       const read = (): Promise<ArtifactResult<ArtifactReadResult>> => artifactReads.read(actorRaw, { conversationId: request.conversationId, artifactId: record.id });
       const { change, head } = at.record.paper;
       // Said of the change that waits for her: it comes out once she accepts it.
-      if (change?.by === actor && head === "draft") return change.publish ? read() : this.publishChange(at, actor, read);
+      if (change?.by === actor && head === "draft") return change.publish ? read() : this.publishChange(at, actor, normalizeNote(request.note), read);
       const held = await paperGate.refusal(record, actor);
       if (held) return fail(held);
       // Said again, when the first answer was lost.
@@ -53,13 +54,13 @@ export class PaperPublishing {
     });
   }
 
-  private async publishChange(at: PaperAt, actor: string, read: () => Promise<ArtifactResult<ArtifactReadResult>>): Promise<ArtifactResult<ArtifactReadResult>> {
+  private async publishChange(at: PaperAt, actor: string, note: string | undefined, read: () => Promise<ArtifactResult<ArtifactReadResult>>): Promise<ArtifactResult<ArtifactReadResult>> {
     const change = at.record.paper.change!;
     const text = await this.deps.store.getRevision(at.record.id, change.to);
     if (!text) return invalid("The change that waits for User could not be read.");
     const kept = keptFrom(withState(withText(at, { content: text.content, author: change.by, note: change.note }, change.at), { change: undefined }), actor);
     if (kept) return invalid(`"${at.record.name}" will not be published with your change: ${kept}.`);
-    await this.artifacts.artifactMutations.store(withState(at, { change: { ...change, publish: true } }));
+    await this.artifacts.artifactMutations.store(withState(at, { change: { ...change, publish: true, ...(note ? { versionNote: note } : {}) } }));
     return read();
   }
 
@@ -69,12 +70,13 @@ export class PaperPublishing {
   }
 }
 
-/** The Draft as the next version. What the version is: `note`, or what the edits of the Draft said of themselves; `otherwise`, when they said nothing. */
+/** The Draft as the next version. What the version is: `note`, said with the publishing, alone; else what the edits of the Draft said of themselves; `otherwise`, when they said nothing. */
 export async function asNextVersion(store: Pick<ArtifactStore, "notesOfDraft">, at: PaperAt, by: string, now: string, otherwise?: string, note?: string): Promise<PaperAt> {
   const { record, head, inForce, revisions } = at;
   const saved = revisions.length ? revisions[0]!.baseVersionEventId : head.versionEventId;
   const before = saved && !note ? await store.notesOfDraft(record.id, saved, inForce?.revision.versionEventId) : [];
-  const said = note ?? normalizeNote(joinedNotes([...before, ...revisions.flatMap((revision) => revision.note ?? [])])) ?? otherwise;
+  const notes = [...before, ...revisions.flatMap((revision) => revision.note ?? [])];
+  const said = note ?? normalizeNote(joinedNotes(notes.filter((one) => one !== ALLOWED_CHANGE_NOTE))) ?? otherwise ?? notes[0];
   return asVersion(at, { by, at: now, ...(said ? { note: said } : {}) });
 }
 
