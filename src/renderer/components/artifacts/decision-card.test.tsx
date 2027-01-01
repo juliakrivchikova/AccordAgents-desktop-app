@@ -100,7 +100,7 @@ test("the answers to a paper whose owner has left are for the main session, and 
 test("a sent answer is a decision at once, and choosing it again leaves nothing to send", async () => {
   const { state, card, press, waiting, line, render, unmount } = await mount();
   await press("PDF");
-  await press("Send now");
+  await press("Send");
   assert.equal(line(), "PDF", "the message is in the chat before the paper has the answer");
   assert.equal(state.open, 0);
   // Answered again on the phone meanwhile: the paper has the later one.
@@ -154,7 +154,7 @@ test("keeping locked text opens a field for what is wrong with the change, which
   await press("Keep as it is");
   assert.deepEqual([field()!.value, waiting()], ["It is no text.", [["main", "Keep as it is:\n\nIt is no text.", "Keep as it is"]]], "what she wrote is back with it");
   await write("Too long");
-  await press("Send now");
+  await press("Send");
   assert.deepEqual([line(), card().querySelector(".decision-card-made")!.textContent!.includes("Too long")], ["Keep as it is", true]);
   // Opened again: taking the words out is a change of the answer, putting them back is none.
   await press("Change locked text?");
@@ -168,7 +168,7 @@ test("keeping locked text opens a field for what is wrong with the change, which
   await press("Keep as it is");
   assert.deepEqual(waiting(), [["main", "Keep as it is:\n\nToo short", "Keep as it is"]]);
   await press("Allow this change");
-  await press("Send now");
+  await press("Send");
   await press("Change locked text?");
   await press("Keep as it is");
   assert.deepEqual([field()!.value, waiting()], ["", [["main", "Keep as it is", "Keep as it is"]]]);

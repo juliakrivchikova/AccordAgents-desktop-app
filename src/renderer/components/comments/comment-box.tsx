@@ -92,7 +92,7 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
         />
         <span className="flex-1" />
         <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onClose}>{t("Cancel")}</Button>
-        <Button type="button" variant="outline" size="sm" disabled={!sendable || busy} onClick={() => void finish(chat.send)}>{t("Send now")}</Button>
+        <Button type="button" variant="outline" size="sm" disabled={!sendable || busy} onClick={() => void finish(chat.send)}>{t("Send")}</Button>
         <Button type="button" size="sm" disabled={!sendable || busy} onClick={() => void finish(chat.save)}>{t(draft.editing ? "Save" : "Add comment")}</Button>
       </div>
     </div>
