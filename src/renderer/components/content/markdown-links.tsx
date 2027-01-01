@@ -1,11 +1,12 @@
-import { Fragment, createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { FilesIcon } from "@phosphor-icons/react";
+import { MarkdownPieces, type MarkdownPiece } from "@/components/content/markdown";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
 import { ExternalLinkContext } from "../browser/external-link-context";
 import { FileLinkAuthorContext } from "../files/file-panel-context";
 import { artifactSummaryStatusLabel } from "../../../shared/artifacts";
-import { linkedTextPieces, type LinkedTextPiece } from "../../../shared/markdownInline";
+import { linkedTextPieces } from "../../../shared/markdownInline";
 
 // A clickable reference to another chat message. Authors write `[label](#msg:<id>)` (or a bare
 // `#msg:<id>`); we render a link that scrolls the referenced message into view and flashes it.
@@ -79,6 +80,7 @@ export function MessageLink({ messageId, label }: { messageId: string; label: st
 }
 
 // A reference to a chat artifact: `[label](#artifact:<id>)` or bare `#artifact:<id>`.
+// A chip in the text, as a chat's and a member's are (the User, 2027-01-01).
 // The link always shows the artifact's CURRENT name (falling back to the authored
 // label if the artifact is unknown), while approval stays in the hover text. It
 // never embeds the artifact body. Activating it opens the artifact in the panel.
@@ -90,28 +92,20 @@ export function ArtifactLink({ artifactId, label, inert }: { artifactId: string;
   // Opening another document would drop an edit in progress: the name only.
   if (inert) {
     return (
-      <span className={`artifact-link chat-draft-artifact-token is-inert${summary ? "" : " artifact-link-unknown"}`} aria-disabled="true">
-        <FilesIcon size={15} aria-hidden /><span className="artifact-link-name">{name}</span>
+      <span className="chat-member-chip" aria-disabled="true" data-testid="artifact-link">
+        <FilesIcon size={14} aria-hidden />
+        <span>{name}</span>
       </span>
     );
   }
   const title = summary
     ? t('Open paper "{name}" · {status}', { name: summary.name, status: t(artifactSummaryStatusLabel(summary)) })
     : t("Paper reference");
-  const activate = (): void => {
-    artifacts?.openArtifact(artifactId);
-  };
   return (
-    <a
-      className={`artifact-link chat-draft-artifact-token${summary ? "" : " artifact-link-unknown"}`}
-      role="button"
-      tabIndex={0}
-      title={title}
-      onClick={(event) => { event.preventDefault(); activate(); }}
-      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); } }}
-    >
-      <FilesIcon size={15} aria-hidden /><span className="artifact-link-name">{name}</span>
-    </a>
+    <button type="button" className="chat-member-chip" title={title} data-testid="artifact-link" onClick={() => artifacts?.openArtifact(artifactId)}>
+      <FilesIcon size={14} aria-hidden />
+      <span>{name}</span>
+    </button>
   );
 }
 
@@ -119,17 +113,18 @@ export function ArtifactLink({ artifactId, label, inert }: { artifactId: string;
  *  addresses in it, which are links as in a message (inert: their words,
  *  not opening anything). */
 export function LinkedText({ text, inert }: { text: string; inert?: boolean }): JSX.Element {
-  return <>{linkedTextPieces(text).map((piece, index) => <Fragment key={index}>{drawLinkedPiece(piece, inert)}</Fragment>)}</>;
+  return <MarkdownPieces pieces={linkedTextPieces(text)} parts={{ piece: (piece) => drawLinkedPiece(piece, inert) }} />;
 }
 
-const drawLinkedPiece = (piece: LinkedTextPiece, inert?: boolean): ReactNode => {
+const drawLinkedPiece = (piece: MarkdownPiece, inert?: boolean): ReactNode => {
   switch (piece.type) {
-    case "text":
-      return piece.text;
     case "artifactLink":
       return <ArtifactLink artifactId={piece.artifactId} label={piece.label} inert={inert} />;
     case "externalLink":
       return inert ? piece.label : <ExternalLink url={piece.url} label={piece.label} />;
+    // linkedTextPieces reads nothing else.
+    default:
+      return undefined;
   }
 };
 

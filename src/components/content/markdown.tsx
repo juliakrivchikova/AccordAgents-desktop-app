@@ -183,6 +183,12 @@ const MarkdownLines = ({ text, parts, noted }: TextProps & { noted?: Noted }): J
 /** One line of markdown without blocks (a checklist item): links, code, bold and mentions as a message shows them. */
 export const MarkdownLine = ({ text, parts }: TextProps): JSX.Element => <>{drawn(readLine(text, parts), parts)}</>;
 
+/** Pieces of a text that is not markdown (an Accord's subject), drawn as a line's are. */
+export const MarkdownPieces = ({ pieces, parts }: { pieces: readonly MarkdownInlineNode[]; parts: LineParts }): JSX.Element => <>{drawn(pieces, parts)}</>;
+
+/** What a line's nodes need of the parts. */
+type LineParts = Pick<MarkdownParts, "piece" | "mentions">;
+
 /** `reads`: the words of the document a text stands for when it is drawn in others (the main session's `@handle`, by its name alone). */
 type LineNode = MarkdownInlineNode & { reads?: string };
 
@@ -230,16 +236,16 @@ const codeWithMentions = (node: MarkdownInlineNode & { type: "code" }, mentions:
   return pieces.some(({ handle }) => handle !== undefined) ? mentionNodes(node.text, pieces, (text) => (text.trim() ? "code" : "text")) : [node];
 };
 
-const isChip = (node: MarkdownInlineNode | undefined, parts: MarkdownParts): boolean =>
-  node?.type === "chatLink" || (parts.mentions !== undefined && node?.type === "mention");
+const isChip = (node: MarkdownInlineNode | undefined, parts: LineParts): boolean =>
+  node?.type === "chatLink" || node?.type === "artifactLink" || (parts.mentions !== undefined && node?.type === "mention");
 
 /** A chip at this end of a node: the node itself, or the last one of bold text. */
-const chipAt = (node: MarkdownInlineNode | undefined, end: 0 | -1, parts: MarkdownParts): boolean =>
+const chipAt = (node: MarkdownInlineNode | undefined, end: 0 | -1, parts: LineParts): boolean =>
   node && "children" in node ? chipAt(node.children.at(end), end, parts) : isChip(node, parts);
 
 /** A line's nodes, each chip on one line with the marks around it (chipEdges);
  *  bold text with a chip at its end takes the marks beside it in. */
-const drawn = (nodes: readonly LineNode[], parts: MarkdownParts, noted?: Noted): ReactNode => {
+const drawn = (nodes: readonly LineNode[], parts: LineParts, noted?: Noted): ReactNode => {
   const texts = nodes.map((node) => (node.type === "text" ? node.text : ""));
   const edges = nodes.map((node, index) => {
     const before = chipAt(node, 0, parts) ? chipEdges(texts[index - 1] ?? "", "")[0] : "";
@@ -280,7 +286,7 @@ const drawn = (nodes: readonly LineNode[], parts: MarkdownParts, noted?: Noted):
 
 /** A piece with its place: plain code is its words, anything else is one whole. */
 const drawnPiece = (
-  node: MarkdownPiece & { reads?: string }, parts: MarkdownParts, noted: Noted | undefined, whole: (piece: ReactNode, reads: string, picture?: string) => ReactNode, words: (text: string) => ReactNode
+  node: MarkdownPiece & { reads?: string }, parts: LineParts, noted: Noted | undefined, whole: (piece: ReactNode, reads: string, picture?: string) => ReactNode, words: (text: string) => ReactNode
 ): ReactNode => {
   const piece = parts.piece(node);
   const plain = noted && node.type === "code" && node.reads === undefined && isValidElement(piece) && piece.type === "code";
