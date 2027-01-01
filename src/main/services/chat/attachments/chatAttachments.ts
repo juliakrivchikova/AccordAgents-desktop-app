@@ -17,6 +17,7 @@ import {
   inferChatAttachmentMimeType, normalizeChatFileFilename, normalizeChatImageFilename, orderChatListedAttachments, sanitizeChatAttachmentExtension
 } from "../../../../shared/chatAttachments";
 import { normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
+import { commentImages, waitingCommentsOf } from "../../../../shared/chatComments";
 import { isDeviceEventBlobReference, type DeviceEventBlobReference } from "../../../../shared/deviceEventBlobs";
 import type { CliAgentImageInput, CliAgentTurnImages } from "../../cliAgents";
 import { APP_CHAT_EXPORT_ATTACHMENT_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL } from "../../appMcp";
@@ -78,9 +79,15 @@ export class ChatAttachments {
     const metadata = await this.chat.store.attachmentMetadata(conversationId, attachmentId);
     const message = { metadata } as ChatMessage;
     const attachment = [...imageAttachments(message), ...fileAttachments(message)].find((item) => item.id === attachmentId);
-    const stored = attachment ?? await this.chat.paperFiles.stored(conversationId, attachmentId);
+    const stored = attachment ?? await this.chat.paperFiles.stored(conversationId, attachmentId) ?? await this.waitingPicture(conversationId, attachmentId);
     if (!stored) throw new Error("Attachment was not found in this conversation.");
     return stored;
+  }
+
+  /** A picture of a comment of hers that is not sent yet: no message has it. */
+  private waitingPicture(conversationId: string, attachmentId: string): Promise<ChatImageAttachment | undefined> {
+    return this.chat.store.withSavedConversation(conversationId, async (conversation) =>
+      commentImages(waitingCommentsOf(conversation?.metadata)).find(({ id }) => id === attachmentId));
   }
 
   async readChatAttachment(request: ReadChatAttachmentRequest): Promise<{ attachment: ChatAttachment; dataBase64: string }> {
@@ -822,6 +829,20 @@ export class ChatAttachments {
       attachmentIds: prepared.attachments.map((attachment) => attachment.id),
       message: cause instanceof Error ? cause.message : String(cause)
     });
+  }
+
+  /** Takes a picture nothing names any more off this device, with the copy made to open it. Its bytes, to put it back with. */
+  async dropPicture(conversationId: string, { id, storageKey }: ChatImageAttachment): Promise<Buffer | undefined> {
+    const filePath = this.attachmentPath(conversationId, storageKey);
+    const bytes = await readFile(filePath).catch(() => undefined);
+    await Promise.all([filePath, path.join(path.dirname(filePath), "open-copies", id)].map((gone) => rm(gone, { recursive: true, force: true }).catch(() => undefined)));
+    return bytes;
+  }
+
+  async putPictureBack(conversationId: string, { storageKey }: ChatImageAttachment, bytes: Buffer): Promise<void> {
+    const filePath = this.attachmentPath(conversationId, storageKey);
+    await refuseWhenDataGone(filePath);
+    await writeFile(filePath, bytes, { mode: 0o600 });
   }
 
   private attachmentPath(conversationId: string, storageKey: string): string {

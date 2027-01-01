@@ -7,10 +7,13 @@ import { WHY_KEPT } from "../../../shared/lockedChangeWords";
 import type { ChatComment } from "../../../shared/types";
 import { t, tc, tMessage, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
+import { AttachFilesButton, useDroppedFiles } from "../chat/attach-files";
+import { ChatComposerAttachmentChips } from "../chat/chat-composer-attachment-chips";
 import { ChatProviderMark } from "../chat/chat-member-mark";
+import { useChatComposerImages } from "../chat/use-chat-composer-images";
 import { AppSelect } from "../primitives";
 import { ChatCommentsContext } from "./chat-comments-context";
-import { canSend, draftedComment, type CommentDraft } from "./use-comment-drafts";
+import { canSend, commentComposer, draftedComment, readKeptPictures, type CommentDraft } from "./use-comment-drafts";
 
 interface CommentBoxProps {
   draft: CommentDraft;
@@ -22,8 +25,10 @@ interface CommentBoxProps {
   onClose: () => void;
 }
 
-/** Where a comment is written: its text, who gets it, and whether it goes at
- *  once or waits with the others. */
+const PICTURES_ONLY = "image/png,image/jpeg,image/webp";
+
+/** Where a comment is written: its text and pictures, who gets it, and whether
+ *  it goes at once or waits with the others. */
 export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: CommentBoxProps): JSX.Element | null => {
   const chat = useContext(ChatCommentsContext);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -37,10 +42,15 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
     current?.focus({ preventScroll: true });
     current?.setSelectionRange(current.value.length, current.value.length);
   }, []);
+  useEffect(() => { if (chat) void readKeptPictures(chat.conversationId, draft.id); }, [chat?.conversationId, draft.id]);
+  const { pendingImages: pictures, addFiles, removePendingImage } = useChatComposerImages(chat && commentComposer(chat.conversationId, draft.id), undefined, true);
+  const dropped = useDroppedFiles(addFiles);
   const to = chat?.recipient(draft.to ?? defaultTo);
   if (!chat || !to) return null;
-  const empty = !draft.text.trim();
-  const sendable = canSend(draft);
+  // An answer to a question takes none.
+  const takesPictures = draft.place.kind !== "decision";
+  const empty = !draft.text.trim() && pictures.length === 0;
+  const sendable = canSend(draft, pictures);
   const isRefusal = draft.place.kind === "decision" && isLockedChange(draft.place);
   const finish = async (act: (comment: ChatComment) => Promise<void>): Promise<void> => {
     if (!sendable || busy) return;
@@ -63,7 +73,7 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
     if (event.key === "Escape" && empty) onClose();
   };
   return (
-    <div className="comment-box" data-testid="comment-box">
+    <div className="comment-box" data-testid="comment-box" {...(takesPictures && !busy ? dropped.target : {})}>
       <Textarea
         ref={field}
         aria-label={t(isRefusal ? WHY_KEPT : "Comment")}
@@ -75,7 +85,9 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
         data-kept=""
         onChange={(event) => { onChange({ text: event.target.value }); setError(undefined); }}
         onKeyDown={onKeyDown}
+        onPaste={takesPictures && !busy ? dropped.onPaste : undefined}
       />
+      <ChatComposerAttachmentChips pendingImages={pictures} removePendingImage={removePendingImage} />
       {error && <p className="comment-box-error" role="alert">{tMessage(error)}</p>}
       <div className="comment-box-actions">
         <AppSelect
@@ -90,6 +102,7 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
           options={chat.members.map((member) => ({ value: member.id, label: member.name, icon: <ChatProviderMark member={member.provider} /> }))}
           onValueChange={(id) => onChange({ to: id })}
         />
+        {takesPictures && <AttachFilesButton label={t("Attach files")} accept={PICTURES_ONLY} disabled={busy} addFiles={addFiles} />}
         <span className="flex-1" />
         <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onClose}>{t("Cancel")}</Button>
         <Button type="button" variant="outline" size="sm" disabled={!sendable || busy} onClick={() => void finish(chat.send)}>{t("Send")}</Button>

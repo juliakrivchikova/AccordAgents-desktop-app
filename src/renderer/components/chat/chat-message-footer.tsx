@@ -5,6 +5,7 @@ import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { splitPickedElements, type PickedElement } from "../../../shared/pickedElements";
 import type { ChatParticipantRequestBatch } from "../../../shared/types";
 import { participantRequestStatusLabel, providerLabel } from "./chat-conversation-data";
+import { commentImages } from "../../../shared/chatComments";
 import { ChatImageAttachmentStrip } from "./chat-image-attachments";
 import { ChatFileAttachmentStrip } from "./chat-file-attachments";
 import { ChatMessageReactionList } from "./chat-message-reactions";
@@ -22,7 +23,10 @@ export function ChatMessageFooter({ props, d, appText, toggleReaction }: {
   useLocale();
   const { message } = props;
   const pickedElements = message.role === "user" ? splitPickedElements(message.content).elements : NO_ELEMENTS;
-  const { accordLaunch, isStreaming, participantRequests, skillMentions, repoFileMentions, imageAttachments, fileAttachments, stopPending, reactionEntries, delivery } = d;
+  const { accordLaunch, isStreaming, participantRequests, skillMentions, repoFileMentions, fileAttachments, stopPending, reactionEntries, delivery } = d;
+  // A picture of a comment stands under that comment (SentComments).
+  const underComments = new Set(commentImages(message.metadata?.comments).map(({ id }) => id));
+  const imageAttachments = d.imageAttachments.filter(({ id }) => !underComments.has(id));
   return (
         <>
           {isStreaming && message.metadata?.cloudRunPreparation && !stopPending && (
