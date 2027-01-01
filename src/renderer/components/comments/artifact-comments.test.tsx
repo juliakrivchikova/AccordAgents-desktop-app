@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 
 import type { ArtifactResult, ArtifactSummary, ChatComment, ChatParticipant, Conversation, DecisionComment, PublishedArtifactReadResult } from "../../../shared/types";
 import { draftKey, isEmptyDraftList, setStoredDraft, storedDraft } from "../../app/composer-draft-store";
+import { lastPaperStep } from "../artifacts/paper-steps";
 import { ChatCommentsContext, type ChatCommentsView } from "./chat-comments-context";
 import { CommentItem } from "./comment-item";
 import { useArtifactComments, type ArtifactComments } from "./use-artifact-comments";
@@ -85,6 +86,7 @@ test("Send all pressed before her answer is in the paper waits for it, and sends
   assert.deepEqual(await press({ ok: false, error: { code: "invalid", message: "No connection" } } as never), [[], "No connection", []]);
   assert.deepEqual(await press({ ok: true, value: { lifecycle: "draft" } } as never), [[], "sent", ["send"]]);
   void chat!.save(pick);
+  assert.deepEqual([chat!.hasUnsent!("paper"), chat!.hasUnsent!("other"), await chat!.send({ paper: "other" })], [true, false, true], "another paper does not wait for it");
   void chat!.remove("answer paper day");
   assert.deepEqual(answers.slice(-2), [{ words: "Friday" }, null], "taken back while it is on its way");
   await act(async () => root.unmount());
@@ -107,29 +109,52 @@ test("Publish takes what she is still changing of that paper as it reads now, an
   setStoredDraft<readonly CommentDraft[]>(edited, ["plan", "other"].map((id) => ({ ...on(id), text: "New", editing: "batch" })), [], isEmptyDraftList);
   const requests: unknown[] = [];
   let declined: true | undefined = true;
+  const write = (text: string): void => setStoredDraft<readonly CommentDraft[]>(edited, (all) => all.map((draft) => ({ ...draft, text })), [], isEmptyDraftList);
   const { chat, unmount } = await mountChat({ id: "publish-chat", metadata: { waitingComments: ["plan", "other"].map(on) }, messages: [] }, [], {
-    chatComments: async ({ action, comment, onlyPaper }: { action: string; comment?: ChatComment; onlyPaper?: string }) => { requests.push([action, comment?.text ?? onlyPaper]); return action === "send" ? { declined } : {}; }
+    chatComments: async ({ action, comment, onlyPaper }: { action: string; comment?: ChatComment; onlyPaper?: string }) => {
+      requests.push([action, comment?.text ?? onlyPaper]);
+      if (comment?.text === "New") write("New, and more");
+      return action === "send" ? { declined } : {};
+    }
   });
   assert.equal(await chat().send({ paper: "plan" }), false);
-  assert.deepEqual([requests, storedDraft<readonly CommentDraft[]>(edited, []).map(({ id }) => id)], [[["save", "New"], ["send", "plan"]], ["other"]]);
+  assert.deepEqual([requests, storedDraft<readonly CommentDraft[]>(edited, []).map(({ id }) => id)], [[["save", "New"], ["save", "New, and more"], ["send", "plan"]], ["other"]]);
   declined = undefined;
   assert.equal(await chat().send({ paper: "plan" }), true);
   await unmount();
 });
 
+const place = { kind: "decision", artifactId: "paper", name: "Plan", version: 2, decisionId: "day", question: "Which day?", option: { label: "Friday" } };
+/** A paper of this chat with her answer in it, not sent. */
+const answeredIn = (conversationId: string) => ({
+  lifecycle: "published", summary: { id: "paper", name: "Plan", owner: "main", conversationId, paper: { unsentAnswers: 1 } },
+  version: { version: 2, content: "```decision\nid: day\nquestion: Which day?\noption: Friday\noption: Saturday\n```" },
+  decisions: [{ id: "day", question: "Which day?", answer: { option: "Friday", at: "2026-12-30T20:00:00.000Z", unsent: true } }]
+});
+
+test("an answer that Send all waited for went with it: ⌘Z does not take it back", async () => {
+  const value = answeredIn("undo-chat");
+  const { chat, unmount } = await mountChat({ id: "undo-chat", metadata: {}, messages: [] }, [{ ...value.summary, paper: {} }], {
+    answerPaperDecision: async () => ({ ok: true, value }), readArtifact: async () => ({ ok: true, value }), chatComments: async () => ({})
+  });
+  await act(async () => {
+    void chat().save({ id: "a", to: "main", text: "Friday", createdAt: "", place } as DecisionComment);
+    await chat().send();
+  });
+  assert.equal(lastPaperStep("paper"), undefined);
+  await unmount();
+});
+
 test("an answer in a message of hers is sent before the paper says so, another one or one picked again later is not", async () => {
-  const place = { kind: "decision", artifactId: "paper", name: "Plan", version: 2, decisionId: "day", question: "Which day?", option: { label: "Friday" } };
-  const content = "```decision\nid: day\nquestion: Which day?\noption: Friday\noption: Saturday\n```";
-  const summary = { id: "paper", name: "Plan", owner: "main", conversationId: "away-chat", paper: { unsentAnswers: 1 } };
-  const stands = async (option: string, createdAt = "2026-12-30T20:00:01.000Z"): Promise<unknown[]> => {
-    const sentComments = [{ id: "a", to: "main", text: option, createdAt, messageId: "m", place: { ...place, option: { label: option } } }];
-    const { chat, unmount } = await mountChat({ id: "away-chat", metadata: { sentComments }, messages: [] }, [summary], {
-      readArtifact: async () => ({ ok: true, value: { lifecycle: "published", summary, version: { version: 2, content }, decisions: [{ id: "day", question: "Which day?", answer: { option: "Friday", at: "2026-12-30T20:00:00.000Z", unsent: true } }] } })
-    });
+  const stands = async (option: string, createdAt = "2026-12-30T20:00:01.000Z", pickedAt?: string): Promise<unknown[]> => {
+    const sentComments = [{ id: "a", to: "main", text: option, createdAt, pickedAt, messageId: "m", place: { ...place, option: { label: option } } }];
+    const value = answeredIn("away-chat");
+    const { chat, unmount } = await mountChat({ id: "away-chat", metadata: { sentComments }, messages: [] }, [value.summary], { readArtifact: async () => ({ ok: true, value }) });
     await act(async () => undefined);
     const seen = [chat().waiting.length, chat().underway?.length];
     await unmount();
     return seen;
   };
   assert.deepEqual([await stands("Friday"), await stands("Saturday"), await stands("Friday", "2026-12-30T19:00:00.000Z")], [[0, 1], [1, 0], [1, 0]]);
+  assert.deepEqual(await stands("Friday", "2026-12-30T19:00:00.000Z", "2026-12-30T20:00:00.000Z"), [0, 1], "by the paper's clock, when this computer's is behind");
 });

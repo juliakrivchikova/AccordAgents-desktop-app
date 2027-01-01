@@ -42,11 +42,10 @@ export function usePaperActs({ conversationId, detail, isDraftRead, run, attempt
   if (!detail?.summary.paper || detail.summary.archivedAt) return {};
   const { id: artifactId } = detail.summary;
   const publish = async ({ version: { versionEventId } }: PublishedArtifactReadResult): Promise<void> => {
-    const hasUnsent = chat?.waiting.some(({ place }) => "artifactId" in place && place.artifactId === artifactId);
     await run<unknown>(async () => {
-      if (!hasUnsent) return window.consensus.publishPaper({ conversationId, artifactId, versionEventId });
+      if (!chat?.hasUnsent?.(artifactId)) return window.consensus.publishPaper({ conversationId, artifactId, versionEventId });
       // What she has not sent of this paper goes to its member with it, in the one commit.
-      const isSent = await chat!.send({ paper: artifactId, papers: [{ artifactId, versionEventId }] });
+      const isSent = await chat.send({ paper: artifactId, papers: [{ artifactId, versionEventId }] });
       return isSent ? { ok: true, value: undefined } : { ok: false, error: { code: "not_confirmed", message: "" } };
     });
     await reload();

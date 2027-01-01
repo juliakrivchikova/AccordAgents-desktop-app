@@ -162,7 +162,7 @@ export class ChatComments {
       const to = presentRecipient(members, comment.to)?.id;
       if (!to) throw new Error("This chat has no member to send comments to.");
       // A decision is made when it is sent, however long it waited.
-      const sent = { ...comment, to, ...(isDecisionComment(comment) ? { createdAt: new Date().toISOString() } : {}) };
+      const sent = { ...comment, to, ...(isDecisionComment(comment) ? { createdAt: new Date().toISOString(), pickedAt: comment.createdAt } : {}) };
       const thread = threadOf(conversation, comment.place);
       const key = thread ? `${to}-${thread.chatThreadRootId}` : to;
       groups.set(key, { to, thread, comments: [...groups.get(key)?.comments ?? [], sent] });
