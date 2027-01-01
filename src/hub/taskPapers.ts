@@ -129,7 +129,7 @@ export class TaskPapers {
     const board = await this.deps.store.board(row.project);
     // Nobody works on a task that is closed or has no assignee: nobody would get the answer.
     const works = Boolean(row.assigneeId) && board.columns.find((column) => column.id === columnId)?.kind !== "done";
-    const asked = works ? await this.askedOf(rowPapers(row)) : [];
+    const asked = works ? await this.askedOf(rowPapers(row), conversationId) : [];
     for (const card of rowCards(row).filter((item) => item.paper && item.state === "open")) {
       const answer = asked.find(({ question }) => question.key === card.key && question.place.artifactId === card.paper!.artifactId)?.answer;
       // Answered on the task itself: the card's own answer says so (TaskCards.answered).
@@ -149,7 +149,7 @@ export class TaskPapers {
     await this.deps.cards.paperCards(row, chat, raised, gone);
   }
 
-  private async askedOf(papers: readonly StoredTaskPaper[]): Promise<Asked[]> {
+  private async askedOf(papers: readonly StoredTaskPaper[], taskChat: string): Promise<Asked[]> {
     const asked: Asked[] = [];
     for (const { artifactId } of papers) {
       const record: ArtifactRecord | undefined = await this.papers!.getById(artifactId);
@@ -157,7 +157,7 @@ export class TaskPapers {
       const version = await this.papers!.getVersion(artifactId, record.headVersion);
       const cards = version ? askedCards(version.content, record.locks) : [];
       const answers = decisionsOf(cards, record.decisions);
-      const paper = { artifactId, name: record.name, version: record.headVersion };
+      const paper = { artifactId, name: record.name, version: record.headVersion, ...(record.conversationId === taskChat ? {} : { conversationId: record.conversationId }) };
       asked.push(...cards.map((card, index): Asked => ({
         question: { key: questionKey(card), set: paperQuestionSet(card, record.name, version!.content), place: paperQuestionPlace(card, paper) },
         handle: normalizeHandle(card.lock?.asked.by ?? version!.author), conversationId: record.conversationId, ...(answers[index]?.answer ? { answer: answers[index]!.answer! } : {})

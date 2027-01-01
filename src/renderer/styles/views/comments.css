@@ -52,11 +52,29 @@
   padding-top: 0;
 }
 
-.artifact-text li > .comment-slot {
+:is(.artifact-text, .reply-text) li > .comment-slot {
   margin: 8px 0;
 }
 
-/* Words of an artifact a comment is on. */
+/* Which of several pictures it is on. */
+.comment-slot > small {
+  display: block;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.chat-image-attachments ~ .comment-slot {
+  margin-top: 8px;
+}
+
+/* A reply may stand in a narrow column: a thread, a member's panel. */
+.reply-text .comment-slot,
+.chat-image-attachments ~ .comment-slot {
+  container-type: inline-size;
+}
+
+/* Words of an artifact or a reply a comment is on. */
 .commented-text {
   background: color-mix(in srgb, var(--ui-primary) 32%, transparent);
   color: inherit;
@@ -73,11 +91,13 @@
 }
 
 /* What can be done with the selected text, over it. */
-.artifact-text {
+:is(.artifact-text, .reply-text) {
   position: relative;
 }
 
-.artifact-text .markdown-text ::selection {
+.artifact-text .markdown-text ::selection,
+.reply-text .commented-text ::selection,
+.reply-text .commented-text::selection {
   background: color-mix(in srgb, var(--ui-primary) 55%, transparent);
 }
 
@@ -96,6 +116,30 @@
   color: var(--ui-text-3);
 }
 
+/* A picture a comment can be on: the button stands on it while the pointer does. */
+.commentable-picture {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.commentable-picture > .text-selection-menu {
+  top: 8px;
+  left: 8px;
+  opacity: 0;
+  transition: opacity 120ms var(--ease-ui-out);
+}
+
+.commentable-picture:is(:hover, :has(:focus-visible)) > .text-selection-menu {
+  opacity: 1;
+}
+
+.commentable-picture[data-commented] > .chat-image-attachment {
+  outline: 3px solid color-mix(in srgb, var(--ui-primary) 42%, transparent);
+  outline-offset: 1px;
+}
+
 /* Written: its text, who gets it, and what to do with it. */
 .comment-box {
   display: grid;
@@ -111,6 +155,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  justify-content: flex-end;
 }
 
 .comment-box-error {
@@ -159,7 +204,7 @@
   flex: none;
   align-items: center;
   gap: 5px;
-  max-width: 45%;
+  max-width: 55%;
   color: var(--ui-text-3);
   font-size: 12px;
 }
@@ -168,47 +213,125 @@
   padding-right: 6px;
 }
 
+/* There its words have the first line to themselves. */
+@container (width < 320px) {
+  .comment-card {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .comment-card > p {
+    flex-basis: calc(100% - 22px);
+  }
+
+  .comment-card-state {
+    max-width: 100%;
+  }
+}
+
 :is(.comment-card-state, .comment-batch-member) .chat-provider-icon,
 :is(.comment-card-state, .comment-batch-member) .chat-provider-icon svg {
   width: 14px;
   height: 14px;
 }
 
-/* What waits to be sent, above the composer: as wide as the cards there. */
+/* The papers that ask and what waits to be sent, above the composer: lines
+   as wide and as high as a folded card there (waiting-rows.tsx). */
 .comment-batch-dock {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
   padding: 8px 28px 0;
 }
 
+.chat-member-session-panel .comment-batch-dock {
+  padding-inline: 20px;
+}
+
 .comment-batch {
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-8);
   background: var(--ui-bg);
-  box-shadow: var(--ui-shadow-sm);
   font-size: 13px;
 }
 
 .comment-batch-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 6px 0 12px;
+  gap: 4px;
+  min-height: 30px;
+  padding-right: 4px;
 }
 
 .comment-batch-head > svg {
   flex: none;
+  margin: 0 4px 0 10px;
   color: var(--ui-text-3);
 }
 
-.comment-batch-head > strong {
+.comment-batch-paper {
+  display: flex;
   flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 4px 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ui-text-3);
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.comment-batch-paper:last-child {
+  margin-right: -4px;
+  padding-right: 10px;
+}
+
+.comment-batch-paper:hover {
+  background: var(--ui-card-hover-bg);
+}
+
+.comment-batch-paper:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.comment-batch-paper > svg {
+  flex: none;
+}
+
+.comment-batch-paper > svg:first-child {
+  color: var(--ui-warning);
+}
+
+.comment-batch-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
   color: var(--ui-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comment-batch-paper > :is(small, strong) {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.comment-batch-paper > strong {
+  color: var(--ui-warning);
   font-weight: 500;
 }
 
 .comment-batch-problem {
   margin: 0;
-  padding: 0 12px 8px 36px;
+  padding: 0 12px 8px 32px;
   color: var(--ui-danger);
   font-size: 12px;
   line-height: 18px;

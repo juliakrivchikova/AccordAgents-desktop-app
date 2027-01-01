@@ -1,3 +1,5 @@
+import { decisionsNeeded } from "../../shared/artifacts";
+import { isDecisionComment } from "../../shared/chatComments";
 import { APPROVAL_TEXT_CHARS } from "../../shared/codexApproval";
 import { choiceCardId } from "../../shared/hubCards";
 import { PLAN_USAGE_CLI_NAMES } from "../../shared/planUsage";
@@ -62,6 +64,9 @@ const answerTo = (cardId: string, entries: readonly QueueEntry[]): OfKind<QueueE
     .filter(({ payload, status }) => payload.cardId === cardId && status !== "superseded")
     .sort((left, right) => left.order - right.order).at(-1);
 
+const isLate = (answer: QueueEntry, now: number): boolean =>
+  isOwed(answer) ? now - Date.parse(answer.createdAt) >= OWED_MS : now - Date.parse(answer.updatedAt) >= TAKEN_MS;
+
 const saidIn = ({ payload }: OfKind<QueueEntry, "card.answer">): string => payload.label ?? "sent";
 
 export const standingOf = (card: Card, entries: readonly QueueEntry[], now: number): Standing => {
@@ -72,8 +77,7 @@ export const standingOf = (card: Card, entries: readonly QueueEntry[], now: numb
   const refusal = card.refusedAnswers?.find(({ operationId }) => operationId === answer.eventId);
   if (refusal) return { kind: "open", failure: refusal.reason || NOT_ACCEPTED };
   if (answer.status === "refused") return { kind: "open", failure: answer.lastError ? `Not taken by your server: ${sentence(answer.lastError)} ${AGAIN}` : NOT_ACCEPTED };
-  const isLate = isOwed(answer) ? now - Date.parse(answer.createdAt) >= OWED_MS : now - Date.parse(answer.updatedAt) >= TAKEN_MS;
-  return isLate ? { kind: "open", failure: `Answer sent, but not applied yet. ${AGAIN}` } : { kind: "sent", answer: saidIn(answer) };
+  return isLate(answer, now) ? { kind: "open", failure: `Answer sent, but not applied yet. ${AGAIN}` } : { kind: "sent", answer: saidIn(answer) };
 };
 
 const AGAIN = "You can answer again.";
@@ -98,9 +102,26 @@ export const isDone = (id: string, cards: readonly Card[], entries: readonly Que
 
 const inAskedOrder = (left: Card, right: Card): number => left.createdAt.localeCompare(right.createdAt);
 
+/** She answered it in its paper: that goes out as a message, and her server settles the card when it takes it. */
+const isAnsweredInPaper = ({ blocksTask, createdAt }: Card, entries: readonly QueueEntry[], now: number): boolean => {
+  const paper = blocksTask?.paper;
+  return paper !== undefined && entries.some((entry) => isKind(entry, "message.created") && (isOwed(entry) || entry.status === "acked") && entry.createdAt > createdAt && !isLate(entry, now)
+    && entry.payload.comments?.some((comment) => isDecisionComment(comment) && comment.place.artifactId === paper.artifactId && comment.place.decisionId === paper.decisionId));
+};
+
 /** What still waits for her, in the order it was asked: without what she has answered on this phone, unless the answer came back. */
 export const openCards = (cards: readonly Card[], entries: readonly QueueEntry[], now: number): Card[] =>
-  cards.filter((card) => standingOf(card, entries, now).kind === "open").sort(inAskedOrder);
+  cards.filter((card) => standingOf(card, entries, now).kind === "open" && !isAnsweredInPaper(card, entries, now)).sort(inAskedOrder);
+
+/** What waits as she takes it: a card, or a paper that asks, once for all its questions (the User, 2026-12-31). They are answered in it. */
+export type Asked = { card: Card; paper?: undefined } | { paper: NonNullable<NonNullable<Card["blocksTask"]>["paper"]>; card: Card; asks: string };
+
+export const askedOnce = (asking: readonly Card[]): Asked[] => asking.flatMap((card): Asked[] => {
+  const paper = card.blocksTask?.paper;
+  if (!paper) return [{ card }];
+  const own = asking.filter(({ blocksTask }) => blocksTask?.paper?.artifactId === paper.artifactId);
+  return own[0] === card ? [{ paper, card, asks: decisionsNeeded(own.length) }] : [];
+});
 
 /** What waits for her in the other chats, the one with the newest activity first. */
 export const waitingElsewhere = (chatId: string | undefined, chats: readonly Chat[], entries: readonly QueueEntry[], now: number): { chat: Chat; card: Card }[] =>

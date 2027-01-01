@@ -76,7 +76,7 @@ export function overRunningReplies(messages: readonly Pick<ChatMessage, "id" | "
 }
 
 /** When the turn a reply is part of began (turnBeganAt: it joined one that ran). */
-const turnStartOf = ({ metadata, createdAt }: OrderMessage): string => metadata?.turnBeganAt || metadata?.turnStartedAt || createdAt;
+export const turnStartOf = ({ metadata, createdAt }: OrderMessage): string => metadata?.turnBeganAt || metadata?.turnStartedAt || createdAt;
 
 /** A member's reply to a message (not a request it made in that turn). */
 export function isReplyTo(message: OrderMessage): message is OrderMessage & { participantId: string } {

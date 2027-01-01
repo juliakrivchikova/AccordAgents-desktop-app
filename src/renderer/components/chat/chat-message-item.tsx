@@ -27,6 +27,7 @@ import { ChatMembersWaitingForUserContext } from "./use-chat-work-held";
 import { Avatar } from "../avatar/avatar";
 import { FileLinkAuthorContext } from "../files/file-panel-context";
 import { FileChangesCard } from "../files/file-changes-card";
+import { CommentableReply } from "../comments/reply-text";
 import { AgentAvatarWithDetails } from "../content/participant-hover-card";
 import { WorkedRow } from "./chat-worked-row";
 import { ChatDelegationRows, ChatWorkedFold } from "./chat-delegation-fold";
@@ -73,7 +74,13 @@ const QUEUED_TITLE = "Waits until the current reply finishes.";
 
 export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageItemProps): JSX.Element {
   useLocale();
-  return <MessageChatContext.Provider value={props.conversationId}><ChatMessageRow {...props} /></MessageChatContext.Provider>;
+  const { message } = props;
+  const handle = props.participants?.find(({ id }) => id === message.participantId)?.handle ?? message.participantLabel?.replace(/^@/, "");
+  return (
+    <MessageChatContext.Provider value={props.conversationId}>
+      <CommentableReply message={message} handle={handle}><ChatMessageRow {...props} /></CommentableReply>
+    </MessageChatContext.Provider>
+  );
 });
 
 function ChatMessageRow(props: ChatMessageItemProps): JSX.Element | null {

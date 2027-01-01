@@ -65,6 +65,8 @@ export interface ArtifactLock {
   asked?: LockedChangeAsked;
   /** It reads as it does because the User allowed that from her phone: her computer checks it. */
   allowed?: LockedChangeAllowed;
+  /** How many letters beside its ends the User unlocked out of the same lock: locked again, they are one lock with it. */
+  opened?: { before?: number; after?: number };
 }
 
 /** One change of a locked text that a member asks the User for. What she
@@ -161,6 +163,8 @@ export interface ArtifactApproval {
   requiredSigners: string[];
   // Required signers who have signed the CURRENT (head) version.
   signedCurrent: string[];
+  // The User signed the current version though it was not asked of her: no later version waits for her.
+  userSignedUnasked?: true;
 }
 
 /** One piece of a changed text: as it was and stays, taken out, or put in. */
@@ -223,8 +227,9 @@ export interface ArtifactSummary {
    *  one: that message's card in the chat shows the document's progress. */
   originMessageId?: string;
   approval: ArtifactApproval;
-  /** Questions of the current version that wait for the User. */
+  /** Questions of the current version that wait for the User, and which they are (DecisionCard.id). */
   openDecisions?: number;
+  openDecisionIds?: string[];
   /** On the User's computer only. */
   restored?: RestoredLockedText;
   /** Of an Accord's document, for the User's screens only. */
@@ -400,9 +405,8 @@ export interface LockArtifactTextRequest extends ArtifactReferenceRequest {
   to: number;
 }
 
-export interface UnlockArtifactTextRequest extends ArtifactReferenceRequest {
-  lockId: string;
-}
+/** Takes a whole lock off, or unlocks `from`..`to` of a version's text and leaves the rest of what was locked there locked. */
+export type UnlockArtifactTextRequest = ArtifactReferenceRequest & ({ lockId: string } | { versionEventId: string; from: number; to: number });
 
 /** Puts a file whose bytes this device holds into a paper. */
 export interface AddArtifactFileRequest extends ArtifactReferenceRequest {

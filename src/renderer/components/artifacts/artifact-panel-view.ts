@@ -36,11 +36,11 @@ export function deriveArtifactPanelView(props: {
       ? detail.drafts.find((draft) => draft.id === selectedDraftId) ?? detail.drafts[0]
       : drafts.find((draft) => draft.id === selectedDraftId);
   const signedViewed = publishedDetail ? publishedDetail.version.signatures.some((signature) => signature.signer === me) : false;
-  // `!showDiff` keeps the menu item and the content-surface shortcut on the same gate:
-  // the shortcut only renders in the content view, and diffBusy can only be true while
-  // the Changes view is open, so this also removes the busy-state mismatch between them.
-  const menuSignVersion = publishedDetail && !isArchived && mode !== "revise" && !selectedDraft && !showDiff
-    && !signedViewed && publishedDetail.summary.approval.requiredSigners.includes(me)
+  // The current version of any paper is hers to sign (the User, 2026-12-31), an older one
+  // only when she was asked to. `!showDiff`: the button beside the text renders only over
+  // the content, and diffBusy can only be true while the Changes view is open.
+  const signVersion = publishedDetail && !isArchived && mode !== "revise" && !selectedDraft && !showDiff && !signedViewed
+    && (publishedDetail.version.version === publishedDetail.summary.headVersion || publishedDetail.summary.approval.requiredSigners.includes(me))
     ? publishedDetail.version.version : undefined;
   const subtitle = detail ? artifactSubtitleParts({
     lifecycle: detail.lifecycle,
@@ -67,7 +67,7 @@ export function deriveArtifactPanelView(props: {
     `${t(artifactSummaryStatusLabel(detail.summary))} · ${t("Updated {when}", { when: formatArtifactRelativeTimestamp(detail.summary.updatedAt) })}`
   ] : [];
   return {
-    me, isArchived, canManageArtifact, canEdit, detailTitle, activeArtifacts, archivedArtifacts, visibleArtifacts,
-    isListMode, publishedDetail, selectedDraft, menuSignVersion, subtitle, titleTag, menuMeta
+    isArchived, canManageArtifact, canEdit, detailTitle, activeArtifacts, archivedArtifacts, visibleArtifacts,
+    isListMode, publishedDetail, selectedDraft, signVersion, subtitle, titleTag, menuMeta
   };
 }

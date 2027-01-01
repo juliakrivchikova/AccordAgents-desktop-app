@@ -1,7 +1,7 @@
 import { memo, useContext, useMemo } from "react";
 
 import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
-import { MarkdownText } from "../content/markdown-text";
+import { ReplyText } from "../comments/reply-text";
 import { ChatTime, ChatTimeHint } from "./chat-time";
 import { formatWorkedDuration } from "../../../shared/timeWords";
 import { useStreamingElapsedSeconds } from "./chat-worked-row";
@@ -96,10 +96,13 @@ export const ChatInlineTranscript = memo(function ChatInlineTranscript(props: {
   if (blocks.length === 0) {
     return null;
   }
+  // The final text, which its steps may cut into stretches, or what stood before it in the turn (ReplyCommentPlace.part).
+  const turnPart = props.segment && props.segment.key !== "final" ? props.segment.key : undefined;
+  const isStretch = !turnPart && blocks.filter(({ kind }) => kind === "text").length > 1;
   return (
     <div className="chat-inline-transcript">
       {blocks.map((block, index) => block.kind === "text" ? (
-        <MarkdownText content={block.text} key={`text-${index}`} />
+        <ReplyText content={block.text} part={turnPart && `${turnPart} ${index}`} isStretch={isStretch} key={`text-${index}`} />
       ) : block.kind === "activity" ? (
         <ChatInlineActivityEvent activityDisclosure={props.activityDisclosure} event={block.event} key={block.event.id} />
       ) : (
@@ -149,7 +152,7 @@ export const ChatExpandedProcessingTranscript = memo(function ChatExpandedProces
             segment={props.view.finalSegment}
           />
         ) : (
-          <MarkdownText content={props.view.finalSegment.content} />
+          <ReplyText content={props.view.finalSegment.content} />
         )
       )}
     </>

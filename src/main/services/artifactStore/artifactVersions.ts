@@ -1,5 +1,6 @@
 import { artifactRevision, revisionInsertSql, revisionProjectionInsertSql, type ArtifactRevision } from "../artifactRevisions";
 import type { HubArtifactRestore } from "../../../shared/hubOps";
+import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import { type ArtifactVersionSourceRow, listText } from "./artifactRows";
 import { sqlString } from "./sqlText";
 import type {
@@ -224,8 +225,8 @@ export class ArtifactVersions {
         select 1 from artifact_revisions r join artifacts a on a.id = r.artifact_id
         where r.artifact_id = ${sqlString(record.artifactId)} and r.version_event_id = ${sqlString(record.versionEventId)}
           and r.content_hash = ${sqlString(record.contentHash)}
-          ${historical ? "" : `and a.archived_at is null
-          and exists(select 1 from json_each(a.required_signers_json) where value = ${sqlString(record.signer)})`}
+          ${historical ? "" : "and a.archived_at is null"}
+          ${historical || record.signer === ARTIFACT_USER_MEMBER ? "" : `and exists(select 1 from json_each(a.required_signers_json) where value = ${sqlString(record.signer)})`}
       ) then 1 else 0 end;
       insert or ignore into artifact_bound_signatures (artifact_id, version_event_id, content_hash, signer, signed_at)
       select artifact_id, version_event_id, content_hash, ${sqlString(record.signer)}, ${sqlString(record.signedAt)}

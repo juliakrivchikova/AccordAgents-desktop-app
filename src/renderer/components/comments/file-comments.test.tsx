@@ -9,8 +9,9 @@ import type { ChatComment, CommentedLine } from "../../../shared/types";
 import "../files/code-editor.test-helpers";
 import CodeEditor from "../files/code-editor";
 import { ChatCommentsContext, type ChatCommentsView } from "./chat-comments-context";
-import { CommentBatch } from "./comment-batch";
 import { useFileComments } from "./use-file-comments";
+import { WaitingRows } from "./waiting-rows";
+import { waitingRows } from "./waiting-rows-model";
 
 const FILE = { path: "/p/a.txt", displayPath: "a.txt" };
 const members = [{ id: "main", handle: "main", name: "Main session", roleConfigId: "main-session", provider: { kind: "claude-code" } }, { id: "ann", handle: "ann", name: "Export", provider: { kind: "codex-cli" } }] as ChatCommentsView["members"];
@@ -38,7 +39,7 @@ async function mount(waiting: ChatComment[], editor: { text: string; original?: 
       remove: async (id) => { calls.push(["remove", id]); batch = batch.filter((item) => item.id !== id); },
       send: async (item) => { calls.push(["send", item?.id ?? "all"]); }
     };
-    root.render(<ChatCommentsContext.Provider value={view}><File />{batch.length > 0 && <CommentBatch arrives={false} onSent={() => calls.push(["sent", ""])} />}</ChatCommentsContext.Provider>);
+    root.render(<ChatCommentsContext.Provider value={view}><File /><WaitingRows rows={waitingRows([], batch, [], undefined)} arrives={false} onSent={() => calls.push(["sent", ""])} /></ChatCommentsContext.Provider>);
   });
   await render();
   const view = EditorView.findFromDOM(host.querySelector(".cm-editor") as HTMLElement)!;

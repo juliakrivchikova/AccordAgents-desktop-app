@@ -14,7 +14,7 @@
 
 @source "../**/*.{ts,tsx}";
 @source not "../**/*.{test,test-helpers}.{ts,tsx}";
-@source "../../components/ui/{button,fold,loading-bar,progress-bar,skeleton,spinner}.tsx";
+@source "../../components/ui/{button,fold,loading-bar,progress-bar,progress-ring,skeleton,spinner}.tsx";
 
 @custom-variant dark (&:is(.dark *));
 

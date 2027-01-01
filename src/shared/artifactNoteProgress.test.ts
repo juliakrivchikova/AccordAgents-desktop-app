@@ -86,3 +86,13 @@ test("signers are never guessed from drafters", () => {
   assert.equal(artifactNoteProgressById([accord[1]!]).get("n2"), undefined);
   assert.deepEqual(artifactNoteProgressById([accord[1]!], () => ({ drafters: 2 })).get("n2"), { kind: "drafts", done: ["taylor"], total: 2, complete: false });
 });
+
+test("the User's signature nobody asked for is marked where no one was asked, and never counted among theirs", () => {
+  const marks = (signed: string, counts?: Parameters<typeof artifactNoteProgressById>[1]): unknown[] => {
+    const notes = [`@drew published ${link} · v1`, `User signed ${link} v1${signed}`, `@drew signed ${link} v1${signed ? "" : " (1/2 signed)"}`, `@drew revised ${link} · v2`].map((content, index) => ({ id: `${index}`, content }));
+    const progress = artifactNoteProgressById(notes, counts);
+    return notes.map(({ id }) => { const mark = progress.get(id); return mark && `${mark.done.length}/${mark.total}`; });
+  };
+  assert.deepEqual(marks(" (fully approved)", () => ({ signers: 0 })).slice(0, 2), [undefined, "1/1"]);
+  assert.deepEqual(marks(""), ["0/2", undefined, "1/2", "0/2"], "two were asked, on the phone too");
+});

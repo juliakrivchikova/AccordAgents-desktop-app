@@ -1,4 +1,4 @@
-import { useContext, useState } from "react";
+import { useState } from "react";
 import { ArrowUpRightIcon, FileTextIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 
@@ -7,17 +7,8 @@ import { decisionsNeeded } from "../../../shared/artifacts";
 import type { TaskPaper } from "../../../shared/taskPapers";
 import type { ArtifactSummary } from "../../../shared/types";
 import { t, tMessage, useLocale } from "../../lib/i18n";
-import { ArtifactsContext } from "../artifacts/artifacts-context";
 import { IconButton } from "../primitives";
-
-/** Opens a paper beside the chat that is shown, or, from the board or of another chat, in its own chat. */
-function useOpenPaper(): (paper: Pick<TaskPaper, "artifactId" | "conversationId">) => void {
-  const artifacts = useContext(ArtifactsContext);
-  return ({ artifactId, conversationId }) => {
-    if (artifacts?.byId.has(artifactId)) artifacts.openArtifact(artifactId);
-    else void window.consensus.openTaskChat({ conversationId, artifactId });
-  };
-}
+import { useOpenPaper } from "./open-paper";
 
 /** A paper attached to a task, in a row as its links have. */
 export const TaskPaperRow = ({ paper, onRemove }: { paper: TaskPaper; onRemove: () => void }): JSX.Element => {
