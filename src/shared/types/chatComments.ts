@@ -102,8 +102,9 @@ export interface DecisionPlace {
   outcome?: LockedChangeOutcome;
   /** The chat the paper was written in, where a task of another chat asks its question. */
   conversationId?: string;
-  /** No question of its text: a member asks the User to sign this version (PaperSignRequest), and the task's card stands for that. */
-  sign?: { requestId: string; version: number };
+  /** No question of its text: a member asks the User to sign this version (PaperSignRequest), and the task's card stands for that.
+   *  `by`: who asked, by handle, also once it has left the chat and the card is another's. */
+  sign?: { requestId: string; version: number; by: string };
 }
 
 /** What a comment is about. */

@@ -193,16 +193,16 @@ export class TaskPapers {
   }
 
   /** Her signature, or her Not now, given in the paper itself. `isTold`: the member the card holds hears it from the paper (PaperNotices), as the one that asked, or whom her signature concerns. */
-  private async saidToSign({ paper, by, to }: StoredTaskCard, taskChat: string): Promise<{ answer: DecisionAnswer; isTold: boolean } | undefined> {
+  private async saidToSign({ paper, to }: StoredTaskCard, taskChat: string): Promise<{ answer: DecisionAnswer; isTold: boolean } | undefined> {
     const { artifactId, sign, conversationId = taskChat } = paper!;
     const record = await this.papers!.getById(artifactId);
     if (!record) return undefined;
     const isTold = (members: readonly string[]): boolean => conversationId === taskChat && members.includes(normalizeHandle(to));
     const { notNow } = record.paper ?? {};
-    if (notNow?.id === sign!.requestId) return { answer: { option: SIGN_OPTIONS.notNow, at: notNow.at, messageId: "" }, isTold: isTold([normalizeHandle(by)]) };
+    if (notNow?.id === sign!.requestId) return { answer: { option: SIGN_OPTIONS.notNow, at: notNow.at, messageId: "" }, isTold: isTold([sign!.by]) };
     const { inForce, signatures } = (await this.papers!.standings({ artifactId })).get(artifactId) ?? { signatures: [] };
     const signed = inForce?.version === sign!.version && signatures.find(({ signer, versionEventId }) => signer === ARTIFACT_USER_MEMBER && versionEventId === inForce.versionEventId);
-    return signed ? { answer: { option: SIGN_OPTIONS.sign, at: signed.signedAt, messageId: "" }, isTold: isTold(concerned(record, by)) } : undefined;
+    return signed ? { answer: { option: SIGN_OPTIONS.sign, at: signed.signedAt, messageId: "" }, isTold: isTold(concerned(record, sign!.by)) } : undefined;
   }
 
   private async askedOf(papers: readonly StoredTaskPaper[], taskChat: string): Promise<Asked[]> {
@@ -223,7 +223,7 @@ export class TaskPapers {
       const request = record.paper?.signRequest;
       if (request) {
         const by = normalizeHandle(request.by);
-        asked.push({ question: { key: `sign ${request.id}`, set: signQuestionSet(record.name, request.version), place: signQuestionPlace(paper, request) }, handle: by, to: by, conversationId: record.conversationId });
+        asked.push({ question: { key: `sign ${request.id}`, set: signQuestionSet(record.name, request.version), place: signQuestionPlace(paper, { ...request, by }) }, handle: by, to: by, conversationId: record.conversationId });
       }
     }
     return asked;

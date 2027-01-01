@@ -450,10 +450,11 @@ test("Not now and a signature given in the paper are what the task's card says, 
   const notices = new PaperNotices(ops, context.hubStorage.hubOps(), () => undefined);
   ops.onApplied(({ entry }) => void notices.applied(entry));
   const taskId = await context.started();
-  const asks = async (by: string, version: number) => {
+  const asks = async (by: string, version: number, meanwhile = async (): Promise<unknown> => undefined) => {
     const artifactId = (await write("artifact.create", by, { name: `Plan of ${by}`, content: "Text.", signable: true })).value!.summary!.id;
-    ok(await context.update(taskId, { addPapers: [artifactId] }));
     for (const kind of ["artifact.sign", "artifact.askSign"]) assert.ok((await write(kind, by, { artifactId, version })).ok);
+    await meanwhile();
+    ok(await context.update(taskId, { addPapers: [artifactId] }));
     const { id } = await context.asked(`Plan of ${by}`);
     return { artifactId, version, id, requestId: (await ops.artifacts.store.getById(artifactId))!.paper!.signRequest!.id };
   };
@@ -476,4 +477,12 @@ test("Not now and a signature given in the paper are what the task's card says, 
   assert.ok((await write("artifact.declineSign", "user", mains)).ok);
   assert.deepEqual(await line(mains.id), ["Answered", "Not now"]);
   assert.match((await until(told, (all) => all.length > 0)).join("\n"), /Plan of main[\s\S]*Not now/);
+  // Who asked has left the chat: the paper has nobody to tell.
+  const left = async () => {
+    await context.desktopChat.removeParticipant({ conversationId: CHAT_E, participantId: drew.id });
+    await until(() => context.hubStorage.getConversation(CHAT_E), (chat) => !(chat!.metadata.participants as ChatParticipant[]).some(({ id }) => id === drew.id));
+  };
+  const gone = await asks("drew", 1, left);
+  assert.ok((await write("artifact.declineSign", "user", gone)).ok);
+  assert.match((await until(told, (all) => all.length > 1)).at(-1)!, /Plan of drew[\s\S]*Not now/);
 });

@@ -94,8 +94,8 @@ export const SIGN_OPTIONS = { sign: "Sign", notNow: "Not now" } as const;
 export const signQuestionSet = (name: string, version: number): ChatUserQuestionSet => ({
   questions: [{ id: TASK_CARD_QUESTION_ID, question: `Sign “${name}” v${version}?`, options: [{ label: SIGN_OPTIONS.sign }, { label: SIGN_OPTIONS.notNow }], multiSelect: false, allowsOther: false }]
 });
-export const signQuestionPlace = (paper: Pick<TaskPaper, "artifactId" | "name"> & Pick<DecisionPlace, "conversationId">, { id, version }: PaperSignRequest): DecisionPlace => ({
-  kind: "decision", artifactId: paper.artifactId, name: paper.name, version, decisionId: `sign ${id}`, question: `Sign “${paper.name}” v${version}?`, sign: { requestId: id, version },
+export const signQuestionPlace = (paper: Pick<TaskPaper, "artifactId" | "name"> & Pick<DecisionPlace, "conversationId">, { id, version, by }: PaperSignRequest): DecisionPlace => ({
+  kind: "decision", artifactId: paper.artifactId, name: paper.name, version, decisionId: `sign ${id}`, question: `Sign “${paper.name}” v${version}?`, sign: { requestId: id, version, by },
   ...(paper.conversationId ? { conversationId: paper.conversationId } : {})
 });
 /** Whether her answer to such a card signs the paper. */
