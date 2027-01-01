@@ -398,10 +398,22 @@ export interface LockArtifactTextRequest extends ArtifactReferenceRequest {
   versionEventId: string;
   from: number;
   to: number;
+  /** The id of the lock it becomes. */
+  lockId?: string;
+  /** Not a new lock: these stand again. */
+  back?: LocksBefore;
 }
 
 export interface UnlockArtifactTextRequest extends ArtifactReferenceRequest {
   lockId: string;
+  /** The locks this one had become one with: they stand again. */
+  back?: LocksBefore;
+}
+
+/** Locks as they stood in an earlier version, for ⌘Z to put back. */
+export interface LocksBefore {
+  version: number;
+  locks: ArtifactLock[];
 }
 
 /** Puts a file whose bytes this device holds into a paper. */

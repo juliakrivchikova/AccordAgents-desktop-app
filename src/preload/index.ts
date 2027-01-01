@@ -645,6 +645,7 @@ const bridge: AppBridge = {
   setArtifactArchived: (request: SetArtifactArchivedRequest) => ipcRenderer.invoke("artifacts:set-archived", request),
   lockArtifactText: (request: LockArtifactTextRequest) => ipcRenderer.invoke("artifacts:lock", request),
   unlockArtifactText: (request: UnlockArtifactTextRequest) => ipcRenderer.invoke("artifacts:unlock", request),
+  undoArtifactLock: (request: UnlockArtifactTextRequest) => ipcRenderer.invoke("artifacts:undo-lock", request),
   addArtifactFile: (request: AddArtifactFileInput) => ipcRenderer.invoke("artifacts:files:add", request),
   removeArtifactFile: (request: RemoveArtifactFileRequest) => ipcRenderer.invoke("artifacts:files:remove", request),
   saveArtifactFile: (request: ReadChatAttachmentRequest) => ipcRenderer.invoke("artifacts:files:save", request),
