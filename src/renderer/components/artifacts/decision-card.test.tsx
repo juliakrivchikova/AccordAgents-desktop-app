@@ -9,6 +9,7 @@ import type { ArtifactDecision, ArtifactLock, ChatComment, PublishedArtifactRead
 import { draftKey, isEmptyDraftList, setStoredDraft } from "../../app/composer-draft-store";
 import "../files/code-editor.test-helpers";
 import { ChatCommentsContext, type ChatCommentsView } from "../comments/chat-comments-context";
+import { useArtifactChanges } from "./artifact-changes";
 import { ArtifactDecisionsContext, useArtifactDecisions } from "./artifact-decisions";
 import { PaperText, usePaperParts } from "./decision-card";
 import { LockRequestView } from "./lock-request";
@@ -212,4 +213,21 @@ test("an answer of her own begun without a word before refuses nothing", async (
   await press("Keep as it is");
   assert.deepEqual(waiting(), [["main", "Keep as it is", "Keep as it is"]]);
   await unmount();
+});
+
+test("a question asked instead of another is a change of the paper, one that stayed is not", async () => {
+  const newSince = async (content: string): Promise<unknown[]> => {
+    let seen: unknown[] = [];
+    const Paper = (): null => {
+      const changes = useArtifactChanges({ summary: { id: "paper" }, version: { versionEventId: "draft", content }, read: { id: "version:1", content: CONTENT } } as never, () => undefined)!;
+      seen = [changes.count, ...changes.questions];
+      return null;
+    };
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(<Paper />));
+    await act(async () => root.unmount());
+    return seen;
+  };
+  assert.deepEqual(await newSince(CONTENT), [0]);
+  assert.deepEqual(await newSince(CONTENT.replace("id: format", "id: format-2")), [1, "format-2"]);
 });

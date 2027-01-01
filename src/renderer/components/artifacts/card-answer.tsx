@@ -14,6 +14,7 @@ import { ArtifactDecisionsContext, chosenOf, type ArtifactDecisions } from "./ar
 export interface CardAnswerState {
   /** Absent where it is only read. */
   answering: ArtifactDecisions["answering"];
+  isNew: boolean;
   asks: boolean;
   made?: DecisionAnswer;
   /** What is picked now: in the batch, being written, or pressed a moment ago. */
@@ -59,7 +60,7 @@ export function useCardAnswer(card: DecisionCard): CardAnswerState {
     }
   };
   return {
-    answering, asks: Boolean(answering && answer.asks), made, chosen, problem, starts, setStarts, act, isApplying,
+    answering, isNew: decisions?.fresh?.has(card.id) ?? false, asks: Boolean(answering && answer.asks), made, chosen, problem, starts, setStarts, act, isApplying,
     said: (draft || waiting || pressed !== undefined) && chosen && (chosen.option || chosen.words?.trim()) ? chosen : made,
     typed: asksWhy(card, chosen?.option) ? chosen?.why ?? "" : chosen?.words,
     notSent: Boolean(waiting || (written && written !== (made && answerText(offeredAnswer(card, made))))),
@@ -119,12 +120,13 @@ interface MadeAnswerProps {
   why?: string;
   at: string;
   notSent: boolean;
+  isNew?: boolean;
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
 }
 
 /** A decision she made: one line, which opens to what was asked. */
-export const MadeAnswer = ({ question, words, why, at, notSent, isOpen, onOpenChange }: MadeAnswerProps): JSX.Element => {
+export const MadeAnswer = ({ question, words, why, at, notSent, isNew, isOpen, onOpenChange }: MadeAnswerProps): JSX.Element => {
   useLocale();
   return (
     <button type="button" className="decision-card-made" aria-expanded={isOpen} onClick={() => onOpenChange(!isOpen)}>
@@ -134,7 +136,7 @@ export const MadeAnswer = ({ question, words, why, at, notSent, isOpen, onOpenCh
         <strong>{words}</strong>
         {why && <span>{why}</span>}
       </span>
-      {notSent ? <small>{t("Not sent")}</small> : <ChatTime at={at} />}
+      {notSent || isNew ? <small>{t(notSent ? "Not sent" : "New question")}</small> : <ChatTime at={at} />}
       <CaretDownIcon size={14} aria-hidden className="decision-card-caret" />
     </button>
   );

@@ -10,7 +10,7 @@ import { t, tMessage, useLocale } from "../../lib/i18n";
 import { PictureCommentsContext } from "../comments/commentable-picture";
 import { useDrawnPlace } from "../comments/drawn-places";
 import { useMarkdownParts } from "../content/markdown-text";
-import { CARD_STOP } from "./artifact-changes";
+import { CARD_STOP, CHANGE_STOP } from "./artifact-changes";
 import { AnswerField, MadeAnswer, useCardAnswer, useUnfolded } from "./card-answer";
 import { PaperPicture } from "./paper-picture";
 
@@ -57,7 +57,7 @@ export const ReadQuestion = ({ card, chosen, state }: { card: DecisionCard; chos
 export const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element => {
   useLocale();
   const answer = useCardAnswer(card);
-  const { answering, asks, made, chosen, said, typed, notSent, problem, act, pick, setStarts } = answer;
+  const { answering, isNew, asks, made, chosen, said, typed, notSent, problem, act, pick, setStarts } = answer;
   const [unfolded, setUnfolded] = useUnfolded(answer);
   const [sending, setSending] = useState(false);
   const name = useId();
@@ -79,14 +79,16 @@ export const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element 
       data-state={made ? "decided" : isOpen && !chosen ? "open" : undefined}
       data-mark={asks ? `${CARD_STOP}${card.id}` : undefined}
     >
-      {made && said ? (
-        <MadeAnswer question={card.question} words={said.option ?? said.words} at={made.at} notSent={notSent} isOpen={unfolded} onOpenChange={setUnfolded} />
-      ) : (
-        <div className="decision-card-head">
-          <h5>{card.question}</h5>
-          {notSent && <small>{t("Not sent")}</small>}
-        </div>
-      )}
+      <div data-mark={isNew ? `${CHANGE_STOP}question-${card.id}` : undefined}>
+        {made && said ? (
+          <MadeAnswer question={card.question} words={said.option ?? said.words} at={made.at} notSent={notSent} isNew={isNew} isOpen={unfolded} onOpenChange={setUnfolded} />
+        ) : (
+          <div className="decision-card-head">
+            <h5>{card.question}</h5>
+            {(notSent || isNew) && <small>{t(notSent ? "Not sent" : "New question")}</small>}
+          </div>
+        )}
+      </div>
       <Fold open={!made || unfolded} className="decision-card-body">
         <div className="chat-choice-options" role="radiogroup" aria-label={card.question}>
           {card.options.map((option, index) => (

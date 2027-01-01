@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 
 import { documentChanges, type DocumentChange } from "../../../shared/documentChanges";
 import { documentWords } from "../../../shared/documentWords";
+import { decisionCards } from "../../../shared/decisionCards";
 import type { ArtifactReadResult, PublishedArtifactReadResult } from "../../../shared/types";
 import { cancelTrailingFrames, createTrailingFrames, runInNextFrames } from "../../lib/trailing-frames";
 import { foldedPieceOf, openPieceOf } from "./folded-piece";
@@ -38,6 +39,10 @@ export type OpenedArtifact = ArtifactReadResult & { read?: { id: PaperTextId; co
 /** What is new in the current version since an earlier one. */
 export interface ArtifactChanges {
   list: readonly DocumentChange[];
+  /** The questions that were not asked there, by DecisionCard.id. */
+  questions: ReadonlySet<string>;
+  /** Of both. */
+  count: number;
   /** What it is compared with (comparedText). */
   since: PaperTextId;
   /** Compares with another text until a newer version comes. */
@@ -51,13 +56,19 @@ export interface ArtifactChanges {
 /** `reload` reads the artifact again, with the text it is now compared with. */
 export function useArtifactChanges({ summary: { id }, version, read: before }: PublishedArtifactReadResult & Pick<OpenedArtifact, "read">, reload: () => void): ArtifactChanges | undefined {
   const isHidden = usePaperMarksHidden(id, version.versionEventId);
-  const list = useMemo(() => (before ? documentChanges(documentWords(before.content), documentWords(version.content)) : []), [before, version.content]);
+  const { list, questions } = useMemo(() => {
+    const ids = (content: string): string[] => decisionCards(content).map((card) => card.id);
+    const asked = new Set(before && ids(before.content));
+    return before
+      ? { list: documentChanges(documentWords(before.content), documentWords(version.content)), questions: new Set(ids(version.content).filter((card) => !asked.has(card))) }
+      : { list: [], questions: new Set<string>() };
+  }, [before, version.content]);
   if (!before) return undefined;
   const compareWith = (text: PaperTextId): void => {
     comparePaperWith(id, text);
     reload();
   };
-  return { list, since: before.id, compareWith, isHidden, toggle: () => hidePaperMarks(id, !isHidden) };
+  return { list, questions, count: list.length + questions.size, since: before.id, compareWith, isHidden, toggle: () => hidePaperMarks(id, !isHidden) };
 }
 
 /** Where the arrows over a text stop: at each change, and, by arrows of their own, at each decision that waits. */

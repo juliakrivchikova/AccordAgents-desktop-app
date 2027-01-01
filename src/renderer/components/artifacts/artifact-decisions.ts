@@ -57,6 +57,8 @@ export interface ArtifactDecisions {
   answerOf: (card: DecisionCard) => CardAnswer;
   /** How many still ask her (CardAnswer.asks). */
   open: number;
+  /** Those marked as new, by DecisionCard.id (ArtifactChanges.questions). */
+  fresh?: ReadonlySet<string>;
   /** Absent where they only read: an older version, an archived artifact, no chat to send to. */
   answering?: CardAnswering;
 }
