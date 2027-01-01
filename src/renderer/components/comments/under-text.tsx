@@ -8,6 +8,13 @@ const Host = ({ element }: { element: HTMLElement }): JSX.Element => {
   return <div ref={slot} className="comment-slot" />;
 };
 
+/** The same within a line. */
+export const InlineHost = ({ element }: { element: HTMLElement }): JSX.Element => {
+  const slot = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => { slot.current?.append(element); }, [element]);
+  return <span ref={slot} />;
+};
+
 /** Something under a place of a text: a comment, a paragraph taken out. */
 export interface UnderText {
   id: string;

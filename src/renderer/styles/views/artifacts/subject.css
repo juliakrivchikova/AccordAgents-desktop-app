@@ -36,6 +36,11 @@
   white-space: pre-line;
 }
 
+/* A cut title leaves room for the marks beside it, which would be hidden past the edge. */
+.artifact-subject-text .chat-member-chip {
+  max-width: calc(100% - 2em);
+}
+
 .artifact-subject-text.is-expanded {
   display: block;
 }

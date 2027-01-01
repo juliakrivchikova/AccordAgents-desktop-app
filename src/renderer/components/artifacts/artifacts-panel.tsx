@@ -64,11 +64,14 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
   const mountedRef = useRef(true);
   const conversationIdRef = useRef(props.conversationId);
   conversationIdRef.current = props.conversationId;
+  const selectedIdRef = useRef(props.selectedId);
+  selectedIdRef.current = props.selectedId;
   const clearTransient = useCallback(() => {
     setError(undefined);
     setStaleCurrent(undefined);
   }, []);
   const loadDetail = useCallback(async (artifactId: string, version?: number): Promise<OpenedArtifact | undefined> => {
+    if (artifactId !== selectedIdRef.current) return undefined;
     const generation = ++loadGeneration.current;
     return loadArtifactDetail({
       bridge: window.consensus,
@@ -182,7 +185,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
       if (props.selectedId) void loadDetail(props.selectedId, version);
     }
   });
-  const { run, startRevise, submitRevise, locking, undoLock, submitRename, submitSign, submitAccess, submitArchived } = useArtifactMutations({
+  const { run, startRevise, submitRevise, reviseAt, locking, editing, undoLock, submitRename, submitSign, submitAccess, submitArchived } = useArtifactMutations({
     conversationId: props.conversationId,
     detail,
     viewVersion,
@@ -380,6 +383,8 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
           compare={compare}
           showDiff={showDiff}
           locking={locking}
+          editing={editing}
+          reviseAt={reviseAt}
           files={files}
           onStartRevise={() => void startRevise()}
           onSubmitRevise={submitRevise}

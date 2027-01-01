@@ -422,12 +422,34 @@ export interface ReviseArtifactRequest {
   baseContentHash?: string;
   content: string;
   note?: string;
+  /** Text the User locked changes in it, and her computer made sure that it is she who changes it: the server takes that from her computer alone. */
+  changesLocked?: true;
 }
 
 /** One piece of a paper's text, as it is written, and what comes in its place (paperEdits.ts). */
 export interface PaperEdit {
   oldText: string;
   newText: string;
+}
+
+/** One stretch of words the User is changing. Letters that stand as they were: `at` is the first of them among the
+ *  words she took; typed ones look (bold, code, a link) as the letter `at`. */
+export interface WordsRun {
+  text: string;
+  at: number;
+  typed?: true;
+}
+
+/** Words of a paper as the User changed them where she reads them (wordsEdit.ts). */
+export interface EditedWords {
+  /** The words she took, in the version she took them in. */
+  passage: Passage;
+  runs: WordsRun[];
+}
+
+/** Makes it the next version: in the current one, when the words still stand there. */
+export interface RewordArtifactRequest extends ArtifactReferenceRequest {
+  words: EditedWords;
 }
 
 /** Locks `from`..`to` of a version's text as it reads. */

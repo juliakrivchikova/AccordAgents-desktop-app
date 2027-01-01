@@ -20,7 +20,7 @@ import type {
   ArtifactSummary, ArtifactsUpdatedEvent, CollectingArtifactReadResult, CreateArtifactRequest, DiffArtifactRequest,
   AddArtifactFileInput, AddedArtifactFile, RemoveArtifactFileRequest,
   ListArtifactDraftsRequest, ListArtifactsRequest, LockArtifactTextRequest, PublishArtifactRequest, PublishedArtifactReadResult, ReadArtifactDraftRequest,
-  ReadArtifactRequest, RenameArtifactRequest, ReplaceArtifactDraftRequest, ReviseArtifactRequest, SaveArtifactDraftRequest,
+  ReadArtifactRequest, RenameArtifactRequest, ReplaceArtifactDraftRequest, ReviseArtifactRequest, RewordArtifactRequest, SaveArtifactDraftRequest,
   SetArtifactArchivedRequest, SignArtifactRequest, SubmitArtifactDraftRequest, UndoArtifactLockRequest, UnlockArtifactTextRequest, UpdateArtifactAccessRequest,
   UpdateArtifactDraftRosterRequest, WithdrawArtifactDraftRequest
 } from "./artifacts";
@@ -408,7 +408,10 @@ export interface AppBridge {
   readArtifact(request: ReadArtifactRequest): Promise<ArtifactResult<ArtifactReadResult>>;
   diffArtifactVersions(request: DiffArtifactRequest): Promise<ArtifactResult<ArtifactDiffResult>>;
   createArtifact(request: CreateArtifactRequest): Promise<ArtifactResult<ArtifactReadResult>>;
+  /** Changed text that the User locked is saved once she confirmed that it is she. */
   reviseArtifact(request: ReviseArtifactRequest): Promise<ArtifactResult<ArtifactReadResult>>;
+  /** The next version, with words the User changed where she reads them. */
+  rewordArtifact(request: RewordArtifactRequest): Promise<ArtifactResult<ArtifactReadResult>>;
   renameArtifact(request: RenameArtifactRequest): Promise<ArtifactResult<ArtifactSummary>>;
   signArtifact(request: SignArtifactRequest): Promise<ArtifactResult<ArtifactSummary>>;
   updateArtifactAccess(request: UpdateArtifactAccessRequest): Promise<ArtifactResult<ArtifactSummary>>;

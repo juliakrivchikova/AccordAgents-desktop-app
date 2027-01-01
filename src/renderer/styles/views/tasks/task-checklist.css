@@ -3,6 +3,8 @@
 
 .task-checklist {
   display: grid;
+  /* As wide as the task, whatever is in an item: a long chip is cut. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   padding: 6px 12px 8px;
   border: 1px solid var(--ui-border-subtle);
@@ -12,6 +14,7 @@
 
 .task-checklist-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   margin: 0;
   padding: 0;

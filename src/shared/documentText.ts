@@ -1,6 +1,6 @@
 import { decisionCardOf } from "./decisionCards";
 import { markdownBlocks, type MarkdownBlock } from "./markdownBlocks";
-import { markdownInlinePlainText, type MarkdownInlineOptions } from "./markdownInline";
+import { markdownInlinePlainText, withoutEscapes, type MarkdownInlineOptions } from "./markdownInline";
 import type { DecisionCard, Passage } from "./types";
 
 /**
@@ -14,7 +14,7 @@ export interface DocumentText {
 }
 
 /** How a line of a paper is read, the same by everyone who counts its words or draws it. */
-export const DOCUMENT_INLINE: MarkdownInlineOptions = { pictures: true };
+export const DOCUMENT_INLINE: MarkdownInlineOptions = { pictures: true, escapes: true };
 
 /** One block of the content and where its words stand in the text. */
 export interface PlacedBlock {
@@ -82,8 +82,8 @@ function placed(blocks: readonly MarkdownBlock[], from: number, inline: Markdown
 
 /** A paper's text; of a message in the chat, which reads its lines and its
  *  visualizations its own way, by how it is drawn (drawnText, markdown.tsx). */
-export function documentText(content: string, inline = DOCUMENT_INLINE, visualizations = false): DocumentText {
-  return placed(markdownBlocks(content, 0, visualizations), 0, inline);
+export function documentText(content: string, inline = DOCUMENT_INLINE, visualizations = false, firstLines?: Map<MarkdownBlock, number>): DocumentText {
+  return placed(markdownBlocks(content, 0, visualizations, firstLines), 0, inline);
 }
 
 /** What a place keeps of a long selection, and of the text on each side of it. */
@@ -123,6 +123,15 @@ const TELLING = 12;
  * where they were, by what stood around them.
  */
 export function locatePassage(text: string, passage: Passage): { from: number; to: number; found: boolean } {
+  const held = placeIn(text, passage);
+  if (held.found || !passage.quote.includes("\\")) return held;
+  // Taken when a paper still showed the backslash that takes a mark's meaning away.
+  const [quote, before, after] = [passage.quote, passage.before, passage.after].map(withoutEscapes) as [string, string, string];
+  const again = placeIn(text, { ...passage, quote, before, after, to: passage.to - passage.quote.length + quote.length });
+  return again.found ? again : held;
+}
+
+function placeIn(text: string, passage: Passage): { from: number; to: number; found: boolean } {
   const { quote, before, after } = passage;
   const length = passage.to - passage.from;
   let best: { at: number; around: number } | undefined;

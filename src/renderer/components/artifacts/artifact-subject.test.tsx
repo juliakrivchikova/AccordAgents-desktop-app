@@ -24,6 +24,7 @@ function render(props: Parameters<typeof ArtifactSubject>[0]): ReactTestRenderer
   return renderer!;
 }
 
+const isPaperLink = (node: ReactTestInstance): boolean => typeof node.type === "string" && node.props["data-testid"] === "artifact-link";
 const hasClass = (name: string) => (node: ReactTestInstance): boolean =>
   typeof node.type === "string" && typeof node.props.className === "string" && node.props.className.split(/\s+/).includes(name);
 const textOf = (node: ReactTestInstance | string): string => typeof node === "string" ? node : node.children.map(textOf).join("");
@@ -92,9 +93,9 @@ test("a document the subject points to shows as its link with its current name, 
   const text = shown(renderer!)?.text;
   assert.equal(text, "The plan\nContext: version 10 of Pythia plan, see **notes** and paper");
   assert.doesNotMatch(text ?? "", /#artifact|\]\(/);
-  const links = renderer!.root.findAll(hasClass("artifact-link"));
+  const links = renderer!.root.findAll(isPaperLink);
   assert.equal(links.length, 2);
-  act(() => links[0]!.props.onClick({ preventDefault: () => undefined }));
+  act(() => links[0]!.props.onClick());
   assert.deepEqual(opened, ["plan-1"]);
 });
 
@@ -116,7 +117,7 @@ test("while the document is edited its subject names the documents it points to 
     );
   });
   assert.equal(shown(renderer!)?.text, "The plan\nContext: version 10 of Pythia plan");
-  const links = renderer!.root.findAll(hasClass("artifact-link"));
+  const links = renderer!.root.findAll(isPaperLink);
   assert.equal(links.length, 1);
   assert.equal(links[0]!.type, "span");
   assert.equal(links[0]!.props.onClick, undefined);
