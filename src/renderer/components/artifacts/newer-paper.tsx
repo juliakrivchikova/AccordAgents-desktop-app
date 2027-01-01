@@ -4,9 +4,9 @@ import { FileDashedIcon, WarningIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import type { NewerText } from "../../../shared/newerText";
 import { t, useLocale } from "../../lib/i18n";
 import { useDialogFocus } from "../../lib/use-dialog-focus";
-import type { NewerText } from "./newer-text";
 import { SETTLES_MS } from "./paper-change-window";
 import { useTextStays } from "./use-text-stays";
 
