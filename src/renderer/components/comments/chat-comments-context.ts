@@ -21,7 +21,7 @@ export interface ChatCommentsView {
   /** Not sent: her comments, then her answers that wait in the papers themselves. */
   waiting: readonly ChatComment[];
   sent: readonly SentComment[];
-  /** Her answers in a message that waits for her server: `sent` has them, the papers do not know it yet. */
+  /** Her answers in a message that the papers do not know of yet: `sent` has them too. */
   underway?: readonly DecisionComment[];
   /** Whether a paper keeps her answers itself: then they go with Send all alone, to its author. */
   keepsAnswers: (artifactId: string) => boolean;
