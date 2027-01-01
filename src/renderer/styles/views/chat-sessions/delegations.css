@@ -133,6 +133,27 @@
   font-size: 12px;
 }
 
+/* A plain message: to whom, and the beginning of its text in what room is
+   left. In a narrow chat the text gives way first, then the title. */
+.chat-delegation-message {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chat-delegation-message > .chat-delegation-title {
+  font-weight: 400;
+}
+
+.chat-delegation-message > .chat-delegation-title > strong {
+  font-weight: 600;
+}
+
+.chat-delegation-message > .chat-delegation-line {
+  flex: 1 1 0;
+}
+
 /* A state ("Stopped"), not the member's words. */
 .chat-delegation-line.is-muted {
   color: var(--app-muted-subtle);

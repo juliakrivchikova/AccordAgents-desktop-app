@@ -2,7 +2,8 @@ import type { PhoneLiveOrder } from "../../shared/liveReplyOrder";
 import {
   isMainSessionTaskMessage, isMainTimelineMessage, memberSessionMessages, sessionsAnsweredMemberOf, sessionsCompactionLineWords, sessionsTaskPlacement, withoutLeadingMention
 } from "../../shared/mainSession";
-import { firstTextLine, sessionsReplyEntry, sessionsRequestTitle, sessionsTaskEntries, SESSIONS_UNTITLED_MEMBER, type SessionsTaskEntry } from "../../shared/mainSessionView";
+import { firstTextLine, sessionsReplyEntry, sessionsRequestTitle, SESSIONS_UNTITLED_MEMBER } from "../../shared/mainSessionView";
+import { sessionsMessageText, sessionsTaskEntries, type SessionsTaskEntry } from "../../shared/sessionsTaskEntries";
 import { sessionsMentionText, sessionsViewReplyText, sessionsViewText } from "../../shared/sessionsViewText";
 import type { ChatMessage, ChatParticipantRequestItem, ChatProviderKind } from "../../shared/types";
 import { isWaitingReply } from "../../shared/waitingMessages";
@@ -16,12 +17,12 @@ import { linkedMember, taskLanding, type LinkedMember, type Sessions } from "./s
 import { inOrder } from "./timeline";
 import { stateOf, writtenIn } from "./turn";
 
-/** A task the main session gave, or its answer to a member: one row that opens the member's session there. */
+/** A task the main session gave, what it wrote to a member, or its answer to one: one row that opens the member's session there. */
 export interface WorkRow extends Omit<SessionsTaskEntry, "item"> {
   id: string;
   memberId: string;
   kind?: ChatProviderKind;
-  /** The member is at work on it, and her Stop here stops that member. */
+  /** The member is at work on it, and her Stop here stops that member. Never on a message: it would end the member's own work. */
   canStop?: boolean;
 }
 
@@ -173,9 +174,12 @@ const tasksOf = (sessions: Sessions, request: ChatMessage): WorkRow[] => {
   const batch = request.metadata?.participantRequest;
   if (!batch) return [];
   const { statuses, activity, messagesById, names, waiting, members } = sessions;
-  const entries = sessionsTaskEntries(request, batch, statuses, activity, messagesById, appWords(sessions), (text) => sessionsMentionText(text, names), new Set(waiting.keys()));
+  const entries = sessionsTaskEntries(request, batch, statuses, activity, messagesById, (id) => members.get(id)?.title ?? SESSIONS_UNTITLED_MEMBER,
+    appWords(sessions), (text) => sessionsMentionText(text, names), new Set(waiting.keys()));
   return entries.map(({ item, ...entry }, position) => ({
     ...entry,
+    // Its first line named the member alone: the rest is in the request's own text.
+    ...(entry.messageText === "" ? { messageText: sessionsMentionText(sessionsMessageText(partOf(request.content, batch.items, item), item.targetHandle), names) } : {}),
     // Whom it waits for is told by handle.
     line: entry.line && entry.status === "waiting" ? sessionsViewText(entry.line, names) : entry.line,
     id: `${request.id} ${position}`,
@@ -183,7 +187,7 @@ const tasksOf = (sessions: Sessions, request: ChatMessage): WorkRow[] => {
     messageId: taskLanding(sessions, request.id, item),
     kind: members.get(item.targetParticipantId)?.kind,
     // One that waits for her leave to begin runs nothing yet: Stop would end what the member does meanwhile.
-    canStop: entry.status === "running" || (entry.status === "waiting" && item.status !== "pending_approval")
+    canStop: entry.messageText === undefined && (entry.status === "running" || (entry.status === "waiting" && item.status !== "pending_approval"))
   }));
 };
 

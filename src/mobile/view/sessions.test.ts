@@ -114,6 +114,19 @@ test("a tap on a task leads to its answer once that has a row, and her Stop of t
   assert.deepEqual(rowsOf({ status: "pending" }).map((row) => [row.status, row.canStop]), [["running", true], ["running", undefined]]);
 });
 
+test("what the main session only wrote to a member says to whom and how it begins; she cannot stop the member by it, and one from a server that does not tell it apart stays a task", () => {
+  const rowOf = (more: Partial<Task>) => {
+    const [item] = mainItems(open([asks(1, MAIN, [task(1, DREW, "Restyle")]), asks(2, MAIN, [task(2, DREW, "The colour is settled", more)]), reply(3, DREW, "", { sourceMessageId: "m2", status: "pending" })]), []).slice(1);
+    const [row] = item && "tasks" in item && item.tasks ? item.tasks : [];
+    return [row?.title, row?.messageText, row?.since !== undefined, row?.canStop];
+  };
+  assert.deepEqual(rowOf({ titled: false }), ["Restyle", "The colour is settled", false, false]);
+  assert.deepEqual(rowOf({}), ["The colour is settled", undefined, true, true]);
+  // The server sends a request's first line beside its whole text.
+  const [named] = mainItems(open([asks(1, MAIN, [task(1, DREW, "Restyle")]), asks(2, MAIN, [task(2, DREW, "@drew", { titled: false })], { content: "@drew @drew\nThe colour is settled." })]), []).slice(1);
+  assert.equal(named && "tasks" in named && named.tasks?.[0]?.messageText, "The colour is settled.");
+});
+
 test("a member's session has its first task and every later request whole and named after its asker, what it asked without the main session's name, and the answer by the main session's mark", () => {
   const sessions = open([asks(1, MAIN, [task(1, DREW, "Restyle"), task(1, TAYLOR, "Test")]), mine(2, "Keep the colour", DREW), asks(3, DREW, [task(3, MAIN, "Which shade?")]),
     reply(4, MAIN, "Blue", { sourceMessageId: "m3" }), asks(5, TAYLOR, [task(5, DREW, "Is it done?", { titled: false })]), reply(6, DREW, "Yes", { sourceMessageId: "m5" })]);

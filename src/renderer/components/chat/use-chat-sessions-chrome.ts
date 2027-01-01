@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
-import type { SessionsTaskEntry } from "../../../shared/mainSessionView";
+import type { SessionsTaskEntry } from "../../../shared/sessionsTaskEntries";
 import type { ChatParticipant, ChatViewMode } from "../../../shared/types";
 import { useStableSessionsLinks, type ChatSessionsLinks, type ChatSessionsMemberLink } from "./chat-sessions-links";
 import type { ChatSessionsTimelineContext } from "./chat-sessions-timeline-row";

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chatParts } from "./chat/test/chatParts";
-import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel, sessionsTaskEntries } from "../../shared/mainSessionView";
+import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel } from "../../shared/mainSessionView";
+import { sessionsTaskEntries } from "../../shared/sessionsTaskEntries";
 import type { ChatMessage, ChatParticipantRequestBatch, Conversation } from "../../shared/types";
 import { CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "./chat/constants";
 import { mainActor, member, resumesOf, waitFor } from "./chat/test/mainSessionFixtures";
@@ -150,7 +151,7 @@ test("a follow-up its member writes after answering wakes the requester a second
   assert.equal(item.status, "answered", "its first answer stays the task's answer");
   const request = requestBy(storage.current, "main-id")!;
   const byId = new Map(storage.current.messages.map((message: ChatMessage) => [message.id, message]));
-  const entry = sessionsTaskEntries(request.message, request.batch, new Map(), { runningSince: new Map(), finishedAt: new Map(), runningReply: new Map() }, byId)[0]!;
+  const entry = sessionsTaskEntries(request.message, request.batch, new Map(), { runningSince: new Map(), finishedAt: new Map(), runningReply: new Map() }, byId, () => "Agent")[0]!;
   assert.equal(entry.line, "Started the build; first answer.");
   assert.equal(entry.followUpLine, "Follow-up: Build finished: 3 tests failed.");
 });
