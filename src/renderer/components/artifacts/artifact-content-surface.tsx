@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { SealCheckIcon, CheckCircleIcon, CopyIcon, InfoIcon, PencilSimpleIcon } from "@phosphor-icons/react";
+import { SealCheckIcon, CheckCircleIcon, CopyIcon, InfoIcon, PencilSimpleIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 
 import { t, tOwn, useLocale } from "@/renderer/lib/i18n";
 import { ALLOWED_CHANGE_NOTE } from "../../../shared/lockedChange";
 import { MarkdownText } from "../content/markdown-text";
 import { IconButton } from "../primitives/icon-button";
 import { PaperText } from "./decision-card";
+import { PaperActButton } from "./paper-act-button";
+import type { PaperActs } from "./use-paper-acts";
 
 interface PaperActionsProps {
   content: string;
   /** Over the text, in its corner; without it, in the strip above it. */
   floating?: boolean;
   disabled?: boolean;
+  /** Of a Draft. */
+  publish?: PaperActs["publish"];
   /** The version to sign, where no row of signers has the button. */
   signVersion?: number;
   onSign?: () => void;
@@ -19,7 +23,7 @@ interface PaperActionsProps {
 }
 
 /** What is done with the text on screen. */
-export const PaperActions = ({ content, floating = false, disabled, signVersion, onSign, onRevise }: PaperActionsProps): JSX.Element => {
+export const PaperActions = ({ content, floating = false, disabled, publish, signVersion, onSign, onRevise }: PaperActionsProps): JSX.Element => {
   useLocale();
   const [copied, setCopied] = useState(false);
   const resetRef = useRef<number | undefined>(undefined);
@@ -43,6 +47,7 @@ export const PaperActions = ({ content, floating = false, disabled, signVersion,
   const copy = t(copied ? "Copied" : "Copy content");
   return (
     <>
+      {publish && <PaperActButton size={look.size} icon={UploadSimpleIcon} name={t("Publish")} problems={publish.problems} disabled={disabled} testId="paper-publish" onPress={publish.act} />}
       {signVersion !== undefined && <IconButton {...look} icon={SealCheckIcon} label={sign} tooltip={sign} disabled={disabled} data-testid="artifact-sign-shortcut" onClick={onSign} />}
       {onRevise && <IconButton {...look} icon={PencilSimpleIcon} label={t("Revise")} tooltip={t("Revise")} disabled={disabled} onClick={onRevise} />}
       <IconButton {...look} icon={copied ? CheckCircleIcon : CopyIcon} label={copy} tooltip={copy} data-testid="artifact-copy-content" onClick={copyContent} />

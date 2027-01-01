@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { ClockCounterClockwiseIcon, UploadSimpleIcon } from "@phosphor-icons/react";
+import { ClockCounterClockwiseIcon } from "@phosphor-icons/react";
 
 import type { ArtifactDraftContent, ArtifactDraftView, ArtifactError, PublishedArtifactReadResult } from "../../../shared/types";
 import { artifactMemberLabel, versionSigners } from "../../../shared/artifacts";
@@ -13,7 +13,6 @@ import { ArtifactRevisionSurface } from "./artifact-revision";
 import { ArtifactText } from "./artifact-text";
 import { NewerPaperLine, NewerPaperWindow } from "./newer-paper";
 import type { NewerTextState } from "./newer-text";
-import { PaperActButton } from "./paper-act-button";
 import { PaperChangeWindow } from "./paper-change-window";
 import { PaperFilesList } from "./paper-files-list";
 import { PaperFilesContext } from "./paper-picture";
@@ -130,7 +129,7 @@ export function ArtifactDetailView(props: {
   const hasActionsInStrip = reading && (decisions.open > 0 || hasLocks);
   const actions = (
     // With a status, or signers, Sign stands with them (SignableRow, ArtifactSubject). An older version of a paper with a status is only read: what is open to change is the newest text.
-    <PaperActions content={detail.version.content} floating={!hasActionsInStrip} disabled={props.busy} signVersion={hasSigners || detail.summary.paper ? undefined : props.signVersion} onSign={props.onSign}
+    <PaperActions content={detail.version.content} floating={!hasActionsInStrip} disabled={props.busy} publish={props.publish} signVersion={hasSigners || detail.summary.paper ? undefined : props.signVersion} onSign={props.onSign}
       onRevise={props.canEdit && !(viewingOlder && detail.summary.paper) ? props.onStartRevise : undefined} />
   );
   useGoneWords(detail);
@@ -231,12 +230,7 @@ export function ArtifactDetailView(props: {
               note={detail.version.note}
               rationale={viewingOlder ? undefined : detail.rationale}
               asksSignatures={hasSigners}
-              actions={(props.publish || !hasActionsInStrip) && (
-                <>
-                  {props.publish && <PaperActButton icon={UploadSimpleIcon} name={t("Publish")} problems={props.publish.problems} disabled={props.busy} testId="paper-publish" onPress={props.publish.act} />}
-                  {!hasActionsInStrip && actions}
-                </>
-              )}
+              actions={!hasActionsInStrip && actions}
             >
               <ArtifactDecisionsContext.Provider value={decisions}>
                 <ArtifactText

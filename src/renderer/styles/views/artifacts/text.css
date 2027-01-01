@@ -355,6 +355,13 @@
   }
 }
 
+/* Its word is enough where three decisions, a percent and the buttons just fit one row. */
+@container (width < 420px) {
+  .artifact-text-strip-actions > .paper-act > svg {
+    display: none;
+  }
+}
+
 /* The switch says it itself (its hint). */
 @container (width < 360px) {
   .artifact-text-strip-changes > label[for] {
