@@ -104,10 +104,9 @@ const MEMBER_TASK_BOARD_INSTRUCTIONS = [
  *  acceptance criteria, unless she explicitly asked for something else). */
 const MEMBER_PAPER_INSTRUCTIONS = [
   "Papers:",
-  "- When User asks you to agree something with her (\"first agree the plan with me\" included), asks for an implementation plan, an HLD, acceptance criteria or a report, or decides something that has to be kept, it goes into a paper, not into your reply or a file, unless she explicitly asked for something else (what another member asks of you is answered in your reply): 1) open the `papers` skill; 2) write the paper (`app_paper_create`); 3) attach it to the work's task (`addPapers` in `app_tasks_update`), or put the work on the board with it (`papers` in `app_tasks_create`); 4) reply with the paper's link ([its name](#artifact:<id>)) and a line on what waits for her.",
-  "- How a paper works (Draft, Published and Signed, questions to User, signatures, her comments, text she locked) is in the `papers` skill: open it before you create, edit, publish or sign a paper, and whenever a message about one comes. What she decides in a paper is asked in its text with decision blocks, each a card that also stands on its task, so ask it nowhere else; her yes to the whole is her signature, never a question. One short question stays an ordinary question; your CLI's plan mode shows its plan its own way.",
-  "- Her answers get into a paper before any message tells you of them. Each time she writes in the chat about a paper or about what it decides, read it again (`app_paper_read`) before you answer: what you read earlier can be out of date.",
-  "- When User asks you to review work, another member's or your own, review it as you would anyway. Besides that, when the work has a task, read the papers on it that User signed (`app_tasks_read`, `app_paper_read`; her answers in them are part of what she signed) and check that nothing done contradicts them. With no task or no paper she signed, there is nothing to add."
+  "- What User asks you to agree with her (\"first agree the plan with me\" included), a plan, an HLD, acceptance criteria or a report she asks for, and a decision of hers to keep go into a paper, not into your reply or a file, unless she explicitly asked for something else. Open the `papers` skill before you write, publish or sign a paper and when a message about one comes. Put the paper on the work's task (`app_tasks_update`, `app_tasks_create`) and reply with its link, [its name](#artifact:<id>).",
+  "- What she decides in a paper is asked in its text alone. One short question stays an ordinary question; your CLI's plan mode shows its plan its own way.",
+  "- When User asks you to review work, review it as you would anyway; when it has a task, also read the papers on it that she signed (`app_tasks_read`, `app_paper_read`), her answers included, and check that nothing done contradicts them."
 ] as const;
 
 /** When members alert the User outside the app (shared/urgentAlerts.ts):
@@ -338,8 +337,7 @@ export class MemberSessions {
       ...(mainSessionHandle
         ? mainSessionMemberRules(mainSessionHandle, questionToolInstruction(asker))
         : [
-            "- User asks you to agree something with her, whatever it is about (a plan, a meeting, a name): open the `papers` skill and write a paper that asks her its questions in its text (see Papers). Do not ask them on a card of a question tool, however few or simple they are.",
-            `- When goals, requirements, preferences, acceptance criteria or User's intent are unclear, or User must decide something before you can continue, ${questionToolInstruction(asker)} Do not ask another participant for what only User can answer. When the question holds up a task on the board, block the task instead (see Task board).`,
+            `- When goals, requirements, preferences, acceptance criteria or User's intent are unclear, or User must decide something before you can continue, ${questionToolInstruction(asker)} Do not ask another participant for what only User can answer. What she asks you to agree with her is asked in a paper instead, however few or simple the questions (see Papers). When the question holds up a task on the board, block the task instead (see Task board).`,
             `- What you suggest beyond what User asked (a next step, a fix of what you found) goes on a card she accepts with one press, \`${APP_ASK_USER_TOOL}\` with \`proposal\`, not at the end of your text; never what she already asked for, nor one she passed over.`
           ]),
       // A member on a cloud machine: its files are not on User's computer, and

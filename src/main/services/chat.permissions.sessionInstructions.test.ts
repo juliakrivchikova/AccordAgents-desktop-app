@@ -284,9 +284,9 @@ test("members' memory: every member is told how to keep it, every launch's instr
   assert.match(roles[0], /When you merge or release work, say so on the tasks it ships \(merged or released, with the version\)/);
   assert.doesNotMatch(roles[0], /status note|status \(one task|task statuses|Update the task's status/);
   // What has to be agreed goes into a paper on its task, unless User asked for something else (the User, 2026-12-30); the reply rules agree.
-  assert.match(roles[0], /Papers:\n- When User asks you to agree something with her [^\n]* it goes into a paper, not into your reply or a file, unless she explicitly asked for something else [^\n]*: 1\) open the `papers` skill; 2\) write the paper \(`app_paper_create`\); 3\) attach it to the work's task/);
+  assert.match(roles[0], /Papers:\n- What User asks you to agree with her [^\n]* go into a paper, not into your reply or a file, unless she explicitly asked for something else\. Open the `papers` skill before you write, publish or sign a paper[^\n]*Put the paper on the work's task/);
   // A review she asks for also checks the work against the papers she signed (the User, 2026-12-31).
-  assert.match(roles[0], /- When User asks you to review work, another member's or your own, review it as you would anyway\. Besides that, when the work has a task, read the papers on it that User signed /);
+  assert.match(roles[0], /- When User asks you to review work, review it as you would anyway; when it has a task, also read the papers on it that she signed /);
   assert.match(roles[0], /include it in this reply \(one to agree with User is a paper: see Papers\)/);
   // How one chat works is a runbook with scope chat that takes priority there;
   // her general preferences stay project or global, and an agreement of
