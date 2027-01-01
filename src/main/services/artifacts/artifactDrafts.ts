@@ -19,7 +19,7 @@ const nextVersion = (artifact: ArtifactRecord): number => (artifact.lifecycle ==
 
 const versionOf = ({ forVersion = 1 }: Pick<ArtifactDraftRecord, "forVersion">): number => forVersion;
 
-/** Who signs a paper proposes: while an Accord collects, those its roster names (the User, 2026-12-31). */
+/** Who signs a paper proposes: before its first text, while proposals are collected, those its roster names (the User, 2026-12-31). */
 function refusesProposal(artifact: ArtifactRecord, actor: string): ArtifactError | undefined {
   if (artifact.lifecycle === "collecting_drafts") {
     return artifact.allowedDraftAuthors.includes(actor) ? undefined : { code: "access_denied", message: `${artifactMemberLabel(actor)} is not among the members who propose a text for this paper.` };
@@ -28,7 +28,7 @@ function refusesProposal(artifact: ArtifactRecord, actor: string): ArtifactError
   return artifact.requiredSigners.includes(actor) ? undefined : { code: "access_denied", message: `Only the signers of "${artifact.name}" propose a text for it: ${artifact.requiredSigners.map(artifactMemberLabel).join(", ")}.` };
 }
 
-/** Whom a proposal is shown: while an Accord collects, those its author and the roster name; else the whole chat. */
+/** Whom a proposal is shown: while they are collected, those its author and the roster name; else the whole chat. */
 const readersOf = (artifact: ArtifactRecord, actor: string, members: string[], readers: string[]): string[] | string => (artifact.lifecycle === "collecting_drafts"
   ? normalizeDraftReaders(members, actor, readers, artifact.audiencePolicyByAuthor[actor]) : members.filter((member) => member !== actor && member !== ARTIFACT_USER_MEMBER));
 

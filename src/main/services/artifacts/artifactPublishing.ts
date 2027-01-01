@@ -342,9 +342,9 @@ export class ArtifactPublishing {
   }
 
   /**
-   * The text an Accord's facilitator writes from the proposals: the Draft of
-   * v1, which the facilitator publishes once it stands (paperPublishing.ts).
-   * Each proposal that is in was read for it.
+   * The text written from the collected proposals: the Draft of v1, which is
+   * published once it stands (paperPublishing.ts). Each proposal that is in
+   * was read for it.
    */
   async writeFirstDraft(actorRaw: string, actor: string, members: string[], artifact: ArtifactRecord, request: ReviseArtifactRequest): Promise<ArtifactResult<ArtifactReadResult>> {
     const decisions = firstDecisions(request.content);

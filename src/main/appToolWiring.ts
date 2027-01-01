@@ -400,7 +400,7 @@ function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDis
           operationId: typeof args.operationId === "string" ? args.operationId : ""
         });
       case APP_ARTIFACT_PUBLISH_TOOL:
-        // The text of an Accord written and published at once, as before Drafts.
+        // The first text from the collected proposals, written and published at once, as before Drafts.
         if (args.content === undefined) return draftToPublish(artifactService, member, { conversationId, ...ref }, args);
         return artifactService.publish(member, {
           conversationId,

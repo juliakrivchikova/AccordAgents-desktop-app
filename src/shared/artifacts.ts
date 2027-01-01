@@ -116,7 +116,7 @@ export const decisionsNeeded = (open: number): AppText => appSentence(`${open} $
 /** How much of a paper's text the User approved and locked (approvedPercent). */
 export const textApproved = (percent: number): AppText => appSentence(`${percent}% approved & locked`);
 
-/** An Accord's paper before its text: how many of its members' proposals are in. */
+/** A paper that collects proposals for its first text: how many of its members' are in. */
 export const proposalsIn = (submitted: number, required: number): AppText => appSentence(`Draft · ${submitted} of ${required} proposals`);
 
 export function artifactSummaryStatusLabel(
