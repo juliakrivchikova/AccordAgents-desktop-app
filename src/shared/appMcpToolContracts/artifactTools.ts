@@ -193,7 +193,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
             "items": {
               "type": "string"
             },
-            "description": "Members whose signatures approve a version. Only they and User can sign. Naming any makes the paper signable."
+            "description": "Members whose signatures approve a version. Only they and User can sign. Leave it out when User and you sign it: signable alone says that. Naming any makes the paper signable."
           },
           "labels": {
             "type": "array",
