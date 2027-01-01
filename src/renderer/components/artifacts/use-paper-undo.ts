@@ -10,7 +10,7 @@ import { asideId, putAside, typedOf, useCommentDrafts } from "../comments/use-co
 import { allDone, doing, dropPaperStep, forgetPaperSteps, isSameComment, lastPaperStep, optionOf, type PaperStep } from "./paper-steps";
 
 /** Fields that take back what is typed in them themselves. */
-const TYPED_IN = 'input:not([type="checkbox"], [type="radio"]), textarea, [contenteditable="true"]';
+const TYPED_IN = 'input:not([type="checkbox"], [type="radio"]), textarea, [contenteditable]';
 
 /** What she typed herself in an answer to a card. */
 const typedIn = ({ place, text }: ChatComment): string => (place.kind === "decision" ? typedOf(answerWords({ place, text })) : "");

@@ -5,7 +5,7 @@ import type { SessionsMentionPiece } from "../../shared/mainSessionView";
 import { markdownBlocks, sameMarkdownBlock, type MarkdownBlock } from "../../shared/markdownBlocks";
 import { chipEdges, inlineNodeText, parseMarkdownInline, type MarkdownInlineNode, type MarkdownInlineOptions } from "../../shared/markdownInline";
 import type { DecisionCard } from "../../shared/types";
-import { markedPiece, markedText, notesWithin, sameNotes, type MarkdownNotes } from "./markdown-notes";
+import { editedWords, markedPiece, markedText, notesWithin, sameNotes, type MarkdownNotes } from "./markdown-notes";
 
 /** What a line holds besides words, bold and italic: code, a mention, a link, a reference. */
 export type MarkdownPiece = Exclude<MarkdownInlineNode, { type: "text" | "strong" | "emphasis" }>;
@@ -109,7 +109,7 @@ const Block = memo(
       case "code": {
         const card = parts.card && decisionCardOf(block);
         if (card) return <>{parts.card!(card)}</>;
-        return <>{parts.code(block.content, block.language, notes && placed && markedText(block.content, placed.at, notes))}</>;
+        return <>{parts.code(block.content, block.language, notes && placed && codeWords(block.content, placed.at, notes))}</>;
       }
       case "visualization":
         return <>{parts.visualization?.(block.path)}</>;
@@ -174,10 +174,41 @@ const MarkdownLines = ({ text, parts, noted }: TextProps & { noted?: Noted }): J
         const nodes = readLine(line, parts);
         const here = noted && { at, notes: noted.notes };
         if (noted) at += lengthOf(nodes) + 1;
-        return <Fragment key={index}>{index > 0 && <br />}{drawn(nodes, parts, here)}</Fragment>;
+        const edited = here?.notes.edited;
+        if (!here || !edited || edited.from >= at - 1 || edited.to <= here.at) return <Fragment key={index}>{index > 0 && <br />}{drawn(nodes, parts, here)}</Fragment>;
+        // They may go on over a line break: that one stands in them.
+        const begins = edited.from >= here.at;
+        return (
+          <Fragment key={index}>
+            {begins && <>{index > 0 && <br />}{drawn(cut(nodes, 0, edited.from - here.at), parts, here)}{editedWords(edited, here.notes)}</>}
+            {drawn(cut(nodes, edited.to - here.at, Infinity), parts, { at: edited.to, notes: here.notes })}
+          </Fragment>
+        );
       })}
     </>
   );
+};
+
+/** The nodes of a line that read `from`..`to` of it. */
+const cut = (nodes: readonly LineNode[], from: number, to: number): LineNode[] => {
+  let at = 0;
+  return nodes.flatMap((node): LineNode[] => {
+    const length = lengthOf([node]);
+    const [first, last] = [Math.max(from - at, 0), Math.min(to - at, length)];
+    at += length;
+    if (last <= first) return [];
+    if (last - first === length) return [node];
+    if ("children" in node) return [{ ...node, children: cut(node.children, first, last) }];
+    const words = (node.reads ?? inlineNodeText(node)).slice(first, last);
+    return [node.type === "code" ? { ...node, text: words } : "label" in node ? { ...node, label: words } : { type: "text", text: words }];
+  });
+};
+
+const codeWords = (content: string, at: number, notes: MarkdownNotes): JSX.Element => {
+  const { edited } = notes;
+  if (!edited) return markedText(content, at, notes);
+  const [from, to] = [Math.max(edited.from - at, 0), edited.to - at];
+  return <>{markedText(content.slice(0, from), at, notes)}{editedWords(edited, notes)}{markedText(content.slice(to), at + to, notes)}</>;
 };
 
 /** One line of markdown without blocks (a checklist item): links, code, bold and mentions as a message shows them. */

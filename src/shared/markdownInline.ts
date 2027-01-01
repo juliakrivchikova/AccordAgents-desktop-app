@@ -108,6 +108,8 @@ const INLINE_CODE_FILE_EXTENSIONS = new Set([
 // boundary so email local-parts like `user@example.com` are not treated as mentions.
 const MENTION_RE = /@([A-Za-z0-9][A-Za-z0-9_-]{0,31})/y;
 const GOAL_COMMAND_RE = /\/goal(?=\s|$)/y;
+// Only before what is a mark here, so `C:\new` stays as it is; of `\\*` the first backslash is the sign itself.
+const ESCAPE_RE = /\\(?:[*`[\]#>-]|\\(?=\\*[*`[\]#>-]))/y;
 // The stars stand at the words, not beside a space: `2 * 3 * 4` and `*.ts, *.js` are no emphasis.
 const EMPHASIS_RE = /\*(?=[^\s*.])((?:[^*]|\*\*[^*]+\*\*)*(?:[^\s*]|\*\*[^*]+\*\*))\*(?![A-Za-z0-9_*])/y;
 
@@ -119,7 +121,12 @@ export interface MarkdownInlineOptions {
   keepsFileLinks?: boolean;
   /** `![words](file name)` is a picture (a paper); without it the sign and the link stay. */
   pictures?: boolean;
+  /** A backslash before a mark takes its meaning away (a paper): `\*` is a star. */
+  escapes?: boolean;
 }
+
+/** Where a node is written in its line; the nodes inside it have places of their own in the same line. */
+export type PlacedInlineNode = MarkdownInlineNode & { at: number; end: number };
 
 function isWordBoundary(previous: string): boolean {
   return previous === "" || !/[A-Za-z0-9_]/.test(previous);
@@ -130,18 +137,42 @@ function isCommandBoundary(previous: string): boolean {
 }
 
 export function parseMarkdownInline(text: string, options: MarkdownInlineOptions = {}): MarkdownInlineNode[] {
+  return mergeAdjacentTextNodes(inlineNodes(text, options));
+}
+
+/** The same with their places: words with a mark taken away in them are several nodes. */
+export function placedInline(text: string, options: MarkdownInlineOptions): PlacedInlineNode[] {
+  return inlineNodes(text, options, 0) as PlacedInlineNode[];
+}
+
+/** `place`: where `text` begins in its line, when places are asked for. */
+function inlineNodes(text: string, options: MarkdownInlineOptions, place?: number): MarkdownInlineNode[] {
   const nodes: MarkdownInlineNode[] = [];
   const nextTokenStart = tokenStartFinder(text, [
-    ...(options.recognizedCommand === "goal" ? ["/goal"] : []), ...(options.emphasis ? ["*"] : []), ...(options.pictures ? ["!["] : []), ...TOKEN_STARTS
+    ...(options.recognizedCommand === "goal" ? ["/goal"] : []), ...(options.emphasis ? ["*"] : []), ...(options.pictures ? ["!["] : []), ...(options.escapes ? ["\\"] : []), ...TOKEN_STARTS
   ]);
   let index = 0;
+  const add = (node: MarkdownInlineNode, length: number): void => {
+    nodes.push(place === undefined ? node : Object.assign(node, { at: place + index, end: place + index + length }));
+    index += length;
+  };
+  const inside = (words: string, before: number): MarkdownInlineNode[] =>
+    (place === undefined ? parseMarkdownInline(words, options) : inlineNodes(words, options, place + index + before));
 
   while (index < text.length) {
+    if (options.escapes && text[index] === "\\") {
+      // After a number that begins a line, a sign that would make it an item's.
+      const isNumber = /[.)]/.test(text[index + 1] ?? "") && /^\s*\d+$/.test(text.slice(text.lastIndexOf("\n", index) + 1, index));
+      if (isNumber || matchAt(ESCAPE_RE, text, index)) {
+        add({ type: "text", text: text[index + 1]! }, 2);
+        continue;
+      }
+    }
+
     if (text.startsWith("**", index)) {
-      const end = text.indexOf("**", index + 2);
+      const end = boldEnd(text, index + 2, options);
       if (end > index + 2) {
-        nodes.push({ type: "strong", children: parseMarkdownInline(text.slice(index + 2, end), options) });
-        index = end + 2;
+        add({ type: "strong", children: inside(text.slice(index + 2, end), 2) }, end + 2 - index);
         continue;
       }
     }
@@ -149,8 +180,7 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
     if (options.emphasis && text[index] === "*" && isWordBoundary(index > 0 ? text[index - 1] : "")) {
       const emphasis = matchAt(EMPHASIS_RE, text, index);
       if (emphasis) {
-        nodes.push({ type: "emphasis", children: parseMarkdownInline(emphasis[1], options) });
-        index += emphasis[0].length;
+        add({ type: "emphasis", children: inside(emphasis[1], 1) }, emphasis[0].length);
         continue;
       }
     }
@@ -158,8 +188,7 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
     if (text[index] === "`") {
       const end = text.indexOf("`", index + 1);
       if (end > index + 1) {
-        nodes.push({ type: "code", text: text.slice(index + 1, end) });
-        index = end + 1;
+        add({ type: "code", text: text.slice(index + 1, end) }, end + 1 - index);
         continue;
       }
     }
@@ -171,8 +200,7 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
     ) {
       const command = matchAt(GOAL_COMMAND_RE, text, index);
       if (command) {
-        nodes.push({ type: "command", command: "goal" });
-        index += command[0].length;
+        add({ type: "command", command: "goal" }, command[0].length);
         continue;
       }
     }
@@ -181,8 +209,7 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
       const picture = matchAt(PICTURE_RE, text, index);
       const name = picture?.[2]!.trim().replace(PICTURE_TITLE_RE, "").replace(/^<(.*)>$/, "$1").trim();
       if (picture && name) {
-        nodes.push({ type: "picture", name, label: picture[1]!.trim() });
-        index += picture[0].length;
+        add({ type: "picture", name, label: picture[1]!.trim() }, picture[0].length);
         continue;
       }
     }
@@ -190,29 +217,27 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
     if (text[index] === "[") {
       const link = matchAt(MESSAGE_LINK_RE, text, index);
       if (link) {
-        nodes.push({ type: "messageLink", messageId: link[2], label: link[1] });
-        index += link[0].length;
+        add({ type: "messageLink", messageId: link[2], label: link[1] }, link[0].length);
         continue;
       }
       const linkWithWords = linkWithWordsAt(text, index);
       if (linkWithWords) {
-        nodes.push(linkWithWords.link);
-        index += linkWithWords.length;
+        add(linkWithWords.link, linkWithWords.length);
         continue;
       }
       const chatLink = matchAt(CHAT_LINK_RE, text, index);
       if (chatLink) {
-        nodes.push({ type: "chatLink", conversationId: chatLink[2], label: chatLink[1] });
-        index += chatLink[0].length;
+        add({ type: "chatLink", conversationId: chatLink[2], label: chatLink[1] }, chatLink[0].length);
         continue;
       }
       const fileLink = matchAt(MARKDOWN_FILE_LINK_RE, text, index);
       if (fileLink) {
         const target = parseFileLinkTarget(fileLink[2]);
         if (target) {
-          if (options.keepsFileLinks) nodes.push({ type: "text", text: "[" }, ...parseMarkdownInline(fileLink[1], options), { type: "text", text: `](${fileLink[2]})` });
-          else nodes.push({ type: "fileLink", label: fileLink[1], ...target });
-          index += fileLink[0].length;
+          if (options.keepsFileLinks) {
+            nodes.push({ type: "text", text: "[" }, ...parseMarkdownInline(fileLink[1], options), { type: "text", text: `](${fileLink[2]})` });
+            index += fileLink[0].length;
+          } else add({ type: "fileLink", label: fileLink[1], ...target }, fileLink[0].length);
           continue;
         }
       }
@@ -221,8 +246,7 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
     if (text[index] === "@" && isWordBoundary(index > 0 ? text[index - 1] : "")) {
       const mention = matchAt(MENTION_RE, text, index);
       if (mention) {
-        nodes.push({ type: "mention", handle: mention[1] });
-        index += mention[0].length;
+        add({ type: "mention", handle: mention[1] }, mention[0].length);
         continue;
       }
     }
@@ -230,14 +254,12 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
     if (text[index] === "#") {
       const bare = matchAt(BARE_MESSAGE_RE, text, index);
       if (bare) {
-        nodes.push({ type: "messageLink", messageId: bare[1] });
-        index += bare[0].length;
+        add({ type: "messageLink", messageId: bare[1] }, bare[0].length);
         continue;
       }
       const bareArtifact = matchAt(BARE_ARTIFACT_RE, text, index);
       if (bareArtifact) {
-        nodes.push({ type: "artifactLink", artifactId: bareArtifact[1] });
-        index += bareArtifact[0].length;
+        add({ type: "artifactLink", artifactId: bareArtifact[1] }, bareArtifact[0].length);
         continue;
       }
     }
@@ -245,23 +267,27 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
     const bareExternal = matchAt(BARE_EXTERNAL_URL_RE, text, index);
     if (bareExternal) {
       const { url, suffix } = splitBareExternalUrl(bareExternal[0]);
-      if (url) {
-        nodes.push({ type: "externalLink", url, label: url });
-      }
-      if (suffix) {
-        nodes.push({ type: "text", text: suffix });
-      }
-      index += bareExternal[0].length;
+      if (url) add({ type: "externalLink", url, label: url }, url.length);
+      if (suffix) add({ type: "text", text: suffix }, suffix.length);
       continue;
     }
 
     const next = nextTokenStart(index + 1);
-    nodes.push({ type: "text", text: text.slice(index, next) });
-    index = next;
+    add({ type: "text", text: text.slice(index, next) }, next - index);
   }
 
-  return mergeAdjacentTextNodes(nodes);
+  return nodes;
 }
+
+/** Where bold that began before `from` ends, -1 for nowhere: not at a star whose meaning a backslash took away. */
+function boldEnd(text: string, from: number, { escapes }: MarkdownInlineOptions): number {
+  let end = text.indexOf("**", from);
+  while (escapes && end !== -1 && /(?:^|[^\\])(?:\\\\)*\\$/.test(text.slice(from, end))) end = text.indexOf("**", end + 1);
+  return end;
+}
+
+/** Words with the backslashes before marks taken out, as a paper reads them. */
+export const withoutEscapes = (text: string): string => text.replace(new RegExp(ESCAPE_RE, "g"), (escape) => escape[1]!).replace(/^(\s*\d+)\\([.)])/gm, "$1$2");
 
 /** A piece of a plain text (an Accord's subject): words as written, or a link. */
 export type LinkedTextPiece = Extract<MarkdownInlineNode, { type: "text" | "artifactLink" | "externalLink" }>;
