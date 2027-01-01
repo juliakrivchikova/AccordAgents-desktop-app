@@ -1,6 +1,6 @@
 import { cloneElement, Fragment, isValidElement, memo, useMemo, type ReactElement, type ReactNode } from "react";
 import { decisionCardOf } from "../../shared/decisionCards";
-import { documentText, tableCellText, type PlacedBlock } from "../../shared/documentText";
+import { documentText, tableCellText, type DocumentText, type PlacedBlock } from "../../shared/documentText";
 import type { SessionsMentionPiece } from "../../shared/mainSessionView";
 import { markdownBlocks, sameMarkdownBlock, type MarkdownBlock } from "../../shared/markdownBlocks";
 import { chipEdges, inlineNodeText, parseMarkdownInline, type MarkdownInlineNode, type MarkdownInlineOptions } from "../../shared/markdownInline";
@@ -27,9 +27,14 @@ export interface MarkdownParts {
   dir?: "auto";
 }
 
+const hasVisualizations = (content: string, parts: MarkdownParts): boolean => Boolean(parts.visualization && content.includes("\ue200visualize"));
+
+/** A message's text as `Markdown` draws it with these parts, for its notes. */
+export const drawnText = (content: string, parts: MarkdownParts): DocumentText => documentText(content, parts.inline ?? {}, hasVisualizations(content, parts));
+
 /** Markdown as both apps read it. The look is each app's own, by the classes `markdown-*`. */
 export const Markdown = ({ content, parts }: { content: string; parts: MarkdownParts }): JSX.Element => {
-  const visualizations = Boolean(parts.visualization && content.includes("\ue200visualize"));
+  const visualizations = hasVisualizations(content, parts);
   const blocks = useMemo(() => markdownBlocks(content, 0, visualizations), [content, visualizations]);
   return <div className="markdown-text">{blocks.map((block, index) => <Block key={index} block={block} parts={parts} />)}</div>;
 };
@@ -37,9 +42,9 @@ export const Markdown = ({ content, parts }: { content: string; parts: MarkdownP
 /** A document's markdown with notes on it: marks on its words, frames around
  *  its blocks, and what stands under a block or a list item. Every word knows
  *  its place in the document's text (`data-at`), so a selection can be read
- *  back (markdown-notes.tsx). */
-export const NotedMarkdown = ({ content, parts, notes }: { content: string; parts: MarkdownParts; notes: MarkdownNotes }): JSX.Element => {
-  const { blocks } = useMemo(() => documentText(content), [content]);
+ *  back (markdown-notes.tsx). `read`: a message's text (drawnText); none, a paper's. */
+export const NotedMarkdown = ({ content, parts, notes, read }: { content: string; parts: MarkdownParts; notes: MarkdownNotes; read?: DocumentText }): JSX.Element => {
+  const { blocks } = useMemo(() => read ?? documentText(content), [content, read]);
   const drawn: ReactNode[] = [];
   for (let index = 0; index < blocks.length; index += 1) {
     const { block, card } = blocks[index]!;

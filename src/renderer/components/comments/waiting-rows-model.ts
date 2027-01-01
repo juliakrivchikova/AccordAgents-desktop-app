@@ -2,7 +2,7 @@ import type { AwaitingPaper } from "../../../shared/awaitingItems";
 import { isDecisionComment } from "../../../shared/chatComments";
 import type { ArtifactSummary, ChatComment, SentComment } from "../../../shared/types";
 
-/** One line above the composer: a paper that asks the User or that she wrote on, or her comments on files. */
+/** One line above the composer: a paper that asks the User or that she wrote on, or her comments on files and replies. */
 export interface WaitingRow {
   key: string;
   paper?: { artifactId: string; name: string; /** Named by a card: the paper may be another chat's. */ taskId?: string };
@@ -20,9 +20,9 @@ export const hasUnsent = ({ answered, comments, answers }: WaitingRow): boolean 
 
 type Papers = ReadonlyMap<string, Pick<ArtifactSummary, "name" | "openDecisionIds">>;
 
-/** The lines, the papers that ask first and the files last. `waiting`: her batch, `sent`: what went out of it, which the cards of the task may not know yet. */
+/** The lines, the papers that ask first and what is on files and replies last. `waiting`: her batch, `sent`: what went out of it, which the cards of the task may not know yet. */
 export function waitingRows(asked: readonly AwaitingPaper[], waiting: readonly ChatComment[], sent: readonly SentComment[], papers: Papers | undefined): WaitingRow[] {
-  const paperOf = ({ place }: ChatComment): { artifactId: string; name: string } | undefined => (place.kind === "file" ? undefined : place);
+  const paperOf = ({ place }: ChatComment): { artifactId: string; name: string } | undefined => (place.kind === "file" || place.kind === "reply" ? undefined : place);
   const paperRow = (artifactId: string): WaitingRow => {
     const ask = asked.find((paper) => paper.artifactId === artifactId);
     const questions = ask?.questions.filter(({ decisionId, askedAt }) =>
@@ -38,9 +38,9 @@ export function waitingRows(asked: readonly AwaitingPaper[], waiting: readonly C
     };
   };
   const ids = new Set([...asked.map(({ artifactId }) => artifactId), ...waiting.flatMap((comment) => paperOf(comment)?.artifactId ?? [])]);
-  const onFiles = waiting.filter((comment) => !paperOf(comment)).length;
+  const others = waiting.filter((comment) => !paperOf(comment)).length;
   return [
     ...[...ids].map(paperRow).filter((row) => row.open > 0 || hasUnsent(row)),
-    ...(onFiles ? [{ key: "files", open: 0, answered: 0, comments: onFiles, answers: 0 }] : [])
+    ...(others ? [{ key: "files", open: 0, answered: 0, comments: others, answers: 0 }] : [])
   ];
 }

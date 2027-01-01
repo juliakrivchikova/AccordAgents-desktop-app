@@ -4,11 +4,49 @@ const NEAR_BOTTOM_PX = 96;
 const AT_BOTTOM_PX = 1;
 // Smaller moves than this are rounding (fractional positions on HiDPI screens).
 export const SUBPIXEL_PX = 0.5;
+// How long after a press in a comment box a change of the chat's height counts as its result.
+const COMMENT_PRESS_MS = 1000;
 
 /** The keys that scroll a focused scroller: pressing one is the User scrolling. */
 export function isScrollKey(key: string): boolean {
   return key === "ArrowDown" || key === "ArrowUp" || key === "End" || key === "Home" ||
     key === "PageDown" || key === "PageUp" || key === " ";
+}
+
+/** The User is writing a comment in the chat itself, or picks whom it is for:
+ *  the chat stays where it is, whatever is written at its end meanwhile. */
+export const isWrittenIn = (scroller: Element | null): boolean =>
+  Boolean(scroller?.querySelector('.comment-box:is(:focus-within, :has([data-state="open"]))'));
+
+/**
+ * What a press or a key in a comment box of the chat, or leaving the box, does to
+ * following its end. The chat held still while she wrote: when more came below
+ * meanwhile than the box itself takes, she is no longer at the end, and the chat
+ * must not run off to it from under her comment (`leaveEnd`). `isRecent`: the box
+ * was pressed just now, and may be closing.
+ */
+export function watchCommentPress(scroller: HTMLElement, leaveEnd: () => void): { isRecent: () => boolean; stop: () => void } {
+  let pressedAt = -Infinity;
+  const note = (event: Event): void => {
+    const box = (event.target as Element).closest<HTMLElement>(".comment-box");
+    if (!box) return;
+    const leave = (): void => {
+      if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight - box.offsetHeight > NEAR_BOTTOM_PX) leaveEnd();
+    };
+    if (event.type === "focusout") {
+      // A box that closes loses the focus too: what it sent is followed.
+      queueMicrotask(() => { if (box.isConnected) leave(); });
+      return;
+    }
+    pressedAt = performance.now();
+    leave();
+  };
+  const kinds = ["click", "keydown", "focusout"] as const;
+  kinds.forEach((kind) => scroller.addEventListener(kind, note));
+  return {
+    isRecent: () => performance.now() - pressedAt < COMMENT_PRESS_MS,
+    stop: () => kinds.forEach((kind) => scroller.removeEventListener(kind, note))
+  };
 }
 
 /**

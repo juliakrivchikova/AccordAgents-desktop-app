@@ -18,6 +18,9 @@ export const TEXT_ACTIONS = {
   lock: { icon: LockIcon, name: "Lock", about: "Agents can't change this text without your permission" }
 } satisfies Record<string, TextAction>;
 
+/** A picture takes the comment whole. */
+export const COMMENT_ON_PICTURE: TextAction = { ...TEXT_ACTIONS.comment, about: "Ask the agent about this picture or say what to change" };
+
 export const TextActionButton = ({ action: { icon: Mark, name, about }, disabled, onPress }: { action: TextAction; disabled?: boolean; onPress: () => void }): JSX.Element => {
   useLocale();
   return (
