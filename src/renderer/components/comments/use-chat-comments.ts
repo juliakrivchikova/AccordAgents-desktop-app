@@ -51,8 +51,8 @@ export function useChatComments(props: {
   const sent = current?.sent ?? sentComments ?? NONE;
   const { waiting, underway } = useMemo(() => {
     // What a message of hers carries is sent, as the chat shows, though its paper does not say so yet: her server cannot be reached, or it has the message and the paper is read again.
-    const isCarried = ({ place, text, createdAt }: DecisionComment): boolean =>
-      sent.some((comment) => isDecisionComment(comment) && decisionKey(comment.place) === decisionKey(place) && comment.text === text && comment.createdAt >= createdAt);
+    const isCarried = ({ place, text, createdAt }: DecisionComment): boolean => sent.some((comment) =>
+      isDecisionComment(comment) && decisionKey(comment.place) === decisionKey(place) && comment.text === text && (comment.pickedAt ?? comment.createdAt) >= createdAt);
     const left = answers.waiting.filter((answer) => !isCarried(answer));
     return { waiting: left.length ? [...comments, ...left] : comments, underway: answers.waiting.filter(isCarried) };
   }, [comments, answers.waiting, sent]);
@@ -100,6 +100,7 @@ export function useChatComments(props: {
       waiting,
       sent,
       underway,
+      hasUnsent: (artifactId) => [...comments, ...answers.waiting, ...picking.current.values()].some(({ place }) => "artifactId" in place && place.artifactId === artifactId),
       keepsAnswers: answers.keeps,
       signs: answers.signs(comments),
       save,
@@ -111,11 +112,14 @@ export function useChatComments(props: {
       send: async ({ comment, paper, papers: published } = {}) => {
         const going = comment ? [comment] : waiting.filter(({ place }) => !paper || ("artifactId" in place && place.artifactId === paper));
         const ids = going.map(({ id }) => id);
+        const answered = new Set(answers.waiting.flatMap(({ place: { artifactId } }) => (!paper || paper === artifactId ? [artifactId] : [])));
         setSending((others) => [...others, ...ids]);
         try {
           if (!comment) await keepEdits(conversationId, going, save);
           // One that failed is told on its card and here: nothing goes without it.
-          if (!comment) await Promise.all(picking.current.keys());
+          const picks = comment ? [] : [...picking.current].filter(([, { place }]) => !paper || place.artifactId === paper);
+          picks.forEach(([, { place }]) => answered.add(place.artifactId));
+          await Promise.all(picks.map(([pick]) => pick));
           const { declined } = await change({
             conversationId, action: "send", runId: crypto.randomUUID(),
             ...(comment ? { comment, ...picturesOf(conversationId, comment) } : {}), ...(paper ? { onlyPaper: paper } : {}), ...(published?.length ? { papers: published } : {})
@@ -125,7 +129,7 @@ export function useChatComments(props: {
           setSending((all) => all.filter((id) => !ids.includes(id)));
         }
         if (comment) return true;
-        answers.waiting.forEach(({ place: { artifactId } }) => { if (!paper || paper === artifactId) forgetPaperSteps(artifactId); });
+        answered.forEach(forgetPaperSteps);
         answers.sent();
         return true;
       }

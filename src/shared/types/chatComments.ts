@@ -122,6 +122,8 @@ export interface ChatComment {
   place: CommentPlace;
   /** The pictures she attached to it, kept with the chat's other files. Once it is sent they are among its message's own (ChatMessageMetadata.imageAttachments). */
   images?: ChatImageAttachment[];
+  /** Of an answer that was sent: when she picked it, by the clock of the paper that kept it. `createdAt` is when it went. */
+  pickedAt?: string;
   /** With an answer that allows a change of locked text, from her phone. */
   confirmation?: PhoneConfirmation;
 }

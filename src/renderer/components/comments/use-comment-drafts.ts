@@ -97,21 +97,24 @@ function closeDraft(conversationId: string, id: string): void {
   keepPictures(conversationId, id, NO_PICTURES);
 }
 
-/** Before these are sent: one she is still changing goes as it reads now, and its box closes. Throws where one cannot go. */
+/** Before these are sent: one she is still changing goes as it reads now, with what she writes until it is saved, and its box closes. Throws where one cannot go. */
 export async function keepEdits(conversationId: string, waiting: readonly ChatComment[], save: (comment: ChatComment) => Promise<void>): Promise<void> {
+  const editOf = (id: string): CommentDraft | undefined => storedDraft(draftsKey(conversationId), NONE).find((draft) => draft.id === id);
   for (const { id, to } of waiting) {
-    const edit = storedDraft(draftsKey(conversationId), NONE).find((draft) => draft.id === id);
     await readKeptPictures(conversationId, id);
-    const pictures = draftPictures(conversationId, id);
-    // One that cannot go holds them all until she takes it off, as in the composer.
-    const held = pictures.find(({ status }) => status !== "ready");
-    if (held) throw new Error(held.error ?? "Could not read this image.");
-    if (!edit) continue;
-    const isWhole = canSend(edit, pictures);
-    // She took all of it out: the old one is not what she means to send.
-    if (!isWhole && edit.place.kind !== "decision") throw new Error("A comment is empty. Write it or delete it.");
-    if (isWhole) await save(draftedComment(edit, edit.to ?? to));
-    closeDraft(conversationId, id);
+    for (let isKept = false; !isKept;) {
+      const [edit, pictures] = [editOf(id), draftPictures(conversationId, id)];
+      // One that cannot go holds them all until she takes it off, as in the composer.
+      const held = pictures.find(({ status }) => status !== "ready");
+      if (held) throw new Error(held.error ?? "Could not read this image.");
+      if (!edit) break;
+      const isWhole = canSend(edit, pictures);
+      // She took all of it out: the old one is not what she means to send.
+      if (!isWhole && edit.place.kind !== "decision") throw new Error("A comment is empty. Write it or delete it.");
+      if (isWhole) await save(draftedComment(edit, edit.to ?? to));
+      isKept = editOf(id) === edit && draftPictures(conversationId, id) === pictures;
+      if (isKept) closeDraft(conversationId, id);
+    }
   }
 }
 
