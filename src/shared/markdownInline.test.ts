@@ -19,7 +19,7 @@ const OLD = {
   bareArtifact: new RegExp(`^#artifact:(${ID})`),
   externalLink: /^\[([^\]\n]+)\]\((https?:\/\/[^\s<>)]+)\)/i,
   fileLink: /^\[([^\]\n]+)\]\((<[^>\n]+>|[^)\s]+)\)/,
-  bareExternal: /^https?:\/\/[^\s<>]+/i,
+  bareExternal: /^https?:\/\/(?:(?!\[[^\]\n]+\]\((?:https?:\/\/|artifact:\/\/|#(?:msg|artifact|chat):))[^\s<>])+/i,
   mention: /^@([A-Za-z0-9][A-Za-z0-9_-]{0,31})/,
   goal: /^\/goal(?=\s|$)/
 };
@@ -182,13 +182,16 @@ test("words between stars are emphasis where it is asked for, a product or a fil
   assert.deepEqual(parseMarkdownInline("*own*"), [{ type: "text", text: "*own*" }]);
 });
 
-test("a bare address and a link to a file stay as written where that is asked for, a link with words does not", () => {
-  const read = (line: string) => parseMarkdownInline(line, { keepsAddresses: true });
-  const asWritten = "See [chat.ts](/src/@app/chat.ts:12), https://example.com/@ana.";
-  assert.deepEqual(read(asWritten), [{ type: "text", text: asWritten }]);
+test("a link to a file stays as written where that is asked for, a web address is a link there too", () => {
+  const read = (line: string) => parseMarkdownInline(line, { keepsFileLinks: true });
+  const link = (url: string, label = url) => ({ type: "externalLink", url, label });
+  assert.deepEqual(read("See [chat.ts](/src/@app/chat.ts:12), https://example.com/@ana."),
+    [{ type: "text", text: "See [chat.ts](/src/@app/chat.ts:12), " }, link("https://example.com/@ana"), { type: "text", text: "." }]);
   assert.deepEqual(read("[`chat.ts`](/chat.ts)"), [{ type: "text", text: "[" }, { type: "code", text: "chat.ts" }, { type: "text", text: "](/chat.ts)" }]);
-  assert.deepEqual(read("[docs](https://example.com)"), [{ type: "externalLink", url: "https://example.com", label: "docs" }]);
-  assert.deepEqual(read("https://a.com/[x][1](https://b.com)"), [{ type: "text", text: "https://a.com/[x]" }, { type: "externalLink", url: "https://b.com", label: "1" }]);
+  assert.deepEqual(read("[docs](https://example.com)"), [link("https://example.com", "docs")]);
+  for (const options of [{}, { keepsFileLinks: true }]) {
+    assert.deepEqual(parseMarkdownInline("https://a.com/[x][1](https://b.com)", options), [link("https://a.com/[x]"), link("https://b.com", "1")], "an address ends where a link with words begins");
+  }
 });
 
 test("quotes of any language around an address, and marks left open, are not part of it", () => {
@@ -215,5 +218,10 @@ test("a plain text has a message's links to documents and web addresses, and eve
   for (const [text, expected] of Object.entries(cases)) assert.equal(drawn(text), expected, text);
   const written = "**bold** *own* `code` @ana [c](/chat.ts:12) [m](#msg:m1) #msg:m2 [t](#chat:c1) javascript:alert(1) www.a.com 2 * 3";
   assert.deepEqual(linkedTextPieces(written), [{ type: "text", text: written }]);
-  assert.equal(linkedTextWords("[PR 41](https://a.com/41), [the plan](#artifact:p1), #artifact:p2, https://a.com"), "PR 41, the plan, paper, https://a.com");
+  const named = "[PR 41](https://a.com/41), [the plan](#artifact:p1), #artifact:p2, https://a.com";
+  assert.equal(linkedTextWords(named), "PR 41, the plan, paper, https://a.com");
+  // What she is asked to allow: no name stands in for where a link goes.
+  const asked = linkedTextPieces(`${named} [https://a.com](https://b.com/x)`, { asWritten: true });
+  assert.equal(asked.map((piece) => piece.type === "text" ? piece.text : piece.label).join(""), `${named} [https://a.com](https://b.com/x)`);
+  assert.deepEqual(asked.flatMap((piece) => piece.type === "externalLink" ? piece.url : []), ["https://a.com/41", "https://a.com", "https://a.com", "https://b.com/x"]);
 });

@@ -12,7 +12,7 @@ import type {
 } from "../../../../shared/types";
 import { CODEX_APPROVAL_TOOL_NAME } from "../../codexApprovals";
 import {
-  CODEX_USER_INPUT_METHOD, acpApprovalCli, isCodexGuardianDeniedApprovalMethod, isCodexGuardianTimedOutApprovalMethod
+  CODEX_MCP_REQUEST_METHOD, CODEX_USER_INPUT_METHOD, acpApprovalCli, isCodexGuardianDeniedApprovalMethod, isCodexGuardianTimedOutApprovalMethod
 } from "../../../../shared/codexApproval";
 import {
   APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL,
@@ -97,6 +97,9 @@ export function codexApprovalSummary(request: ChatCodexApprovalRequest): string 
   }
   if (request.action === "permissions") {
     return "Codex is requesting additional filesystem or network permissions.";
+  }
+  if (request.action === "mcpToolCall") {
+    return `Codex wants to run ${request.mcpToolName ? `the MCP tool ${request.mcpToolName}` : "an MCP tool"}${request.mcpServer ? ` of ${request.mcpServer}` : ""}.`;
   }
   const count = request.fileChanges?.length ?? 0;
   return count > 0
@@ -478,6 +481,7 @@ export function isCodexApprovalRequest(request: unknown): request is ChatCodexAp
       method === "applyPatchApproval" ||
       method === "execCommandApproval" ||
       method === CODEX_USER_INPUT_METHOD ||
+      method === CODEX_MCP_REQUEST_METHOD ||
       acpApprovalCli(method) !== undefined
     ) &&
     (typeof candidate.requestId === "string" || typeof candidate.requestId === "number") &&

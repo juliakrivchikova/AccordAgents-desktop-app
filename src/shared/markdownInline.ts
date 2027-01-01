@@ -48,9 +48,8 @@ const MARKDOWN_FILE_LINK_RE = /\[([^\]\n]+)\]\((<[^>\n]+>|[^)\s]+)\)/y;
 const PICTURE_RE = /!\[([^\]\n]*)\]\((?!\s*<?(?:[a-z][a-z0-9+.-]*:\/\/|data:|#))(<[^>\n]{1,1000}>|(?:[^()\n]|\([^()\n]*\)){1,1000})\)/iy;
 /** The title markdown lets stand after the address. */
 const PICTURE_TITLE_RE = /\s+(?:"[^"]*"|'[^']*')$/;
-const BARE_EXTERNAL_URL_RE = /https?:\/\/[^\s<>]+/iy;
-// One that stays as written ends where a link with words begins.
-const WRITTEN_URL_RE = /https?:\/\/(?:(?!\[[^\]\n]+\]\((?:https?:\/\/|artifact:\/\/|#(?:msg|artifact|chat):))[^\s<>])+/iy;
+// It ends where a link with words begins.
+const BARE_EXTERNAL_URL_RE = /https?:\/\/(?:(?!\[[^\]\n]+\]\((?:https?:\/\/|artifact:\/\/|#(?:msg|artifact|chat):))[^\s<>])+/iy;
 // In a plain text it also ends at a link with words of any kind, before its words or after them, and where bold or code ends in a message.
 const PLAIN_TEXT_URL_RE = /https?:\/\/(?:(?!\*\*|(?:\[[^\]\n]+)?\]\()[^\s<>`])+/iy;
 const URL_START_RE = /https?:\/\//gi;
@@ -116,8 +115,8 @@ export interface MarkdownInlineOptions {
   recognizedCommand?: "goal";
   /** `*words*` are emphasis (the phone); without it the stars stay as written. */
   emphasis?: boolean;
-  /** A bare web address and a link to a file stay as written (the phone); without it both are links. */
-  keepsAddresses?: boolean;
+  /** A link to a file stays as written (the phone, which cannot open it). */
+  keepsFileLinks?: boolean;
   /** `![words](file name)` is a picture (a paper); without it the sign and the link stay. */
   pictures?: boolean;
 }
@@ -211,7 +210,7 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
       if (fileLink) {
         const target = parseFileLinkTarget(fileLink[2]);
         if (target) {
-          if (options.keepsAddresses) nodes.push({ type: "text", text: "[" }, ...parseMarkdownInline(fileLink[1], options), { type: "text", text: `](${fileLink[2]})` });
+          if (options.keepsFileLinks) nodes.push({ type: "text", text: "[" }, ...parseMarkdownInline(fileLink[1], options), { type: "text", text: `](${fileLink[2]})` });
           else nodes.push({ type: "fileLink", label: fileLink[1], ...target });
           index += fileLink[0].length;
           continue;
@@ -243,12 +242,7 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
       }
     }
 
-    const bareExternal = matchAt(options.keepsAddresses ? WRITTEN_URL_RE : BARE_EXTERNAL_URL_RE, text, index);
-    if (bareExternal && options.keepsAddresses) {
-      nodes.push({ type: "text", text: bareExternal[0] });
-      index += bareExternal[0].length;
-      continue;
-    }
+    const bareExternal = matchAt(BARE_EXTERNAL_URL_RE, text, index);
     if (bareExternal) {
       const { url, suffix } = splitBareExternalUrl(bareExternal[0]);
       if (url) {
@@ -281,14 +275,16 @@ function linkWithWordsAt(text: string, index: number): { link: LinkedTextPiece; 
 }
 
 /** A plain text cut at the documents and the web addresses it names, as a
- *  message links them; its other markdown is not read and stays as written. */
-export function linkedTextPieces(text: string): LinkedTextPiece[] {
+ *  message links them; its other markdown is not read and stays as written.
+ *  `asWritten`: only the web addresses are links, so all of the text is read
+ *  as it goes (what she is asked to allow). */
+export function linkedTextPieces(text: string, { asWritten = false }: { asWritten?: boolean } = {}): LinkedTextPiece[] {
   const pieces: LinkedTextPiece[] = [];
   const nextLinkStart = tokenStartFinder(text, ["[", "#artifact:"]);
   let index = 0;
   while (index < text.length) {
-    const withWords = linkWithWordsAt(text, index);
-    const artifact = matchAt(BARE_ARTIFACT_RE, text, index);
+    const withWords = asWritten ? undefined : linkWithWordsAt(text, index);
+    const artifact = asWritten ? undefined : matchAt(BARE_ARTIFACT_RE, text, index);
     const address = matchAt(PLAIN_TEXT_URL_RE, text, index);
     if (withWords) {
       pieces.push(withWords.link);

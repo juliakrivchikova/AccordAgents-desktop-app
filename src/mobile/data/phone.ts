@@ -144,7 +144,7 @@ export const openPhone = async ({ database, local }: { database: Database; local
     const id = data.openId.get() ?? "";
     return withClosedAlerts(rowsOf(id, data.opened.get()[id]?.page, live.answers.get(), entries(), openedAt), alerts.closed.get());
   });
-  const documents = derive([rows, chat, data.opened], () => documentsOf(rows.get(), chat.get()?.accordClosed, data.opened.get()[data.openId.get() ?? ""]?.page?.openDecisions));
+  const documents = derive([rows, chat, data.opened], () => documentsOf(rows.get(), chat.get()?.accordClosed, data.opened.get()[data.openId.get() ?? ""]?.page));
   const heardCards = (chatId: string): HeardCards | undefined => cardsOf(chatId, data.list.get(), data.opened.get()[chatId]?.page);
   const cards = derive([data.openId, data.opened, data.list], () => heardCards(data.openId.get() ?? "")?.cards ?? []);
   const records = derive([cards], () => recordsOf(cards.get()));

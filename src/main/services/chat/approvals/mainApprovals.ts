@@ -8,7 +8,7 @@ import {
 import { taskBlockOf } from "../../../../shared/taskCards";
 import { chatUserQuestionSet, normalizeUserQuestionAnswers } from "../../../../shared/userQuestions";
 import type { ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../../shared/types";
-import { chatAppToolApprovals } from "./approvalRecords";
+import { chatAppToolApprovals, isCodexApprovalRequest } from "./approvalRecords";
 import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
 import { runMemberWake } from "../turns/memberWakes";
@@ -292,6 +292,7 @@ export function approvalWakeText(approval: ChatAppToolApproval, choices: MemberA
       ? `@${approval.requesterHandle} is waiting on a question card while it works on your task.`
       : `@${approval.requesterHandle} is waiting on an approval card while it works on your task: ${approval.summary.replace(/[.\s]+$/, "")}.`,
     ...(question ? [`Questions: ${questionsText(question)}.`] : []),
+    ...(isCodexApprovalRequest(approval.request) && approval.request.mcpArguments ? [`Its arguments:\n${approval.request.mcpArguments}`] : []),
     `Choices (approvalId ${approval.id}): ${choicesText(choices)}.`,
     "Answer it with app_chat_answer_approval as User has agreed with you, or leave it to User; she sees the card too, and the first answer counts."
   ].join("\n");

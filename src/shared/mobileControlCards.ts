@@ -506,6 +506,7 @@ function detailsOf(request: ChatCodexApprovalRequest, summary: string): { detail
   const lines = [
     ...(request.command && !summary.includes(request.command) ? [request.command] : []),
     ...(request.plan ? [request.plan] : []),
+    ...(request.mcpArguments ? [request.mcpArguments] : []),
     ...(request.commandActions ?? []).map((action) => `${action.name ?? action.type} ${action.path ?? action.query ?? action.command}`),
     ...codexApprovalFacts(request).map((fact) => `${fact.label}: ${fact.value}`),
     ...(request.fileChanges ?? []).map((change) => `${change.change} ${change.path}`)

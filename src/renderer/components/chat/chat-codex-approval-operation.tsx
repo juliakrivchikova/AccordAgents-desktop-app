@@ -28,6 +28,7 @@ export function ChatCodexApprovalOperation({ request }: { request: ChatCodexAppr
       <div className="chat-app-tool-review-chip">{actionLabel(request)}</div>
       {request.command && <pre className="chat-codex-approval-command"><code>{request.command}</code></pre>}
       {request.plan && <pre className="chat-codex-approval-command"><code>{request.plan}</code></pre>}
+      {request.mcpArguments && <pre className="chat-codex-approval-command"><code>{request.mcpArguments}</code></pre>}
       {request.commandActions && request.commandActions.length > 0 && (
         <ul className="chat-codex-approval-actions" aria-label={t("Parsed command actions")}>
           {request.commandActions.map((action, index) => (

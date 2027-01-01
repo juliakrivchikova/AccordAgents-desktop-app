@@ -355,7 +355,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   request's reply, split as Claude's is (`AppServerTurns.steer`, handed over
   as Codex's answer is read); while the turn waits on an approval card it is
   not steered: the card is answered Cancel ("No, and tell Codex what to do
-  differently", which ends its turn) and the request runs right after; when
+  differently", which ends its turn) and the request runs right after (the
+  Cancel of an MCP tool's call leaves the turn running, and the request is
+  steered into it then: `WarmAgentEntry.turnFreed`); when
   Codex cannot take it (it refuses, or the turn runs on a process with other
   settings) its running turn is cut and the request runs at once (the User,
   2026-12-02: Send now always takes effect). A Codex member's messages go to
@@ -996,7 +998,18 @@ once, in the main session's text, which every CLI's main session gets.
       presets but not in its picker: it shows only while a member is in it.
       Ask for approval and Read Only name the User as reviewer explicitly,
       so `approvals_reviewer` in the User's own Codex config does not turn
-      the mode her menu shows into another one.
+      the mode her menu shows into another one. In these two Codex also asks
+      before a tool of an MCP server that its hints do not call harmless
+      (read-only, or neither destructive nor open-world); the others never
+      ask. It asks with `mcpServer/elicitation/request` marked
+      `codex_approval_kind: mcp_tool_call`, shown as an approval card with
+      its CLI's choices: Allow, Allow for this session, Always allow (Codex
+      writes `approval_mode = "approve"` for the tool into its config.toml)
+      and Cancel, which cancels only the call. The app's own tools have no
+      Always allow: their server is not in config.toml, so Codex cannot save
+      it. What a server itself asks with that method (a form, a link, a
+      confirmation) is refused (`codexApprovals/mcpToolApproval.ts`; Codex
+      0.177.4, 2026-12-31).
     - Antigravity 1.5.14 (`agy --mode`; its Default is `agentMode: ""`,
       which `--mode` does not take): Default ("Standard behavior."),
       Accept-edits mode ("Auto-approve file edits, prompt for commands."),
@@ -1299,8 +1312,25 @@ once, in the main session's text, which every CLI's main session gets.
     replacing it. Pressed, the line opens to every step of its run, which
     keeps growing while open; pressed again, it folds; once words follow
     it, the run is "N steps ›" in place and stays open if it was. While
-    the member writes (words after its newest step, also the end of the
-    sentence a step was made in) there is no live line. Its posts and its
+    the member writes its words (after its newest step, also the end of the
+    sentence a step was made in) there is no live line; once it begins the
+    next call, that call is the live line, while its arguments are still
+    being written (the User, 2027-01-01: «почему здесь идёт работа, а
+    команды никакой внизу нет?», and her yes to showing an action as soon as
+    the agent begins to prepare it, on the computer and the phone; until then
+    the line came with the finished call, and a paper of 36,000 characters
+    was 97 s of nothing under the words). Its words are the CLI's own for a
+    call being written, or the row's without what is not known yet ("Write",
+    then "Write(summary.md)"). It shows half a second after the call began
+    and its words stay 0.7 s, so a short call never blinks between two texts.
+    Pressed, the line lists it with the run's steps, but it is not one of the
+    reply's steps until the call is made: a call cut off (Stop, an error and
+    its retry) leaves nothing. A call that
+    has no row (the task list, plan mode) has no such line. Claude Code and
+    Grok say that a call began; Codex (0.177) and Antigravity (1.6) say
+    nothing before it is whole, so there the line still comes with it
+    (`begunCalls.ts` in `chat/turns/` and in `cliAgents/claude/`,
+    `noteGrokBegunCalls`). Its posts and its
     notices about the run come where they were made (a post made after the
     step in progress is under the line; a notice ends a run). Opened, each step is one muted row with an outline icon by its
     kind and what it is about (`sessionsActivityRow`, from the activity

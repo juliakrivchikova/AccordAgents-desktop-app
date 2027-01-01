@@ -84,7 +84,7 @@ function App(): JSX.Element {
   const view = useAppViewModel(state);
   const backgroundWorkIds = useChatsWithBackgroundWork();
   const machineForkSupport = useMachineForkSupport();
-  const artifacts = useArtifacts(state.conversation?.id);
+  const artifacts = useArtifacts(state.conversation?.id, state.openingConversationId);
   // A new terminal opens in the project of the chat in view, or of the new
   // chat being set up; with neither, in the home folder.
   const terminal = useTerminalPanel(

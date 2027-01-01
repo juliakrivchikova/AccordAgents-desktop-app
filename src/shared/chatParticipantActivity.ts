@@ -10,6 +10,7 @@ import type { ChatParticipantRosterStatus } from "./chatParticipantStatus";
 import type {
   ChatAppToolApproval,
   ChatBackgroundTask,
+  ChatCodexApprovalRequest,
   ChatMessage,
   ChatParticipant,
   ChatParticipantActiveWork,
@@ -555,12 +556,14 @@ function cleanString(value: unknown): string {
 }
 
 /** A card a member's CLI raised: its id and choices, for the main session. */
-function cliApprovalChoices(approval: ChatAppToolApproval): Pick<ChatParticipantActivityApprovalDependency, "approvalId" | "choices"> {
+function cliApprovalChoices(approval: ChatAppToolApproval): Partial<ChatParticipantActivityApprovalDependency> {
   const choices = memberApprovalChoices(approval);
   if (!choices) return {};
   const question = chatUserQuestionSet(approval.request);
+  const { mcpArguments } = approval.request as Partial<ChatCodexApprovalRequest>;
   return {
     approvalId: approval.id,
+    ...(mcpArguments ? { arguments: mcpArguments } : {}),
     choices: choices.map((choice) => ({
       id: choice.id,
       label: choice.label,

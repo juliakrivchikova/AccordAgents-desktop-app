@@ -188,6 +188,24 @@ export interface RestoredLockedText {
   unverified?: true;
 }
 
+/** Where an Accord stands by the record of its document, whatever the chat has loaded of its lines. */
+export interface AccordRecord {
+  launchMessageId: string;
+  artifactId: string;
+  name: string;
+  owner: string;
+  createdAt: string;
+  /** Who has to write a draft, and whose is in. */
+  draftAuthors: string[];
+  submitted: string[];
+  /** The newest published version. */
+  version?: { number: number; author: string; note?: string };
+  requiredSigners: string[];
+  /** Who signed that version. */
+  signed: string[];
+  archived?: true;
+}
+
 export interface ArtifactSummary {
   id: string;
   conversationId: string;
@@ -212,6 +230,8 @@ export interface ArtifactSummary {
   openDecisionIds?: string[];
   /** On the User's computer only. */
   restored?: RestoredLockedText;
+  /** Of an Accord's document, for the User's screens only. */
+  accord?: AccordRecord;
 }
 
 export interface PublishedArtifactReadResult {

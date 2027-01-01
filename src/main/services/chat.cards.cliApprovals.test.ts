@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID } from "../../shared/codexApproval";
+import { buildChatParticipantActivitySnapshot } from "../../shared/chatParticipantActivity";
 import { memberApprovalChoices } from "../../shared/memberApprovalChoices";
 import { controlCardFromHubCard } from "../../shared/mobileControlCards";
 import type { ChatAppToolApproval, ChatParticipant, ChatParticipantSession } from "../../shared/types";
 import { chatParts } from "./chat/test/chatParts";
+import { codexApprovalSummary } from "./chat/approvals/approvalRecords";
+import { approvalWakeText } from "./chat/approvals/mainApprovals";
 import { approvalOf, at, chat, linkedDesktop, until } from "./chat/test/cardFixtures";
 import { codexApprovalCancellationResult, prepareCodexApproval } from "./codexApprovals";
 
@@ -30,6 +33,11 @@ const ASKS: Ask[] = [
   { participant: CODEX, method: "item/commandExecution/requestApproval", params: {
     threadId: "codex-thread", turnId: "turn-1", itemId: "item-1", startedAtMs: 1, environmentId: null, command: "git push origin main", cwd: "/tmp/scratch",
     availableDecisions: ["accept", { acceptWithExecpolicyAmendment: { execpolicy_amendment: ["git", "push"] } }, "acceptForSession", "decline", "cancel"]
+  } },
+  { participant: CODEX, method: "mcpServer/elicitation/request", params: {
+    threadId: "codex-thread", turnId: "turn-1", serverName: "docs", mode: "form", message: "Allow the docs MCP server to run tool \"create_note\"?",
+    requestedSchema: { type: "object", properties: {} },
+    _meta: { codex_approval_kind: "mcp_tool_call", persist: ["session", "always"], tool_name: "create_note", tool_params: { title: "Plan", id: 7 } }
   } },
   // A retry of what Codex's Auto Review denied: its card adds Cancel.
   { participant: CODEX, method: "item/autoApprovalReview/denied", params: {
@@ -108,7 +116,7 @@ test("each choice of a desktop member's Codex, Grok or Antigravity approval answ
       answered += 1;
     }
   }
-  assert.equal(answered, 5 + 3 + 3 + 3 + 2, "every choice of every card");
+  assert.equal(answered, 5 + 4 + 3 + 3 + 3 + 2, "every choice of every card");
 });
 
 test("a CLI's choice answered on the phone reads as that choice while its device applies it", () => {
@@ -124,8 +132,17 @@ test("a CLI's choice answered on the phone reads as that choice while its device
   assert.equal(pending.summary, "Codex wants to run: git push origin main");
   // What the desktop card lists under it, the command already said above.
   assert.equal(pending.details, "Working directory: /tmp/scratch");
+  // An MCP tool's call: what it is called with, the tool and its server said in the line above.
+  const mcpRequest = prepareCodexApproval({ id: 3, method: ASKS[1].method, params: ASKS[1].params } as never).request;
+  const mcpApproval = { ...approval, request: mcpRequest, summary: codexApprovalSummary(mcpRequest) };
+  const mcp = controlCardFromHubCard({ ...raised, state: "pending", card: { approval: mcpApproval } })!;
+  assert.deepEqual([mcp.summary, mcp.details, mcp.command], ["Codex wants to run the MCP tool create_note of docs.", "id: 7\ntitle: Plan", undefined]);
+  assert.match(approvalWakeText(mcpApproval, memberApprovalChoices(mcpApproval)!), /the MCP tool create_note of docs\.\nIts arguments:\nid: 7\ntitle: Plan\nChoices /, "the main session decides knowing them");
+  const asked = { ...chat("mcp-activity", { participants: [CODEX] } as never), id: "c" };
+  asked.metadata.pendingAppToolApprovals = [mcpApproval];
+  assert.equal(buildChatParticipantActivitySnapshot(asked, at).participants[0].activeWork[0].approvalDependency?.arguments, "id: 7\ntitle: Plan");
   // Grok's plan is read before it is approved, as on the desktop.
-  const planRequest = prepareCodexApproval({ id: 2, method: ASKS[3].method, params: ASKS[3].params } as never).request;
+  const planRequest = prepareCodexApproval({ id: 2, method: ASKS[4].method, params: ASKS[4].params } as never).request;
   const plan = controlCardFromHubCard({ ...raised, state: "pending", card: { approval: { ...approval, request: planRequest, summary: "Grok has a plan ready for your review." } } })!;
   assert.equal(plan.title, "@codex needs approval before Grok can continue");
   assert.equal(plan.details, "# Plan\n1. Write hello.txt");

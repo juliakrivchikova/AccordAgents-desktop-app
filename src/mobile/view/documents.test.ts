@@ -41,7 +41,7 @@ test("a note says who had signed when it was written, and a new version starts o
 
 test("the note of a document's current version says how many of its questions wait", () => {
   const revised = row(7, "@taylor revised [Plan](#artifact:p) · v2 — shorter");
-  assert.deepEqual(documentsOf([plan, revised], [], [{ artifactId: "p", version: 2, open: 3 }]).open, { r7: 3 });
+  assert.deepEqual(documentsOf([plan, revised], [], { openDecisions: [{ artifactId: "p", version: 2, open: 3 }] }).open, { r7: 3 });
 });
 
 test("an Accord started with a picture is a message, which shows it", () => {

@@ -98,9 +98,10 @@ export function memberApprovalChoices(approval: Pick<ChatAppToolApproval, "toolN
 }
 
 /** The choice a request delivered now answers a card with: the CLI's "No,
- *  and tell it what to do differently" (Codex's Cancel ends the turn so the
- *  request is taken at once; Grok's own "No, and tell Grok what to do
- *  differently"; Claude Code's No, keep planning). */
+ *  and tell it what to do differently" (Codex's Cancel ends the turn, so the
+ *  request is taken at once; for an MCP tool it ends only the call, and the
+ *  request joins the turn that goes on; Grok's own "No, and tell Grok what to
+ *  do differently"; Claude Code's No, keep planning). */
 export function memberApprovalDeclineChoice(approval: Pick<ChatAppToolApproval, "toolName" | "request">): MemberApprovalChoice | undefined {
   return memberApprovalChoices(approval)?.find((choice) => choice.declinesForInstead);
 }
@@ -120,8 +121,8 @@ export function memberApprovalAnswer(choice: MemberApprovalChoice, feedback?: st
 }
 
 /** The deny the CLI offers as "tell it what to do differently": Codex's
- *  Cancel (its turn ends, as Esc does in its approval prompt), otherwise the
- *  first deny (Grok's own words name it). */
+ *  Cancel (Esc in its approval prompt), otherwise the first deny (Grok's own
+ *  words name it). */
 function markDecline(choices: MemberApprovalChoice[], request: ChatCodexApprovalRequest): MemberApprovalChoice[] {
   const cancel = request.options.find((option) => option.outcome === "cancel");
   const deny = request.options.find((option) => option.outcome === "deny");

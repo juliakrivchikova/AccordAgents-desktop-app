@@ -3,17 +3,20 @@ import { parseArtifactNoteCard, type ArtifactNoteCard } from "./artifactNoteCard
 import { ARTIFACT_NOTE_MESSAGE_SOURCE } from "./artifacts";
 import { type AppText, appSentence } from "./i18n/appText";
 import { linkedTextWords } from "./markdownInline";
+import type { AccordRecord } from "./types/artifacts";
 
 // One card per Accord (the User, 2026-11-08): the launch card shows where the
-// Accord stands, worked out from the artifact notes of its document, and
+// Accord stands, as the record of its document says it (AccordRecord): a chat
+// is loaded from its end, so the notes at hand can be only the last of them.
+// Without a record (an older server) it is worked out from those notes, and
 // the notes of every Accord's document leave the timeline. The app files a note under the launch
 // (metadata.accordLaunchMessageId) when the facilitator's document records
 // the launch it was started for; that names the document, and every note of
 // that document counts, also one written without the link (a device on an
 // older version, a copy that failed to update). The card pinned above the
 // composer shows the chat's newest Accord; the others are in their documents.
-// The same reading on the desktop and the phone, over the same notes, so the
-// two cannot drift apart. Accords from before the link keep their notes.
+// The same reading on the desktop and the phone, over the same records and
+// notes, so the two cannot drift apart. Accords from before the link keep their notes.
 
 export type AccordStepState = "done" | "active" | "todo";
 
@@ -57,7 +60,14 @@ export interface DockedAccord {
   launchId: string;
   card: AccordLaunchCard;
   progress: AccordProgress;
+  /** Neither its launch nor a note of it is loaded: known by its document's record alone. */
+  above?: true;
+  /** Its records are still being read and its launch is above the loaded messages: how far it is is not known yet. */
+  unsure?: true;
 }
+
+/** The records of a chat's Accord documents, or that they are still being read. */
+type AccordRecords = readonly AccordRecord[] | "reading";
 
 function launchFromNote(value: unknown): AccordLaunchCard | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -67,31 +77,54 @@ function launchFromNote(value: unknown): AccordLaunchCard | undefined {
     : undefined;
 }
 
-function accordOf(launchId: string, card: AccordLaunchCard, notes: AccordNoteInput[]): DockedAccord {
-  return { launchId, card, progress: accordProgressFromNotes(launchId, card, notes) ?? progressOf(card, undefined, []) };
+function launchFromRecord({ owner, draftAuthors }: AccordRecord): AccordLaunchCard {
+  return { facilitator: owner, members: draftAuthors.filter((author) => author !== owner), subject: "" };
+}
+
+/** By launch, the record of its document, chosen as documentsByLaunch does: the newest that collects drafts, or without one the newest of all. */
+function recordsByLaunch(records: AccordRecords): Map<string, AccordRecord> {
+  const byLaunch = new Map<string, AccordRecord>();
+  for (const record of records === "reading" ? [] : records) {
+    const known = byLaunch.get(record.launchMessageId);
+    const collects = Number(record.draftAuthors.length > 0) - Number((known?.draftAuthors.length ?? 0) > 0);
+    if (!known || collects > 0 || (collects === 0 && known.createdAt <= record.createdAt)) byLaunch.set(record.launchMessageId, record);
+  }
+  return byLaunch;
+}
+
+function accordOf(launchId: string, card: AccordLaunchCard, notes: AccordNoteInput[], record: AccordRecord | undefined, records: AccordRecords): DockedAccord {
+  const progress = record ? progressFromRecord(card, record) : accordProgressFromNotes(launchId, card, notes) ?? progressFromDocument(card, undefined, []);
+  // The notes of a loaded launch are all loaded with it.
+  return { launchId, card, progress, ...(records === "reading" && !card.subject ? { unsure: true } : {}) };
 }
 
 /** The chat's Accords, the newest first, whether their launch is among the
- *  loaded messages or only their notes are (a long chat). One without a
- *  document yet is what its launch says. */
-export function accordsFrom(launches: AccordLaunchInput[], notes: AccordNoteInput[]): DockedAccord[] {
-  const candidates = new Map<string, { card: AccordLaunchCard; at: string }>();
+ *  loaded messages, only their notes are (a long chat), or neither, only the
+ *  records of their documents. One without a document yet is what its launch
+ *  says. */
+export function accordsFrom(launches: AccordLaunchInput[], notes: AccordNoteInput[], records: AccordRecords = []): DockedAccord[] {
+  const candidates = new Map<string, { card: AccordLaunchCard; at: string; above?: true }>();
   for (const launch of launches) candidates.set(launch.id, { card: launch.card, at: launch.createdAt });
   for (const note of notes) {
     const id = typeof note.accordLaunchMessageId === "string" ? note.accordLaunchMessageId : "";
     const card = id && !candidates.has(id) ? launchFromNote(note.accordLaunch) : undefined;
     if (card) candidates.set(id, { card, at: note.createdAt ?? "" });
   }
+  const recorded = recordsByLaunch(records);
+  for (const [id, record] of recorded) {
+    if (!candidates.has(id)) candidates.set(id, { card: launchFromRecord(record), at: record.createdAt, above: true });
+  }
   // Of two of one moment the later in the list is the newer: the sort keeps their order.
   return [...candidates].reverse().sort(([, left], [, right]) => (left.at === right.at ? 0 : left.at < right.at ? 1 : -1))
-    .map(([launchId, { card }]) => accordOf(launchId, card, notes));
+    .map(([launchId, { card, above }]) => ({ ...accordOf(launchId, card, notes, recorded.get(launchId), records), ...(above ? { above } : {}) }));
 }
 
-/** The Accord pinned above the composer: the newest (of accordsFrom).
- *  Undefined while it has no document yet: a finished older one does not
- *  stand in for it. */
+/** The Accord pinned above the composer: the newest (of accordsFrom) of
+ *  those the loaded messages tell of. Undefined while it has no document yet:
+ *  a finished older one does not stand in for it. */
 export function dockedAccordOf(accords: readonly DockedAccord[]): DockedAccord | undefined {
-  return accords[0]?.progress.artifactId ? accords[0] : undefined;
+  const newest = accords.find(({ above }) => !above);
+  return newest?.progress.artifactId ? newest : undefined;
 }
 
 /** The Accords listed with the chat's sessions, of accordsFrom (the User,
@@ -99,11 +132,12 @@ export function dockedAccordOf(accords: readonly DockedAccord[]): DockedAccord |
  *  that stands above the composer (dockedAccordOf) also once it is. `goesOn`: whether a launch without a
  *  document still goes on (accordLaunchGoesOn). */
 export function listedAccordsOf(accords: readonly DockedAccord[], goesOn: (launchId: string) => boolean): DockedAccord[] {
-  // Of a launch above the loaded messages only the notes are known, which can
-  // be later than a newer launch: it is older than every loaded one, whose
-  // card has its subject.
+  // Of a launch above the loaded messages only the notes or the record are
+  // known, which can be later than a newer launch: it is older than every
+  // loaded one, whose card has its subject.
   const [loaded, above] = [accords.filter(({ card }) => card.subject), accords.filter(({ card }) => !card.subject)];
-  return [...loaded, ...above].filter((accord) => (accord.progress.artifactId ? !accord.progress.over || accord === accords[0] : goesOn(accord.launchId)));
+  const docked = dockedAccordOf(accords);
+  return [...loaded, ...above].filter((accord) => (accord.progress.artifactId ? !accord.progress.over || accord === docked : goesOn(accord.launchId)));
 }
 
 const VERSION = /^v(\d+)$/;
@@ -149,11 +183,11 @@ export function accordProgressFromNotes(
 ): AccordProgress | undefined {
   const parsed = parsedNotes(notes);
   const artifactId = documentsByLaunch(parsed).get(launchMessageId);
-  return artifactId ? progressOf(card, artifactId, parsed.flatMap(({ note }) => (note.artifactId === artifactId ? note : []))) : undefined;
+  return artifactId ? progressFromDocument(card, artifactId, parsed.flatMap(({ note }) => (note.artifactId === artifactId ? note : []))) : undefined;
 }
 
 /** `notes`: those of its document alone. Without one it is as its launch leaves it: nobody's draft is in. */
-function progressOf(card: AccordLaunchCard, artifactId: string | undefined, notes: readonly ArtifactNoteCard[]): AccordProgress {
+function progressFromDocument(card: AccordLaunchCard, artifactId: string | undefined, notes: readonly ArtifactNoteCard[]): AccordProgress {
   const people = uniqueHandles([card.facilitator, ...card.members]);
   let title = linkedTextWords(accordLaunchTitleAndBody(card.subject).title);
   const submitted: string[] = [];
@@ -205,32 +239,52 @@ function progressOf(card: AccordLaunchCard, artifactId: string | undefined, note
         break;
     }
   }
-  const allSubmitted = people.every((person) => submitted.includes(person));
   // Reached is what the document says: every required signature is in. The
   // card's people are not always the whole signer set (the User may approve
   // another signer), so it is never inferred from them.
   const reached = Boolean(version) && (fullyApproved || Boolean(signedCount && signedCount.done >= signedCount.total));
   const signers = uniqueHandles([...people, ...signed]);
   const total = Math.max(signedCount?.total ?? 0, signers.length);
+  return progressOf({
+    artifactId, title, authors: people, submitted, version, signers,
+    signed: reached ? signers : signed,
+    given: reached ? total : Math.max(signedCount?.done ?? 0, signed.length),
+    total, reached,
+    isOver: reached || (!version && approvedAbove) || archived
+  });
+}
+
+function progressFromRecord(card: AccordLaunchCard, record: AccordRecord): AccordProgress {
+  const people = uniqueHandles([card.facilitator, ...card.members]);
+  const required = uniqueHandles(record.requiredSigners);
+  // Nobody has to sign before the first version names who does.
+  const signers = required.length > 0 ? required : people;
+  const signed = signers.filter((signer) => record.signed.includes(signer));
+  const reached = Boolean(record.version) && required.length > 0 && signed.length === required.length;
+  return progressOf({
+    artifactId: record.artifactId, title: record.name, authors: record.draftAuthors.length > 0 ? uniqueHandles(record.draftAuthors) : people, submitted: record.submitted,
+    version: record.version, signers, signed, given: signed.length, total: signers.length, reached,
+    isOver: reached || record.archived === true
+  });
+}
+
+/** What the notes or the record say, as the card shows it. */
+function progressOf(known: {
+  artifactId?: string; title: string; authors: string[]; submitted: string[]; version?: AccordProgress["version"];
+  signers: string[]; signed: string[]; given: number; total: number; reached: boolean; isOver: boolean;
+}): AccordProgress {
+  const { artifactId, title, authors, version, signers, given, total, reached } = known;
+  const submitted = authors.filter((author) => known.submitted.includes(author));
+  const allSubmitted = submitted.length === authors.length;
   return {
     ...(artifactId ? { artifactId } : {}),
     title,
-    drafts: {
-      authors: people,
-      submitted: people.filter((person) => submitted.includes(person)),
-      state: version || allSubmitted ? "done" : "active"
-    },
+    drafts: { authors, submitted, state: version || allSubmitted ? "done" : "active" },
     ...(version ? { version } : {}),
     publishState: version ? "done" : allSubmitted ? "active" : "todo",
-    signatures: {
-      signers,
-      signed: reached ? signers : signers.filter((person) => signed.includes(person)),
-      given: reached ? total : Math.max(signedCount?.done ?? 0, signed.length),
-      total,
-      state: reached ? "done" : version ? "active" : "todo"
-    },
+    signatures: { signers, signed: signers.filter((signer) => known.signed.includes(signer)), given, total, state: reached ? "done" : version ? "active" : "todo" },
     reached,
-    over: reached || (!version && approvedAbove) || archived
+    over: known.isOver
   };
 }
 
@@ -346,13 +400,15 @@ export function accordInputsOfMessages(messages: readonly FoldMessage[]): { laun
 
 /** The Accord one launch started, as its card shows it: also an older one
  *  the pinned card no longer shows, and one that has no document yet. */
-export function accordOfLaunch(launches: AccordLaunchInput[], notes: AccordNoteInput[], launchId: string): DockedAccord | undefined {
+export function accordOfLaunch(launches: AccordLaunchInput[], notes: AccordNoteInput[], launchId: string, records: AccordRecords = []): DockedAccord | undefined {
+  const record = recordsByLaunch(records).get(launchId);
   let card = launches.find((launch) => launch.id === launchId)?.card;
   for (const note of notes) {
     if (card) break;
     if (note.accordLaunchMessageId === launchId) card = launchFromNote(note.accordLaunch);
   }
-  return card && accordOf(launchId, card, notes);
+  card ??= record && launchFromRecord(record);
+  return card && accordOf(launchId, card, notes, record, records);
 }
 
 /** accordOfLaunch over a chat's loaded messages. */
