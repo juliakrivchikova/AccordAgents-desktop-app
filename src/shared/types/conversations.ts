@@ -46,12 +46,17 @@ export interface ConversationSummary {
    *  variant A). Absent for a chat without one (a classic chat with its
    *  Assistant). */
   mainSessionKind?: ChatProviderKind;
+  /** Which of `chatParticipants` it is. */
+  mainSessionId?: string;
 }
 
 export interface ConversationSummaryChatParticipant {
+  id?: string;
   participantConfigId?: string;
   handle: string;
   kind: ChatProviderKind;
+  /** What the sessions view names it by (ChatParticipant.taskTitle): a task's text names it so too. */
+  taskTitle?: string;
 }
 
 export interface ChatParticipantCompactionState {

@@ -18,6 +18,7 @@ import { TaskAnsweredCards } from "./task-answered-cards";
 import { TaskMembers, type TaskMembersProps } from "./task-members";
 import { TaskHistory, TaskLinks, TaskPlan, TaskSectionHead } from "./task-sections";
 import { sayTask } from "./task-status-parts";
+import { TaskTextLinks } from "./task-text-links";
 import { textChangedMeanwhile, type TaskRecordState } from "./use-tasks";
 
 export interface TaskViewProps {
@@ -29,6 +30,8 @@ export interface TaskViewProps {
   rewrite: TaskRecordState["rewrite"];
   /** The assignee's cards waiting for the User's answer, answerable here. */
   cards?: ReactNode;
+  /** The chat it is shown beside. */
+  shownChatId?: string;
   /** Members the task can be given to (its chat's), when the chat is open. */
   assignees?: ReadonlyArray<{ id: string; handle: string }>;
   /** Opens the assignee's session. */
@@ -106,33 +109,35 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
           ) : <p className="task-muted">{t("Its background tasks ended with its process before they finished.")}</p>}
         </section>
       )}
-      {!notStarted && assignee}
-      {!notStarted && checklist}
-      {split && <TaskMembers members={task.members!} cards={task.cards} liveOf={props.members?.liveOf ?? noLive} kindOf={props.members?.kindOf ?? noKind} onOpenMember={props.members?.onOpenMember} />}
-      {!split && task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}
-      {/* A task not started yet: its description says what it is, under no
-          heading (mockup v5, 06). Stored as its notes; the User renamed them
-          Description (2026-12-03). */}
-      {!editing && (notStarted
-        ? task.notes.trim() && <div className="task-description" data-testid="task-notes"><MarkdownText content={task.notes} /></div>
-        : (
-          <section className="task-section" data-testid="task-notes">
-            <TaskSectionHead title={t("Description")} />
-            {task.notes.trim() ? <MarkdownText content={task.notes} /> : <p className="task-muted">{t("No description yet.")}</p>}
-          </section>
-        ))}
-      {/* Nobody on it yet: who will be, under what it is (mockup v5, 06). */}
-      {notStarted && assignee}
-      {notStarted && checklist}
-      <TaskLinks
-        task={task}
-        onPapers={(change) => void update(change)}
-        onAdd={(link) => props.update({ addLinks: [link] })}
-        onRemove={(index) => update({ links: task.links.filter((_, at) => at !== index), baseVersion: task.version })}
-      />
-      <TaskSubscribers task={task} onChanged={props.reload} />
-      <TaskComments task={task} onChanged={props.reload} />
-      <TaskHistory history={task.history} />
+      <TaskTextLinks conversationId={task.conversationId} shownChatId={props.shownChatId}>
+        {!notStarted && assignee}
+        {!notStarted && checklist}
+        {split && <TaskMembers members={task.members!} cards={task.cards} liveOf={props.members?.liveOf ?? noLive} kindOf={props.members?.kindOf ?? noKind} onOpenMember={props.members?.onOpenMember} />}
+        {!split && task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}
+        {/* A task not started yet: its description says what it is, under no
+            heading (mockup v5, 06). Stored as its notes; the User renamed them
+            Description (2026-12-03). */}
+        {!editing && (notStarted
+          ? task.notes.trim() && <div className="task-description" data-testid="task-notes"><MarkdownText content={task.notes} /></div>
+          : (
+            <section className="task-section" data-testid="task-notes">
+              <TaskSectionHead title={t("Description")} />
+              {task.notes.trim() ? <MarkdownText content={task.notes} /> : <p className="task-muted">{t("No description yet.")}</p>}
+            </section>
+          ))}
+        {/* Nobody on it yet: who will be, under what it is (mockup v5, 06). */}
+        {notStarted && assignee}
+        {notStarted && checklist}
+        <TaskLinks
+          task={task}
+          onPapers={(change) => void update(change)}
+          onAdd={(link) => props.update({ addLinks: [link] })}
+          onRemove={(index) => update({ links: task.links.filter((_, at) => at !== index), baseVersion: task.version })}
+        />
+        <TaskSubscribers task={task} onChanged={props.reload} />
+        <TaskComments task={task} onChanged={props.reload} />
+        <TaskHistory history={task.history} />
+      </TaskTextLinks>
     </div>
   );
 };

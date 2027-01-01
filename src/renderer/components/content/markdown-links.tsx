@@ -83,11 +83,12 @@ export function MessageLink({ messageId, label }: { messageId: string; label: st
 // A chip in the text, as a chat's and a member's are (the User, 2027-01-01).
 // The link always shows the artifact's CURRENT name (falling back to the authored
 // label if the artifact is unknown), while approval stays in the hover text. It
-// never embeds the artifact body. Activating it opens the artifact in the panel.
+// never embeds the artifact body. Activating it opens the artifact in the panel,
+// one of another chat in that chat.
 export function ArtifactLink({ artifactId, label, inert }: { artifactId: string; label?: string; inert?: boolean }): JSX.Element {
   useLocale();
   const artifacts = useContext(ArtifactsContext);
-  const open = useContext(PaperLinkContext) ?? artifacts?.openArtifact;
+  const open = useContext(PaperLinkContext);
   const summary = artifacts?.byId.get(artifactId);
   const name = summary?.name ?? label ?? t("paper");
   // Opening another document would drop an edit in progress: the name only.

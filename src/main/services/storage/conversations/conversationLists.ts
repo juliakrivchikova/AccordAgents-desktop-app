@@ -1,5 +1,5 @@
 import type { ConversationSummary } from "../../../../shared/types";
-import { conversationSummaryMainSessionKind, normalizeConversationSummaryChatParticipants } from "../../../../shared/conversationSummary";
+import { conversationSummaryMainSession, normalizeConversationSummaryChatParticipants } from "../../../../shared/conversationSummary";
 import { LAST_MESSAGE_WINDOW } from "../../../../shared/chatLastMessage";
 import { isOpenUrgentAlertMessage } from "../../../../shared/urgentAlerts";
 import { pendingReplyRowHintSql, urgentAlertRowHintSql } from "../constants";
@@ -94,9 +94,9 @@ export class ConversationLists {
       const chatParticipants = row.kind === "chat"
         ? normalizeConversationSummaryChatParticipants(row.chatParticipantsJson)
         : undefined;
-      const mainSessionKind = row.kind === "chat"
-        ? conversationSummaryMainSessionKind(row.chatParticipantsJson, row.mainSessionParticipantId)
-        : undefined;
+      const mainSession = row.kind === "chat"
+        ? conversationSummaryMainSession(row.chatParticipantsJson, row.mainSessionParticipantId)
+        : {};
       const lastMessageAt = typeof row.lastMessageAtMs === "number" && Number.isFinite(row.lastMessageAtMs)
         ? new Date(Math.round(row.lastMessageAtMs)).toISOString()
         : undefined;
@@ -114,7 +114,7 @@ export class ConversationLists {
         ...(waitingChoice ? { waitingChoice: true } : {}),
         ...(lastMessageAt ? { lastMessageAt } : {}),
         ...(chatParticipants ? { chatParticipants } : {}),
-        ...(mainSessionKind ? { mainSessionKind } : {})
+        ...mainSession
       };
     });
     return this.withOpenUrgentAlerts(await this.withWorkWaitingForUser(summaries));

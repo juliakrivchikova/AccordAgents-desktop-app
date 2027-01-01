@@ -8,7 +8,7 @@ import type { TaskPaper } from "../../../shared/taskPapers";
 import type { ArtifactSummary } from "../../../shared/types";
 import { t, tMessage, useLocale } from "../../lib/i18n";
 import { IconButton } from "../primitives";
-import { useOpenPaper } from "./open-paper";
+import { useOpenPaper } from "../artifacts/open-paper";
 
 /** A paper attached to a task, in a row as its links have. */
 export const TaskPaperRow = ({ paper, onRemove }: { paper: TaskPaper; onRemove: () => void }): JSX.Element => {

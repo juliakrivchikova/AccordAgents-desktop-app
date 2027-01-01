@@ -67,6 +67,11 @@ export function panelReturnOf(conversationId: string | undefined): PanelReturn |
   return conversationId ? returnByChat.get(conversationId) : undefined;
 }
 
+/** The window's Back brings the chat itself: its panel stands where it was scrolled (chat-reading-place.ts). */
+export function returnPanelTo(conversationId: string, scroll: PanelScroll): void {
+  returnByChat.set(conversationId, { nonce: ++returns, scroll });
+}
+
 /** The place Back came to is used once: the chat opened again later shows its panel as any chat does. */
 export function forgetPanelReturn(conversationId: string): void {
   returnByChat.delete(conversationId);

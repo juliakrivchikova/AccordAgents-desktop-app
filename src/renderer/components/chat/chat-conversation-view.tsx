@@ -8,6 +8,7 @@ import { ChatMemberWaitLabelsContext } from "./chat-roster-status";
 import { ChatSessionsPresentationContext } from "./chat-member-mark";
 import { ChatCompactionRightContext } from "./chat-compaction-right";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
+import { PaperLinks } from "../artifacts/open-paper";
 import { ArtifactNoteProgressContext } from "./chat-artifact-note-card";
 import { ChatAccordDockSlot } from "./chat-accord-dock";
 import { ChatAnsweredCardsProvider } from "./chat-answered-cards";
@@ -185,7 +186,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     <ChatMembersWaitingForUserContext.Provider value={held.members}><ChatQueueEditContext.Provider value={queueEditor}><ChatCommentsContext.Provider value={comments}>
     <MentionDirectoryContext.Provider value={mentionDirectory}><ChatCompactionRightContext.Provider value={compactionRight}>
     <MessageLinkContext.Provider value={viewport.focusChatMessage}><ApprovalLinkContext.Provider value={model.openChatCard}>
-      <ArtifactsContext.Provider value={artifacts.context}><ChatAnsweredCardsProvider items={awaitingItems}>
+      <ArtifactsContext.Provider value={artifacts.context}><PaperLinks><ChatAnsweredCardsProvider items={awaitingItems}>
       <ArtifactNoteProgressContext.Provider value={artifactNoteProgress}>
       <AccordLinesContext.Provider value={accordLines}>
       <LocalFileLinkContext.Provider value={localFileOpen.localFileLinkContext}>
@@ -331,7 +332,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
       </LocalFileLinkContext.Provider>
       </AccordLinesContext.Provider>
       </ArtifactNoteProgressContext.Provider>
-      </ChatAnsweredCardsProvider></ArtifactsContext.Provider>
+      </ChatAnsweredCardsProvider></PaperLinks></ArtifactsContext.Provider>
     </ApprovalLinkContext.Provider></MessageLinkContext.Provider>
     </ChatCompactionRightContext.Provider></MentionDirectoryContext.Provider>
     </ChatCommentsContext.Provider></ChatQueueEditContext.Provider></ChatMembersWaitingForUserContext.Provider>

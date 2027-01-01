@@ -387,12 +387,23 @@ machines and members reach them through it; nothing keeps a copy.
     its own (`otherChatPaper`), which an older phone app does not read: it
     keeps the card. A phone that does not know that chat keeps it too.
   - **A paper linked in a task's text** (description, checklist, comment)
-    opens as an attached one does (`openPaper`, `TaskPaperLinks`), whatever
+    opens as an attached one does (`openPaper`, `PaperLinks`), whatever
     chat of the project it is of. The link holds only its id:
     `ArtifactClient.chatOf` finds its chat in this computer's copy of the
-    papers, else on the server, which gives it to the copy. One that is gone,
-    or a server that does not answer, is said in a notice. In a chat's
-    messages a link opens only a paper of that chat.
+    papers, else on the server, which gives it to the copy. One that is gone
+    or whose chat this computer does not have, or a server that does not
+    answer, is said in a notice. A link in a chat
+    (its messages, a paper's text, an Accord's subject) goes the same way: a
+    paper of that chat opens beside it, one of another chat in that chat
+    (the User, 2027-01-01).
+  - **A chat and a member named in a task's text** (`[title](#chat:<id>)`,
+    `@handle`) are the chips of a message and open there (the User,
+    2027-01-01; `TaskTextLinks`). Handles are those of the task's chat: a
+    member is its session, the main session the chat itself, a member of a
+    classic chat its chat. In a comment written in another chat a handle both
+    chats have may be either's, so it stays as written. Names come from the chat list this computer already
+    holds (`ConversationSummary.chatParticipants`), never from a request for a
+    chip. What nobody can open stays as written.
   - **Tasks blocked before cards**: once a computer or machine runs a program
     with the tool, the main session of each of its chats (not archived) is
     given that chat's blocked tasks without a card, once, to raise a card or

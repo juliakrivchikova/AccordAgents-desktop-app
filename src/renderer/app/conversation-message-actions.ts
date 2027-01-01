@@ -1,6 +1,6 @@
 import type { ChatMessage, ChatRunningMessageTarget, ChatSearchMessageMatch, Conversation } from "../../shared/types";
 import { runningParticipantTarget } from "./running-participant-target";
-import { CONVERSATION_MESSAGE_PAGE_SIZE, mergeLoadedMessagePage, mergeMissingMessagesByCreatedAt, prependMissingMessages } from "../lib/conversation-message-pages";
+import { CONVERSATION_MESSAGE_PAGE_SIZE, mergeLoadedMessagePage, mergeMissingMessagesByCreatedAt, prependMissingMessages, readMessagesDownTo } from "../lib/conversation-message-pages";
 import { errorText } from "./conversation-helpers";
 import { persistLastViewedAt } from "./storage";
 import { focusConversationMessage } from "./focus-conversation-message";
@@ -137,49 +137,21 @@ export function createMessageActions(state: AppState, deps: { openConversationFo
     const openRequestId = state.openConversationRequestRef.current;
     const isStillCurrent = (): boolean =>
       openRequestId === state.openConversationRequestRef.current || state.openConversationTargetRef.current === conversationId;
-    const loadedMessages: Conversation["messages"] = [];
     state.setOlderMessagesLoading(true);
     state.setError(undefined);
     try {
-      const targetPage = await window.consensus.listConversationMessages({ conversationId, aroundMessageId: messageId, limit: 1 });
+      // Merged in one update, every page down to the target.
+      const older = await readMessagesDownTo(conversationId, state.messagePage.oldestSequence, messageId, isStillCurrent);
       if (!isStillCurrent()) return false;
-      const targetSequence = targetPage.newestSequence;
-      if (targetSequence === undefined || targetSequence >= state.messagePage.oldestSequence) {
-        options?.onNotFound?.();
-        return false;
-      }
-      let beforeSequence: number | undefined = state.messagePage.oldestSequence;
-      let lastPage = targetPage;
-      let nextMessageId: string | null = null;
-      let found = false;
-      // Every page down to the target is merged in one update: whole pages,
-      // since a page capped by bytes would only take more requests.
-      while (beforeSequence !== undefined && beforeSequence > targetSequence) {
-        const page = await window.consensus.listConversationMessages({
-          conversationId, beforeSequence, limit: CONVERSATION_MESSAGE_PAGE_SIZE, fullPage: true
-        });
-        if (!isStillCurrent()) return false;
-        if (page.messages.length === 0) break;
-        if (!loadedMessages.length) nextMessageId = page.nextMessageId ?? null;
-        loadedMessages.unshift(...page.messages);
-        lastPage = page;
-        if (page.messages.some((message) => message.id === messageId)) {
-          found = true;
-          break;
-        }
-        if (!page.hasMoreBefore || page.oldestSequence === undefined) break;
-        beforeSequence = page.oldestSequence;
-      }
-      if (!isStillCurrent()) return false;
-      if (!found) {
+      if (!older) {
         options?.onNotFound?.();
         return false;
       }
       state.setConversation((current) => current?.id === conversationId
-        ? { ...current, messages: prependMissingMessages(current.messages, loadedMessages) }
+        ? { ...current, messages: prependMissingMessages(current.messages, older.messages) }
         : current);
-      state.setMessagePage((current) => mergeLoadedMessagePage(current, lastPage));
-      window.consensus.acknowledgeConversationPage?.(conversationId, loadedMessages.map(row => row.id), nextMessageId);
+      state.setMessagePage((current) => mergeLoadedMessagePage(current, older.lastPage));
+      older.acknowledge();
       return true;
     } catch (caught) {
       if (isStillCurrent()) {

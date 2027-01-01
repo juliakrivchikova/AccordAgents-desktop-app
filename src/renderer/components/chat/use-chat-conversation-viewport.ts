@@ -8,6 +8,7 @@ import { lastKnownTimelineRect, useDetachedVirtualizer, type ChatTimelineViewpor
 import { cancelTrailingFrames, createTrailingFrames, runInNextFrames } from "../../lib/trailing-frames";
 import type { ChatConversationViewportProps } from "./chat-conversation-viewport-types";
 import { useChatMessageFocus } from "./use-chat-message-focus";
+import { useChatReadingPlace, useReadingPlaceToOpenAt } from "./use-chat-reading-place";
 import { subscribeRunProgress } from "../../app/progress-store";
 
 const USER_SCROLL_INTENT_MS = 900;
@@ -36,8 +37,10 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
 } {
   const viewRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
-  const stickToBottomRef = useRef(true);
-  const [isStuckToBottom, setIsStuckToBottom] = useState(true);
+  const opening = useReadingPlaceToOpenAt(props.conversationId, props.chatTimelineRows);
+  const stickToBottomRef = useRef(!opening.row);
+  const [isStuckToBottom, setIsStuckToBottom] = useState(!opening.row);
+  const holdsPlaceRef = useRef(Boolean(opening.row));
   // The position the User last left, or the app last wrote: a scroll event moves
   // from it by the User's own move only.
   const lastScrollTopRef = useRef(0);
@@ -59,7 +62,7 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
   rowsRef.current = props.chatTimelineRows;
   const rowKeys = useStableRowKeys(props.chatTimelineRows);
   const getItemKey = useCallback((index: number) => rowKeys[index] ?? index, [rowKeys]);
-  const estimateSize = useCallback((index: number) => estimatedRowSize(rowsRef.current[index]), []);
+  const estimateSize = useCallback((index: number) => opening.sizeOf(rowsRef.current[index]) ?? estimatedRowSize(rowsRef.current[index]), [opening]);
   const initialRect = useRef(lastKnownTimelineRect() ?? { width: 0, height: 0 });
   const { virtualizer: chatVirtualizer, subscribe } = useDetachedVirtualizer({
     count: props.chatTimelineRows.length,
@@ -69,8 +72,9 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
     measureElement: measureRowAndRemember,
     // A chat opens at its newest message: lay the first frame out at the end rather
     // than at the top and then jump, which painted blank frames while opening. Not
-    // when it opens to jump to a message: that would scroll to the bottom first.
-    initialOffset: () => (stickToBottomRef.current && !hasUnconsumedFocusIntent() ? Number.MAX_SAFE_INTEGER : 0),
+    // when it opens to jump to a message: that would scroll to the bottom first; nor
+    // where the window's Back brings it at the place it was left at.
+    initialOffset: () => opening.offset(estimateSize) ?? (stickToBottomRef.current && !hasUnconsumedFocusIntent() ? Number.MAX_SAFE_INTEGER : 0),
     initialRect: initialRect.current,
     overscan: 8,
     // The end of a scroll is read from the browser's scrollend event, which reports the
@@ -219,6 +223,10 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
   }
 
   function hasUnconsumedFocusIntent(): boolean {
+    return holdsPlaceRef.current || asksForMessage();
+  }
+
+  function asksForMessage(): boolean {
     const request = matchingFocusRequest();
     return Boolean(request && (request.pending || request.nonce !== handledFocusNonceRef.current));
   }
@@ -240,6 +248,15 @@ export function useChatConversationViewport(props: ChatConversationViewportProps
     clearUserScrollIntent,
     hasUnconsumedFocusIntent,
     matchingFocusRequest
+  });
+  useChatReadingPlace(props.conversationId, {
+    opening, viewRef, timelineRef, rowsRef, messages: props.messages, virtualizer: chatVirtualizer, noteScrollWritten,
+    followsLatest: () => stickToBottomRef.current,
+    givesWay: asksForMessage,
+    onSettled: () => {
+      holdsPlaceRef.current = false;
+      if (!asksForMessage()) focusNavigation.cancel();
+    }
   });
 
   const latestPlanSignature = props.latestProgress?.agentProgress?.plan

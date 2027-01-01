@@ -1,3 +1,4 @@
+import { PaperLinks } from "../artifacts/open-paper";
 import { useSidePanelWidth } from "../primitives";
 import type { ChatPanelMessageContext } from "./chat-sessions-right-panel";
 import { ChatSidePanel } from "./chat-side-panel";
@@ -74,15 +75,17 @@ export function ChatViewRightSide({ chat: props, model, showArtifactsPanel, pane
         } : undefined}
       />
       {showArtifactsPanel && (
-        <ChatSidePanel
-          conversation={props.conversation}
-          settings={props.settings}
-          artifacts={artifacts}
-          resolvedChangesMessage={sideLatestChanges}
-          back={panelBack}
-          sharedResize={sessions ? panelWidth : undefined}
-          openFileOutside={(ref, action) => void localFileOpen.openFileOutside(ref, action)}
-        />
+        <PaperLinks>
+          <ChatSidePanel
+            conversation={props.conversation}
+            settings={props.settings}
+            artifacts={artifacts}
+            resolvedChangesMessage={sideLatestChanges}
+            back={panelBack}
+            sharedResize={sessions ? panelWidth : undefined}
+            openFileOutside={(ref, action) => void localFileOpen.openFileOutside(ref, action)}
+          />
+        </PaperLinks>
       )}
     </>
   );
