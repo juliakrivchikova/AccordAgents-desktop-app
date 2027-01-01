@@ -1,8 +1,6 @@
 import { createContext, useCallback, useMemo, useRef } from "react";
-import { artifactLastAuthor } from "../../shared/artifacts";
 import { confirmedWords, lockedChangeLine } from "../../shared/confirmedChange";
 import { sha256Hex } from "../../shared/hubDeviceClient";
-import type { HubArtifactState } from "../../shared/hubOps";
 import { askedCards } from "../../shared/lockedChange";
 import type { DecisionCard } from "../../shared/types";
 import { usePhone } from "../app/nav";
@@ -12,8 +10,7 @@ import { useStore } from "../data/store";
 import type { Chat } from "../protocol/chats";
 import { failureOf } from "../protocol/failures";
 import { sendMessage } from "../queue/operations";
-import { allowedChanges, answersMessages, decisionsIn, unreadAnswers, withDecision, type Decision } from "../view/decisions";
-import { mainSessionOf } from "../view/members";
+import { addresseeOf, allowedChanges, answersMessages, decisionsIn, unreadAnswers, withDecision, type Decision } from "../view/decisions";
 import { memberNamed } from "../view/names";
 import type { FoundDocument } from "./read-document";
 
@@ -54,10 +51,10 @@ export const useDeciding = ({ state, content = "", readAt }: FoundDocument, chat
     ...(isRead ? {} : { change })
   }), [decisions, isRead, change]);
 
-  const to = writerOf(state, chat);
+  const to = addresseeOf(record, chat);
   const open = isRead ? 0 : decisions.filter(({ made }) => !made).length;
   const unsent = isRead ? 0 : decisions.filter(({ given }) => given).length;
-  // Who asked to change locked text need not be who wrote the version.
+  // Who asked to change locked text need not be who owns the paper.
   const recipient = ({ lock }: DecisionCard): string => (lock && memberNamed(chat, lock.asked.by)?.id) ?? to!;
   const send = async (): Promise<void> => {
     // A second tap before it is on the disk, or while the system asks for her face, is the same tap.
@@ -79,11 +76,4 @@ export const useDeciding = ({ state, content = "", readAt }: FoundDocument, chat
     }
   };
   return { deciding, open, ...(to && open + unsent > 0 ? { unsent } : {}), problem: draft?.problem, send };
-};
-
-/** Whom her answers go to: the member who last wrote a version, else the main session. */
-const writerOf = ({ projection, revisions }: HubArtifactState, chat: Chat): string | undefined => {
-  const authors = new Map(revisions.map(({ versionEventId, author }) => [versionEventId, author]));
-  const author = artifactLastAuthor(projection.flatMap(({ version, versionEventId }) => authors.has(versionEventId) ? [{ version, author: authors.get(versionEventId)! }] : []));
-  return (author && memberNamed(chat, author)?.id) ?? mainSessionOf(chat) ?? chat.members?.[0]?.id;
 };

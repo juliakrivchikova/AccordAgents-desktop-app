@@ -25,6 +25,7 @@ await build({
     "renderer/components/files/editor-text.test.ts",
     "renderer/components/files/code-editor.test.tsx",
     "renderer/components/files/review-rows.test.ts",
+    "renderer/components/comments/artifact-comments.test.tsx",
     "renderer/components/comments/comment-place.test.ts",
     "renderer/components/comments/file-comments.test.tsx",
     "renderer/components/comments/reply-comments.test.tsx",

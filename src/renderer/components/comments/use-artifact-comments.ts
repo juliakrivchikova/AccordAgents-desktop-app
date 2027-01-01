@@ -1,16 +1,15 @@
 import { useCallback, useContext, useMemo } from "react";
 
-import { artifactLastAuthor, normalizeArtifactMember } from "../../../shared/artifacts";
+import { artifactAddressee, normalizeArtifactMember } from "../../../shared/artifacts";
 import { passageOf } from "../../../shared/documentText";
 import type { ArtifactCommentPlace, CommentedPicture, CommentPlace, PublishedArtifactReadResult } from "../../../shared/types";
 import { ChatCommentsContext } from "./chat-comments-context";
 import { usePlacedComments, type PlacedComments } from "./use-placed-comments";
 
-/** Whom the User's words on an artifact are for: the member who last wrote a version of it. */
-export function useArtifactAuthor({ history, version }: PublishedArtifactReadResult): string | undefined {
-  const members = useContext(ChatCommentsContext)?.members;
-  const author = useMemo(() => artifactLastAuthor(history ?? [version]), [history, version]);
-  return members?.find(({ handle }) => normalizeArtifactMember(handle) === author)?.id;
+/** The member the User's words on an artifact go to unless she picks another; none when it is not in the chat. */
+export function useArtifactAddressee({ summary }: PublishedArtifactReadResult): string | undefined {
+  const addressee = artifactAddressee(summary);
+  return useContext(ChatCommentsContext)?.members.find(({ handle }) => normalizeArtifactMember(handle) === addressee)?.id;
 }
 
 export interface ArtifactComments extends PlacedComments<ArtifactCommentPlace> {
@@ -24,7 +23,7 @@ export interface ArtifactComments extends PlacedComments<ArtifactCommentPlace> {
  *  the way to write one on the version on screen (`text`, as it reads). */
 export function useArtifactComments(detail: PublishedArtifactReadResult, text: string): ArtifactComments | undefined {
   const { summary: { id, name }, version: { version } } = detail;
-  const to = useArtifactAuthor(detail);
+  const to = useArtifactAddressee(detail);
   const here = useCallback((place: CommentPlace): place is ArtifactCommentPlace => place.kind === "artifact" && place.artifactId === id, [id]);
   const comments = usePlacedComments(here, to);
   const open = comments?.open;

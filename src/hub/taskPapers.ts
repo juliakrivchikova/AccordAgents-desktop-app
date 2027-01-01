@@ -1,4 +1,5 @@
 import type { ArtifactRecord, ArtifactStore } from "../main/services/artifactStore";
+import { artifactAddressee } from "../shared/artifacts";
 import { decisionsOf, openDecisionCount } from "../shared/decisionCards";
 import { askedCards, madeChangeAnswer } from "../shared/lockedChange";
 import { TASK_PAPERS_MAX, paperQuestionPlace, paperQuestionSet, type TaskPaper } from "../shared/taskPapers";
@@ -22,7 +23,14 @@ interface TaskPapersDependencies {
 }
 
 /** A question of an attached paper, as it stands now. */
-interface Asked { question: Omit<PaperQuestion, "held">; /** The member that asks it, in the paper's chat. */ handle: string; conversationId: string; answer?: DecisionAnswer }
+interface Asked {
+  question: Omit<PaperQuestion, "held">;
+  /** The member that asks it, in the paper's chat, and the one the User's answer goes to. */
+  handle: string;
+  to: string;
+  conversationId: string;
+  answer?: DecisionAnswer;
+}
 
 /** What a paper asks with a card: another question once any of it reads differently. */
 const questionKey = ({ lock, ...card }: DecisionCard): string => (lock ? card.id : seededId(JSON.stringify([card.id, card.question, card.options, card.recommended])));
@@ -166,15 +174,16 @@ export class TaskPapers {
       const paper = { artifactId, name: record.name, version: record.headVersion, ...(record.conversationId === taskChat ? {} : { conversationId: record.conversationId }) };
       asked.push(...cards.map((card, index): Asked => ({
         question: { key: questionKey(card), set: paperQuestionSet(card, record.name, version!.content), place: paperQuestionPlace(card, paper) },
-        handle: normalizeHandle(card.lock?.asked.by ?? version!.author), conversationId: record.conversationId, ...(answers[index]?.answer ? { answer: answers[index]!.answer! } : {})
+        handle: normalizeHandle(card.lock?.asked.by ?? version!.author), to: normalizeHandle(card.lock?.asked.by ?? artifactAddressee(record)),
+        conversationId: record.conversationId, ...(answers[index]?.answer ? { answer: answers[index]!.answer! } : {})
       })));
     }
     return asked;
   }
 
-  /** Whose work a question holds: its asker's, when it works on the task, else the assignee's. */
-  private heldBy(row: TaskRow, { handle, conversationId }: Asked): PaperQuestion["held"] {
-    const part = conversationId === row.conversationId && handle !== normalizeHandle(row.assigneeHandle ?? "") ? rowMembers(row).find((member) => normalizeHandle(member.handle) === handle) : undefined;
+  /** Whose work a question holds: that of the member the answer goes to, when it works on the task, else the assignee's. */
+  private heldBy(row: TaskRow, { to, conversationId }: Asked): PaperQuestion["held"] {
+    const part = conversationId === row.conversationId && to !== normalizeHandle(row.assigneeHandle ?? "") ? rowMembers(row).find((member) => normalizeHandle(member.handle) === to) : undefined;
     return part ? { participantId: part.participantId, handle: part.handle, part } : { participantId: row.assigneeId!, handle: row.assigneeHandle ?? "" };
   }
 }

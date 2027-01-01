@@ -17,16 +17,16 @@ const members = [{ id: "main", handle: "main", name: "Main session", provider: {
 let chats = 0;
 
 /** The paper beside its chat's batch: `save`, `remove` and `send` do what the chat does. */
-async function mount(decisions?: ArtifactDecision[], paper: { version?: number; archivedAt?: string; locks?: ArtifactLock[] } = {}) {
+async function mount(decisions?: ArtifactDecision[], paper: { version?: number; archivedAt?: string; locks?: ArtifactLock[]; owner?: string } = {}) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   const state = { waiting: [] as ChatComment[], sent: [] as SentComment[], decisions, open: 0 };
   const conversationId = `decisions-${chats += 1}`;
   const Paper = (): JSX.Element => {
-    const { version = 2, archivedAt, locks } = paper;
+    const { version = 2, archivedAt, locks, owner = "ann" } = paper;
     const value = useArtifactDecisions({
-      summary: { id: "paper", name: "Export", headVersion: 2, archivedAt }, version: { version, content: CONTENT, author: "ann" }, decisions: state.decisions, locks
+      summary: { id: "paper", name: "Export", headVersion: 2, archivedAt, owner }, version: { version, content: CONTENT, author: "main" }, decisions: state.decisions, locks
     } as PublishedArtifactReadResult);
     state.open = value.open;
     return <ArtifactDecisionsContext.Provider value={value}>{locks ? <DecisionCardView card={lockedChangeCards(locks)[0]!} /> : <PaperText content={CONTENT} />}</ArtifactDecisionsContext.Provider>;
@@ -64,7 +64,7 @@ async function mount(decisions?: ArtifactDecision[], paper: { version?: number; 
   return { state, card, press, write, waiting, line, render, unmount: () => act(async () => { root.unmount(); host.remove(); }) };
 }
 
-test("what is chosen on a card waits with the comments, one answer to a question, for the paper's last author", async () => {
+test("what is chosen on a card waits with the comments, one answer to a question, for the paper's owner", async () => {
   const { state, press, write, waiting, unmount } = await mount();
   await press("PDF");
   await press("Markdown");
@@ -76,6 +76,17 @@ test("what is chosen on a card waits with the comments, one answer to a question
   assert.deepEqual(waiting(), [["ann", "Both", undefined]]);
   await write("");
   assert.deepEqual(waiting(), []);
+  await unmount();
+});
+
+test("the answers to a paper whose owner has left are for the main session, and one that waits stays with the member it was turned to", async () => {
+  const { state, press, waiting, render, unmount } = await mount(undefined, { owner: "gone" });
+  await press("PDF");
+  assert.deepEqual(waiting(), [["main", "PDF", "PDF"]]);
+  state.waiting = [{ ...state.waiting[0]!, to: "ann" }];
+  await render();
+  await press("Markdown");
+  assert.deepEqual(waiting(), [["ann", "Markdown", "Markdown"]]);
   await unmount();
 });
 

@@ -30,9 +30,11 @@ type Written = { ok: boolean; value?: { summary?: { id: string; headVersion: num
 async function stand(t: test.TestContext, turns?: Parameters<typeof led>[1]) {
   const context = await led(t, turns);
   const { ops, owner, desktopLink, read } = context;
+  /** Drew runs on it: only it writes in its name. */
+  const machine = { ...owner, deviceId: context.machineDeviceId, role: "machine", name: "Box", machineId: "box" };
   const apply = async (op: Record<string, unknown>, from: unknown = owner): Promise<HubOpResult> => (await ops.apply(from as never, { ops: [{ opId: `op-${randomUUID()}`, conversationId: CHAT_E, ...op } as HubOp] })).results[0]!;
   const write = async (kind: string, actor: string, request: Record<string, unknown>, chat = CHAT_E): Promise<Written> =>
-    (await apply({ kind, conversationId: chat, actor, request: { conversationId: chat, ...request } }) as unknown as { artifact: { result: Written } }).artifact.result;
+    (await apply({ kind, conversationId: chat, actor, request: { conversationId: chat, ...request } }, actor === "drew" ? machine : owner) as unknown as { artifact: { result: Written } }).artifact.result;
   const paper = async (content: string, author = "taylor", chat = CHAT_E, name = "Plan") => (await write("artifact.create", author, { name, content }, chat)).value!.summary!.id;
   const revise = async (artifactId: string, baseVersion: number, content: string) => assert.ok((await write("artifact.revise", "taylor", { artifactId, baseVersion, content })).ok);
   const answers = async (artifactId: string) => ((await ops.artifacts.store.getById(artifactId))!.decisions ?? []).map(({ id, answer }) => [id, answer?.option ?? answer?.words]);
@@ -352,6 +354,29 @@ test("answers sent together reach a member her message did not go to in one noti
   restarted.useCards(context.ops);
   await quiet();
   assert.deepEqual([context.of("taylor").length, (await cardNotices(context.page, CHAT_E, taylor.id)).length], [2, 2]);
+});
+
+test("a question of a paper another member saved holds the part of the paper's owner, whom the answer goes to; given to a new owner, the paper asks for that one from then on, and nobody is left waiting", async (t) => {
+  const context = await stand(t);
+  const taskId = ok<TaskRecord>(await context.desktopLink.tasks({ action: "create", conversationId: CHAT_E, participantId: main.id, requestId: "split", title: "Split", type: "Feature", column: "In progress",
+    assignee: { participantId: taylor.id, handle: "taylor" }, addMember: { participantId: drew.id, handle: "drew" } } as never)).id;
+  const created = await context.write("artifact.create", "taylor", { name: "Plan", content: "Text.", contributors: ["drew"] });
+  const artifactId = created.value!.summary!.id;
+  const save = async (baseVersion: number, content: string) => assert.ok((await context.write("artifact.revise", "drew", { artifactId, baseVersion, content })).ok);
+  await save(1, `Text.\n\n${FORMAT}`);
+  ok(await context.update(taskId, { addPapers: [artifactId] }));
+  const cards = async () => openTaskCards(await context.read(taskId)).map(({ by, to, question }) => [by, to, question]);
+  const parts = async () => Object.fromEntries((await context.read(taskId)).members!.map(({ handle, columnName }) => [handle, columnName]));
+  assert.deepEqual(await cards(), [["drew", "taylor", "Which format?"]]);
+  assert.deepEqual(await parts(), { taylor: "Blocked", drew: "Backlog" });
+  assert.ok((await context.write("artifact.access", "taylor", { artifactId, owner: "drew" })).ok);
+  await save(2, `Text.\n\n${FORMAT}\n\n${PLACE}`);
+  await until(cards, (open) => open.length === 2);
+  assert.deepEqual(await cards(), [["drew", "taylor", "Which format?"], ["drew", "drew", "Where does the button go?"]]);
+  await context.inPaper(artifactId, "format", "Which format?", "HTML", drew);
+  await until(parts, ({ taylor: part }) => part !== "Blocked");
+  await quiet();
+  assert.deepEqual([(await cardNotices(context.page, CHAT_E, taylor.id)).length, (await cardNotices(context.page, CHAT_E, drew.id)).length], [1, 0], "her message tells the new owner, the server the one that waited");
 });
 
 test("a paper with many questions asks them all, and leaves its member's own cards their room", async (t) => {
