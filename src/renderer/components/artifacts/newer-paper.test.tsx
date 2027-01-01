@@ -106,6 +106,9 @@ test("a version stays on screen while the next one is written, and each kind of 
   assert.deepEqual([panel.text(), panel.window(), panel.line()], ["First", undefined, "v1 is outdatedOpen v3"], "only the number changes");
   await panel.press("Open v3");
   assert.deepEqual([panel.text(), panel.line()], ["Third", undefined]);
+  paper.texts.push({ id: "v4", author: "main", content: "Fourth" });
+  await panel.changed();
+  assert.deepEqual([panel.text(), panel.window()], ["Third", "v4 has just been published"], "told anew of the one she opened");
   await panel.close();
 });
 

@@ -39,8 +39,6 @@ function stayedOn(before: StayedOn | undefined, detail: ArtifactReadResult | und
   return version === paper.inForce?.version ? { artifactId, version, ...(told ? { told } : {}) } : undefined;
 }
 
-const keyOf = (stayed: StayedOn | undefined): string | undefined => stayed && `${stayed.artifactId} ${stayed.version}`;
-
 export interface NewerTextState {
   /** It came out while she had the version on screen. */
   newer?: NewerText;
@@ -65,9 +63,9 @@ export function useNewerText(detail: ArtifactReadResult | undefined, isRead: boo
   if (now !== stayed) setStayed(now);
   const onScreen = useRef<StayedOn>();
   onScreen.current = isRead ? now : undefined;
-  /** The one she asked the newest text instead of, until that is on screen. */
-  const left = useRef<string>();
-  if (left.current !== keyOf(now)) left.current = undefined;
+  /** What was on screen as she asked for the newest text, until that is read. */
+  const left = useRef<ArtifactReadResult>();
+  if (left.current !== detail) left.current = undefined;
   const newer = now && detail?.lifecycle === "published" ? newerThan(detail) : undefined;
   const stay = (): void => {
     if (!now || !newer || detail?.lifecycle !== "published") return;
@@ -86,6 +84,6 @@ export function useNewerText(detail: ArtifactReadResult | undefined, isRead: boo
       // Her own edit, or an answer of hers, is what she means to read.
       return paper && version > held.version && author !== ARTIFACT_USER_MEMBER ? held.version : undefined;
     },
-    release: () => { left.current = keyOf(now); }
+    release: () => { left.current = detail; }
   };
 }
