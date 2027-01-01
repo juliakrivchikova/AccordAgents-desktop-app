@@ -101,3 +101,29 @@ for (const approve of [true, false]) {
     assert.deepEqual([kept().decisionNotReceived, kept().error, usedApprovalInTimeline(kept())], [undefined, undefined, false]);
   });
 }
+
+for (const received of [true, false]) {
+  test(`a turn that fails right after she answered keeps her decision on the card, ${received ? "received" : "not received"}`, async () => {
+    const participant = chatParticipant("codex-cli");
+    const conversation = chatConversation([participant]);
+    const { service, storage, tempRoot } = testService({
+      conversation,
+      run: async (runParticipant, _prompt, _repoPath, _diffMode, _kind, _signal, options) => {
+        const delivery = new Promise((resolve, reject) => { settle = () => received ? resolve({ turnActive: true }) : reject(new Error("write EPIPE")); });
+        void delivery.catch(() => undefined);
+        await options.onCodexServerRequest({ id: 7, method: ASKS[0]!.method, params: ASKS[0]!.params, signal: new AbortController().signal, responseDelivered: delivery });
+        settle();
+        return { participant: runParticipant, ok: false, content: "", error: "Codex exited with code 1.", durationMs: 1 };
+      }
+    });
+    let settle = (): void => undefined;
+    chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+    await service.sendMessage({ conversationId: conversation.id, runId: "run-1", content: `@${participant.handle} push it` });
+    const card = (): ChatAppToolApproval => storage.current.metadata.pendingAppToolApprovals?.[0];
+    await waitFor(() => card()?.status === "pending");
+    await service.respondToAppToolApproval({ conversationId: conversation.id, approvalId: card().id, approve: true, codexDecisionId: "accept" });
+    await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.role === "participant" && message.status === "error") &&
+      (received || card().decisionNotReceived === true));
+    assert.deepEqual([card().status, card().decisionNotReceived, card().error], ["approved", received ? undefined : true, received ? undefined : "Codex did not receive this decision."]);
+  });
+}

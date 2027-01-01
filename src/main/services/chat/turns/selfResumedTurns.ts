@@ -187,7 +187,7 @@ export class SelfResumedTurns {
             ? cliFailureNoticeText(result.error, { label: `@${participant.handle}` })
             : `@${participant.handle} run failed.`;
         }
-        this.chat.approvalDecisions.markPendingAppToolApprovalsForRunTerminal(conversation, runId, pendingMessage.content, true);
+        await this.chat.approvalDecisions.closeApprovalsOfEndedTurn(conversation, runId, pendingMessage.content, true);
       }
       if ((result.ok && result.turnContinues && !controller.signal.aborted) || sentNow) {
         // The User's next message joined this step the CLI started itself.

@@ -832,7 +832,7 @@ export class ParticipantTurn {
         options.warnings.push(notReady);
       }
       if (!signal?.aborted && !result.ok) {
-        this.chat.approvalDecisions.markPendingAppToolApprovalsForRunTerminal(
+        await this.chat.approvalDecisions.closeApprovalsOfEndedTurn(
           conversation,
           runId,
           endedByQuit ? INTERRUPTED_REPLY_TEXT : result.error ?? `@${participant.handle} failed before pending approval was resolved.`,
@@ -964,7 +964,7 @@ export class ParticipantTurn {
       // dispatches' state isn't clobbered by a stale clone.
       if (signal?.aborted && !options.existingPendingMessage) {
         this.chat.executorLeases.releaseParticipantExecutorLease(conversation, executionLease);
-        this.chat.approvalDecisions.markPendingAppToolApprovalsForRunTerminal(
+        await this.chat.approvalDecisions.closeApprovalsOfEndedTurn(
           conversation,
           runId,
           `@${participant.handle} stopped before pending approval was resolved.`
