@@ -748,11 +748,8 @@ export class ServerChatLink {
     const documents = entries.filter((entry) => entry.effect.kind.startsWith("artifact."));
     const chats = documents.length ? entries.filter((entry) => !entry.effect.kind.startsWith("artifact.")) : entries;
     // Her answers are in the papers here before her message reads as taken: they never look unsent in between.
-    // One that cannot be read now never holds the chats back: it is read again with the papers below.
     for (const { conversationId, effect } of chats) {
-      for (const artifactId of effect.kind === "message.create" && this.papersMoved(conversationId) ? papersAnsweredIn(effect.message) : []) {
-        await this.options.artifacts?.refresh(conversationId, artifactId).catch(this.failed("artifact.server.answered-unread"));
-      }
+      if (effect.kind === "message.create" && this.papersMoved(conversationId)) await this.options.artifacts?.readAnswered(conversationId, papersAnsweredIn(effect.message));
     }
     if (chats.length) await this.options.chat.applyServerEntries(chats);
     if (documents.length) await this.options.artifacts?.applyServerEntries(documents);

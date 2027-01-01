@@ -263,9 +263,10 @@ export class PaperAnswers {
     const cards = askedCards(head.content, record.locks);
     const known = askedDecisions(head.content, record.locks, record.decisions);
     // Picked, or taken back, on another device since this message was written: the version would hold an answer she did not see there, or one she gave up.
+    // One that waited with the chat since before papers kept them (no `draft`) was never in the paper.
     const other = sent && known.find(({ id, answer }) => {
       const carried = answers.filter(({ place: about }) => about.decisionId === id).at(-1);
-      return carried ? !answer || answerText(answer) !== answerText(answerOf(carried, messageId)) : answer?.unsent;
+      return carried ? carried.place.draft && (!answer || answerText(answer) !== answerText(answerOf(carried, messageId))) : answer?.unsent;
     });
     if (other) return { refused: `Your answer to "${other.question}" in "${name}" was changed on another device, so nothing was sent. Look at it again, then send.` };
     let decisions = known;

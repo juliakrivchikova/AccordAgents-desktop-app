@@ -11,6 +11,7 @@ import {
 import { ArtifactStore } from "./artifactStore";
 import { runCommand } from "./command";
 import { signHubRequest } from "./hubAuth";
+import { HubTransientError } from "./hubClient";
 import { desk, remote, localChat, save, until, value, published, setup } from "./chat/test/serverArtifactsFixtures";
 
 const ASK = "```decision\nid: day\nquestion: Which day?\noption: Friday | Friday it is\noption: Saturday | Saturday it is\n```";
@@ -383,10 +384,11 @@ test("her answer is in this computer's copy of the paper before her message read
   const taken = async () => (await h.desktopStorage.getConversation("chat-t"))?.messages.some(({ metadata }) => metadata?.comments?.length && metadata.serverSeq !== undefined) ?? false;
   // The paper is read again, for the first time, while the message is not here yet.
   const refresh = h.desktopArtifacts.refresh.bind(h.desktopArtifacts), wasHere: boolean[] = [];
-  h.desktopArtifacts.refresh = async (...paper) => { wasHere.push(await taken()); return refresh(...paper); };
+  // The server is gone just then: both are read again together.
+  h.desktopArtifacts.refresh = async (...paper) => { wasHere.push(await taken()); if (wasHere.length === 1) throw new HubTransientError("Gone."); return refresh(...paper); };
   await answerFrom(h, "chat-t", artifactId);
   await until(taken, (is) => is);
-  assert.equal(wasHere[0], false);
+  assert.deepEqual(wasHere.slice(0, 2), [false, false]);
   const [answered] = published(await h.desktopArtifacts.read("user", at)).decisions ?? [];
   assert.deepEqual([answered?.answer?.option, answered?.answer?.unsent], ["Friday", undefined]);
   // A paper that cannot be read holds no message back, and one the server does not have yet stays here.

@@ -189,6 +189,10 @@ test("an answer she picked on another device meanwhile does not get into the ver
   const back = await sendAll({ papers: now, meanwhile: () => pick("day", "Friday", h.phone) });
   assert.match(back.refused!, /"Which day\?" in "Plan" was changed on another device/);
   assert.deepEqual([await stands(), await answers()], ["Draft beside v1", { day: "Friday", place: "Cafe?/Office" }]);
+  // One that waited with the chat since a program of before Drafts was never in the paper: it is hers, and goes.
+  const place = { kind: "decision" as const, artifactId, name: "Plan", version: 1, decisionId: "day", question: "Which day?", option: { label: "Saturday" } };
+  assert.equal((await sendAll({ papers: now, comments: [{ id: "kept", to: "p-desk", text: "Saturday", createdAt: new Date().toISOString(), place }] })).refused, undefined);
+  assert.deepEqual([await stands(), await answers()], ["v2 published", { day: "Saturday", place: "Cafe" }]);
 });
 
 test("a version is what was said as it was published, alone; else what the edits of its Draft said", async (t) => {

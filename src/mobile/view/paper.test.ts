@@ -104,6 +104,7 @@ test("signed again with the answer to a new question, wherever it stands; not on
     for (const signed of ["Led by Ann.\nAway: Bob.", "Led by Ann.\n\nAway: Bob."]) assert.ok(signs(signed, `Led by Ann.${around}${card}${around}Away: Bob.`));
   }
   assert.ok(signs("Led by Ann.", `Led by Ann.\n\n${card}\n`) && signs("Led by Ann.", `${card}\n\nLed by Ann.`) && signs(`Led by Ann.\n${card}`, `Led by Ann.\n\n${card}`));
+  assert.ok(signs("Led by Ann.\r\nAway: Bob.  ", `Led by Ann.\r\nAway: Bob.\r\n\r\n${card.replace(/\n/g, "\r\n")}\r\n`));
   for (const other of ["Led by Bob.", "Led by Ann.\nAway: Bob.\nTea.", "Led by Ann.\n\nAway: Bob."]) assert.ok(!signs("Led by Ann.\nAway: Bob.", `${other}\n\n${card}`));
 });
 

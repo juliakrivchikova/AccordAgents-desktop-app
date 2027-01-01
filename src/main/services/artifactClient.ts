@@ -596,6 +596,19 @@ export class ArtifactClient implements ArtifactOperations {
     });
   }
 
+  /** Her message that answers these papers is about to read as taken: they are read first. One that cannot be read
+   *  never holds the message back; a server that is gone does, and both are read again together. */
+  async readAnswered(conversationId: string, artifactIds: readonly string[]): Promise<void> {
+    for (const artifactId of artifactIds) {
+      await this.refresh(conversationId, artifactId).catch((error: unknown) => this.unread("artifact.server.answered-unread", { conversationId, artifactId }, error));
+    }
+  }
+
+  private unread(event: string, what: Record<string, string>, error: unknown): void {
+    if (error instanceof HubTransientError) throw error;
+    this.log(event, { ...what, message: error instanceof Error ? error.message : String(error) });
+  }
+
   /** Reads again the chats whose papers this copy holds from before statuses: this program, or the server, was updated
    *  after the other, and no change of a paper tells of it. Stops at a server that has no statuses yet, or is not there.
    *  `mayRead`: not a chat whose papers are still to move to the server. */
@@ -608,8 +621,7 @@ export class ArtifactClient implements ArtifactOperations {
         const states = await this.reloadConversation(conversationId, still);
         if (states.length > 0 && !states.some(({ record }) => record.paper)) return;
       } catch (error) {
-        if (error instanceof HubTransientError) throw error;
-        this.log("artifact.server.statuses-unread", { conversationId, message: error instanceof Error ? error.message : String(error) });
+        this.unread("artifact.server.statuses-unread", { conversationId }, error);
       }
     }
   }

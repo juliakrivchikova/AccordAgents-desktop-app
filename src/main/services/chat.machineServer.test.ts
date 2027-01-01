@@ -736,6 +736,9 @@ test("a message of hers the server refuses says so itself: its member does not s
   const chat = await until(() => h.desktopStorage.getConversation(id), (current) => !current?.metadata.running && Boolean(current?.messages.some(({ metadata }) => metadata?.serverRejected)));
   assert.match(String(chat!.messages.find(({ role }) => role === "user")!.metadata?.serverRejected), /nothing was sent/);
   assert.ok(!chat!.messages.some(({ role }) => role === "participant"));
+  // One that is not shown (her answer to a card) cannot: who waits for its turn hears why.
+  const shown = chat!.messages.find(({ role }) => role === "user")!;
+  await assert.rejects(chatParts(h.desktopChat).serverTurns.openServerTurn(chat!, desk, { ...shown, metadata: { ...shown.metadata, hiddenFromTimeline: true } }, "run-hidden"), /did not accept the message/);
   await h.desktopChat.sendMessage({ conversationId: id, content: "@taylor hello" } as never);
   await until(() => h.page(id), (page) => page.messages.some(({ role, status }) => role === "participant" && status === "done"));
   await h.desktopChat.settleChatSaves();

@@ -61,7 +61,7 @@ const CARD = new RegExp(`^(\`{3,}|~{3,})${DECISION_CARD_LANGUAGE}[^\\n]*\\n[\\s\
 function linesOf(content: string): { words: string; after: "" | "gap" | "question" }[] {
   const question = "\0", lines: ReturnType<typeof linesOf> = [];
   let after: (typeof lines)[number]["after"] = "";
-  for (const words of content.replace(CARD, question).split("\n")) {
+  for (const words of content.replace(/\r\n/g, "\n").trim().replace(CARD, question).split("\n")) {
     if (words === question) after = "question";
     else if (!words.trim()) after ||= "gap";
     else {
