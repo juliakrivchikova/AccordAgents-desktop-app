@@ -748,28 +748,32 @@ export class ServerChatLink {
     const documents = entries.filter((entry) => entry.effect.kind.startsWith("artifact."));
     const chats = documents.length ? entries.filter((entry) => !entry.effect.kind.startsWith("artifact.")) : entries;
     // Her answers are in the papers here before her message reads as taken: they never look unsent in between.
+    // One that cannot be read now never holds the chats back: it is read again with the papers below.
     for (const { conversationId, effect } of chats) {
-      for (const artifactId of effect.kind === "message.create" ? papersAnsweredIn(effect.message) : []) await this.options.artifacts?.refresh(conversationId, artifactId);
+      for (const artifactId of effect.kind === "message.create" && this.papersMoved(conversationId) ? papersAnsweredIn(effect.message) : []) {
+        await this.options.artifacts?.refresh(conversationId, artifactId).catch(this.failed("artifact.server.answered-unread"));
+      }
     }
     if (chats.length) await this.options.chat.applyServerEntries(chats);
     if (documents.length) await this.options.artifacts?.applyServerEntries(documents);
   }
 
-  /** This device's copy of these chats' documents becomes the server's
-   *  (except chats whose documents this computer has not moved yet). */
+  /** Whether the server has this chat's documents: one whose documents this
+   *  computer has not moved yet holds the only copy of them. */
+  private papersMoved(conversationId: string): boolean {
+    return !this.artifactMovesUnknown && !this.pendingArtifactMoves.has(conversationId);
+  }
+
+  /** This device's copy of these chats' documents becomes the server's. */
   private async reloadArtifacts(conversationIds: string[]): Promise<void> {
-    const documents = this.options.artifacts;
-    if (!documents || this.artifactMovesUnknown) return;
     for (const conversationId of conversationIds) {
-      if (this.pendingArtifactMoves.has(conversationId)) continue;
-      await documents.reloadConversation(conversationId);
+      if (this.papersMoved(conversationId)) await this.options.artifacts?.reloadConversation(conversationId);
     }
   }
 
   /** In the background: a paper held from before statuses gets its own as soon as the server has one for it. */
   private readStatuses(): void {
-    if (this.artifactMovesUnknown) return;
-    void this.options.artifacts?.readStatuses((conversationId) => !this.pendingArtifactMoves.has(conversationId)).catch(this.failed("artifact.server.statuses-unread"));
+    void this.options.artifacts?.readStatuses((conversationId) => this.papersMoved(conversationId)).catch(this.failed("artifact.server.statuses-unread"));
   }
 
   /** Moves (the computer) and reads this device's documents; false while
@@ -790,6 +794,7 @@ export class ServerChatLink {
         try {
           if (await this.prepareDocuments(client)) {
             this.options.log("artifact.server.prepared", { attempt });
+            this.readStatuses();
             return;
           }
         } catch (error) {
