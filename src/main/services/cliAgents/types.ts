@@ -142,6 +142,9 @@ export interface CliAgentOutputEvent {
   activityItemId?: string;
   /** The row `activityItemId` is taken away: it showed only while it lasted (Codex's thinking). */
   activityRemove?: true;
+  /** The call `activityItemId` is still being written, its arguments not known yet: `text` stands for its row until
+   *  the call itself comes (an event of the same id) or is taken back. Shown live only, never kept in the reply. */
+  activityBegun?: true;
   /** A change of the member's own plan, as its CLI reports it (shared/taskPlan.ts). */
   planOp?: import("../../../shared/taskPlan").PlanOp;
   /** An edit of a file, as its CLI reports it (shared/fileChanges.ts): the
