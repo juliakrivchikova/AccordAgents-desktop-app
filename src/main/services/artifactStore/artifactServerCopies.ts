@@ -92,6 +92,12 @@ export class ArtifactServerCopies {
     return { ...revisionMeta(rows[0]), content: rows[0].content, ...(marks ? { marks } : {}) };
   }
 
+  async chatsWithoutStatuses(): Promise<string[]> {
+    await this.store.artifactDatabase.init();
+    const rows = await this.store.artifactDatabase.queryJson<{ id: string }>("select conversation_id as id from artifacts where paper_json is null group by conversation_id order by max(updated_at) desc;");
+    return rows.map(({ id }) => id);
+  }
+
   /** Which of these revisions this copy already holds, with the hashes of their text and of what stood with it. */
   async heldRevisions(versionEventIds: string[]): Promise<Map<string, HeldRevision>> {
     const held = new Map<string, HeldRevision>();

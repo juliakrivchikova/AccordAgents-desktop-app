@@ -378,6 +378,8 @@ export class HubOpsClient {
      *  server places meanwhile stays unread there, as for a device that is
      *  away, and this device's place in the feed does not move past it. */
     readPaused?(): boolean;
+    /** The feed is read again after it could not be: the server is back, it may be an updated one. */
+    onBack?(): void;
     log(event: string, payload: Record<string, unknown>): void;
     /** Told of every attempt of the sending and reading loops, so a failure
      *  that keeps coming back is reported (desktop only). */
@@ -781,7 +783,8 @@ export class HubOpsClient {
           continue;
         }
         try {
-          page = await client.feed(cursor, HUB_FEED_WAIT_MAX_MS, cancel.signal);
+          // After a failure it does not wait for news: that the server is back is known at once.
+          page = await client.feed(cursor, failures > 0 ? 0 : HUB_FEED_WAIT_MAX_MS, cancel.signal);
         } catch (error) {
           if (this.stopped) return;
           // Ended for a pause (even one already over): not a failure, and
@@ -811,6 +814,7 @@ export class HubOpsClient {
           await this.options.cursor.set(String(page.entries[page.entries.length - 1].seq));
           this.noteApplied(page.entries[page.entries.length - 1].seq);
         }
+        if (failures > 0) this.options.onBack?.();
         failures = 0;
         this.options.failures?.succeeded("server-feed");
       } catch (error) {

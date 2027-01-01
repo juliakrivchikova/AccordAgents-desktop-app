@@ -239,6 +239,19 @@ test("Send all takes what she picked in the papers; of one paper, only that pape
   assert.equal(h.own()[1]!.metadata?.sentAll, undefined);
 });
 
+test("pressed again before her server has the message, Send and sign sends nothing twice; another answer meanwhile goes", async () => {
+  const h = harness();
+  const pick = (option: string) => { h.service.comments.answeredPapers = async () => [paperAnswered("a1", option)]; };
+  const papers = [{ artifactId: "a1", versionEventId: "v", sign: true }];
+  pick("Friday");
+  for (const runId of ["run-1", "run-2"]) await h.change({ action: "send", runId, papers });
+  await h.settle(1);
+  pick("Saturday");
+  await h.change({ action: "send", runId: "run-3" });
+  await h.settle(2);
+  assert.deepEqual(h.own().map(({ metadata }) => [metadata?.comments?.map(({ text }) => text), metadata?.papersSent]), [[["Friday"], papers], [["Saturday"], undefined]]);
+});
+
 test("pressed again while her message waits in the queue, Send all leaves one message with her last answers; the cross gives her comments back", async () => {
   let finish = () => {};
   const busy = new Promise<void>((resolve) => { finish = resolve; });

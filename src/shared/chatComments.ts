@@ -194,6 +194,15 @@ export function openComments(messages: ChatOfComments["messages"], members: Memb
   return sentWith(messages).filter((comment) => !isDecisionComment(comment) && !done.has(comment.id) && present.has(comment.to));
 }
 
+/** The papers whose questions a message answers. */
+export const papersAnsweredIn = ({ metadata }: Pick<ChatMessage, "metadata">): string[] => [...new Set((metadata?.comments ?? []).filter(isDecisionComment).map(({ place }) => place.artifactId))];
+
+/** Of her answers, those no message of hers carries to her server yet: until it is there, the papers call them unsent. */
+export function leftToSend<T extends ChatComment>(answers: readonly T[], messages: ChatOfComments["messages"]): T[] {
+  const going = new Map(messages.filter((message) => messageDelivery(message)?.state === "unsent").flatMap(({ metadata }) => metadata?.comments ?? []).filter(isDecisionComment).map(({ place, text }) => [decisionKey(place), text]));
+  return answers.filter((answer) => !isDecisionComment(answer) || going.get(decisionKey(answer.place)) !== answer.text);
+}
+
 /** The User's last answer to each question, as her messages hold it. */
 export function sentAnswers(messages: ChatOfComments["messages"]): DecisionComment<SentComment>[] {
   return [...new Map(sentWith(messages).filter(isDecisionComment).map((answer) => [decisionKey(answer.place), answer])).values()];

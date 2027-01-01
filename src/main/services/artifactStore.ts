@@ -307,6 +307,11 @@ export class ArtifactStore {
     return this.modules.artifactServerCopies.revisionWithContent(artifactId, versionEventId);
   }
 
+  /** The chats whose papers, or some of them, this copy holds without a status. */
+  chatsWithoutStatuses(): Promise<string[]> {
+    return this.modules.artifactServerCopies.chatsWithoutStatuses();
+  }
+
   /** Which of these revisions this copy already holds, with their hashes. */
   heldRevisions(versionEventIds: string[]): Promise<Map<string, HeldRevision>> {
     return this.modules.artifactServerCopies.heldRevisions(versionEventIds);

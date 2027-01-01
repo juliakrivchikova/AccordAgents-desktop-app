@@ -1,5 +1,5 @@
 import type { ChatComment, ChatCommentsRequest, ChatCommentsResult, ChatImageInput, ChatMessage, CommentPlace, Conversation, DecisionPlace, PaperSent } from "../../../../shared/types";
-import { commentImages, commentPlaceName, commentQuote, isDecisionComment, mergeCommentsDone, openComments, presentRecipient, sentCommentsOf, waitingCommentsOf, withWaitingComment } from "../../../../shared/chatComments";
+import { commentImages, commentPlaceName, commentQuote, isDecisionComment, leftToSend, mergeCommentsDone, openComments, presentRecipient, sentCommentsOf, waitingCommentsOf, withWaitingComment } from "../../../../shared/chatComments";
 import { APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
 import { chatMessageVisualThreadRootId } from "../../../../shared/chatParticipantRequestThreads";
 import { CHAT_ATTACHMENTS_MAX_TOTAL_BYTES, CHAT_FILE_MAX_ATTACHMENTS } from "../../../../shared/chatAttachments";
@@ -151,7 +151,10 @@ export class ChatComments {
     const conversation = await this.chat.store.requireChat(conversationId);
     if (one && wasSent(conversation, one)) return commentsOf(conversation);
     const members = chatParticipants(conversation);
-    const batch = one ? [one] : batchOf(waitingCommentsOf(conversation.metadata), await this.answeredPapers?.(conversationId) ?? [], members, onlyPaper);
+    const all = one ? [one] : batchOf(waitingCommentsOf(conversation.metadata), await this.answeredPapers?.(conversationId) ?? [], members, onlyPaper);
+    const batch = leftToSend(all, conversation.messages);
+    // Pressed again while her server cannot be reached: it has all gone into a message, with what it publishes.
+    if (all.length > 0 && batch.length === 0) return commentsOf(conversation);
     if (papers.length > 0 && batch.length === 0) throw new Error("Nothing is left to send with it: your answers went out from another device. Publish or sign the paper itself.");
     const groups = new Map<string, CommentGroup>();
     for (const comment of batch) {

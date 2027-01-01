@@ -70,15 +70,19 @@ export const eventIfSql = (event: ArtifactEventRecord, condition: string): strin
   select ${sqlString(event.id)}, ${sqlString(event.conversationId)}, ${sqlString(event.artifactId)}, ${sqlString(event.kind)}, ${sqlString(event.actor)},
     ${sqlString(event.content)}, ${sqlString(event.createdAt)}, NULL where ${condition};`;
 
+/** Who signed the head of a paper of before statuses, as the rows of a question inside one over `artifacts`. */
+const HEAD_SIGNERS_SQL = `select s.signer from artifact_bound_signatures s join artifact_version_projection p on p.version_event_id = s.version_event_id
+  where p.artifact_id = artifacts.id and p.version = artifacts.head_version`;
+const ASKS_SQL = "exists(select 1 from json_each(coalesce(decisions_json, '[]')) asked where json_extract(asked.value, '$.answer') is null)";
+
 /** Where the papers of before statuses stand (the User, 2026-12-31): one that asks something is a Draft, any other is
- *  published, and it is there to be signed when somebody was asked to sign it. Signed by her unasked, it is signed. */
-export const ADOPT_STATUSES_SQL = `update artifacts set required_signers_json = '["${ARTIFACT_USER_MEMBER}"]'
-  where paper_json is null and lifecycle = 'published' and json_array_length(required_signers_json) = 0 and exists(
-    select 1 from artifact_bound_signatures s join artifact_version_projection p on p.version_event_id = s.version_event_id
-    where p.artifact_id = artifacts.id and p.version = artifacts.head_version and s.signer = '${ARTIFACT_USER_MEMBER}');
+ *  published, and it is there to be signed when somebody was asked to sign it. Signed by her, unasked too, it is signed:
+ *  a member who had not signed it yet is asked no more. */
+export const ADOPT_STATUSES_SQL = `update artifacts set required_signers_json = case when json_array_length(required_signers_json) = 0 then '["${ARTIFACT_USER_MEMBER}"]' else (
+    select json_group_array(signer) from (
+      select value as signer from json_each(artifacts.required_signers_json) where value in (${HEAD_SIGNERS_SQL}) union select '${ARTIFACT_USER_MEMBER}')) end
+  where paper_json is null and lifecycle = 'published' and '${ARTIFACT_USER_MEMBER}' in (${HEAD_SIGNERS_SQL}) and (json_array_length(required_signers_json) = 0 or not ${ASKS_SQL});
 update artifacts set paper_json = json_object(
-  'head', case when lifecycle = 'collecting_drafts' or exists(
-    select 1 from json_each(coalesce(decisions_json, '[]')) asked where json_extract(asked.value, '$.answer') is null
-  ) then 'draft' else 'published' end,
+  'head', case when lifecycle = 'collecting_drafts' or ${ASKS_SQL} then 'draft' else 'published' end,
   'signable', json(case when lifecycle = 'collecting_drafts' or json_array_length(required_signers_json) > 0 then 'true' else 'false' end)
 ) where paper_json is null;`;
