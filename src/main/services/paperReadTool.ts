@@ -141,7 +141,9 @@ const isSummary = (value: unknown): value is ArtifactSummary => typeof (value as
 const WAITS = "Nothing in the paper has changed yet: the User has this Draft open, so your change waits for her word. She sees it and accepts or declines it, and the app writes to you what she decided. Do not make the change again, and go on with your other work meanwhile.";
 
 const PUBLISH = `Nothing keeps this Draft from being published. Publish it with ${APP_ARTIFACT_PUBLISH_TOOL} once you have dealt with everything User sent. If she sends comments one at a time, ask her in the chat first whether that is all.`;
-const SIGN = `This version is out, and your signature on it is still missing. It says that you have read all of the text and agree with all of it: if so, sign it with ${APP_ARTIFACT_SIGN_TOOL}; if not, do not.`;
+const SIGN = `This version is out, and your signature on it is still missing: it comes next, before you reply. It says that you have read all of the text and agree with all of it: if so, sign it now with ${APP_ARTIFACT_SIGN_TOOL}; if not, do not.`;
+/** One published its first version and wrote to her that it waits for her signature, with neither its own nor her card there. */
+const SIGN_BEFORE_USER = " User is asked for her signature only after yours: until you sign she has no card for it, so do not write to her that the paper waits for her signature.";
 /** Of an Accord that published before: its leader, the skill read long ago, started the sign round by itself. */
 const SIGN_ACCORD = `This version is out, without signatures. If every member had signed an earlier one and this one follows an answer that User changed, sign nothing and ask nobody to sign: propose the new sign round to User first, on a card (${APP_CHAT_ASK_USER_TOOL} with proposal), as "User changed an answer after the members signed" in the accord skill says. ` +
   `Otherwise your signature says that you have read all of the text and agree with all of it: if so, sign it with ${APP_ARTIFACT_SIGN_TOOL}, then ask the members; if not, do not.`;
@@ -156,7 +158,9 @@ function nextStep({ summary, decisions, ...read }: Read, member: string): string
   if (!approval?.requiredSigners.includes(member) || approval.signedCurrent.includes(member)) return undefined;
   // Signed by members alone: an Accord's.
   const isAccord = approval.requiredSigners.length > 1 && !approval.requiredSigners.includes(ARTIFACT_USER_MEMBER);
-  return isAccord && summary.owner === member && summary.headVersion > 1 ? SIGN_ACCORD : SIGN;
+  if (isAccord && summary.owner === member && summary.headVersion > 1) return SIGN_ACCORD;
+  const userSignsNext = approval.requiredSigners.includes(ARTIFACT_USER_MEMBER) && !approval.signedCurrent.includes(ARTIFACT_USER_MEMBER);
+  return userSignsNext ? SIGN + SIGN_BEFORE_USER : SIGN;
 }
 
 /** What a member gets once it changed a paper: how the paper stands now, without the text and the files, which it has already. */
@@ -172,7 +176,7 @@ const ASK_USER = `User signs this version too and has not yet: put up the card t
 /** She signed an earlier version, so its work can be under way: then the card comes at the end of it. */
 const ASK_USER_LATER = ` One exception: you already work by the version she signed before, and she has not answered that she approves every change first. Then go on with the work, and ask for her signature once, when it is done.`;
 
-/** What a member gets once it signed. The paper's author asks the User next: the cheaper models stopped there, after she had accepted a change of theirs, and told her in the chat that her signature is missing. */
+/** What a member gets once it signed, or changed who signs. The paper's author asks the User next: the cheaper models stopped there, after she had accepted a change of theirs, and told her in the chat that her signature is missing. */
 export function asMemberSigned(answer: unknown, member: string): unknown {
   const signed = asMemberReads(answer) as ArtifactResult<Record<string, unknown>>;
   const { paper, owner } = signed.ok ? (answer as { value: ArtifactSummary }).value : {};

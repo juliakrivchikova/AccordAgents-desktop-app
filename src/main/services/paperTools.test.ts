@@ -134,7 +134,10 @@ test("a member that signed is told to ask the User for her signature, unless she
   assert.match(both.next ?? "", /app_paper_request_signature/);
   assert.ok((await call("request_signature", both.at)).ok);
   assert.equal(((await call("sign", both.at)).value as { next?: string }).next, undefined, "she has the card");
-  assert.equal((await signed({ requiredSigners: ["gera", "codex"] })).next, undefined, "signed by members alone");
+  const members = await signed({ requiredSigners: ["gera", "codex"] });
+  assert.equal(members.next, undefined, "signed by members alone");
+  const added = await call("set_access", { ...members.at, requiredSigners: ["gera", "codex", "user"] });
+  assert.match((added.value as { next?: string }).next ?? "", /app_paper_request_signature/, "she is a signer now");
 });
 
 test("a message User writes while her answers are not sent says which paper holds them", async (t) => {

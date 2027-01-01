@@ -1,11 +1,11 @@
 import { APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REQUEST_SIGNATURE_TOOL } from "../../../../shared/appMcpToolContracts";
 import type { ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../../shared/types";
+import { EVERY_CHANGE, NO_CHANGES, ONLY_LOCKED_CHANGES } from "../../../../shared/signedPaperWords";
 import { asRecord } from "../../../../shared/stableJson";
+import { RECOMMENDED } from "../../../../shared/taskPapers";
 
 const QUESTION_ID = "q1";
-const ONLY_LOCKED = "Only locked text and new decisions (Recommended)";
-const EVERY_CHANGE = "Every change";
-const NONE = "None";
+const ONLY_LOCKED = `${ONLY_LOCKED_CHANGES}${RECOMMENDED}`;
 
 /** What a paper's author asks once the User signed it (scenario 8 of papers'
  *  statuses, 2027-01-01), in the words she approved: the app keeps them, for
@@ -18,7 +18,7 @@ const SIGNED_PAPER_QUESTION: ChatUserQuestionSet = {
     options: [
       { label: ONLY_LOCKED, description: "I make other changes and keep working. You sign them once, at the end." },
       { label: EVERY_CHANGE, description: "I publish a new version and do that part after you sign." },
-      { label: NONE, description: "I go on with what I propose and redo it if you disagree." }
+      { label: NO_CHANGES, description: "I go on with what I propose and redo it if you disagree." }
     ],
     multiSelect: false,
     allowsOther: true
@@ -40,7 +40,7 @@ const LOCKED = `locked text with \`${APP_ARTIFACT_REQUEST_CHANGE_TOOL}\`, a deci
 const DO_NOW: Readonly<Record<string, string>> = {
   [ONLY_LOCKED]: `text that is not locked you change the way you would recommend, with no question to her: edit, publish and sign at once, and go on. About the rest you ask in the paper (${LOCKED}) and wait for her answer with what depends on it.`,
   [EVERY_CHANGE]: `text that is not locked you change the way you would recommend, with no question to her: edit, publish, sign, and ask her to sign it with \`${APP_ARTIFACT_REQUEST_SIGNATURE_TOOL}\`; you do that part after she signs. About the rest you ask in the paper (${LOCKED}) and wait for her answer with what depends on it.`,
-  [NONE]: `you do that part at once the way you propose, and the paper says so: text that is not locked you edit, publish and sign, with no question to her; about the rest you ask in the paper all the same (${LOCKED}, the way you took as the recommended option) and do not wait for the answer. If she answers otherwise, you redo it.`
+  [NO_CHANGES]: `you do that part at once the way you propose, and the paper says so: text that is not locked you edit, publish and sign, with no question to her; about the rest you ask in the paper all the same (${LOCKED}, the way you took as the recommended option) and do not wait for the answer. If she answers otherwise, you redo it.`
 };
 
 const whenItChanges = (now: string): string => "When a step cannot be done as the signed paper says, or the paper has to change for another reason, the paper comes before the step: " +

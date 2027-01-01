@@ -40,6 +40,13 @@ export const zhTWPaperStatuses = {
   "Stay on {version}": "留在 {version}",
   "Open {version}": "開啟 {version}",
   "Open draft": "開啟草稿",
+  // Which changes of a signed paper need her approval first.
+  "If the signed paper has to change, which changes need your approval first?\n\nWhile you decide, I keep working on everything else.": "如果已簽署的文件需要變更，哪些變更要先經你核准？\n\n在你決定期間，我會繼續處理其他所有工作。",
+  "Only locked text and new decisions": "僅鎖定文字和新的決定",
+  "I make other changes and keep working. You sign them once, at the end.": "其他變更我直接完成並繼續工作，最後由你統一簽署一次。",
+  "Every change": "所有變更",
+  "I publish a new version and do that part after you sign.": "我會發佈新版本，等你簽署後再做這一部分。",
+  "I go on with what I propose and redo it if you disagree.": "我先按自己的提議繼續，如果你不同意再重做。",
   // Members' proposals.
   "Proposals": "提案",
   "Proposal by {author}": "{author} 的提案",

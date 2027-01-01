@@ -99,7 +99,7 @@ export function ChatUserQuestionCard(props: {
 
   if (approval.status !== "pending") {
     const { preview, answer, ended, detail, error } = usedQuestionLine(approval, shown);
-    const outcome = answer === undefined ? undefined : `${shownAnswer(taskBlockOf(approval), answer) || tMessage(ended)} · ${t(approval.answeredBy ? "main session" : "you")}`;
+    const outcome = answer === undefined ? undefined : `${shownAnswer(taskBlockOf(approval) ?? set, answer) || tMessage(ended)} · ${t(approval.answeredBy ? "main session" : "you")}`;
     return <ChatUsedApprovalLine approval={approval} kind={t("Question")} icon={ChatCircleDotsIcon} preview={preview}
       ended={tMessage(ended)} detail={detail ? t(detail) : error && tMessage(error)} outcome={outcome} />;
   }

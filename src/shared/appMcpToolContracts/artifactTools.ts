@@ -193,7 +193,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
             "items": {
               "type": "string"
             },
-            "description": "Members whose signatures approve a version. Only they and User can sign. Leave it out when User and you sign it: signable alone says that. Naming any makes the paper signable."
+            "description": "Everyone whose signature approves a version: members by their handles, and user for User. Leave it out when User and you sign it: signable alone says that. When others sign beside the two of you, name all of them, user and yourself too: without user in the list User is not asked to sign, and the paper counts as signed without her. Naming any makes the paper signable. app_paper_set_access changes the list later, as when User asks to be added."
           },
           "labels": {
             "type": "array",
@@ -679,7 +679,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
             "items": {
               "type": "string"
             },
-            "description": "Replacement required-signer set."
+            "description": "Everyone who signs the paper from now on, in place of the list there is: also those who stay, user for User among them."
           },
           "labels": {
             "type": "array",

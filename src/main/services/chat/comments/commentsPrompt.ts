@@ -44,7 +44,7 @@ function attachedPictures({ id, text, images = [] }: ChatComment, before: number
   ].join("\n");
 }
 
-const PAPER_ROUND_DONE = ` Make every change this calls for in one call of \`${APP_ARTIFACT_REVISE_TOOL}\` with publish: true; with nothing to change, publish the Draft as it is with \`${APP_ARTIFACT_PUBLISH_TOOL}\`. When only your reply was asked for, the paper stays as it is.`;
+const PAPER_ROUND_DONE = ` Make every change this calls for in one call of \`${APP_ARTIFACT_REVISE_TOOL}\` with publish: true; with nothing to change, publish the Draft as it is with \`${APP_ARTIFACT_PUBLISH_TOOL}\`. Then do what the answer of that call names as next, before you reply. When only your reply was asked for, the paper stays as it is.`;
 const PAPER_COMMENT_ALONE = "User sent this by itself, so more may follow. If it asks for a change, make it in the Draft and do not publish yet. Once you have dealt with everything she sent and no question of the paper is open, ask her in the chat whether that is all, and publish when she says so.";
 
 /** The app's note on what to do with the comments and answers above it. */

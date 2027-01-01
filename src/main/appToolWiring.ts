@@ -271,6 +271,8 @@ function isCollectingCreate(request: unknown): boolean {
 
 /** The tools a member changes a paper with. */
 const WRITES: readonly string[] = [APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_PUBLISH_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_SET_RATIONALE_TOOL];
+/** The tools after which the User may be the next to sign. */
+const SIGNERS: readonly string[] = [APP_ARTIFACT_SIGN_TOOL, APP_ARTIFACT_SET_ACCESS_TOOL];
 
 export function createArtifactToolDispatcher(artifactService: ArtifactOperations): ArtifactToolDispatcher {
   const dispatch = artifactToolCalls(artifactService);
@@ -284,7 +286,7 @@ export function createArtifactToolDispatcher(artifactService: ArtifactOperations
     const loose = looseOptionsProblem(written);
     if (loose) return { ok: false, error: { code: "invalid_request", message: loose } };
     const given = await dispatch(member, conversationId, toolName, request, context);
-    const answer = WRITES.includes(toolName) ? asMemberWrote(given, member) : toolName === APP_ARTIFACT_SIGN_TOOL ? asMemberSigned(given, member) : asMemberReads(given, part);
+    const answer = WRITES.includes(toolName) ? asMemberWrote(given, member) : SIGNERS.includes(toolName) ? asMemberSigned(given, member) : asMemberReads(given, part);
     // Said when the paper is there, before its text: read long before, it was forgotten.
     const asks = toolName === APP_ARTIFACT_CREATE_TOOL && (answer as { ok?: boolean }).ok === true && decisionCards(written).length > 0;
     return asks ? { next: PAPER_NEXT_STEP, ...answer as object } : answer;
