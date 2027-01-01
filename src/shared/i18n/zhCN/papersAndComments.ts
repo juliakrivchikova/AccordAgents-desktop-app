@@ -93,6 +93,7 @@ export const zhCNPapersAndComments = {
   "Could not save the file.": "无法保存文件。",
   "not in this paper": "不在此文档中",
   "Load {name} again": "重新加载 {name}",
+  "Loading {name}…": "正在加载 {name}…",
   "Could not load {name}": "无法加载 {name}",
   "“{name}” is over {size}.": "“{name}”超过 {size}。",
   "The file is not in the paper.": "该文件不在此文档中。",

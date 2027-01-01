@@ -1,6 +1,8 @@
 import { createContext, useContext, useState } from "react";
 import { ImageBrokenIcon, ImageIcon } from "@phosphor-icons/react";
 
+import { Delayed } from "@/components/ui/delayed";
+import { Spinner } from "@/components/ui/spinner";
 import { isPicture, paperFileNamed } from "../../../shared/paperFiles";
 import type { ArtifactFile } from "../../../shared/types";
 import { t, useLocale } from "../../lib/i18n";
@@ -39,6 +41,7 @@ const LoadedPicture = ({ conversationId, file, beside, alt }: { conversationId: 
   const comment = useContext(PictureCommentsContext);
   const { src, failed, fail, retry } = usePicturePreview(conversationId, file.id);
   const [size, setSize] = useState(() => sizeOf(file));
+  const [isDrawn, setDrawn] = useState(false);
 
   const open = (): void => {
     if (failed) retry();
@@ -47,6 +50,7 @@ const LoadedPicture = ({ conversationId, file, beside, alt }: { conversationId: 
 
   // Its place is kept while it loads. A photo's bytes may lie on their side: then its own shape is the right one.
   const settle = ({ naturalWidth: width, naturalHeight: height }: HTMLImageElement): void => {
+    setDrawn(true);
     const natural = sizeOf({ width, height });
     if (natural && !(size && isSameShape(size, natural))) setSize(natural);
   };
@@ -62,7 +66,12 @@ const LoadedPicture = ({ conversationId, file, beside, alt }: { conversationId: 
       >
         {failed
           ? <span className="paper-picture-failed"><ImageBrokenIcon size={16} aria-hidden /> {t("Could not load {name}", { name: alt })}</span>
-          : src && <img src={src} alt={alt} draggable={false} onLoad={(event) => settle(event.currentTarget)} onError={fail} />}
+          : (
+            <>
+              {src && <img src={src} alt={alt} draggable={false} decoding="sync" onLoad={(event) => settle(event.currentTarget)} onError={fail} />}
+              {!isDrawn && <Delayed><Spinner label={t("Loading {name}…", { name: alt })} /></Delayed>}
+            </>
+          )}
       </button>
     </CommentablePicture>
   );

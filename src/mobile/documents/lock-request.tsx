@@ -1,6 +1,8 @@
 import { CheckIcon } from "@phosphor-icons/react";
 import { useContext, useEffect, useState } from "react";
 import { DocumentComparisonView, type ComparisonWords } from "@/components/content/document-comparison";
+import { useDelayedFlag } from "@/components/ui/delayed";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { asksWhy } from "../../shared/lockedChange";
 import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT, WHY_KEPT } from "../../shared/lockedChangeWords";
@@ -40,23 +42,30 @@ export const LockRequestView = (props: LockRequestProps): JSX.Element => {
   const body = (
     <>
       <Compared {...props} />
-      {change && <div className="flex flex-col gap-3 p-3"><div className="flex flex-wrap gap-2 *:flex-auto"><Answers decision={decision} change={change} /></div><WhyKept decision={decision} change={change} /></div>}
+      {change && <div className="flex flex-col gap-3 p-3" {...(decision.isApplying ? { inert: "" } : {})}><div className="flex flex-wrap gap-2 *:flex-auto"><Answers decision={decision} change={change} /></div><WhyKept decision={decision} change={change} /></div>}
     </>
   );
-  if (decision.made) return <DecidedCard question={title} decision={decision} canChange={change !== undefined}>{body}</DecidedCard>;
+  if (decision.made && !decision.isApplying) return <DecidedCard question={title} decision={decision} canChange={change !== undefined}>{body}</DecidedCard>;
   return (
-    <section aria-label={title} className={cn("overflow-clip rounded-ui-12 border", change && !decision.given ? "border-ui-warning/50" : "border-ui-border")}>
+    <section aria-label={title} className={cn("overflow-clip rounded-ui-12 border", change && !decision.given && !decision.made ? "border-ui-warning/50" : "border-ui-border")}>
       <div className="flex items-baseline gap-3 px-3 pt-2.5">
         <h3 className="text-row">{title}</h3>
         <span className="flex gap-1.5 text-note tabular-nums" aria-label={`${additions} lines added, ${deletions} removed`}>
           {additions > 0 && <span className="text-ui-success">+{additions}</span>}
           {deletions > 0 && <span className="text-ui-danger">−{deletions}</span>}
         </span>
-        {decision.given && <span className="ms-auto text-note text-quiet">Not sent</span>}
+        <RequestState decision={decision} />
       </div>
       {body}
     </section>
   );
+};
+
+/** Beside what a request asks: that her answer is not sent, or is on its way; then that the change she let through is being made. */
+const RequestState = ({ decision: { given, isApplying, isOnItsWay } }: { decision: Decision }): JSX.Element | null => {
+  const isSlow = useDelayedFlag(isApplying === true);
+  if (isSlow && !isOnItsWay) return <Spinner size={14} className="ms-auto self-center" label="Applying the change" />;
+  return given || isSlow ? <span className="ms-auto text-note text-quiet">{given ? "Not sent" : "On its way"}</span> : null;
 };
 
 interface AnswerProps {
@@ -97,7 +106,10 @@ const RequestSheet = ({ request, chatId }: { request: LockRequest | undefined; c
   const nav = useNav();
   const [shown, setShown] = useState(request);
   if (request && request !== shown) setShown(request);
-  const isGone = request === undefined;
+  const { of } = useContext(DecidingContext) ?? {};
+  const madeAt = request && of?.(request.card)?.made?.at;
+  const [madeBefore] = useState(madeAt);
+  const isGone = request === undefined || madeAt !== madeBefore;
   useEffect(() => { if (isGone) nav.close(); }, [isGone, nav]);
   return shown ? <WholeRequest request={shown} chatId={chatId} /> : null;
 };
@@ -107,7 +119,7 @@ const WholeRequest = ({ request, chatId }: LockRequestProps): JSX.Element => {
   const parts = useTextParts(chatId, false, true, undefined, drawPicture);
   const { decision, change } = useRequestAnswer(request);
   return (
-    <Sheet title={REQUEST_TITLES[request.comparison.kind]} fill footer={change && <Answers decision={decision} change={change} onAllow={nav.close} />}>
+    <Sheet title={REQUEST_TITLES[request.comparison.kind]} fill footer={change && !decision.isApplying && <Answers decision={decision} change={change} onAllow={nav.close} />}>
       <div className="flex flex-col gap-3">
         <Why request={request} />
         <div className="-mx-4"><DocumentComparisonView comparison={request.comparison} parts={parts} words={COMPARISON_WORDS} /></div>

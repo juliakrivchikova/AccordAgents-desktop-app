@@ -4,7 +4,9 @@ import { CheckIcon } from "@phosphor-icons/react";
 import { DocumentComparisonView, type ComparisonWords, type OwnMarks } from "@/components/content/document-comparison";
 import type { MarkdownParts } from "@/components/content/markdown";
 import { Button } from "@/components/ui/button";
+import { useDelayedFlag } from "@/components/ui/delayed";
 import { Fold } from "@/components/ui/fold";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT, WHY_KEPT } from "../../../shared/lockedChangeWords";
 import { REQUEST_TITLES, type LockRequest } from "../../../shared/requestedChange";
@@ -44,7 +46,7 @@ export const LockRequestView = ({ lockMark, ...props }: LockRequestProps & { loc
   useLocale();
   const { card, comparison } = props.request;
   const answer = useCardAnswer(card);
-  const { answering, made, said, chosen, notSent } = answer;
+  const { answering, made, said, chosen, notSent, isApplying } = answer;
   const [unfolded, setUnfolded] = useState(notSent);
   const [madeAt, setMadeAt] = useState(made?.at);
   // Answered just now, here or on another device: it folds to its line.
@@ -55,7 +57,7 @@ export const LockRequestView = ({ lockMark, ...props }: LockRequestProps & { loc
   const section = useRef<HTMLElement>(null);
   useDrawnPlace(card.id, { find: () => section.current });
   const title = t(REQUEST_TITLES[comparison.kind]);
-  if (made && said) {
+  if (made && said && !isApplying) {
     return (
       <section ref={section} className="chat-choice-card decision-card lock-answer" aria-label={title} data-testid="decision-card" data-state="decided">
         <MadeAnswer question={title} words={said.option === undefined ? said.words : t(appSentence(said.option))} why={unfolded && answering ? undefined : said.why}
@@ -66,16 +68,23 @@ export const LockRequestView = ({ lockMark, ...props }: LockRequestProps & { loc
   }
   const isOpen = Boolean(answering);
   return (
-    <section ref={section} className="lock-request" aria-label={title} data-testid="decision-card" data-state={isOpen && !chosen ? "open" : undefined} data-mark={isOpen ? `${CARD_STOP}${card.id}` : undefined}>
+    <section ref={section} className="lock-request" aria-label={title} data-testid="decision-card" data-state={isOpen && !chosen ? "open" : undefined} data-mark={isOpen && !made ? `${CARD_STOP}${card.id}` : undefined}>
       <div className="lock-request-head">
         <h5>{title}</h5>
         <FileChangeCounts additions={comparison.additions} deletions={comparison.deletions} isBrief />
-        {notSent && <small>{t("Not sent")}</small>}
+        <RequestState answer={answer} />
         {lockMark}
       </div>
       <RequestBody {...props} answer={answer} title={title} />
     </section>
   );
+};
+
+/** Beside what a request asks: that her answer is not sent, then that the change she let through is being made. */
+export const RequestState = ({ answer: { notSent, isApplying } }: { answer: CardAnswerState }): JSX.Element | null => {
+  const isSlow = useDelayedFlag(isApplying);
+  if (isSlow) return <small><Spinner size={14} label={t("Applying…")} /></small>;
+  return notSent ? <small>{t("Not sent")}</small> : null;
 };
 
 interface RequestBodyProps extends LockRequestProps {
@@ -93,7 +102,7 @@ const RequestBody = ({ request: { card, change, comparison }, parts, paperName, 
       {/* They are compared, not commented on. */}
       <PictureCommentsContext.Provider value={undefined}>
         {comparison.places.length > 0 && <DocumentComparisonView comparison={comparison} parts={parts} words={comparisonWords()} own={own} onOpen={() => setWhole(true)} />}
-        <LockRequestWindow open={isWhole} onClose={() => setWhole(false)} title={title} paperName={paperName} why={why} change={change} parts={parts} words={comparisonWords()} notSent={answer.notSent}>
+        <LockRequestWindow open={isWhole} onClose={() => setWhole(false)} title={title} paperName={paperName} why={why} change={change} parts={parts} words={comparisonWords()} state={<RequestState answer={answer} />}>
           <RequestAnswer card={card} answer={answer} onAllow={() => setWhole(false)} />
         </LockRequestWindow>
       </PictureCommentsContext.Provider>
@@ -104,7 +113,7 @@ const RequestBody = ({ request: { card, change, comparison }, parts, paperName, 
 
 /** Two buttons, and under "Keep as it is" a field for what is wrong with the change. */
 const RequestAnswer = ({ card, answer, onAllow }: { card: DecisionCard; answer: CardAnswerState; onAllow?: () => void }): JSX.Element | null => {
-  const { answering, chosen, problem, pick } = answer;
+  const { answering, chosen, problem, pick, isApplying } = answer;
   if (!answering) return null;
   const button = (label: typeof ALLOW_LOCKED_CHANGE | typeof KEEP_LOCKED_TEXT): JSX.Element => {
     const isChosen = chosen?.option === label;
@@ -118,7 +127,8 @@ const RequestAnswer = ({ card, answer, onAllow }: { card: DecisionCard; answer: 
     );
   };
   return (
-    <div className="lock-request-answer">
+    // On its way: it is not answered another way now.
+    <div className="lock-request-answer" {...(isApplying ? { inert: "" } : {})}>
       <div className="lock-request-buttons">{button(KEEP_LOCKED_TEXT)}{button(ALLOW_LOCKED_CHANGE)}</div>
       <AnswerField card={card} answer={answer} label={t(WHY_KEPT)} />
       {problem && <p className="comment-box-error" role="alert">{tMessage(problem)}</p>}

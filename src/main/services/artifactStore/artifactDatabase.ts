@@ -3,6 +3,7 @@ import path from "node:path";
 import { runCommand } from "../command";
 import { DatabaseFileGuard } from "../databaseFileGuard";
 import { migrateArtifactRevisions } from "../artifactRevisions";
+import { SqliteSession } from "../sqliteSession";
 import { oneStatementPerLine } from "../sqliteStatements";
 import { SQLITE_BUSY_TIMEOUT_MS, SQLITE_COMMAND_TIMEOUT_MS } from "./sqlText";
 import type { ArtifactStoreDependencies } from "./dependencies";
@@ -14,9 +15,12 @@ export class ArtifactDatabase {
   private initialized = false;
   /** The sqlite3 shell makes an empty database where the file was: never once it existed. */
   private readonly fileGuard: DatabaseFileGuard;
+  /** Opening a paper, or showing its new version, asks for a dozen small readings one after another: one process answers them all. */
+  private readonly reading: SqliteSession;
 
   constructor(private readonly deps: Pick<ArtifactStoreDependencies, "dbPath" | "executor" | "sqliteExecutable">) {
     this.fileGuard = new DatabaseFileGuard(deps.dbPath);
+    this.reading = new SqliteSession(deps.sqliteExecutable, deps.dbPath, SQLITE_BUSY_TIMEOUT_MS);
   }
 
   async init(): Promise<void> {
@@ -179,15 +183,10 @@ export class ArtifactDatabase {
     }
   }
 
+  /** Only reads: what is written goes by runSql or queryText. */
   async queryJson<T>(sql: string): Promise<T[]> {
     if (this.deps.executor) return this.deps.executor.queryJson<T>(sql);
-    const result = await this.fileGuard.run(() => runCommand(this.deps.sqliteExecutable, this.sqliteArgs(["-json", this.deps.dbPath]), {
-      input: withSessionPragmas(sql),
-      timeoutMs: SQLITE_COMMAND_TIMEOUT_MS,
-      primeLoginShellEnv: false
-    }));
-    const text = result.stdout.trim();
-    return text ? (JSON.parse(text) as T[]) : [];
+    return this.reading.rows<T>(sql, SQLITE_COMMAND_TIMEOUT_MS);
   }
 
   async queryText(sql: string): Promise<string> {

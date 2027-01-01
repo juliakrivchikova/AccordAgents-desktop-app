@@ -18,7 +18,8 @@ interface ComparisonWindowProps {
   change: ComparedTexts;
   parts: MarkdownParts;
   words: ComparisonWords;
-  notSent: boolean;
+  /** How her answer stands. */
+  state: ReactNode;
   /** What the User answers with, under the comparison. */
   children: ReactNode;
 }
@@ -50,7 +51,7 @@ export const LockRequestWindow = ({ open, onClose, ...content }: ComparisonWindo
 };
 
 /** Made only while the window is open: the paper is compared whole anew for it. */
-const WindowContent = ({ title, paperName, why, change, parts, words, notSent, children }: ComparisonWindowProps): JSX.Element => {
+const WindowContent = ({ title, paperName, why, change, parts, words, state, children }: ComparisonWindowProps): JSX.Element => {
   const comparison = useMemo(() => compareDocuments(change, true), [change]);
   const area = useRef<HTMLDivElement>(null);
   const stops = useTextStops(area, PLACE_ID, `${PLACE_ID}0`);
@@ -61,7 +62,7 @@ const WindowContent = ({ title, paperName, why, change, parts, words, notSent, c
         <DialogTitle>{title}</DialogTitle>
         <span>{paperName}</span>
         <FileChangeCounts additions={comparison.additions} deletions={comparison.deletions} isBrief />
-        {notSent && <small>{t("Not sent")}</small>}
+        {state}
         <div>
           {comparison.places.length > 1 && <StepArrows previous={t("Previous change")} next={t("Next change")} hasPrevious={hasPrevious} hasNext={hasNext} onStep={stops.step} />}
           <DialogClose asChild><IconButton icon={XIcon} label={t("Close")} /></DialogClose>

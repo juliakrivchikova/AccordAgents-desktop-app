@@ -16,7 +16,10 @@ export const DocumentText = ({ text, chatId, locks }: { text: string; chatId: st
   const { of } = useContext(DecidingContext) ?? {};
   const requests = useMemo(() => lockRequests(text, locks, PRESENCE_NAME), [text, locks]);
   // Once she has answered, the text itself is back in its place.
-  const inPlace = JSON.stringify(requests.flatMap(({ card, place }) => (place && !of?.(card)?.made ? [place] : [])));
+  const inPlace = JSON.stringify(requests.flatMap(({ card, place }) => {
+    const { made, isApplying } = of?.(card) ?? {};
+    return place && (!made || isApplying) ? [place] : [];
+  }));
   const notes = useMemo((): MarkdownNotes => {
     const places = JSON.parse(inPlace) as InPlace[];
     return {

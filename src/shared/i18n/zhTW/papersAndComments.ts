@@ -93,6 +93,7 @@ export const zhTWPapersAndComments = {
   "Could not save the file.": "無法儲存檔案。",
   "not in this paper": "不在此文件中",
   "Load {name} again": "重新載入 {name}",
+  "Loading {name}…": "正在載入 {name}…",
   "Could not load {name}": "無法載入 {name}",
   "“{name}” is over {size}.": "「{name}」超過 {size}。",
   "The file is not in the paper.": "該檔案不在此文件中。",

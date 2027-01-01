@@ -1,4 +1,4 @@
-import { createContext, useCallback, useMemo, useRef } from "react";
+import { createContext, useCallback, useMemo, useRef, useState } from "react";
 import { confirmedWords, lockedChangeLine } from "../../shared/confirmedChange";
 import { sha256Hex } from "../../shared/hubDeviceClient";
 import { askedCards } from "../../shared/lockedChange";
@@ -30,6 +30,8 @@ interface Answers {
   /** How many answers she has not sent; absent where there is nothing to answer. */
   unsent?: number;
   problem?: string;
+  /** From the tap until her answers are in the queue, the system's question to her included. */
+  isSending: boolean;
   send: () => Promise<void>;
 }
 
@@ -42,7 +44,8 @@ export const useDeciding = ({ state, content = "", readAt }: FoundDocument, chat
   const { entries } = useStore(queue.state);
   const cards = useMemo(() => askedCards(content, record.locks, PRESENCE_NAME), [content, record]);
   const decisions = useMemo(() => decisionsIn(cards, record.decisions, draft, unreadAnswers(entries, record.id, readAt)), [cards, record, draft, entries, readAt]);
-  const isSending = useRef(false);
+  const isTapped = useRef(false);
+  const [isSending, setSending] = useState(false);
 
   const change = useCallback((decision: Decision, picked: Partial<Picked>) => drafts.change(place, withDecision(drafts.all.get()[place], decision, picked)), [drafts, place]);
   const isRead = Boolean(record.archivedAt);
@@ -58,8 +61,9 @@ export const useDeciding = ({ state, content = "", readAt }: FoundDocument, chat
   const recipient = ({ lock }: DecisionCard): string => (lock && memberNamed(chat, lock.asked.by)?.id) ?? to!;
   const send = async (): Promise<void> => {
     // A second tap before it is on the disk, or while the system asks for her face, is the same tap.
-    if (isSending.current || !to || unsent === 0) return;
-    isSending.current = true;
+    if (isTapped.current || !to || unsent === 0) return;
+    isTapped.current = true;
+    setSending(true);
     try {
       const changes = allowedChanges(decisions);
       const confirmation = changes.length === 0 ? undefined
@@ -72,8 +76,9 @@ export const useDeciding = ({ state, content = "", readAt }: FoundDocument, chat
     } catch (error) {
       drafts.change(place, { problem: `Not sent. ${failureOf(error).reason}` });
     } finally {
-      isSending.current = false;
+      isTapped.current = false;
+      setSending(false);
     }
   };
-  return { deciding, open, ...(to && open + unsent > 0 ? { unsent } : {}), problem: draft?.problem, send };
+  return { deciding, open, ...(to && open + unsent > 0 ? { unsent } : {}), problem: draft?.problem, isSending, send };
 };

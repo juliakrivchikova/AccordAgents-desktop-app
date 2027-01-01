@@ -98,8 +98,11 @@ export const ArtifactText = ({ detail, changes, currentChange, locking }: Artifa
 
   const answerOf = useContext(ArtifactDecisionsContext)?.answerOf;
   const asked = useMemo(() => lockRequests(content, locks, PRESENCE_NAME), [content, locks]);
-  // Once she has answered, the text itself is back in its place.
-  const inPlace = asked.flatMap(({ card, place }): InPlace[] => (place && !answerOf?.(card).made ? [place] : []));
+  // Once she has answered, the text itself is back in its place; while a change she let through is made, the next text takes it.
+  const inPlace = asked.flatMap(({ card, place }): InPlace[] => {
+    const { made, isApplying } = answerOf?.(card) ?? {};
+    return place && (!made || isApplying) ? [place] : [];
+  });
   const parted = useMemo(() => (inPlace.length ? cutBlocks(document.blocks, inPlace) : undefined), [document, JSON.stringify(inPlace)]);
   // The sign of a lock in a line stands after its last word: of its requests, the last one that stands for that word has it.
   const signOf = (lockId: string): string | undefined => {

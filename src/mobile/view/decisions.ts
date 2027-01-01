@@ -1,7 +1,7 @@
 import { artifactAddressee } from "../../shared/artifacts";
 import { commentsText, isDecisionComment } from "../../shared/chatComments";
 import { answerOf, answerText, isAnswerTo, laterAnswer, type AnswerWords } from "../../shared/decisionCards";
-import { asksWhy, changeOfPlace, offeredAnswer } from "../../shared/lockedChange";
+import { asksWhy, changeOfPlace, isBeingMade, offeredAnswer } from "../../shared/lockedChange";
 import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "../../shared/lockedChangeWords";
 import type { ArtifactDecision, ArtifactSummary, ChatComment, DecisionAnswer, DecisionCard, DecisionPlace, LockedChangeAsked, PhoneConfirmation } from "../../shared/types";
 import type { Draft, Pick as Picked } from "../data/drafts";
@@ -17,6 +17,8 @@ export interface Decision {
   made?: DecisionAnswer;
   /** Her server does not have that decision yet. */
   isOnItsWay?: true;
+  /** The change she let through is not in the document as it was read: her server makes it. */
+  isApplying?: true;
   pick: Picked;
   /** What is picked, while it is something she has not sent. */
   given?: AnswerWords;
@@ -44,7 +46,8 @@ export const unreadAnswers = (entries: readonly QueueEntry[], artifactId: string
 export const decisionsIn = (cards: readonly DecisionCard[], known: readonly ArtifactDecision[] | undefined, draft: Draft | undefined, unread: readonly Unread[]): Decision[] =>
   cards.map((card) => {
     const sent = unread.filter(({ decisionId, question, answer }) => decisionId === card.id && isAnswerTo(card, question, answer)).at(-1);
-    const made = laterAnswer(known?.find(({ id }) => id === card.id)?.answer, sent?.answer);
+    const kept = known?.find(({ id }) => id === card.id)?.answer;
+    const made = laterAnswer(kept, sent?.answer);
     const stands = made && offeredAnswer(card, made);
     const pick = pickOf(card, draft, stands);
     const given = answerBy(card, pick);
@@ -52,6 +55,7 @@ export const decisionsIn = (cards: readonly DecisionCard[], known: readonly Arti
       card,
       ...(made ? { made } : {}),
       ...(made && made === sent?.answer && sent.isOnItsWay ? { isOnItsWay: true } : {}),
+      ...(isBeingMade(card, made, kept) ? { isApplying: true } : {}),
       pick,
       ...(given && answerText(given) !== (stands && answerText(stands)) ? { given } : {})
     };
