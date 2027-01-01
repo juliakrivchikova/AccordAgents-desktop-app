@@ -101,16 +101,26 @@ test("PAP-3: the version she reads stays where it is while the next one is writt
     const words = see.all("p", see.front()).find((node) => see.words(node) === "Step 20 of the day.");
     return words && Math.round(words.getBoundingClientRect().top);
   });
-  await page.run((see) => see.all("p", see.front()).find((node) => see.words(node) === "Step 20 of the day.").scrollIntoView({ block: "center" }));
-  const place = await first();
+  const middle = async () => {
+    await page.run((see) => see.all("p", see.front()).find((node) => see.words(node) === "Step 20 of the day.").scrollIntoView({ block: "center" }));
+    return first();
+  };
+  let place = await middle();
   await revise(steps("Lunch is at one."), { draft: true });
   await told(/A new draft has just been created/);
   await press("Stay on v1");
   await told(/A new draft has been created/);
   assert.equal(await first(), place, "nothing of what she reads has moved");
   assert.equal((await phone.documents.read()).state, "v1 · Published");
+  // It is of the paper, not of a version.
+  for (const isOff of [true, false]) {
+    await page.tap((see) => see.one("[role=switch]", see.front()));
+    await eventually(async () => assert.equal((await stored()).record.paper.signable, !isOff));
+    await eventually(async () => assert.equal(await isOn("Sign"), isOff ? undefined : true));
+  }
   await press("Sign");
   await eventually(async () => assert.deepEqual((await stored()).signatures.map(({ signer, versionEventId }) => [signer, versionEventId]), [["user", (await stored()).projection[0].versionEventId]]));
+  place = await middle();
 
   // Without a signal both the version and the Draft after it come at once.
   await phone.loseSignal();
