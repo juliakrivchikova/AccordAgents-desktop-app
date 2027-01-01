@@ -91,6 +91,7 @@ export const zhCNPapersAndComments = {
   "Load {name} again": "重新加载 {name}",
   "Could not load {name}": "无法加载 {name}",
   "“{name}” is over {size}.": "“{name}”超过 {size}。",
+  "Try again once it answers.": "请待服务器恢复响应后重试。",
   "The file is not in the paper.": "该文件不在此文档中。",
 
   // Words looked for in a paper.
