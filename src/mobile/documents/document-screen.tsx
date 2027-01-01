@@ -1,9 +1,11 @@
 import { ClockCounterClockwiseIcon, FileDashedIcon, FileXIcon } from "@phosphor-icons/react";
 import { useMemo, useRef, useState } from "react";
+import { useDelayedFlag } from "@/components/ui/delayed";
 import { ProgressRing } from "@/components/ui/progress-ring";
 import { decisionsNeeded, textApproved } from "../../shared/artifacts";
 import { approvedPercent } from "../../shared/lockedPieces";
 import { linkedTextWords } from "../../shared/markdownInline";
+import type { ArtifactLock } from "../../shared/types";
 import { useNav, usePhone } from "../app/nav";
 import { ReadState } from "../app/read-state";
 import { Body, Foot, Header } from "../app/screen";
@@ -26,6 +28,9 @@ import { LinkedText } from "./linked-text";
 import { readDocument, type FoundDocument } from "./read-document";
 import { DecidingContext, useDeciding } from "./use-deciding";
 import { useStillText } from "./use-still-text";
+
+/** One whose locks are all gone still closes what was open over one of them. */
+const NO_LOCKS: readonly ArtifactLock[] = [];
 
 /** One document: its current version, which it follows, and the earlier ones. She answers its questions here; it is written and signed on the computer. */
 export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documentId: string }): JSX.Element => {
@@ -62,7 +67,8 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing }: ReadDocument
   const nav = useNav();
   const names = useNames();
   const { reading, content, state } = document;
-  const { deciding, open, unsent, problem, send } = useDeciding(document, chat);
+  const { deciding, open, unsent, problem, isSending, send } = useDeciding(document, chat);
+  const isSlow = useDelayedFlag(isSending);
   const body = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLDivElement>(null);
   useStillText(body, text);
@@ -87,7 +93,7 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing }: ReadDocument
           <About document={document} chat={chat} />
           {content === undefined
             ? <Empty icon={FileDashedIcon} title="Drafts are being collected" note="The paper appears once it is published." />
-            : <><div ref={text}><DecidingContext.Provider value={deciding}><DocumentText text={content} chatId={chat.id} locks={locks} /></DecidingContext.Provider></div><DocumentFiles text={content} /></>}
+            : <><div ref={text}><DecidingContext.Provider value={deciding}><DocumentText text={content} chatId={chat.id} locks={locks ?? NO_LOCKS} /></DecidingContext.Provider></div><DocumentFiles text={content} /></>}
           {reading.rationale && (
             <section className="border-t border-ui-border pt-3">
               <h2 className="pb-1 text-heading">Details{reading.asksSignatures && <span className="font-normal text-ui-text-2"> (not signed)</span>}</h2>
@@ -99,7 +105,7 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing }: ReadDocument
       {unsent !== undefined && (
         <Foot className="border-t border-ui-border">
           {problem && <div className="pb-2"><StatusLine tone="danger">{problem}</StatusLine></div>}
-          <Button variant="primary" className="w-full text-answer" disabled={unsent === 0} onClick={() => void send()}>
+          <Button variant="primary" className="w-full text-answer" disabled={unsent === 0} busy={isSlow} onClick={() => void send()}>
             {unsent === 0 ? "Send" : unsent === 1 ? "Send 1 answer" : `Send ${unsent} answers`}
           </Button>
         </Foot>

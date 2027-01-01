@@ -2,7 +2,9 @@ import { useContext, useState, type ReactNode } from "react";
 import { CaretDownIcon, CaretRightIcon, CaretUpIcon, ChatTextIcon, FileTextIcon, PencilSimpleIcon, QuestionIcon, TrashIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import { useDelayedFlag } from "@/components/ui/delayed";
 import { Fold } from "@/components/ui/fold";
+import { Spinner } from "@/components/ui/spinner";
 import { useArrivalClass } from "@/components/ui/use-arrival";
 import { cn } from "@/lib/utils";
 import { decisionsNeeded } from "../../../shared/artifacts";
@@ -97,6 +99,7 @@ const Batch = ({ head, state: { open = false, sending = false, problem }, change
   useLocale();
   const chat = useContext(ChatCommentsContext);
   const { drafts, open: openDraft, change, close } = useCommentDrafts(chat?.conversationId);
+  const isSlow = useDelayedFlag(sending);
   if (!chat) return null;
   const { waiting } = chat;
   const sendAll = async (): Promise<void> => {
@@ -126,7 +129,10 @@ const Batch = ({ head, state: { open = false, sending = false, problem }, change
     <>
       <div className="comment-batch-head">
         {head}
-        <Button type="button" variant="ghost" size="xs" className="text-ui-link" disabled={sending} onClick={() => void sendAll()}>{t("Send all")}</Button>
+        <Button type="button" variant="ghost" size="xs" className="relative text-ui-link" disabled={sending} onClick={() => void sendAll()}>
+          {/* In the place of the words: nothing beside them moves. */}
+          <span className={cn(isSlow && "opacity-0")}>{t("Send all")}</span>{isSlow && <Spinner size={14} className="absolute" />}
+        </Button>
         <IconButton size="xs" icon={open ? CaretDownIcon : CaretUpIcon} label={t(open ? "Hide the comments" : "Show the comments")} aria-expanded={open} onClick={() => changeState({ open: !open })} />
       </div>
       {problem && <p className="comment-batch-problem" role="alert">{tMessage(problem)}</p>}

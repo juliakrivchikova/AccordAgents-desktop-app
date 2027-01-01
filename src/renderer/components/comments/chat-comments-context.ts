@@ -20,6 +20,8 @@ export interface ChatCommentsView {
   recipient: (to: string | undefined) => CommentMember | undefined;
   waiting: readonly ChatComment[];
   sent: readonly SentComment[];
+  /** The comments on their way, by their ids: until the chat has them, or she called her finger off. */
+  sending?: readonly string[];
   /** `takesBack`: it is ⌘Z itself, which is not taken back. */
   save: (comment: ChatComment, takesBack?: boolean) => Promise<void>;
   remove: (id: string, takesBack?: boolean) => Promise<void>;

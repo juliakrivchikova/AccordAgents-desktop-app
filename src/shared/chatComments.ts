@@ -159,10 +159,14 @@ export function mergeCommentsDone(left: readonly string[] | undefined, right: re
 }
 
 /** What went out with the User's messages, oldest first; none of a message
- *  the server refused, which says so itself. */
+ *  the server refused, which says so itself, and no yes to a change of locked
+ *  text that it could not make: the chat says why, and the paper asks still. */
 const sentWith = (messages: ChatOfComments["messages"]): SentComment[] =>
-  messages.flatMap((message) => message.role !== "user" || messageDelivery(message)?.state === "refused" ? []
-    : (message.metadata?.comments ?? []).map((comment) => ({ ...comment, messageId: message.id })));
+  messages.flatMap((message) => {
+    const { comments = [], lockedChanges = {} } = message.metadata ?? {};
+    const isTaken = ({ id }: ChatComment): boolean => !("problem" in (lockedChanges[id] ?? {}));
+    return message.role !== "user" || messageDelivery(message)?.state === "refused" ? [] : comments.filter(isTaken).map((comment) => ({ ...comment, messageId: message.id }));
+  });
 
 /** The sent comments nobody has taken off, oldest first: those of members
  *  still in the chat, as nobody else would. An answer is no work to be done. */

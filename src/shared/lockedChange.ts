@@ -113,6 +113,10 @@ export function askedWording(content: string, lock: ArtifactLock, to: string): s
   return inCode && !/^\s*(```|~~~)/.test(to) ? `\`\`\`\n${to}\n\`\`\`` : to;
 }
 
+/** She has let a piece change, and the paper as it was read (`known`: her decision in it) does not show it yet: the server makes that change. */
+export const isBeingMade = ({ lock }: Pick<DecisionCard, "lock">, made: DecisionAnswer | undefined, known: DecisionAnswer | undefined): boolean =>
+  lock?.asked?.from !== undefined && made !== known && made?.option === ALLOW_LOCKED_CHANGE;
+
 /** How much of what stays is shown around what changes. */
 const AROUND = 60;
 const words = (text: string): string => text.replace(/\s+/g, " ");
@@ -123,10 +127,7 @@ const startOf = (text: string): string => (text.length > AROUND ? `${text.slice(
 const changeOf = (content: string, { passage, asked: { from, to } }: AskedLock): ChangedPiece[] =>
   (from === undefined ? wordingChange(content, passage, to) : pieceChange(content, { from, to, passage }));
 
-/** A change as its card shows it: what goes and what comes, with a little of the text that stays around it. */
-export const askedChange = (content: string, lock: AskedLock): ChangedPiece[] => shortChange(changeOf(content, lock));
-
-/** The same change as two texts: how it reads now, and how it would. */
+/** A change as two texts: how it reads now, and how it would. */
 export function askedWordings(content: string, lock: AskedLock): { now: string; next: string } {
   const pieces = changeOf(content, lock);
   const side = (without: ChangedPiece["kind"]): string => words(pieces.map(({ kind, text }, index) =>
@@ -139,15 +140,6 @@ function cut(text: string, index: number, count: number): string {
   if (index === 0) return count > 1 ? endOf(text) : text;
   if (index === count - 1) return startOf(text);
   return text.length > 2 * AROUND ? `${startOf(text)} ${endOf(text)}` : text;
-}
-
-function shortChange(pieces: readonly ChangedPiece[]): ChangedPiece[] {
-  return pieces.map((piece, index) => {
-    // The blank before a word that comes in stands with the text before it: no mark begins with it.
-    const [before, after] = [pieces[index - 1], pieces[index + 1]];
-    if (piece.kind) return { ...piece, text: before && !before.kind ? words(piece.text).trimStart() : words(piece.text) };
-    return { text: cut(words(piece.text) + (after?.kind && /^\s/.test(after.text) && !/\s$/.test(piece.text) ? " " : ""), index, pieces.length) };
-  });
 }
 
 /** The answers in a set of comments to changes of locked text. */

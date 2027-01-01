@@ -1,37 +1,39 @@
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import type { MarkdownNotes } from "@/components/content/markdown-notes";
-import { askedChange, lockedChangeCards, type AskedLock } from "../../shared/lockedChange";
+import { cutBlocks, type InPlace } from "../../shared/documentRows";
+import { documentText } from "../../shared/documentText";
+import { lockRequests } from "../../shared/requestedChange";
 import type { ArtifactLock } from "../../shared/types";
 import { MessageText } from "../chat/message-text";
 import { PRESENCE_NAME } from "../data/presence";
-import { DecisionCardView, drawDecision } from "./decision-card";
+import { drawDecision } from "./decision-card";
 import { drawPicture } from "./document-files";
+import { LockRequestSheets, LockRequestView } from "./lock-request";
+import { DecidingContext } from "./use-deciding";
 
 /** The text of a document, its questions to her as cards. `locks`: with its current version, for the changes of locked text that are asked for. */
 export const DocumentText = ({ text, chatId, locks }: { text: string; chatId: string; locks?: readonly ArtifactLock[] }): JSX.Element => {
+  const { of } = useContext(DecidingContext) ?? {};
+  const requests = useMemo(() => lockRequests(text, locks, PRESENCE_NAME), [text, locks]);
+  // Once she has answered, the text itself is back in its place.
+  const inPlace = JSON.stringify(requests.flatMap(({ card, place }) => {
+    const { made, isApplying } = of?.(card) ?? {};
+    return place && (!made || isApplying) ? [place] : [];
+  }));
   const notes = useMemo((): MarkdownNotes => {
-    const cards = lockedChangeCards(locks, PRESENCE_NAME);
+    const places = JSON.parse(inPlace) as InPlace[];
     return {
       marks: [], boxes: [], removed: [],
-      under: cards.map(({ id, lock }) => ({ id, at: lock!.passage.to })),
-      drawUnder: (under) => cards.filter(({ id }) => id === under).map((card) => (
-        <DecisionCardView key={card.id} card={card}><AskedChange text={text} lock={card.lock!} /></DecisionCardView>
-      )),
+      under: requests.filter(({ card: { id } }) => !places.some((place) => place.id === id)).map(({ card: { id, lock }, place }) => ({ id, at: place?.to ?? lock.passage.to })),
+      parts: places.length ? cutBlocks(documentText(text).blocks, places) : undefined,
+      drawUnder: (under) => requests.filter(({ card: { id } }) => id === under).map((request) => <LockRequestView key={request.card.id} request={request} chatId={chatId} />),
       drawIn: () => null
     };
-  }, [text, locks]);
-  return <div className="text-reading"><MessageText asWritten text={text} chatId={chatId} card={drawDecision} picture={drawPicture} notes={notes} /></div>;
+  }, [text, chatId, requests, inPlace]);
+  return (
+    <>
+      <div className="text-reading"><MessageText asWritten text={text} chatId={chatId} card={drawDecision} picture={drawPicture} notes={notes} /></div>
+      {locks && <LockRequestSheets requests={requests} chatId={chatId} />}
+    </>
+  );
 };
-
-/** Why locked text should change, and what of it does. */
-const AskedChange = ({ text, lock }: { text: string; lock: AskedLock }): JSX.Element => (
-  <div className="flex flex-col gap-1.5 pb-2 text-note">
-    {lock.asked.why && <p dir="auto" className="whitespace-pre-wrap text-ui-text-2 wrap-anywhere">{lock.asked.why}</p>}
-    <p dir="auto" className="whitespace-pre-wrap text-ui-text wrap-anywhere">
-      {askedChange(text, lock).map(({ kind, text: words }, index, all) =>
-        kind === "added" ? <ins key={index} className="rounded-ui-4 bg-ui-success/20 no-underline">{words}</ins>
-          : kind === "removed" ? <span key={index}><del className="rounded-ui-4 bg-ui-danger/15 text-quiet">{words}</del>{all[index + 1]?.kind === "added" && " "}</span>
-            : words)}
-    </p>
-  </div>
-);

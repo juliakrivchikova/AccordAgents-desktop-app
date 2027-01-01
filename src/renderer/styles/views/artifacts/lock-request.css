@@ -1,0 +1,176 @@
+/* A member's request to change locked text, in the place of that text
+   (lock-request.tsx), and its comparison in a window of its own.
+   Approved mockups: docs/design/comments-and-decisions, 12. */
+
+/* As wide as the frame of the lock it stands in. */
+.artifact-text .comment-slot:has(> div > .lock-request) {
+  margin: 14px -28px 18px -10px;
+}
+
+.artifact-text .markdown-text > .comment-slot:has(> div > .lock-request) {
+  margin-bottom: 6px;
+}
+
+/* At the end of that frame it covers its edge. */
+.artifact-text .locked-box > .comment-slot:first-child:has(> div > .lock-request) {
+  margin-top: -8px;
+}
+
+.artifact-text .locked-box > .comment-slot:nth-last-child(2):has(> div > .lock-request) {
+  margin-bottom: -8px;
+}
+
+.artifact-text .locked-box > .comment-slot:first-child:has(> div > .lock-request) ~ .text-lock {
+  z-index: 1;
+  top: 6px;
+  right: -16px;
+}
+
+.artifact-text .locked-box > .comment-slot:first-child:has(> div > .lock-request) .lock-request-head {
+  padding-right: 36px;
+}
+
+/* First in the paper it stands under the floating buttons. */
+.artifact-content-surface .artifact-text .markdown-text > :is(.comment-slot, .locked-box):first-child:has(> div > .lock-request, > .comment-slot:first-child > div > .lock-request) {
+  margin-top: 36px;
+  margin-right: 0;
+}
+
+.artifact-content-surface .artifact-text .markdown-text > .comment-slot:first-child:has(> div > .lock-request) {
+  margin-right: -28px;
+}
+
+.artifact-content-surface .artifact-text .markdown-text > .locked-box:first-child > .comment-slot:first-child:has(> div > .lock-request) {
+  margin-right: -28px;
+}
+
+.artifact-content-surface .artifact-text .markdown-text > .locked-box:first-child > .comment-slot:first-child:has(> div > .lock-request) ~ .text-lock {
+  right: -16px;
+}
+
+.lock-request {
+  overflow: hidden;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}
+
+.lock-request[data-state="open"] {
+  border-color: color-mix(in srgb, var(--ui-warning) 40%, transparent);
+  background: color-mix(in srgb, var(--ui-warning) 4%, var(--ui-bg));
+}
+
+.lock-request-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px 0;
+}
+
+.artifact-content-markdown .lock-request-head h5 {
+  margin: 0;
+  color: var(--ui-text);
+  font-size: var(--ui-fs-14);
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.lock-request-head > .file-change-counts {
+  font-size: var(--ui-fs-13);
+  font-weight: 500;
+}
+
+:is(.lock-request-head, .lock-request-window-head) > small {
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-12);
+}
+
+.lock-request-head > small,
+.lock-request-head > .file-change-counts + .text-lock {
+  margin-left: auto;
+}
+
+.lock-request-head > .text-lock {
+  flex: none;
+  line-height: 18px;
+}
+
+.lock-request-why,
+.artifact-content-markdown .lock-request-why {
+  margin: 2px 14px 12px;
+  color: var(--ui-text);
+  font-size: var(--ui-fs-14);
+  line-height: 21px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.lock-request-answer {
+  display: grid;
+  gap: 10px;
+  padding: 10px 14px;
+}
+
+.lock-request-answer:has(textarea) {
+  padding-bottom: 14px;
+}
+
+.lock-request-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* An answer she sent: one line, which opens to what was asked. */
+.lock-answer.chat-choice-card {
+  overflow: hidden;
+}
+
+/* Its comparison in a window. */
+.lock-request-window-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 16px 6px 20px;
+}
+
+.lock-request-window-head > h2 {
+  flex: none;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.lock-request-window-head > span:not(.file-change-counts) {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lock-request-window-head > div {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.lock-request-window > .lock-request-why {
+  flex: none;
+  box-sizing: border-box;
+  max-width: 900px;
+  max-height: 30vh;
+  margin: 0;
+  padding: 0 20px 14px;
+  overflow-y: auto;
+}
+
+.lock-request-window > .lock-request-answer {
+  flex: none;
+  padding: 12px 20px;
+}

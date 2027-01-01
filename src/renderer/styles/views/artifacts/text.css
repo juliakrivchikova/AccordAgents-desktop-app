@@ -140,7 +140,7 @@
 .removed-text[data-removed]:not([data-gap="before"])::before,
 .removed-text[data-gap="before"]::after,
 .removed-text.is-block,
-:is(.restored-text, .locked-change) del {
+.restored-text del {
   border-radius: 3px;
   background: color-mix(in srgb, var(--ui-danger) 16%, transparent);
   text-decoration: line-through;
@@ -169,14 +169,11 @@
   margin: 0 32px 16px 0;
 }
 
-/* Over the text: what it asks of the User and what is new in it. */
+/* Over the text: what it asks of the User, then what is new in it. A narrow
+   panel has each in a row of its own (the User, 2027-01-01). */
 .artifact-text-strip {
-  display: flex;
   flex: none;
-  align-items: center;
-  gap: 2px;
-  min-height: 36px;
-  padding: 2px 20px 2px 16px;
+  padding: 3px 20px 3px 16px;
   container-type: inline-size;
   border-bottom: 1px solid var(--ui-border-subtle);
   color: var(--ui-text-2);
@@ -184,15 +181,38 @@
   font-weight: 500;
 }
 
-.artifact-text-strip-words {
+/* Clipped: the line between the two is none where the second begins a row. */
+.artifact-text-strip-rows {
   display: flex;
-  flex: 1;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0 12px;
-  min-width: 0;
-  padding-left: 8px;
+  column-gap: 25px;
+  overflow: clip;
+  overflow-clip-margin: 4px;
   white-space: nowrap;
+}
+
+.artifact-text-strip-rows > div {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 29px;
+}
+
+.artifact-text-strip-rows > .artifact-text-strip-changes {
+  position: relative;
+  flex-grow: 1000;
+}
+
+.artifact-text-strip-rows > div + .artifact-text-strip-changes::before {
+  position: absolute;
+  top: 7px;
+  left: -13px;
+  width: 1px;
+  height: 16px;
+  background: var(--ui-border);
+  content: "";
 }
 
 .artifact-text-strip-since,
@@ -201,34 +221,30 @@
   align-items: center;
 }
 
-/* Goes to the second line whole when the panel is narrow (the User, 2026-12-31). */
-.artifact-text-strip-changes {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-}
-
 .artifact-text-strip-approved {
   gap: 6px;
 }
 
-.artifact-text-strip-changes > .artifact-text-strip-since {
-  margin-right: auto;
-}
-
 .artifact-text-strip strong {
+  margin: 0 12px 0 8px;
   color: var(--ui-warning);
   font-weight: inherit;
 }
 
-@container (width < 460px) {
-  .artifact-text-strip-words:has(> [role="status"]) label[for] {
-    display: none;
-  }
+.artifact-text-strip strong + .artifact-text-strip-approved {
+  margin-left: auto;
 }
 
-@container (width < 310px) {
+.artifact-text-strip-since {
+  margin: 0 auto 0 8px;
+}
+
+.artifact-text-strip-changes > label[for] {
+  margin-right: 6px;
+}
+
+/* The switch says it itself (its hint). */
+@container (width < 360px) {
   .artifact-text-strip-changes > label[for] {
     display: none;
   }
@@ -287,8 +303,7 @@
   font-size: 12px;
 }
 
-.restored-text .restored-text-change,
-.locked-change-wording {
+.restored-text .restored-text-change {
   max-height: 240px;
   overflow-y: auto;
   color: var(--ui-text);

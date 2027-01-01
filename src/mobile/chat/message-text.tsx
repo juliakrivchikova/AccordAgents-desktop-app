@@ -28,7 +28,7 @@ interface MessageTextProps {
 
 /** Words with their Markdown, as members write them, in the size of the text around them. While another message is written these are not drawn again. */
 export const MessageText = memo(({ chatId, text, asWritten = false, card, picture, notes }: MessageTextProps): JSX.Element => {
-  const parts = useParts(chatId, text.includes("@"), asWritten, card, picture);
+  const parts = useTextParts(chatId, text.includes("@"), asWritten, card, picture);
   return notes ? <NotedMarkdown content={text} parts={parts} notes={notes} /> : <Markdown content={text} parts={parts} />;
 });
 MessageText.displayName = "MessageText";
@@ -36,7 +36,8 @@ MessageText.displayName = "MessageText";
 /** No words are a member: each stays as it was written. */
 const AS_WRITTEN = (text: string): Array<{ text: string }> => [{ text }];
 
-const useParts = (chatId: string, hasHandles: boolean, asWritten: boolean, card: MarkdownParts["card"], picture: MessageTextProps["picture"]): MarkdownParts => {
+/** How they are drawn, for what shows pieces of them by itself. */
+export const useTextParts = (chatId: string, hasHandles: boolean, asWritten: boolean, card: MarkdownParts["card"], picture: MessageTextProps["picture"]): MarkdownParts => {
   const { sessions } = usePhone();
   const names = useStore(sessions, (state) => hasHandles && !asWritten && state
     ? { main: state.main.handle.toLowerCase(), members: [...state.members.values()].map(({ handle }) => handle.toLowerCase()) }

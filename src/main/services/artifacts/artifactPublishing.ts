@@ -78,6 +78,8 @@ export class ArtifactPublishing {
           ...rosterResult,
           ...subject
         });
+        // The name is read first: the same request that won meanwhile is then found as the operation it is, not as a taken name.
+        const existing = await this.deps.store.getByName(request.conversationId, artifactNameKey(name));
         const prior = await this.artifacts.artifactMutations.operationResult(
           request.conversationId,
           actor,
@@ -90,7 +92,6 @@ export class ArtifactPublishing {
             ? this.artifacts.artifactReads.read(actorRaw, { conversationId: request.conversationId, artifactId: prior.value.artifactId })
             : prior;
         }
-        const existing = await this.deps.store.getByName(request.conversationId, artifactNameKey(name));
         if (existing) {
           return fail({
             code: "name_taken",
