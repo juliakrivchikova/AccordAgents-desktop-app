@@ -1,7 +1,7 @@
 import type { CommonRun } from "./commonRuns";
 import { locatePassage, passageOf } from "./documentText";
 import { documentWords, sameWords, tellingRuns, textOfWords, wordsWithin, type DocumentWord, type WordedDocument } from "./documentWords";
-import type { ArtifactLock, ChangedPiece, Passage } from "./types";
+import type { ArtifactLock, ChangedPiece, LockedPieceAsked, Passage } from "./types";
 
 /**
  * Text of an artifact the User locked: whole words, as they read and as they
@@ -156,12 +156,20 @@ export function locksIn(
     // The new wording may hold the old one, and the old one the new.
     const place = reworded && (!same || (reworded.start <= same.start && reworded.end >= same.end)) ? reworded : same;
     const passage = place && placeOf(next, place);
-    if (passage) kept.push({ ...lock, passage });
+    if (passage) kept.push({ ...lock, passage, ...(lock.asks ? { asks: place === reworded ? [] : asksMoved(old, lock.asks, next, place.start - range!.start) } : {}) });
     else touched.push(lockedTextOf(old, lock.passage));
     if (passage && place === reworded) changed.push(lock.id);
   }
   return { kept, changed, touched };
 }
+
+/** The pieces of a locked text that are asked about, `by` words further in a version that keeps that text. */
+export const asksMoved = (before: WordedDocument, asks: readonly LockedPieceAsked[], after: WordedDocument, by: number): LockedPieceAsked[] =>
+  asks.flatMap((ask) => {
+    const range = rangeOf(before, ask.passage);
+    const passage = range && placeOf(after, { start: range.start + by, end: range.end + by });
+    return passage ? [{ ...ask, passage }] : [];
+  });
 
 /** The whole text of a lock (a passage keeps only the beginning of a long one). */
 export function lockedTextOf(document: WordedDocument, passage: Passage): string {
@@ -213,7 +221,7 @@ export function lockedTextChange(before: WordedDocument, passage: Passage, after
   return changedPieces(before, range, after, next ?? { start: from, end: from });
 }
 
-function changedPieces(before: WordedDocument, old: Range, after: WordedDocument, next: Range): ChangedPiece[] {
+export function changedPieces(before: WordedDocument, old: Range, after: WordedDocument, next: Range): ChangedPiece[] {
   const pieces: ChangedPiece[] = [];
   const add = (kind: ChangedPiece["kind"], text: string): void => { if (text) pieces.push(kind ? { kind, text } : { text }); };
   let [i, j] = [old.start, next.start];

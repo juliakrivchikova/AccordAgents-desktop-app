@@ -61,8 +61,12 @@ export interface ArtifactLock {
   setAt: string;
   /** Where it stands in the current version. */
   passage: Passage;
-  /** A member asks to change it (lockedChange.ts). */
+  /** A member asks to change it whole (lockedChange.ts). */
   asked?: LockedChangeAsked;
+  /** Members ask to change pieces of it (askedPiece.ts), each a question of its own; no piece meets another. */
+  asks?: LockedPieceAsked[];
+  /** The changes of its pieces the User allowed, as the server made them, oldest first: her computer follows them from the text it agreed to last. */
+  made?: LockedPieceMade[];
   /** It reads as it does because the User allowed that from her phone: her computer checks it. */
   allowed?: LockedChangeAllowed;
   /** How many letters beside its ends the User unlocked out of the same lock: locked again, they are one lock with it. */
@@ -73,13 +77,31 @@ export interface ArtifactLock {
  *  answers is a decision of the paper, as with its other questions. */
 export interface LockedChangeAsked {
   id: string;
-  /** What the text would become, as markdown. */
+  /** The piece of the locked text it is about, as it is written; absent, all of that text. */
+  from?: string;
+  /** What that would become, as markdown. */
   to: string;
   why?: string;
   /** The member, by handle. */
   by: string;
   at: string;
 }
+
+export interface LockedPieceAsked extends LockedChangeAsked {
+  from: string;
+  /** Where the piece stands in the current version. */
+  passage: Passage;
+}
+
+/** A change of a piece of locked text, in its place since `version`: who allowed it, when and with what (DecisionAnswer). */
+export interface LockedPieceMade extends Pick<LockedPieceAsked, "id" | "from" | "to">, Pick<DecisionAnswer, "at" | "messageId" | "confirmation"> {
+  version: number;
+  /** Where the piece began: words of the locked text before it. */
+  start: number;
+}
+
+/** What came of a change of a piece of locked text the User allowed: the version it is in, or why it is in none. */
+export type LockedChangeOutcome = { version: number } | { problem: string };
 
 export interface LockedChangeAllowed {
   /** The change it was (LockedChangeAsked.id), and the text it made. */
@@ -190,7 +212,7 @@ export interface RestoredLockedText {
   unverified?: true;
 }
 
-/** Where an Accord stands by the record of its document, whatever the chat has loaded of its lines. */
+/** Where one of the chat's Accords stands by the record of its document, whatever the chat has loaded of its lines. */
 export interface AccordRecord {
   launchMessageId: string;
   artifactId: string;
@@ -232,8 +254,8 @@ export interface ArtifactSummary {
   openDecisionIds?: string[];
   /** On the User's computer only. */
   restored?: RestoredLockedText;
-  /** Of an Accord's document, for the User's screens only. */
-  accord?: AccordRecord;
+  /** Of a document of the chat's Accords, for the User's screens only. */
+  accordRecord?: AccordRecord;
 }
 
 export interface PublishedArtifactReadResult {
@@ -398,6 +420,12 @@ export interface ReviseArtifactRequest {
   note?: string;
 }
 
+/** One piece of a paper's text, as it is written, and what comes in its place (paperEdits.ts). */
+export interface PaperEdit {
+  oldText: string;
+  newText: string;
+}
+
 /** Locks `from`..`to` of a version's text as it reads. */
 export interface LockArtifactTextRequest extends ArtifactReferenceRequest {
   versionEventId: string;
@@ -432,8 +460,12 @@ export interface RemoveArtifactFileRequest extends ArtifactReferenceRequest {
 export interface AskLockedChangeRequest extends ArtifactReferenceRequest {
   lockId: string;
   to?: string;
+  /** Instead of `to`: the piece of the locked text that would change. */
+  piece?: PaperEdit;
   why?: string;
+  /** Takes back what is not answered: what is asked about this lock, or `askedId` alone. */
   withdraw?: boolean;
+  askedId?: string;
 }
 
 export interface RenameArtifactRequest {

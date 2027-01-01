@@ -317,7 +317,7 @@ export class ArtifactClient implements ArtifactOperations {
       const record = await this.deps.store.getById(answer.artifactId);
       const lock = askedLockOf(record?.locks, answer);
       // Allowed is what she read on the card.
-      return record && lock ? [{ record, lock, asked: { id: lock.asked.id, to: answer.wording ?? "" }, allows: allowsLockedChange(answer) }] : [];
+      return record && lock ? [{ record, lock, asked: { id: lock.asked.id, to: answer.wording ?? "", ...(answer.replaces === undefined ? {} : { from: answer.replaces }) }, allows: allowsLockedChange(answer) }] : [];
     }))).flat();
     const allowing = known.filter(({ allows }) => allows);
     if (allowing.length > 0 && !await confirm(allowing.map(({ record }) => record.name))) return false;

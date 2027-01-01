@@ -10,7 +10,7 @@ import { UrgentAlertOutbox, type UrgentAlertCardHost, type UrgentAlertOutboxStor
 import type { UrgentAlertView } from "../shared/urgentAlerts";
 import { decisionCards, looseOptionsProblem } from "../shared/decisionCards";
 import { documentWords } from "../shared/documentWords";
-import { askedLockOf, lockedChangeAnswer } from "../shared/lockedChange";
+import { askedLockOf } from "../shared/lockedChange";
 import { lockedTextOf } from "../shared/lockedText";
 import { missingPictures } from "../shared/paperFiles";
 import { PAPER_NEXT_STEP } from "../shared/taskPapers";
@@ -18,11 +18,12 @@ import type {
   ArtifactDraftAudiencePolicyByAuthor,
   ArtifactResult,
   PublishArtifactSourceRequest,
-  DecisionAnswer,
   PublishedArtifactReadResult
 } from "../shared/types";
 import type { ArtifactOperations } from "./services/artifactClient";
 import { validateArtifactCreateToolRequest } from "./services/artifactToolRequest";
+import { askedChangeFromTool, changesAsked, questionState } from "./services/lockedChangeTool";
+import { artifactToolNumber, wholeRevision } from "./services/paperRevision";
 import type { ChatService } from "./services/chat";
 import { paperFileForTool } from "./services/chat/attachments/paperFiles";
 import { callMemoryTool, memoryAccessNow, OtherChatReadError, readOtherChatArtifactsViaServer, type MemoryServerAccess, type OwnCliMemoryPlaces } from "./services/memoryTools";
@@ -282,31 +283,41 @@ function asMemberReads(answer: unknown): unknown {
   const { locks, decisions, files, ...value } = read.value;
   const { content } = read.value.version;
   const document = locks && documentWords(content);
-  const stateOf = (made: DecisionAnswer | undefined) => ({
-    state: made ? "decided" : "open", ...(made ? { answer: made.option ?? made.words, inHerOwnWords: made.option === undefined, decidedAt: made.at } : {})
-  });
+  const asked = changesAsked(locks, decisions);
   const inText = decisions?.filter(({ id }) => !askedLockOf(locks, { decisionId: id }));
   const missing = missingPictures(content, files);
   return { ok: true, value: {
     ...value,
-    ...(document ? { lockedText: locks!.map((lock) => ({
-      id: lock.id, text: lockedTextOf(document, lock.passage),
-      ...(lock.asked ? { changeAsked: { newText: lock.asked.to, askedBy: lock.asked.by, ...stateOf(lockedChangeAnswer(lock, decisions)) } } : {})
-    })) } : {}),
-    ...(inText?.length ? { decisions: inText.map(({ id, question, answer }) => ({ id, question, ...stateOf(answer) })) } : {}),
+    ...(document ? { lockedText: locks!.map((lock) => ({ id: lock.id, text: lockedTextOf(document, lock.passage) })) } : {}),
+    ...(asked.length ? { lockedTextRequests: asked } : {}),
+    ...(inText?.length ? { decisions: inText.map(({ id, question, answer }) => ({ id, question, ...questionState(answer) })) } : {}),
     ...(files ? { files: files.map(paperFileForTool) } : {}),
     ...(missing.length ? { missingPictures: { names: missing, note: `The text names these pictures and the paper does not have them, so the User sees an empty place: add each with ${APP_ARTIFACT_ADD_FILE_TOOL} under this name.` } } : {})
   } };
 }
 
+/** The tools a member changes a paper with. */
+const WRITES: readonly string[] = [APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_SET_RATIONALE_TOOL];
+
+/** What a member gets once it changed a paper: how the paper stands now, without the text, which it has already. */
+function asMemberWrote(answer: unknown): unknown {
+  const wrote = asMemberReads(answer) as ArtifactResult<{ version?: { content?: string }; lockedText?: unknown } | undefined>;
+  if (!wrote.ok || !wrote.value?.version) return wrote;
+  const { version: { content: _content, ...version }, lockedText: _locked, ...value } = wrote.value;
+  return { ok: true, value: { ...value, version } };
+}
+
 export function createArtifactToolDispatcher(artifactService: ArtifactOperations): ArtifactToolDispatcher {
   const dispatch = artifactToolCalls(artifactService);
-  return async (...call) => {
-    const [, , toolName, request] = call;
+  return async (member, conversationId, toolName, asked, context) => {
+    const whole = toolName === APP_ARTIFACT_REVISE_TOOL ? await wholeRevision(artifactService, member, conversationId, asked) : { ok: true as const, value: asked };
+    if (!whole.ok) return whole;
+    const request = whole.value;
     const written = toolName === APP_ARTIFACT_CREATE_TOOL || toolName === APP_ARTIFACT_REVISE_TOOL ? artifactToolString((request as { content?: unknown } | null)?.content) ?? "" : "";
     const loose = looseOptionsProblem(written);
     if (loose) return { ok: false, error: { code: "invalid_request", message: loose } };
-    const answer = asMemberReads(await dispatch(...call));
+    const given = await dispatch(member, conversationId, toolName, request, context);
+    const answer = WRITES.includes(toolName) ? asMemberWrote(given) : asMemberReads(given);
     // Said when the paper is there, before its text: read long before, it was forgotten.
     const asks = toolName === APP_ARTIFACT_CREATE_TOOL && (answer as { ok?: boolean }).ok === true && decisionCards(written).length > 0;
     return asks ? { next: PAPER_NEXT_STEP, ...answer as object } : answer;
@@ -441,14 +452,7 @@ function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDis
           note: artifactToolString(args.note)
         });
       case APP_ARTIFACT_REQUEST_CHANGE_TOOL:
-        return artifactService.askLockedChange(member, {
-          conversationId,
-          ...ref,
-          lockId: artifactToolString(args.lockedTextId) ?? "",
-          to: artifactToolString(args.newText),
-          why: artifactToolString(args.reason),
-          withdraw: args.withdraw === true
-        });
+        return askedChangeFromTool(artifactService, member, { conversationId, ...ref }, args);
       case APP_ARTIFACT_RENAME_TOOL:
         return artifactService.rename(member, {
           conversationId,
@@ -488,16 +492,6 @@ function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDis
         throw new Error(`Unknown paper tool: ${toolName}.`);
     }
   };
-}
-
-function artifactToolNumber(value: unknown): number {
-  if (typeof value === "number") {
-    return value;
-  }
-  if (typeof value === "string" && /^\d+$/.test(value.trim())) {
-    return Number(value.trim());
-  }
-  return Number.NaN;
 }
 
 function artifactToolOptionalNumber(value: unknown): number | undefined {

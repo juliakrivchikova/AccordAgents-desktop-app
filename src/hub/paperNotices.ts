@@ -68,13 +68,16 @@ function askedFor({ messages }: Conversation, participantId: string, at: string)
   return turns.length ? turnSourceIds(turns.reduce((last, turn) => (turnStartOf(turn) > turnStartOf(last) ? turn : last)))[0] : undefined;
 }
 
+const wording = (text: string): string => `"""\n${text.length > WORDING_SHOWN ? `${text.slice(0, WORDING_SHOWN)}...` : text}\n"""`;
+
 /** It holds however late it is read: where the text stands now is in the paper. */
 function requestGoneText(paper: { id: string; name: string }, asked: readonly LockedChangeAsked[]): string {
-  const gone = asked.length > 1 ? "Your requests went with the lock and need no answer any more. They asked for these wordings:"
-    : "Your request went with the lock and needs no answer any more. It asked for this wording:";
+  const what = asked.some(({ from }) => from !== undefined) ? "change" : "wording";
+  const gone = asked.length > 1 ? `Your requests went with the lock and need no answer any more. They asked for these ${what}s:`
+    : `Your request went with the lock and needs no answer any more. It asked for this ${what}:`;
   return [
     `User unlocked text in the paper "${paper.name}" (artifactId ${paper.id}) that you had asked her to change with ${APP_ARTIFACT_REQUEST_CHANGE_TOOL}. ${gone}`,
-    ...asked.map(({ to }) => `"""\n${to.length > WORDING_SHOWN ? `${to.slice(0, WORDING_SHOWN)}...` : to}\n"""`),
+    ...asked.map(({ from, to }) => (from === undefined ? wording(to) : `${wording(from)}\n${to ? `to become\n${wording(to)}` : "to be taken out"}`)),
     `Read the paper with ${APP_ARTIFACT_READ_TOOL} now: lockedText names what is still locked, and everything else is open. Make the changes you wanted in the open text yourself with ${APP_ARTIFACT_REVISE_TOOL}. ` +
       `If text that is still locked has to change too, ask for that text again with ${APP_ARTIFACT_REQUEST_CHANGE_TOOL}.`
   ].join("\n\n");

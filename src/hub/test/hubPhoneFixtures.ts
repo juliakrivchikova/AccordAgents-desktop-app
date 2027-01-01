@@ -45,7 +45,8 @@ export async function hub(t: test.TestContext, extra: { hubKey?: { publicKeyDerB
   const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
   t.after(async () => {
     await composed.close();
-    await rm(dir, { recursive: true, force: true });
+    // A database just closed may still be taking its own files away.
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
   const call = async (identity: Identity, method: string, pathWithQuery: string, body?: unknown) => {
     const text = body === undefined ? "" : JSON.stringify(body);

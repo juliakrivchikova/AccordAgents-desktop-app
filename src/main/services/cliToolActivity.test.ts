@@ -93,10 +93,10 @@ test("a step keeps its arguments compact, and none of a body the app keeps itsel
   // The edge: 200 characters of arguments stay, 201 do not.
   const sized = (length: number) => ({ id: "x".repeat(length - '{"id":""}'.length) });
   assert.equal(JSON.stringify(sized(200)).length, 200);
-  assert.equal(claudeToolActivity("mcp__accord_agents__app_artifact_read", sized(200)).detail, JSON.stringify(sized(200)));
-  assert.equal(claudeToolActivity("mcp__accord_agents__app_artifact_read", sized(201)).detail, undefined);
-  assert.equal(codexMcpActivity("accord_agents", "app_artifact_read", sized(200), false).detail, JSON.stringify(sized(200)));
-  assert.equal(codexMcpActivity("accord_agents", "app_artifact_read", sized(201), false).detail, undefined);
+  assert.equal(claudeToolActivity("mcp__accord_agents__app_paper_read", sized(200)).detail, JSON.stringify(sized(200)));
+  assert.equal(claudeToolActivity("mcp__accord_agents__app_paper_read", sized(201)).detail, undefined);
+  assert.equal(codexMcpActivity("accord_agents", "app_paper_read", sized(200), false).detail, JSON.stringify(sized(200)));
+  assert.equal(codexMcpActivity("accord_agents", "app_paper_read", sized(201), false).detail, undefined);
 });
 
 test("a step of the app's own tools keeps a refusal's reason and a short answer, not a body the app keeps", () => {

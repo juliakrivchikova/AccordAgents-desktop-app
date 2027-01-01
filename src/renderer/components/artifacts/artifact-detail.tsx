@@ -103,7 +103,7 @@ const TextStrip = ({ decisions, approved, changes, earlier, onStep }: {
         {changes && (
           <div className="artifact-text-strip-changes">
             <ChangesSince changes={changes} earlier={earlier} />
-            {/* Beside "3 decisions needed" or "41% approved" the words give way in a narrow panel: the switch says them itself. */}
+            {/* Beside "3 decisions needed" or "41% approved & locked" the words give way in a narrow panel: the switch says them itself. */}
             <label htmlFor={switchId}>{t("Show changes")}</label>
             <Switch id={switchId} aria-label={t("Show changes")} title={decisions > 0 || approved !== undefined ? t("Show changes") : undefined} checked={!changes.isHidden} disabled={!hasChanges} onChange={changes.toggle} />
           </div>

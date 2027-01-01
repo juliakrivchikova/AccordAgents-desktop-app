@@ -880,14 +880,18 @@ export function isPhoneConfirmation(value: unknown): value is PhoneConfirmation 
 }
 
 export function isArtifactLock(value: unknown): value is ArtifactLock {
-  if (!isRecord(value) || !isRecord(value.passage)) return false;
-  const { from, to, quote, before, after } = value.passage;
-  const { asked, allowed } = value;
-  if (asked !== undefined && !(isRecord(asked) && isText(asked.id, 256) && typeof asked.to === "string" && isOptionalText(asked.why, 4_096) && isText(asked.by, 256) &&
-    isText(asked.at, 64))) return false;
-  if (allowed !== undefined && !(isRecord(allowed) && isText(allowed.id, 256) && typeof allowed.to === "string" && isPhoneConfirmation(allowed.confirmation))) return false;
-  return isText(value.id, 256) && isText(value.setAt, 64) && Number.isSafeInteger(from) && Number.isSafeInteger(to) &&
-    [quote, before, after].every((text) => typeof text === "string");
+  if (!isRecord(value)) return false;
+  const { asked, asks, made, allowed } = value;
+  const isPlace = (passage: unknown): boolean => isRecord(passage) && Number.isSafeInteger(passage.from) && Number.isSafeInteger(passage.to) &&
+    [passage.quote, passage.before, passage.after].every((text) => typeof text === "string");
+  const isAsked = (one: unknown): one is Record<string, unknown> => isRecord(one) && isText(one.id, 256) && typeof one.to === "string" && isOptionalText(one.why, 4_096) &&
+    isText(one.by, 256) && isText(one.at, 64);
+  const isMade = (one: unknown): boolean => isRecord(one) && isText(one.id, 256) && typeof one.from === "string" && typeof one.to === "string" && isText(one.at, 64) &&
+    isText(one.messageId, 256) && Number.isSafeInteger(one.version) && Number.isSafeInteger(one.start) && (one.confirmation === undefined || isPhoneConfirmation(one.confirmation));
+  return isText(value.id, 256) && isText(value.setAt, 64) && isPlace(value.passage) && (asked === undefined || isAsked(asked)) &&
+    (asks === undefined || (Array.isArray(asks) && asks.every((one) => isAsked(one) && typeof one.from === "string" && isPlace(one.passage)))) &&
+    (made === undefined || (Array.isArray(made) && made.every(isMade))) &&
+    (allowed === undefined || (isRecord(allowed) && isText(allowed.id, 256) && typeof allowed.to === "string" && isPhoneConfirmation(allowed.confirmation)));
 }
 
 export function isArtifactRevision(value: unknown): value is HubArtifactRevision {

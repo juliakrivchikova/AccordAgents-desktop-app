@@ -9,7 +9,7 @@ const mcp = (tool: string) => step("tool", `accord_agents - ${tool} (MCP)`);
 
 test("the User's own turn of 2026-11-25 reads as Claude Code shows it", () => {
   const events = [
-    step("tool", "ToolSearch", "{\"query\":\"select:x\"}"), mcp("app_chat_set_title"), mcp("app_artifact_read"), mcp("app_artifact_read"), mcp("app_scripts_list"),
+    step("tool", "ToolSearch", "{\"query\":\"select:x\"}"), mcp("app_chat_set_title"), mcp("app_paper_read"), mcp("app_paper_read"), mcp("app_scripts_list"),
     shell("Look for the old chat's stored artifacts on disk", "node look.mjs"),
     shell("Listing artifact tables in the app database (read-only)", "sqlite3 -readonly app.db '.tables'"),
     step("tool", "Reading /tmp/ex3190/known-issues-v21.md"),

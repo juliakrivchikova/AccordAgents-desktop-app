@@ -58,6 +58,7 @@ export const zhTWPapersAndComments = {
   "Change locked text?": "變更鎖定文字？",
   "Allow this change": "允許這次變更",
   "Keep as it is": "保持原樣",
+  "Allowed change of locked text": "已允許的鎖定文字變更",
   "Touch ID": "Touch ID",
   "Select the text to lock.": "請選取要鎖定的文字。",
 
@@ -92,7 +93,7 @@ export const zhTWPapersAndComments = {
   // Sentences the app builds of its words and values (../sentences.ts).
   "{count} decision needed": "{count} 項待決定",
   "{count} decisions needed": "{count} 項待決定",
-  "{percent}% approved": "已核准 {percent}%",
+  "{percent}% approved & locked": "已核准並鎖定 {percent}%",
   "removed line {count}": "已刪除的第 {count} 行",
   "removed lines {min}-{max}": "已刪除的第 {min}-{max} 行",
   "line {count}": "第 {count} 行",

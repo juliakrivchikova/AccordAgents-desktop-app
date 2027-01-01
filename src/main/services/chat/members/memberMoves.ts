@@ -17,6 +17,7 @@ import { CliAgentRunner } from "../../cliAgents";
 import { chatSkillMentionsFromRaw } from "../choices/mentions";
 import { compactionAnchor } from "../compaction/compactionText";
 import { chatParticipants, chatSessions } from "./identity";
+import { paperToolNamesOf } from "../sessions/paperToolNames";
 import { chatFolderPath } from "../store/chatFolder";
 import { createChatMessage, placeName } from "../store/messages";
 import { normalizedPromptContextPointers } from "../turns/promptContextRecords";
@@ -519,6 +520,7 @@ export class MemberMoves {
       const movedSkills = chatSkillMentionsFromRaw(moved.activeSkillMentions);
       taken = {
         ...local,
+        ...paperToolNamesOf(moved),
         sessionId: handoff.sessionId,
         ...(typeof moved.lastSyncedMessageId === "string" ? { lastSyncedMessageId: moved.lastSyncedMessageId } : {}),
         ...(typeof moved.roleConfigId === "string" && moved.roleConfigId === local.roleConfigId && typeof moved.roleConfigVersion === "number"

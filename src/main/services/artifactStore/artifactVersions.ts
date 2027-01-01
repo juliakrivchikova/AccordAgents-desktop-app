@@ -2,6 +2,7 @@ import { artifactRevision, revisionInsertSql, revisionProjectionInsertSql, type 
 import type { HubArtifactRestore } from "../../../shared/hubOps";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import { type ArtifactVersionSourceRow, listText } from "./artifactRows";
+import { nextVersionSql } from "./artifactSql";
 import { sqlString } from "./sqlText";
 import type {
   ArtifactEventRecord, ArtifactSignatureRecord, ArtifactVersionMetaRecord, ArtifactVersionRecord, ArtifactVersionSourceRecord,
@@ -151,20 +152,12 @@ export class ArtifactVersions {
     marks: HeadMarks = {}
   ): Promise<boolean> {
     await this.store.artifactDatabase.init();
-    const id = sqlString(record.artifactId);
     const base = await this.getVersion(record.artifactId, expectedHeadVersion);
     if (!base || (record.baseVersionEventId && record.baseVersionEventId !== base.versionEventId)) return false;
     const revision = artifactRevision({ ...record, baseVersionEventId: base.versionEventId }, event?.id);
-    const expected = Math.floor(expectedHeadVersion);
-    const version = Math.floor(record.version);
     const output = await this.store.artifactDatabase.queryText(`
       begin immediate;
-      ${revisionInsertSql(revision, `(select head_version from artifacts where id = ${id}) = ${expected} and exists(select 1 from artifact_version_projection where artifact_id = ${id} and version = ${expected} and version_event_id = ${sqlString(base.versionEventId)})`)}
-      ${revisionProjectionInsertSql(revision)}
-      update artifacts
-      set head_version = ${version}, updated_at = ${sqlString(record.createdAt)}, locks_json = ${sqlString(listText(marks.locks))},
-        decisions_json = ${sqlString(listText(marks.decisions))}${marks.files ? `, files_json = ${sqlString(listText(marks.files))}` : ""}
-      where id = ${id} and head_version = ${expected} and exists(select 1 from artifact_version_projection where artifact_id = ${id} and version_event_id = ${sqlString(revision.versionEventId)});
+      ${nextVersionSql(revision, marks)}
       ${event ? `
         insert into artifact_event_outbox (
           id, conversation_id, artifact_id, kind, actor, content, created_at, delivered_at

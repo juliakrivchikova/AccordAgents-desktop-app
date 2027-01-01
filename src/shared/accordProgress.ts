@@ -3,7 +3,7 @@ import { parseArtifactNoteCard, type ArtifactNoteCard } from "./artifactNoteCard
 import { ARTIFACT_NOTE_MESSAGE_SOURCE } from "./artifacts";
 import { type AppText, appSentence } from "./i18n/appText";
 import { linkedTextWords } from "./markdownInline";
-import type { AccordRecord } from "./types/artifacts";
+import type { AccordRecord, ArtifactSummary } from "./types/artifacts";
 
 // One card per Accord (the User, 2026-11-08): the launch card shows where the
 // Accord stands, as the record of its document says it (AccordRecord): a chat
@@ -117,6 +117,12 @@ export function accordsFrom(launches: AccordLaunchInput[], notes: AccordNoteInpu
   // Of two of one moment the later in the list is the newer: the sort keeps their order.
   return [...candidates].reverse().sort(([, left], [, right]) => (left.at === right.at ? 0 : left.at < right.at ? 1 : -1))
     .map(([launchId, { card, above }]) => ({ ...accordOf(launchId, card, notes, recorded.get(launchId), records), ...(above ? { above } : {}) }));
+}
+
+/** A chat's papers, each that is an Accord's document with the record of it. */
+export function withAccords(papers: ArtifactSummary[], records: readonly AccordRecord[]): ArtifactSummary[] {
+  const byPaper = new Map(records.map((accord) => [accord.artifactId, accord]));
+  return papers.map((paper) => (byPaper.has(paper.id) ? { ...paper, accordRecord: byPaper.get(paper.id) } : paper));
 }
 
 /** The Accord pinned above the composer: the newest (of accordsFrom) of

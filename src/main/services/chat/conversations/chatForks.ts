@@ -20,6 +20,7 @@ import {
   chatParticipants, chatSessions, normalizeParticipantPermissionsForRole, participantForRun
 } from "../members/identity";
 import { forkCutNoteText, forkOriginSessionName, participantHasAnswered } from "../sessions/forkNotes";
+import { paperToolNamesOf } from "../sessions/paperToolNames";
 import { rebuildLastMessagesByParticipant } from "../store/lastMessages";
 import { addConversationWarning, chatCreateLogPayload, createChatMessage } from "../store/messages";
 import { chatIntro } from "../store/titles";
@@ -352,6 +353,7 @@ export class ChatForks {
     const cut = { ...forkCutFor(origin.seen, sessionId), ...(origin.exactCut ? { exact: true as const } : {}) };
     session.forkFrom = { participantId: origin.participantId, sessionId, kind: origin.kind, conversationId: origin.conversationId, cut };
     session.forkedFromParticipantId = origin.participantId;
+    Object.assign(session, paperToolNamesOf(sourceSessions?.find((kept): kept is object => (kept as { participantId?: unknown } | null)?.participantId === origin.participantId)));
     void this.deps.debugLogs.write("chat.session.fork-to-new-chat", {
       conversationId: conversation.id,
       participantId: participant.id,

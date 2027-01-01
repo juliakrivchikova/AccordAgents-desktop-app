@@ -376,11 +376,12 @@ export class Operations {
         // server's copy records it over the whole chat, for the phone's list.
         const closedLaunchId = accordClosedLaunchId(message);
         if (!closedLaunchId) conversation.updatedAt = acceptedAt;
-        const done = accepted({ kind: "message.create", message, ...(turns.length ? { turns } : {}) });
         const answers = device.role === "machine" ? undefined : await this.ops.paperAnswers.change(conversation, message, { seq: seq + 1, at: acceptedAt, device });
         if (answers && "refused" in answers) return reject(opId, answers.refused);
+        if (answers && Object.keys(answers.outcomes).length) message.metadata = { ...message.metadata, lockedChanges: answers.outcomes };
+        const done = accepted({ kind: "message.create", message, ...(turns.length ? { turns } : {}) });
         await this.ops.chatCache.save(conversation, done, (condition) => [...turns.map((turn) => store.turnSql(turn, condition)), answers?.sql(condition) ?? ""].join("\n"));
-        return { result: done.result, applied: [{ deviceId: device.deviceId, entry: done.entry, conversation }, ...(answers ? [answers.applied] : [])] };
+        return { result: done.result, applied: [{ deviceId: device.deviceId, entry: done.entry, conversation }, ...(answers?.applied ?? [])] };
       }
       case "message.update": {
         const index = conversation.messages.findIndex((message) => message.id === op.message.id);
@@ -401,7 +402,8 @@ export class Operations {
           serverSeq: typeof current.metadata?.serverSeq === "number" ? current.metadata.serverSeq : seq,
           serverWriter: writer ?? device.deviceId,
           reactions: current.metadata?.reactions,
-          queueEdit: current.metadata?.queueEdit
+          queueEdit: current.metadata?.queueEdit,
+          lockedChanges: current.metadata?.lockedChanges
         });
         conversation.messages[index] = message;
         conversation.updatedAt = acceptedAt;
@@ -438,7 +440,7 @@ export class Operations {
         const answers = removed && await this.ops.paperAnswers.change(conversation, removed, { seq: seq + 1, at: acceptedAt, device });
         if (answers && "refused" in answers) return reject(opId, answers.refused);
         await this.ops.chatCache.save(conversation, done, (condition) => `${store.removedSql(op.conversationId, op.messageId, acceptedAt, condition)} ${answers?.sql(condition) ?? ""}`);
-        return { result: done.result, applied: [{ deviceId: device.deviceId, entry: done.entry, conversation }, ...(answers ? [answers.applied] : [])] };
+        return { result: done.result, applied: [{ deviceId: device.deviceId, entry: done.entry, conversation }, ...(answers?.applied ?? [])] };
       }
     }
   }

@@ -58,6 +58,7 @@ export const zhCNPapersAndComments = {
   "Change locked text?": "更改锁定文本？",
   "Allow this change": "允许此次更改",
   "Keep as it is": "保持原样",
+  "Allowed change of locked text": "已允许的锁定文本更改",
   "Touch ID": "触控 ID",
   "Select the text to lock.": "请选中要锁定的文本。",
 
@@ -92,7 +93,7 @@ export const zhCNPapersAndComments = {
   // Sentences the app builds of its words and values (../sentences.ts).
   "{count} decision needed": "{count} 项待决定",
   "{count} decisions needed": "{count} 项待决定",
-  "{percent}% approved": "已批准 {percent}%",
+  "{percent}% approved & locked": "已批准并锁定 {percent}%",
   "removed line {count}": "已删除的第 {count} 行",
   "removed lines {min}-{max}": "已删除的第 {min}-{max} 行",
   "line {count}": "第 {count} 行",

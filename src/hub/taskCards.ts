@@ -72,7 +72,10 @@ export interface PaperQuestion {
 
 /** An answer to a card. `whole`: as it was given, `answer` is its line on the board.
  *  `inPaper`: given there, so the card itself still waits, and closes with these. */
-interface GivenAnswer { card: StoredTaskCard; answer: string; whole: string; by: string; at: string; option?: DecisionPlace["option"]; inPaper?: ChatUserQuestionAnswers }
+interface GivenAnswer { card: StoredTaskCard; answer: string; whole: string; by: string; at: string; option?: DecisionPlace["option"]; outcome?: DecisionPlace["outcome"]; inPaper?: ChatUserQuestionAnswers }
+
+/** An answer given in a paper. `version`: the change of locked text it let through is in that one. */
+export type PaperAnswerGiven = DecisionAnswer & { version?: number };
 
 /** Why a task's open cards close when the task leaves them (their rows say it). */
 export const CARD_NOT_NEEDED = "No longer needed";
@@ -179,13 +182,13 @@ export class TaskCards {
     const picked = entry.paper && set.questions[0]!.options.find(({ label }) => label === words?.selected[0]);
     await this.settle(found, [{
       card: entry, answer: taskCardAnswer(set, approval.questionAnswers), whole: words?.other && !words.selected.length && !words.note ? words.other : userQuestionAnswerText(words),
-      by: approval.answeredBy ? `@${normalizeHandle(approval.answeredBy.handle)}` : "User", at: approval.updatedAt, ...(picked ? { option: picked } : {})
+      by: approval.answeredBy ? `@${normalizeHandle(approval.answeredBy.handle)}` : "User", at: approval.updatedAt, ...(picked ? { option: picked } : {}), ...(block.paper?.outcome ? { outcome: block.paper.outcome } : {})
     }]);
   }
 
   /** The User answered these questions in their papers, with messages of hers:
    *  the cards close, and their member goes on with the answers, once for all given together. */
-  async answeredInPapers(found: TaskRow, given: ReadonlyArray<{ card: StoredTaskCard; answer: DecisionAnswer }>): Promise<TaskRow> {
+  async answeredInPapers(found: TaskRow, given: ReadonlyArray<{ card: StoredTaskCard; answer: PaperAnswerGiven }>): Promise<TaskRow> {
     const chat = await this.chats?.chat(found.conversationId!);
     const sent = new Map<string, { told?: string; answers: GivenAnswer[] }>();
     for (const { card, answer } of given) {
@@ -195,7 +198,10 @@ export class TaskCards {
       const whole = answer.option ?? answer.words ?? "";
       const key = `${card.toId}\n${told ?? ""}`;
       const group = sent.get(key) ?? { ...(told ? { told } : {}), answers: [] };
-      group.answers.push({ card, answer: shortened(whole), whole, by: "User", at: answer.at, inPaper: answeredInPaper(card.set, answer), ...(answer.option === undefined ? {} : { option: { label: answer.option } }) });
+      group.answers.push({
+        card, answer: shortened(whole), whole, by: "User", at: answer.at, inPaper: answeredInPaper(card.set, answer),
+        ...(answer.option === undefined ? {} : { option: { label: answer.option } }), ...(answer.version === undefined ? {} : { outcome: { version: answer.version } })
+      });
       sent.set(key, group);
     }
     let row = found;
@@ -217,9 +223,9 @@ export class TaskCards {
     const untaken = failure ? cards.filter((item) => item.id !== last.id && item.toId === last.toId && item.state === "answered") : [];
     const earlier = [...(last.earlier ?? []), ...untaken.map(answeredOf)];
     const noticeId = told ?? answerNoticeId(last.id);
-    const settled = given.map(({ card, answer, whole, by, at, option }): StoredTaskCard => ({
+    const settled = given.map(({ card, answer, whole, by, at, option, outcome }): StoredTaskCard => ({
       ...card, state: "answered", answer, ...(whole !== answer ? { answerWhole: whole } : {}), answeredBy: by, answeredAt: at, noticeId,
-      ...(card.paper && option ? { paper: { ...card.paper, option } } : {}), ...(card === last && earlier.length ? { earlier } : {})
+      ...(card.paper && option ? { paper: { ...card.paper, option, ...(outcome ? { outcome } : {}) } } : {}), ...(card === last && earlier.length ? { earlier } : {})
     }));
     const answered = new Map(settled.map((card) => [card.id, card]));
     // At work on it now, the member takes the answers into that turn (or right after it).
@@ -671,7 +677,7 @@ export function cardsAfterChange(found: TaskRow, row: TaskRow, actor: TaskCommen
 }
 
 /** How a question of a paper is taken back. */
-const PAPER_CARD_NOTE = "A question of a paper goes away once the paper asks it no more (app_artifact_revise), or once the paper is taken off the task (app_tasks_update, removePapers).";
+const PAPER_CARD_NOTE = "A question of a paper goes away once the paper asks it no more (app_paper_revise), or once the paper is taken off the task (app_tasks_update, removePapers).";
 
 /** A member with app_tasks_block never moves a task into Blocked by a plain
  *  move: a task is blocked with the card that says what it waits for. */

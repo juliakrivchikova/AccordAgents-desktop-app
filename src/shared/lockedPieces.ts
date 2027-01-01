@@ -28,6 +28,14 @@ function openEnds(before = 0, after = 0): Pick<ArtifactLock, "opened"> {
   return before > 0 || after > 0 ? { opened: { ...(before > 0 ? { before } : {}), ...(after > 0 ? { after } : {}) } } : {};
 }
 
+/** What was asked about pieces of these locks, and made of it, as the lock that takes their place keeps it. */
+function withPiecesOf(locks: readonly ArtifactLock[], isIn: (piece: Passage) => boolean = () => true): Pick<ArtifactLock, "asks" | "made"> {
+  const asks = locks.flatMap((lock) => lock.asks ?? []).filter(({ passage }) => isIn(passage));
+  // Once, though both parts of a lock kept it.
+  const made = [...new Map(locks.flatMap((lock) => lock.made ?? []).map((one) => [one.id, one])).values()];
+  return { ...(asks.length ? { asks } : {}), ...(made.length ? { made } : {}) };
+}
+
 /** The locks once `added` is there too. What it overlaps becomes one lock with
  *  it, and so does text it was unlocked from (ArtifactLock.opened) when it
  *  stands right beside it. Any other text that was approved on its own stays
@@ -54,13 +62,14 @@ export function withLock(content: string, locks: readonly ArtifactLock[], added:
   if (!passage) return [...locks];
   return [
     ...locks.filter((lock) => !joined.some((part) => part.lock === lock)),
-    { ...added, passage, ...openEnds(first.lock.opened?.before, last.lock.opened?.after) }
+    { ...added, passage, ...withPiecesOf(joined.map(({ lock }) => lock)), ...openEnds(first.lock.opened?.before, last.lock.opened?.after) }
   ];
 }
 
 /** The locks once `from`..`to` is unlocked: of each lock it meets, what stands
- *  before and after stays locked, as locks of their own (a question about the
- *  words of the whole is gone with it). A sign left alone is not. */
+ *  before and after stays locked, as locks of their own, each with what is
+ *  asked about a piece of it (a question about unlocked words, or about the
+ *  words of the whole, is gone with them). A sign left alone is not. */
 export function withoutLockOn(content: string, locks: readonly ArtifactLock[], from: number, to: number, newId: () => string): ArtifactLock[] {
   const document = documentWords(content);
   const open = wordsWithin(document.words, from, to);
@@ -77,9 +86,11 @@ export function withoutLockOn(content: string, locks: readonly ArtifactLock[], f
     // All that is open there now, with what was unlocked out of the same lock earlier.
     const opensAt = before?.to ?? fromOf(document, range) - (lock.opened?.before ?? 0);
     const opensTo = after?.from ?? toOf(document, range) + (lock.opened?.after ?? 0);
+    const left = (passage: Passage, opened: Pick<ArtifactLock, "opened">): ArtifactLock =>
+      ({ id: newId(), setAt: lock.setAt, passage, ...withPiecesOf([lock], ({ from: start, to: end }) => start >= passage.from && end <= passage.to), ...opened });
     return [
-      ...(before ? [{ id: newId(), setAt: lock.setAt, passage: before, ...openEnds(lock.opened?.before, opensTo - before.to) }] : []),
-      ...(after ? [{ id: newId(), setAt: lock.setAt, passage: after, ...openEnds(after.from - opensAt, lock.opened?.after) }] : [])
+      ...(before ? [left(before, openEnds(lock.opened?.before, opensTo - before.to))] : []),
+      ...(after ? [left(after, openEnds(after.from - opensAt, lock.opened?.after))] : [])
     ];
   });
 }

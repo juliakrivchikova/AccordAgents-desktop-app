@@ -40,7 +40,7 @@ export function createHubOpsModules(deps: HubOpsDependencies): HubOpsModules {
   modules.memberRules = new MemberRules(deps);
   modules.feed = new Feed(deps);
   modules.artifactViews = new ArtifactViews(modules, deps);
-  modules.paperAnswers = new PaperAnswers(deps);
+  modules.paperAnswers = new PaperAnswers(modules, deps);
   modules.chatPages = new ChatPages(modules, deps);
   modules.chatCache = new ChatCache(deps);
   return modules;

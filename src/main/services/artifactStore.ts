@@ -10,7 +10,7 @@ import { createArtifactStoreModules, type ArtifactStoreModules } from "./artifac
 import { systemSqliteExecutable } from "./sqliteCli";
 
 export type { ArtifactSqlExecutor, ArtifactRecord, ArtifactDraftRecord, ArtifactVersionSourceRecord, ArtifactOperationRecord, ArtifactEventRecord, ArtifactVersionRecord, ArtifactVersionMetaRecord, ArtifactSignatureRecord } from "./artifactStore/types";
-export { decisionsUpdateSql } from "./artifactStore/artifactSql";
+export { marksUpdateSql, nextVersionSql } from "./artifactStore/artifactSql";
 export { serverStateProblem } from "./artifactStore/serverRecords";
 
 /** Documents in the database. The work is done by the parts in ./artifactStore. */

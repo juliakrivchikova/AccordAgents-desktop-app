@@ -4,6 +4,7 @@ import type {
   ReadArtifactRequest
 } from "../../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
+import { withAccords } from "../../../shared/accordProgress";
 import { unifiedLineDiff } from "../../../shared/artifactDiff";
 import { canReadDraft, draftContent, draftViews, mustSubmitOwnDraftFirst, summaryFromRecord } from "./artifactViews";
 import { fail, invalid, ok, SUBMIT_OWN_DRAFT_FIRST_MESSAGE } from "./results";
@@ -25,15 +26,13 @@ export class ArtifactReads {
     }
     const records = await this.deps.store.listByConversation(conversationId);
     const headSignatures = await this.deps.store.listHeadSignaturesByArtifact(conversationId);
-    // Her screens show where each Accord stands; a member reads its documents.
-    const accords = context.value.actor === ARTIFACT_USER_MEMBER && records.some((record) => record.originMessageId)
-      ? new Map((await this.deps.store.accordRecords(conversationId)).map((accord) => [accord.artifactId, accord])) : undefined;
     const summaries = await Promise.all(records.map(async (record) => {
-      const accord = accords?.get(record.id);
       const drafts = record.lifecycle === "collecting_drafts" ? await this.deps.store.listDrafts(record.id) : [];
-      return { ...summaryFromRecord(record, headSignatures.get(record.id) ?? [], drafts), ...(accord ? { accord } : {}) };
+      return summaryFromRecord(record, headSignatures.get(record.id) ?? [], drafts);
     }));
-    return ok(summaries);
+    // Her screens show where Accords stand; a member reads their documents.
+    return ok(context.value.actor === ARTIFACT_USER_MEMBER && records.some((record) => record.originMessageId)
+      ? withAccords(summaries, await this.deps.store.accordRecords(conversationId)) : summaries);
   }
 
   async read(actorRaw: string, request: ReadArtifactRequest): Promise<ArtifactResult<ArtifactReadResult>> {

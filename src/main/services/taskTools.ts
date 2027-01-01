@@ -297,7 +297,7 @@ function taskForMember(task: TaskRecord, conversationId: string): Record<string,
   };
 }
 
-/** An attached paper; one written in another chat with what app_artifact_read reads it by. */
+/** An attached paper; one written in another chat with what app_paper_read reads it by. */
 function paperForMember({ conversationId, ...paper }: TaskPaper, chat: string): Record<string, unknown> {
   return { ...paper, ...(conversationId === chat ? {} : { conversationId }) };
 }

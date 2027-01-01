@@ -223,7 +223,7 @@ test("documents: a member whose request goes with the lock is told at once, once
   await h.write(h.owner, unlock, unlock);
   const [notice, ...more] = await written();
   assert.equal(more.length, 0);
-  assert.match(notice.content, /^User unlocked text in the paper "Plan"[\s\S]*Three steps, at most\.[\s\S]*app_artifact_revise[\s\S]*app_artifact_request_change/);
+  assert.match(notice.content, /^User unlocked text in the paper "Plan"[\s\S]*Three steps, at most\.[\s\S]*app_paper_revise[\s\S]*app_paper_request_change/);
   const turns = await h.storage.hubOps().turnsFor(chat, [notice.id]);
   assert.deepEqual(turns.map(({ participantId, state }) => [participantId, state]), [["p-box", "requested"]]);
   // She answered: nothing waits that the lock takes with it.
@@ -235,13 +235,21 @@ test("documents: a member whose request goes with the lock is told at once, once
   await h.write(h.owner, artifactOp("artifact.unlock", chat, "user", { artifactId, lockId: locks![0].id }));
   assert.equal((await head()).locks?.length ?? 0, 0);
   assert.equal((await written()).length, 1);
+  // Of pieces she is asked about, the member is told of the one that is unlocked.
+  await h.write(h.owner, artifactOp("artifact.lock", chat, "user", { ...at, from: 0, to: 22 }));
+  for (const [oldText, newText] of [["One action", "An action"], ["Two", "Three"]]) await h.write(h.machine, artifactOp("artifact.ask", chat, "box", { artifactId, piece: { oldText, newText } }));
+  await h.write(h.owner, artifactOp("artifact.unlock", chat, "user", { ...at, from: 0, to: 11 }));
+  const last = (await written()).at(-1)!.content;
+  assert.match(last, /It asked for this change:\n\n"""\nOne action\n"""\nto become\n"""\nAn action\n"""/);
+  assert.doesNotMatch(last, /Three/);
+  assert.deepEqual((await head()).locks!.map(({ asks }) => asks?.map(({ from }) => from)), [["Two"]]);
   // The server stopped right after an unlocking: it tells of it as it starts, once.
   await h.write(h.owner, artifactOp("artifact.lock", chat, "user", { ...at, from: 0, to: 22 }));
   await ask();
   stopped = true;
   await h.write(h.owner, artifactOp("artifact.unlock", chat, "user", { artifactId, lockId: (await head()).locks![0].id }));
-  assert.equal((await written()).length, 1);
-  await notices.reconcile();
-  await notices.reconcile();
   assert.equal((await written()).length, 2);
+  await notices.reconcile();
+  await notices.reconcile();
+  assert.equal((await written()).length, 3);
 });

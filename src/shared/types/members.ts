@@ -5,7 +5,7 @@ import type { ChatBehaviorRuleSnapshot, ChatRoleParticipantDefaults, ChatRoleRun
 import type { ChatSkillMention } from "./skills";
 import type { SessionInsertKind, SessionInsertsMode } from "./sessionTransfer";
 
-export type ChatAppToolCapability = "participants.manage" | "participants.request" | "compaction.request" | "permissions.request" | "scripts.request" | "participants.delegate" | "accord.start" | "participants.compact" | "participants.control" | "questions.ask" | "roles.manage" | "permissions.prompt" | "chat.title" | "connectors.sign-in" | "browser.use";
+export type ChatAppToolCapability = "participants.manage" | "participants.request" | "compaction.request" | "permissions.request" | "scripts.request" | "participants.delegate" | "accord.start" | "participants.compact" | "participants.control" | "questions.ask" | "roles.manage" | "permissions.prompt" | "chat.title" | "connectors.sign-in" | "browser.use" | "papers.old-names";
 
 export interface ChatStaleRunRecovery {
   runId?: string;
@@ -369,6 +369,10 @@ export interface ChatParticipantSession {
    *  CLI rebuilt its instructions from the text its process was launched
    *  with, which may be older): its next turn says its access again. */
   instructionsAccessHash?: string;
+  /** It began with the tools for papers under their names of now
+   *  (app_paper_*). In the conversation of a session from before they have
+   *  the old ones, so its CLI is given those too (OLD_PAPER_TOOLS). */
+  paperToolNames?: true;
   /** Its list of memory notes said that notes come with each message
    *  (search by meaning picks them): while picks are off it gets the list
    *  instead. Kept with the session, so a restart does not forget it. */

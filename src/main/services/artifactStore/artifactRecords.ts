@@ -10,7 +10,7 @@ import { sqlString } from "./sqlText";
 import type { ArtifactEventRecord, ArtifactOperationRecord, ArtifactRecord, ArtifactVersionRecord } from "./types";
 import type { ArtifactStoreModules } from "./modules";
 
-/** An Accord's record as the database gives it: its lists as JSON. */
+/** A record of one of the chat's Accords as the database gives it: its lists as JSON. */
 type AccordRow = Pick<AccordRecord, "launchMessageId" | "artifactId" | "name" | "owner" | "createdAt">
   & Record<"draftAuthors" | "submitted" | "requiredSigners" | "signed", string>
   & { version: number | null; author: string | null; note: string | null; archivedAt: string | null };

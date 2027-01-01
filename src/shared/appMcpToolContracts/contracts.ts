@@ -10,6 +10,7 @@ import { DELEGATION_TOOLS } from "./delegationTools";
 import { ENVIRONMENT_TOOLS } from "./environmentTools";
 import { MEMBER_REQUEST_TOOLS } from "./memberRequestTools";
 import { MEMORY_TOOLS } from "./memoryTools";
+import { OLD_PAPER_TOOLS } from "./oldPaperTools";
 import { PERMISSION_TOOLS } from "./permissionTools";
 import { ROSTER_TOOLS } from "./rosterTools";
 import { SCRIPT_TOOLS } from "./scriptTools";
@@ -31,7 +32,8 @@ export const APP_MCP_TOOL_CONTRACTS: readonly AppMcpToolContract[] = [
   ...TASK_TOOLS,
   ...DELEGATION_TOOLS,
   ...CROSS_CHAT_TOOLS,
-  ...BROWSER_TOOLS
+  ...BROWSER_TOOLS,
+  ...OLD_PAPER_TOOLS
 ];
 
 export const APP_MCP_TOOL_POLICIES: readonly AppMcpToolPolicy[] = [...APP_MCP_TOOL_CONTRACTS]

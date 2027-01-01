@@ -80,3 +80,13 @@ test("a change of locked text goes to the member who asked for it, with the phon
   const kept = decisionsIn([change], undefined, picked(undefined, change, { options: ["Keep as it is"] }), []);
   assert.deepEqual(allowedChanges(kept), [], "nothing to confirm");
 });
+
+test("two pieces of one locked text are two cards: one is allowed, with both wordings in the answer, the other kept", () => {
+  const passage = { from: 0, to: 9, quote: "One, five", before: "", after: "" };
+  const asks = [{ id: "a1", from: "One", to: "Two", by: "drew", at: "", passage: { ...passage, to: 3, quote: "One" } }, { id: "a2", from: "five", to: "", by: "drew", at: "", passage: { ...passage, from: 5, quote: "five" } }];
+  const cards = lockedChangeCards([{ id: "l", setAt: "", passage, asks }], "Face ID") as [DecisionCard, DecisionCard];
+  const decisions = decisionsIn(cards, undefined, picked(picked(undefined, cards[0], { options: ["Allow this change"] }), cards[1], { options: ["Keep as it is"] }), []);
+  assert.deepEqual(allowedChanges(decisions), [asks[0]]);
+  const [message] = answersMessages(decisions, PAPER, () => "drew-id", { deviceId: "phone" } as PhoneConfirmation);
+  assert.deepEqual(message!.comments!.map(({ place, confirmation }) => [(place as DecisionPlace).replaces, (place as DecisionPlace).wording, confirmation?.deviceId]), [["One", "Two", "phone"], ["five", "", undefined]]);
+});

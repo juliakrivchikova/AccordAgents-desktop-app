@@ -76,6 +76,7 @@ test("a fork starts from a copy of the main session's CLI session and then keeps
   const after = (storage.current.metadata.participantSessions as ChatParticipantSession[]).find((item) => item.participantId === child.id)!;
   assert.equal(after.forkFrom, undefined, "the fork is made once");
   assert.equal(after.forkedFromParticipantId, main.id);
+  assert.equal(after.paperToolNames, undefined, "the copied conversation has the old names of the paper tools");
   const mainSessionAfter = (storage.current.metadata.participantSessions as ChatParticipantSession[]).find((item) => item.participantId === main.id)!;
   assert.equal(mainSessionAfter.sessionId, "main-cli-session", "the main session's own session is untouched");
 });

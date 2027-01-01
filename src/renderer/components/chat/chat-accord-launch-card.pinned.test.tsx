@@ -247,7 +247,7 @@ test("the pinned card follows the chat's record of its lines: one written on ano
   show(notes, ["launch-1"]);
   assert.equal(accordDockClosing("launch-1"), false, "the chat's record has it now");
   // Its document's record knows what the loaded notes do not: the signature above them, a signer taken off.
-  const document = (requiredSigners: string[]) => [{ accord: { launchMessageId: "launch-1", artifactId: "art-1", name: "Ship or wait", owner: "taylor", createdAt: NOW,
+  const document = (requiredSigners: string[]) => [{ accordRecord: { launchMessageId: "launch-1", artifactId: "art-1", name: "Ship or wait", owner: "taylor", createdAt: NOW,
     draftAuthors: ["taylor", "drew"], submitted: ["taylor", "drew"], version: { number: 1, author: "taylor" }, requiredSigners, signed: ["taylor", "drew"] } }] as unknown as ArtifactSummary[];
   const given = () => [seen!.listed.map(({ progress }) => progress.signatures.given), accordLineOutcome(seen!.accordLines.accordOf("launch-1")!.progress)];
   show([notes[2]!], ["launch-1"], document(["taylor", "drew", "gera"]));

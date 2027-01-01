@@ -25,7 +25,7 @@ export function useDockedAccord(
   waitingForUser: ReadonlyMap<string, string> = NOBODY
 ): { docked: DockedAccord | undefined; listed: DockedAccord[]; accordLines: AccordLinesValue } {
   // The list of documents is a new one with every change of any of them.
-  const recordsKey = documents && JSON.stringify(documents.flatMap(({ accord }) => accord ?? []));
+  const recordsKey = documents && JSON.stringify(documents.flatMap(({ accordRecord }) => accordRecord ?? []));
   const records = useMemo<AccordRecord[] | "reading">(() => recordsKey ? JSON.parse(recordsKey) : "reading", [recordsKey]);
   const accords = useMemo(() => {
     const { launches, notes } = accordInputsOfMessages(messages);

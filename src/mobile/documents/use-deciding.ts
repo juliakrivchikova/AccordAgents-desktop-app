@@ -1,6 +1,6 @@
 import { createContext, useCallback, useMemo, useRef } from "react";
 import { artifactLastAuthor } from "../../shared/artifacts";
-import { lockedChangeLine } from "../../shared/confirmedChange";
+import { confirmedWords, lockedChangeLine } from "../../shared/confirmedChange";
 import { sha256Hex } from "../../shared/hubDeviceClient";
 import type { HubArtifactState } from "../../shared/hubOps";
 import { askedCards } from "../../shared/lockedChange";
@@ -66,7 +66,7 @@ export const useDeciding = ({ state, content = "", readAt }: FoundDocument, chat
     try {
       const changes = allowedChanges(decisions);
       const confirmation = changes.length === 0 ? undefined
-        : await presence.confirm(await Promise.all(changes.map(async (asked) => lockedChangeLine(record.id, asked, await sha256Hex(asked.to)))));
+        : await presence.confirm(await Promise.all(changes.map(async (asked) => lockedChangeLine(record.id, asked, await sha256Hex(confirmedWords(asked))))));
       const messages = answersMessages(decisions, { artifactId: record.id, name: record.name, version: record.headVersion }, recipient, confirmation);
       await queue.add(messages.flatMap((message) => sendMessage(chat, rows.get(), message)));
       drafts.clear(place);

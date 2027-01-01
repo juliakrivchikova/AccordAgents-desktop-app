@@ -1,13 +1,13 @@
 import type { ArtifactRecord, ArtifactStore } from "../main/services/artifactStore";
 import { decisionsOf, openDecisionCount } from "../shared/decisionCards";
-import { askedCards } from "../shared/lockedChange";
+import { askedCards, madeChangeAnswer } from "../shared/lockedChange";
 import { TASK_PAPERS_MAX, paperQuestionPlace, paperQuestionSet, type TaskPaper } from "../shared/taskPapers";
 import { TASK_OPEN_PAPER_CARDS_MAX } from "../shared/taskCards";
 import type { TaskError, TaskFieldsChange } from "../shared/tasks";
 import type { Conversation, DecisionAnswer, DecisionCard } from "../shared/types";
 import { quote } from "./memoryRows";
 import { seededId } from "./seededId";
-import type { PaperQuestion, TaskCardChats, TaskCards, TaskCardsStore } from "./taskCards";
+import type { PaperAnswerGiven, PaperQuestion, TaskCardChats, TaskCards, TaskCardsStore } from "./taskCards";
 import { normalizeHandle } from "./taskMembers";
 import { TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SEQ_SQL, oneLine, papersJson, rowCards, rowMembers, rowPapers, type StoredTaskCard, type StoredTaskPaper, type TaskRow } from "./taskRows";
 
@@ -99,7 +99,7 @@ export class TaskPapers {
     for (const id of new Set(add)) {
       if (papers.some(({ artifactId }) => artifactId === id)) continue;
       const record = await this.papers?.getById(id);
-      if (!record || await this.deps.projectOf(record.conversationId) !== row.project) return bad(`There is no paper ${oneLine(id, 64)} in this project (app_artifact_list lists a chat's papers).`);
+      if (!record || await this.deps.projectOf(record.conversationId) !== row.project) return bad(`There is no paper ${oneLine(id, 64)} in this project (app_paper_list lists a chat's papers).`);
       if (record.lifecycle !== "published") return bad(`The paper "${oneLine(record.name, 80)}" is still collecting drafts: attach it once it is published.`);
       papers.push({ artifactId: record.id, conversationId: record.conversationId });
       if (row.version) note(`Paper attached: ${oneLine(record.name, 120)}`);
@@ -130,11 +130,16 @@ export class TaskPapers {
     // Nobody works on a task that is closed or has no assignee: nobody would get the answer.
     const works = Boolean(row.assigneeId) && board.columns.find((column) => column.id === columnId)?.kind !== "done";
     const asked = works ? await this.askedOf(rowPapers(row), conversationId) : [];
-    const answered = rowCards(row).filter((item) => item.paper && item.state === "open").flatMap((card) => {
-      const answer = asked.find(({ question }) => question.key === card.key && question.place.artifactId === card.paper!.artifactId)?.answer;
+    const answered: Array<{ card: StoredTaskCard; answer: PaperAnswerGiven }> = [];
+    const answeredHere = new Set<string>();
+    for (const card of rowCards(row).filter((item) => item.paper && item.state === "open")) {
+      const answer = asked.find(({ question }) => question.key === card.key && question.place.artifactId === card.paper!.artifactId)?.answer
+        // A change of locked text is asked no more once the server has made it.
+        ?? madeChangeAnswer((await this.papers.getById(card.paper!.artifactId))?.locks, card.paper!);
       // Answered on the task itself: the card's own answer says so (TaskCards.answered).
-      return answer && answer.messageId !== card.id ? [{ card, answer }] : [];
-    });
+      if (answer?.messageId === card.id) answeredHere.add(card.id);
+      else if (answer) answered.push({ card, answer });
+    }
     if (answered.length) row = await this.deps.cards.answeredInPapers(row, answered);
     const chat = await this.chats!.chat(conversationId);
     if (!chat || chat.metadata?.archived === true) return;
@@ -143,7 +148,7 @@ export class TaskPapers {
     const passed = new Set(rowPapers(row).flatMap((paper) => (paper.passed ?? []).map((key) => `${paper.artifactId} ${key}`)));
     const cards = rowCards(row);
     const waiting = cards.filter((card) => card.paper && card.state === "open");
-    const gone = waiting.filter((card) => !open.some((item) => isOf(card, item)) && !asked.some((item) => isOf(card, item) && item.answer?.messageId === card.id));
+    const gone = waiting.filter((card) => !open.some((item) => isOf(card, item)) && !answeredHere.has(card.id));
     const room = Math.max(0, TASK_OPEN_PAPER_CARDS_MAX - waiting.length + gone.length);
     const raised = open.filter((item) => !waiting.some((card) => isOf(card, item)) && !passed.has(`${item.question.place.artifactId} ${item.question.key}`))
       .slice(0, room).map((item): PaperQuestion => ({ ...item.question, held: this.heldBy(row!, item), ...askerOf(chat, item) }));

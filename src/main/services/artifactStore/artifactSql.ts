@@ -1,6 +1,7 @@
 import { type ArtifactDraftRow, type ArtifactRow, listText, parseAudiencePolicy, parseDecisions, parseFiles, parseLocks, parseStringArray } from "./artifactRows";
 import { sqlString } from "./sqlText";
-import type { ArtifactDraftRecord, ArtifactEventRecord, ArtifactOperationRecord, ArtifactRecord } from "./types";
+import { revisionInsertSql, revisionProjectionInsertSql, type ArtifactRevision } from "../artifactRevisions";
+import type { ArtifactDraftRecord, ArtifactEventRecord, ArtifactOperationRecord, ArtifactRecord, HeadMarks } from "./types";
 
 export function operationCommittedSql(operation: ArtifactOperationRecord): string {
   return operationAppliedSql(operation);
@@ -28,9 +29,24 @@ export function deleteByConversationSql(conversationId: string, deletedAt: strin
     `;
 }
 
-/** What the User answered, written with the message that carries it: no version, and the document keeps its time. */
-export const decisionsUpdateSql = (id: string, decisions: ArtifactRecord["decisions"], condition = "1"): string =>
-  `update artifacts set decisions_json = ${sqlString(listText(decisions))} where id = ${sqlString(id)} and (${condition});`;
+/** What the User answered (and the locks, when a request about one is closed with it), written
+ *  with the message that carries it: no version, and the document keeps its time. */
+export const marksUpdateSql = (id: string, { decisions, locks }: Pick<HeadMarks, "decisions" | "locks">, condition = "1"): string =>
+  `update artifacts set decisions_json = ${sqlString(listText(decisions))}${locks ? `, locks_json = ${sqlString(listText(locks))}` : ""} where id = ${sqlString(id)} and (${condition});`;
+
+/** The next version, written while the one it is based on is the current one. Its last statement tells by `changes()` whether it was. */
+export function nextVersionSql(revision: ArtifactRevision, marks: HeadMarks, condition = "1"): string {
+  const [id, version] = [sqlString(revision.artifactId), Math.floor(revision.version)];
+  const isProjected = (number: number, eventId: string | undefined): string =>
+    `exists(select 1 from artifact_version_projection where artifact_id = ${id} and version = ${number} and version_event_id = ${sqlString(eventId)})`;
+  return `
+      ${revisionInsertSql(revision, `(${condition}) and (select head_version from artifacts where id = ${id}) = ${version - 1} and ${isProjected(version - 1, revision.baseVersionEventId)}`)}
+      ${revisionProjectionInsertSql(revision)}
+      update artifacts
+      set head_version = ${version}, updated_at = ${sqlString(revision.createdAt)}, locks_json = ${sqlString(listText(marks.locks))},
+        decisions_json = ${sqlString(listText(marks.decisions))}${marks.files ? `, files_json = ${sqlString(listText(marks.files))}` : ""}
+      where id = ${id} and head_version = ${version - 1} and ${isProjected(version, revision.versionEventId)};`;
+}
 
 export function recordFromRow(row: ArtifactRow): ArtifactRecord {
   const [locks, decisions, files] = [parseLocks(row.locksJson), parseDecisions(row.decisionsJson), parseFiles(row.filesJson)];

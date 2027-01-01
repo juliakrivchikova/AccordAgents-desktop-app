@@ -47,6 +47,17 @@ test("text that was approved apart stays a lock of its own, and nothing is added
   assert.deepEqual(textsOf(lock(lock(open2, "Third step."), "Second step.")), ["First step. Second step. Third step."]);
 });
 
+test("what is asked about a piece stays with the part that holds it; what was made is known in both, and once where they are one again", () => {
+  const ask = (words: string) => ({ id: words, from: words, to: "x", by: "drew", at: "", passage: lockablePlace(CONTENT, ...rangeOf(words))! });
+  const made = [{ id: "made", from: "a", to: "b", start: 0, version: 2, at: "", messageId: "m" }];
+  const [whole] = lock([], "First step. Second step. Third step.");
+  const asked = { ...whole, asks: ["First", "Second step", "Third"].map(ask), made, asked: { ...ask("First"), id: "whole" } };
+  const open = unlock([asked], "step. Second");
+  assert.deepEqual(open.map(({ asks, asked: all, made: done }) => [asks?.map(({ id }) => id), all, done]), [[["First"], undefined, made], [["Third"], undefined, made]]);
+  const again = lock(open, "step. Second");
+  assert.deepEqual(again.map(({ asks, made: done }) => [asks?.map(({ id }) => id), done]), [[["First", "Third"], made]]);
+});
+
 test("one selection across two locks and open text: each keeps what is outside it", () => {
   const two = lock(lock([], "First step."), "Third step.");
   assert.deepEqual(lockedWithin(CONTENT, two, ...rangeOf("step. Second step. Third")), { locked: true, unlocked: true });

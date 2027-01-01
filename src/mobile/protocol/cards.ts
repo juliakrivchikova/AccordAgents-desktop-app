@@ -63,7 +63,7 @@ export const readCard = shape<Card>({
   questions: readQuestions,
   proposal: yes,
   blocksTask: shape<MobileCardTaskBlock>({ taskId: name, title: or(words, ""), participantId: name, handle: name }, {
-    failure: yes, lockedChange: shape<MobileLockedChange>({ artifactId: name, id: name, to: words, option: words }, {}),
+    failure: yes, lockedChange: shape<MobileLockedChange>({ artifactId: name, id: name, to: words, option: words }, { from: words }),
     paper: shape<MobileAskingPaper>({ artifactId: name, name: words, decisionId: name }, {}),
     otherChatPaper: shape<NonNullable<MobileCardTaskBlock["otherChatPaper"]>>({ artifactId: name, name: words, decisionId: name, conversationId: name }, {})
   }),

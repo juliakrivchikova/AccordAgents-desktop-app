@@ -32,6 +32,7 @@ import { delegatedMemberHandleBase, delegationRequestedPermissions, participantM
 import { CHAT_PARTICIPANT_REQUEST_WAIT_DEFAULT_MS } from "./constants";
 import { turnSegmentKey } from "./delegationGroups";
 import { formatParticipantRequestMessage, participantRequestSummary, recordPreparedParticipantRequest } from "./requestRecords";
+import { paperToolNamesOf } from "../sessions/paperToolNames";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor } from "../types";
 import type { ChatModules } from "../modules";
@@ -152,6 +153,7 @@ export class Delegation {
       if (start === "fork" && sessionNow) {
         session.forkFrom = { participantId: callerNow.id, sessionId: sessionNow.sessionId, kind: child.kind };
         session.forkedFromParticipantId = callerNow.id;
+        Object.assign(session, paperToolNamesOf(sessionNow));
         this.chat.forks.copyPromptContextPointersForFork(conversation, callerNow.id, child.id);
       }
       upsertSession(conversation, session);

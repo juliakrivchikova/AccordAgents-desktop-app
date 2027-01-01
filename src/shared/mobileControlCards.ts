@@ -153,6 +153,8 @@ export interface MobileLockedChange {
   id: string;
   /** What the text becomes. */
   to: string;
+  /** The piece of the locked text it takes the place of; absent, all of it. */
+  from?: string;
   option: string;
 }
 

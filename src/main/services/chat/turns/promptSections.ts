@@ -96,8 +96,8 @@ export function triggerPromptText(participant: ChatParticipant, message: ChatMes
     return [`<<<MESSAGE ${nonce} from ${messageAuthor(message)}${sentMark(message)}>>>`, text, `<<<END MESSAGE ${nonce}>>>`].join("\n");
   }
   if (message.role === "user") {
-    const { comments } = message.metadata ?? {};
-    if (comments?.length) return commentsPromptText(comments, nonce);
+    const { comments, lockedChanges } = message.metadata ?? {};
+    if (comments?.length) return commentsPromptText(comments, nonce, lockedChanges);
     const own = splitPickedElements(text).text;
     const picked = text.slice(own.length).trim();
     return picked ? [own, `<<<PAGE ${nonce}>>>\n${picked}\n<<<END PAGE ${nonce}>>>`].filter(Boolean).join("\n\n") : text;
@@ -473,7 +473,7 @@ export function mainSessionMemberRules(mainSessionHandle: string, askUser?: stri
 
 /** Decided by the member's chat and CLI (memberToolCapabilities), never by
  *  its role. */
-const MEMBER_TOOL_CAPABILITIES: ReadonlySet<ChatAppToolCapability> = new Set(["roles.manage", "permissions.prompt", "chat.title", "connectors.sign-in", "browser.use"]);
+const MEMBER_TOOL_CAPABILITIES: ReadonlySet<ChatAppToolCapability> = new Set(["roles.manage", "permissions.prompt", "chat.title", "connectors.sign-in", "browser.use", "papers.old-names"]);
 
 export function appToolCapabilitiesForRun(
   conversation: Conversation,
@@ -503,7 +503,8 @@ export function appToolCapabilitiesForRun(
     agentMode: normalizeChatAgentMode(participant.agentMode),
     cliApprovals: permissions.cliApprovals === true
   });
-  return [...capabilities, ...(way.app ? ["questions.ask" as const] : []), ...(browser ? ["browser.use" as const] : [])];
+  return [...capabilities, ...(way.app ? ["questions.ask" as const] : []), ...(browser ? ["browser.use" as const] : []),
+    ...(session.paperToolNames ? [] : ["papers.old-names" as const])];
 }
 
 /** A member uses the browser of the computer or the machine it runs on. */

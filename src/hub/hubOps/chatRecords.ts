@@ -6,7 +6,7 @@ import { chatSubagentProvidersOf } from "../../shared/subagentProviders";
 import {
   hubTurnRunId, isHubArtifactOpKind, type HubArtifactOpKind, type HubConversationFields, type HubOp, type HubTurn
 } from "../../shared/hubOps";
-import type { ChatMessage, ChatMessageReactions, Conversation } from "../../shared/types";
+import type { ChatMessage, ChatMessageMetadata, ChatMessageReactions, Conversation } from "../../shared/types";
 import { HUB_SERVER_WRITER } from "./constants";
 import type { Outcome } from "./types";
 
@@ -92,7 +92,7 @@ export function sharedFieldsOf(conversation: Conversation): HubConversationField
 
 /** The message as the server keeps it: a device's own bookkeeping removed,
  *  the server's set, reactions only as the reactions operation left them. */
-export function storedMessage(message: ChatMessage, server: { serverSeq: number; serverWriter: string; reactions?: ChatMessageReactions; queueEdit?: unknown }): ChatMessage {
+export function storedMessage(message: ChatMessage, server: { serverSeq: number; serverWriter: string; reactions?: ChatMessageReactions } & Pick<ChatMessageMetadata, "queueEdit" | "lockedChanges">): ChatMessage {
   const metadata: Record<string, unknown> = { ...(message.metadata ?? {}) };
   for (const key of LOCAL_MESSAGE_METADATA_KEYS) delete metadata[key];
   delete metadata.reactions;
@@ -110,6 +110,9 @@ export function storedMessage(message: ChatMessage, server: { serverSeq: number;
   // keeps what it holds.
   delete metadata.queueEdit;
   if (server.queueEdit) metadata.queueEdit = server.queueEdit;
+  // What came of the changes of locked text its answers let through is the server's too (paperAnswers.ts).
+  delete metadata.lockedChanges;
+  if (server.lockedChanges) metadata.lockedChanges = server.lockedChanges;
   if (server.reactions && Object.keys(server.reactions).length) metadata.reactions = server.reactions;
   metadata.serverSeq = server.serverSeq;
   metadata.serverWriter = server.serverWriter;

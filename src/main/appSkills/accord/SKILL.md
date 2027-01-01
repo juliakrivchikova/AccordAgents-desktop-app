@@ -62,7 +62,7 @@ complete and that they request no changes — nothing less. Signing while
 requesting any change is a protocol violation by the signer: reply with the
 changes and withhold the signature instead.
 
-**Signature/version semantics (stated once):** `app_artifact_revise` creates a new
+**Signature/version semantics (stated once):** `app_paper_revise` creates a new
 version that starts **unsigned**; signatures on earlier versions stay in history
 but no longer count. So any edit invalidates stale approvals and forces a fresh
 sign round — the paper tracks "who approved the current version" for you.
@@ -73,7 +73,7 @@ rests on. When the Accord agrees a document such as a plan, it is the whole
 document. Never a statement that another document or another Accord's version
 is right, and never a list of changes to it. That is what members sign.
 Everything else (evidence, links, how each concern was handled, a rejected one
-in one line) goes in the document's rationale (`app_artifact_set_rationale`):
+in one line) goes in the document's rationale (`app_paper_set_rationale`):
 you write it, nobody signs it, and changing it keeps the signatures. A revision
 replaces the text a finding is about instead of adding to it.
 
@@ -162,13 +162,13 @@ never skip independent draft submission.
    update the roster and audience policy with the current roster revision, then
    collect any newly required independent draft before publication. After
    publication, the order matters: (a) get User approval; (b)
-   `app_artifact_revise` first, producing a fresh unsigned version; (c) then
-   `app_artifact_set_access`; (d) verify the signer set and unsigned state; (e)
+   `app_paper_revise` first, producing a fresh unsigned version; (c) then
+   `app_paper_set_access`; (d) verify the signer set and unsigned state; (e)
    request a focused independent assessment from a newly added participant; (f)
    rerun the full sign round.
 7. **Sign.** Sign the current version yourself, then ask each selected participant
    to read the published paper and sign it (see Approval Prompt).
-8. **Verify.** `app_artifact_read` and confirm `approval.state === "approved"` and
+8. **Verify.** `app_paper_read` and confirm `approval.state === "approved"` and
    `signedCurrent` covers you and every selected participant (identity, not count).
    Then read every reply from the sign round: if any reply requests changes to
    the resolution's text — corrections, additions, new open questions — the
@@ -336,16 +336,16 @@ Blocking issue / Remaining objection (per participant) / User decision needed.
 
 - `app_chat_get_participants` — roster. `app_chat_read_messages` — context and
   replies. `app_chat_request_participants` — participant answers/approvals.
-- First round: `app_artifact_create` with `collecting_drafts` creates the durable
+- First round: `app_paper_create` with `collecting_drafts` creates the durable
   inbox; draft save/submit tools create attributable frozen proposals;
-  `app_artifact_draft_read` enforces content audiences; `app_artifact_publish`
+  `app_paper_proposal_read` enforces content audiences; `app_paper_publish`
   atomically creates v1, its source manifest, and required signers only after all
   required drafts are submitted.
-- `app_artifact_set_rationale` sets the unsigned rationale; signatures stay.
-- Later rounds: `app_artifact_revise` starts a new unsigned version and preserves
-  the signer set. `app_artifact_set_access` changes signers only after a fresh
-  revise for a User-approved participant change. `app_artifact_sign` signs the
-  current version. `app_artifact_read` / `app_artifact_diff` verify approval and
+- `app_paper_set_rationale` sets the unsigned rationale; signatures stay.
+- Later rounds: `app_paper_revise` starts a new unsigned version and preserves
+  the signer set. `app_paper_set_access` changes signers only after a fresh
+  revise for a User-approved participant change. `app_paper_sign` signs the
+  current version. `app_paper_read` / `app_paper_diff` verify approval and
   compare published versions.
 - Reach participants only through the participant-request flow: do not rely on
   plain `@mentions`, and put no `@handle` in any accord message (it can trigger an

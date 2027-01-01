@@ -456,14 +456,14 @@ export class HubOpsStore {
       on conflict do nothing;`).join("\n");
   }
 
-  cardSql(card: HubCard): string {
+  cardSql(card: HubCard, condition = "1"): string {
     const value = (text: string | undefined) => text === undefined ? "null" : quote(text);
     const json = (object: Record<string, unknown> | undefined) => object === undefined ? "null" : quote(JSON.stringify(object));
     return `insert into hub_cards(card_id, conversation_id, card_kind, participant_id, message_id, raised_by, raised_at, card_json, state,
         answer_json, answered_by, answered_at, outcome_json, settled_at, answer_op_id)
-      values (${quote(card.cardId)}, ${quote(card.conversationId)}, ${quote(card.cardKind)}, ${value(card.participantId)}, ${value(card.messageId)},
+      select ${quote(card.cardId)}, ${quote(card.conversationId)}, ${quote(card.cardKind)}, ${value(card.participantId)}, ${value(card.messageId)},
         ${quote(card.raisedBy)}, ${quote(card.raisedAt)}, ${quote(JSON.stringify(card.card))}, ${quote(card.state)},
-        ${json(card.answer)}, ${value(card.answeredBy)}, ${value(card.answeredAt)}, ${json(card.outcome)}, ${value(card.settledAt)}, ${value(card.answerOpId)})
+        ${json(card.answer)}, ${value(card.answeredBy)}, ${value(card.answeredAt)}, ${json(card.outcome)}, ${value(card.settledAt)}, ${value(card.answerOpId)} where ${condition}
       on conflict(card_id) do update set card_json = excluded.card_json, state = excluded.state, answer_json = excluded.answer_json,
         answered_by = excluded.answered_by, answered_at = excluded.answered_at, outcome_json = excluded.outcome_json, settled_at = excluded.settled_at,
         answer_op_id = excluded.answer_op_id;`;

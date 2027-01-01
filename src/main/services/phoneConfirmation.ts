@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { confirmationSigningText, confirmedText, lockedChangeLine } from "../../shared/confirmedChange";
+import { confirmationSigningText, confirmedText, confirmedWords, lockedChangeLine } from "../../shared/confirmedChange";
 import type { LockedChangeAsked, PhoneConfirmation } from "../../shared/types";
 import { sha256Hex, verifyHubText } from "./hubAuth";
 
@@ -16,9 +16,9 @@ const sha256 = (data: string): Buffer => createHash("sha256").update(data, "utf8
  * from the phone has that key, so her server and her computer both check it.
  */
 export function isConfirmedOnPhone(
-  { covers, authenticatorData, clientDataJSON, signature, ...rest }: PhoneConfirmation, publicKeyDerBase64: string, artifactId: string, asked: Pick<LockedChangeAsked, "id" | "to">
+  { covers, authenticatorData, clientDataJSON, signature, ...rest }: PhoneConfirmation, publicKeyDerBase64: string, artifactId: string, asked: Pick<LockedChangeAsked, "id" | "from" | "to">
 ): boolean {
-  if (!covers.includes(lockedChangeLine(artifactId, asked, sha256Hex(asked.to)))) return false;
+  if (!covers.includes(lockedChangeLine(artifactId, asked, sha256Hex(confirmedWords(asked))))) return false;
   if (!verifyHubText(publicKeyDerBase64, confirmationSigningText({ ...rest, covers, authenticatorData, clientDataJSON }), signature)) return false;
   try {
     const answered = JSON.parse(Buffer.from(clientDataJSON, "base64url").toString("utf8")) as { type?: unknown; challenge?: unknown; origin?: unknown };

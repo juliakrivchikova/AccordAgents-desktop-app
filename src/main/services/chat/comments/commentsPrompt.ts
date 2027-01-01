@@ -1,8 +1,8 @@
-import type { ChatComment, CommentPlace, DecisionPlace } from "../../../../shared/types";
+import type { ChatComment, ChatMessageMetadata, CommentPlace, DecisionPlace } from "../../../../shared/types";
 import { commentQuote, isDecisionComment } from "../../../../shared/chatComments";
 import { APP_ARTIFACT_READ_FILE_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL, APP_CHAT_READ_MESSAGES_TOOL, APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
 import { isLockedChange } from "../../../../shared/lockedChange";
-import { paperAnswersNote, paperOf } from "../../../../shared/paperAnswerNote";
+import { paperAnswersNote, paperOf, requestedChange } from "../../../../shared/paperAnswerNote";
 
 /** What a comment is on, as its member `to` can find it. */
 function placeSentence(place: Exclude<CommentPlace, DecisionPlace>, to: string): string {
@@ -24,14 +24,14 @@ function placeSentence(place: Exclude<CommentPlace, DecisionPlace>, to: string):
 
 /** What stands above the User's words: a comment's text or lines, an answer's question. */
 function quoted({ id, place, to }: ChatComment): string {
-  if (place.kind === "decision" && isLockedChange(place)) return `Your request to change locked text in ${paperOf(place)}. The new text you asked for:\n\n${place.wording}`;
+  if (place.kind === "decision" && isLockedChange(place)) return `Your request to change locked text in ${paperOf(place)}. ${requestedChange(place)}`;
   if (place.kind !== "decision") return `Comment ${id} is on ${placeSentence(place, to)}${place.kind === "reply" && place.picture ? "" : `\n\n${commentQuote(place)}`}`;
   const meaning = !place.option ? "\n\nUser answers in her own words." : place.option.description ? `\n\nThe option she picked means: ${place.option.description}` : "";
   return `Question "${place.decisionId}" in ${paperOf(place)}:\n\n${place.question}${meaning}`;
 }
 
 /** The app's note on what to do with the comments and answers above it. */
-function whatNext(comments: readonly ChatComment[]): string {
+function whatNext(comments: readonly ChatComment[], lockedChanges: ChatMessageMetadata["lockedChanges"]): string {
   const [decided, asked] = [comments.filter(isDecisionComment), comments.filter((comment) => !isDecisionComment(comment))];
   const lines: string[] = [];
   if (asked.length > 0) {
@@ -40,7 +40,7 @@ function whatNext(comments: readonly ChatComment[]): string {
     lines.push(`User wrote ${one ? `this comment on the ${on} quoted above it` : `these ${asked.length} comments, each on the ${on} quoted above it`}. ` +
       `Once ${one ? "it is" : "each is"} done, or its question answered in your reply, take ${one ? "it" : "them"} off with \`${APP_COMMENT_DONE_TOOL}\` (${one ? "id" : "ids"} ${many}): until then User sees ${one ? "it" : "them"} on its place as waiting for you.`);
   }
-  lines.push(...paperAnswersNote(decided.map(({ place }) => place)));
+  lines.push(...paperAnswersNote(decided.map(({ id, place }) => ({ ...place, ...(lockedChanges?.[id] ? { outcome: lockedChanges[id] } : {}) }))));
   return lines.join("\n");
 }
 
@@ -49,10 +49,11 @@ function whatNext(comments: readonly ChatComment[]): string {
  * QUOTE markers (a file's or an artifact's text, never the User's words),
  * then her own words outside any block; last, the app's note on what to do
  * with them. An answer to a question of a paper reads the same way.
+ * `lockedChanges`: what came of the changes of locked text they let through.
  */
-export function commentsPromptText(comments: readonly ChatComment[], nonce: string): string {
+export function commentsPromptText(comments: readonly ChatComment[], nonce: string, lockedChanges?: ChatMessageMetadata["lockedChanges"]): string {
   return [
     ...comments.map((comment) => `<<<QUOTE ${nonce}>>>\n${quoted(comment)}\n<<<END QUOTE ${nonce}>>>\n${comment.text}`),
-    `<<<APP ${nonce}>>>\n${whatNext(comments)}\n<<<END APP ${nonce}>>>`
+    `<<<APP ${nonce}>>>\n${whatNext(comments, lockedChanges)}\n<<<END APP ${nonce}>>>`
   ].join("\n\n");
 }

@@ -37,9 +37,11 @@ A service that outgrew one file is a facade and a folder of the same name:
 file: import them from the entry.
 
 What the app calls a **paper** (the User, 2026-12-30) is an `artifact` in code:
-files, types, tables, the agents' tools `app_artifact_*` and the links
-`#artifact:<id>` keep the old name, so old chats, servers and machines go on
-working. Every text a person or an agent reads says paper.
+files, types, tables and the links `#artifact:<id>` keep the old name, so old
+chats, servers and machines go on working. Every text a person or an agent
+reads says paper, the agents' tools too (`app_paper_*`, `app_paper_proposal_*`;
+the User, 2027-01-01). Their old names (`app_artifact_*`) still work: see
+`shared/appMcpToolContracts/oldPaperTools.ts`.
 
 Rules:
 

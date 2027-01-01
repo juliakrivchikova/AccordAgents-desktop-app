@@ -480,7 +480,7 @@ made realistically tall.
 | T-27 | **Mentions in a list after a blank line** | `Participant requests:` / `- @a` / blank / `- @b` → both picked up. A blank line is a paragraph terminator, not a body terminator. | CODE-OK — this exact regression silently dropped every such mention |
 | T-28 | Mention negative matrix | Backticks, fenced block, `>` quote, self-only, none → zero batches. Tool post plus final output restating the handle → exactly one. | CODE-OK |
 | T-29 | Inferred request failures are visible | Either a request is created or a user-visible error appears — never a debug-log-only failure. | SMALL-FIX |
-| T-30 | **Remote member tool surface** | From a remote run, calling `app_chat_send_message` / `app_artifact_create` / `app_chat_request_participants` must fail **visibly in chat with a clear reason**. | SMALL-FIX for the honest error; **REAL-WORK (B2)** to actually support them |
+| T-30 | **Remote member tool surface** | From a remote run, calling `app_chat_send_message` / `app_paper_create` / `app_chat_request_participants` must fail **visibly in chat with a clear reason**. | SMALL-FIX for the honest error; **REAL-WORK (B2)** to actually support them |
 
 ---
 

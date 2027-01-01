@@ -524,14 +524,14 @@ test("claude auto app MCP preauthorization is deny-by-default and intersects exp
     agentMode: "auto",
     workspaceWrite: false,
     canRequestPermissions: true,
-    appToolNames: ["app_artifact_create", "app_chat_export_attachment", "app_tool_permission"],
-    autoPreauthorizedToolNames: ["app_artifact_create", "app_unexposed", "app_chat_export_attachment", "app_tool_permission"]
+    appToolNames: ["app_paper_create", "app_chat_export_attachment", "app_tool_permission"],
+    autoPreauthorizedToolNames: ["app_paper_create", "app_unexposed", "app_chat_export_attachment", "app_tool_permission"]
   });
   const config = claudeToolConfig("chat", "/repo", [], options);
   const allowedTools = claudeAllowedToolsFromArgs(claudeAllowedToolsArgs("chat", options, config));
 
   assert.deepEqual(allowedTools, [
-    "mcp__accord_agents__app_artifact_create",
+    "mcp__accord_agents__app_paper_create",
     "mcp__accord_agents__app_chat_export_attachment"
   ]);
   assert.equal(allowedTools.includes("mcp__accord_agents__app_tool_permission"), false);
@@ -561,7 +561,7 @@ test("claude production launch-argv matrix preserves Auto authority across sessi
     workspaceWrite: true,
     webAccess: true,
     canRequestPermissions: true,
-    appToolNames: ["app_artifact_create", "app_chat_export_attachment", "app_tool_permission"]
+    appToolNames: ["app_paper_create", "app_chat_export_attachment", "app_tool_permission"]
   });
   const scenarios: Array<{
     name: string;
@@ -591,7 +591,7 @@ test("claude production launch-argv matrix preserves Auto authority across sessi
     ) as string[];
     const allowedTools = claudeAllowedToolsFromArgs(args);
 
-    assert.deepEqual(allowedTools, ["mcp__accord_agents__app_artifact_create"], scenario.name);
+    assert.deepEqual(allowedTools, ["mcp__accord_agents__app_paper_create"], scenario.name);
     assert.equal(args.includes("--tools"), false, scenario.name);
     assert.equal(args.includes("--disallowedTools"), false, scenario.name);
     assert.equal(args.includes("/outside/explicit-target.txt"), false, scenario.name);
@@ -629,7 +629,7 @@ test("claude outside-directory parity fixture adds no app path denial or writabl
     workspaceWrite: true,
     webAccess: true,
     canRequestPermissions: true,
-    appToolNames: ["app_artifact_create"]
+    appToolNames: ["app_paper_create"]
   });
   const config = claudeToolConfig("chat", "/selected/repo", ["/chat-history"], options);
   const args = claudeLaunchArgs(

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { lockedChangeLine } from "../../shared/confirmedChange";
+import { confirmedWords, lockedChangeLine } from "../../shared/confirmedChange";
 import { sha256Hex } from "../../shared/hubDeviceClient";
 import { usePhone } from "../app/nav";
 import { askingStarts, type MachineStart } from "../data/machine-starts";
@@ -58,7 +58,7 @@ export const useRequests = (chat: Chat | undefined): Requests => {
     const stand = (standing: Standing | undefined): void => setGiven((all) => ({ ...all, [id]: standing }));
     const send = async (): Promise<void> => {
       const change = allowedBy(card, answer);
-      const confirmation = change && await phone.presence.confirm([lockedChangeLine(change.artifactId, change, await sha256Hex(change.to))]);
+      const confirmation = change && await phone.presence.confirm([lockedChangeLine(change.artifactId, change, await sha256Hex(confirmedWords(change)))]);
       stand({ kind: "sent", answer: answerOf(card, answer).label });
       await phone.queue.add(answerCard(card, answer, confirmation));
     };

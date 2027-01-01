@@ -60,7 +60,7 @@ test("CARD-1: a permission says what it is for and on which machine, is answered
         "User choice:", "T: When to ship", "Q: When should it ship?", "O1: Today", "O2: Next week", "R: O2", "",
         "```", "User choice:", "Q: this one is only quoted", "```"].join("\n")
     }, { id: "hers", role: "user", content: "User choice: I would rather do it the other way.", status: "done", createdAt: minutesAgo(7) }],
-    cards: [approval("read", DREW, { toolName: "app_artifact_read", capability: "artifacts.read", request, summary: "Read src/index.ts", machineName: "cloud-box" })]
+    cards: [approval("read", DREW, { toolName: "app_paper_read", capability: "artifacts.read", request, summary: "Read src/index.ts", machineName: "cloud-box" })]
   }, async ({ phone, hub }) => {
     const { words } = await phone.chat.message("Working on it.");
     for (const kept of ["I will start as soon as you pick.", "this one is only quoted"]) assert.ok(words.includes(kept), kept);

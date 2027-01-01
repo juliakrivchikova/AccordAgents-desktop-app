@@ -47,21 +47,21 @@ async function paperStand(t: test.TestContext) {
 
 test("a member puts a picture where its text names it, and the other device and its members get the bytes from the server", async (t) => {
   const { h, computer, machine } = await paperStand(t);
-  const made = published(await computer.tool("app_artifact_create", { name: "Plan", content: "Look: ![The menu](menu.png)", contributors: ["drew"] }));
+  const made = published(await computer.tool("app_paper_create", { name: "Plan", content: "Look: ![The menu](menu.png)", contributors: ["drew"] }));
   const artifactId = made.summary.id;
-  const read = async (tool: Tool) => value<{ files?: Added["file"][]; missingPictures?: { names: string[] } }>(await tool("app_artifact_read", { artifactId }));
+  const read = async (tool: Tool) => value<{ files?: Added["file"][]; missingPictures?: { names: string[] } }>(await tool("app_paper_read", { artifactId }));
   assert.deepEqual((await read(computer.tool)).missingPictures?.names, ["menu.png"], "the member learns what the User sees an empty place for");
 
   await writeFile(path.join(machine.repo, "shot-1.png"), PNG);
   await writeFile(path.join(machine.repo, "scheme.svg"), SVG);
   await writeFile(path.join(machine.repo, "notes.md"), "# Notes");
   await until(async () => (await h.machineArtifacts.read("drew", { conversationId: "chat", artifactId })).ok, Boolean);
-  const picture = value<Added>(await machine.tool("app_artifact_add_file", { artifactId, sourcePath: "shot-1.png", filename: "menu.png" }));
+  const picture = value<Added>(await machine.tool("app_paper_add_file", { artifactId, sourcePath: "shot-1.png", filename: "menu.png" }));
   assert.deepEqual([picture.file.name, picture.file.width, picture.file.standsInText, picture.markdown], ["menu.png", 1, true, "![menu](menu.png)"]);
   assert.match(picture.note, /shows it now/);
-  const scheme = value<Added>(await machine.tool("app_artifact_add_file", { artifactId, sourcePath: path.join(machine.repo, "scheme.svg") }));
+  const scheme = value<Added>(await machine.tool("app_paper_add_file", { artifactId, sourcePath: path.join(machine.repo, "scheme.svg") }));
   assert.deepEqual([scheme.file.mimeType, scheme.file.width, scheme.file.height, scheme.file.standsInText], ["image/svg+xml", 400, 200, false]);
-  assert.equal(value<Added>(await machine.tool("app_artifact_add_file", { artifactId, sourcePath: "notes.md" })).markdown, undefined);
+  assert.equal(value<Added>(await machine.tool("app_paper_add_file", { artifactId, sourcePath: "notes.md" })).markdown, undefined);
   assert.ok(!inspect(picture).includes("attachments/"), "where the bytes are kept is the app's own");
 
   const seen = await until(() => read(computer.tool), (paper) => paper.files?.length === 3);
@@ -76,27 +76,27 @@ test("a member puts a picture where its text names it, and the other device and 
   assert.deepEqual([await drawn(0), await drawn(1)], [[200, "image/png", PNG], [200, "image/svg+xml", SVG]]);
   assert.equal((await drawn(2))[0], 404);
   // A member gets a picture as an image, a text as its text, and a picture no model takes as a path.
-  const image = toolImageResult(await computer.tool("app_artifact_read_file", { artifactId, file: "menu.png" })) as { content: Array<{ type: string; data?: string }> };
+  const image = toolImageResult(await computer.tool("app_paper_read_file", { artifactId, file: "menu.png" })) as { content: Array<{ type: string; data?: string }> };
   assert.equal(image.content.find(({ type }) => type === "image")?.data, PNG.toString("base64"));
-  assert.match(inspect(await computer.tool("app_artifact_read_file", { artifactId, file: "notes.md" })), /textContent: '# Notes'/);
-  assert.match(inspect(await computer.tool("app_artifact_read_file", { artifactId, file: "scheme.svg" }), { breakLength: Infinity }), /localPath: '[^']+\.svg'/);
-  assert.match(inspect(await computer.tool("app_artifact_read_file", { artifactId, file: "gone.png" })), /Its files: "menu.png", "scheme.svg", "notes.md"/);
+  assert.match(inspect(await computer.tool("app_paper_read_file", { artifactId, file: "notes.md" })), /textContent: '# Notes'/);
+  assert.match(inspect(await computer.tool("app_paper_read_file", { artifactId, file: "scheme.svg" }), { breakLength: Infinity }), /localPath: '[^']+\.svg'/);
+  assert.match(inspect(await computer.tool("app_paper_read_file", { artifactId, file: "gone.png" })), /Its files: "menu.png", "scheme.svg", "notes.md"/);
 });
 
 test("a file that cannot go into a paper leaves nothing behind", async (t) => {
   const { h, computer } = await paperStand(t);
-  const artifactId = published(await computer.tool("app_artifact_create", { name: "Plan", content: "Text" })).summary.id;
+  const artifactId = published(await computer.tool("app_paper_create", { name: "Plan", content: "Text" })).summary.id;
   await writeFile(path.join(h.dir, "outside.png"), PNG);
   await writeFile(path.join(computer.repo, "a.png"), PNG);
-  const refusal = async (args: Record<string, unknown>) => ((await computer.tool("app_artifact_add_file", { artifactId, ...args })) as { error?: { message: string } }).error?.message ?? "";
+  const refusal = async (args: Record<string, unknown>) => ((await computer.tool("app_paper_add_file", { artifactId, ...args })) as { error?: { message: string } }).error?.message ?? "";
   assert.match(await refusal({ sourcePath: path.join(h.dir, "outside.png") }), /outside allowed roots/);
   assert.match(await refusal({ sourcePath: "gone.png" }), /could not be inspected/);
   assert.match(await refusal({}), /Pass sourcePath/);
   assert.ok(await refusal({ sourcePath: "a.png", artifactId: "nope" }));
   const kept = () => readdir(path.join(computer.disk, "attachments")).catch(() => []);
   assert.deepEqual(await kept(), []);
-  const first = value<Added>(await computer.tool("app_artifact_add_file", { artifactId, sourcePath: "a.png" }));
-  const again = value<Added>(await computer.tool("app_artifact_add_file", { artifactId, sourcePath: "a.png" }));
+  const first = value<Added>(await computer.tool("app_paper_add_file", { artifactId, sourcePath: "a.png" }));
+  const again = value<Added>(await computer.tool("app_paper_add_file", { artifactId, sourcePath: "a.png" }));
   assert.equal(again.file.id, first.file.id, "the same file again is the one that is there");
   assert.equal((await kept()).length, 1);
 });
