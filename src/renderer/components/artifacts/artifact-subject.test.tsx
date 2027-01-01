@@ -58,6 +58,13 @@ test("the subject and who signs it stand under the document's header", () => {
   const done = shown(render({ name: "Review", subject: "PR #41", approval: approval(["taylor", "drew"], ["drew", "taylor"]) }));
   assert.equal(done?.pill, "Signed 2/2");
   assert.ok(done?.complete && done.pillComplete, "green once every signer has signed");
+
+  let signed = 0;
+  const waiting = render({ name: "Plan", approval: approval(["user"], []), sign: { version: 3, isBusy: false, onSign: () => { signed += 1; } } });
+  const button = waiting.root.find((node) => node.type === "button");
+  assert.deepEqual([textOf(button), button.props["aria-label"]], ["Sign", "Sign v3"]);
+  act(() => button.props.onClick());
+  assert.equal(signed, 1);
 });
 
 test("with no signers only the subject; a subject that repeats the name leaves the signers alone, or nothing", () => {

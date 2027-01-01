@@ -21,7 +21,7 @@ export const PaperActButton = ({ icon: Mark, name, disabled, problems = [], test
     <Button type="button" variant="ghost" size={size} disabled={disabled} data-testid={testId}
       // Held, it still says why on hover and focus, which a disabled button cannot.
       aria-disabled={isHeld || undefined}
-      className="border-0 bg-ui-elevated text-ui-text-2 shadow-ui-sm aria-disabled:cursor-default aria-disabled:text-ui-text-3 aria-disabled:hover:bg-ui-elevated aria-disabled:active:scale-100"
+      className="paper-act border-0 bg-ui-elevated text-ui-text-2 shadow-ui-sm aria-disabled:cursor-default aria-disabled:text-ui-text-3 aria-disabled:hover:bg-ui-elevated aria-disabled:active:scale-100"
       onClick={() => { if (!isHeld) onPress(); }}>
       <Mark size={16} aria-hidden /> {name}
     </Button>

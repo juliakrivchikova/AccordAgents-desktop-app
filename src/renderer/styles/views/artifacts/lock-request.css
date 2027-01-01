@@ -30,21 +30,21 @@
   padding-right: 36px;
 }
 
-/* First in the paper it stands under the floating buttons. */
-.artifact-content-surface .artifact-text .markdown-text > :is(.comment-slot, .locked-box):first-child:has(> div > .lock-request, > .comment-slot:first-child > div > .lock-request) {
+/* First in the paper it stands under the floating buttons, where there are any. */
+.artifact-content-fabs ~ .artifact-content-markdown .markdown-text > :is(.comment-slot, .locked-box):first-child:has(> div > .lock-request, > .comment-slot:first-child > div > .lock-request) {
   margin-top: 36px;
   margin-right: 0;
 }
 
-.artifact-content-surface .artifact-text .markdown-text > .comment-slot:first-child:has(> div > .lock-request) {
+.artifact-content-fabs ~ .artifact-content-markdown .markdown-text > .comment-slot:first-child:has(> div > .lock-request) {
   margin-right: -28px;
 }
 
-.artifact-content-surface .artifact-text .markdown-text > .locked-box:first-child > .comment-slot:first-child:has(> div > .lock-request) {
+.artifact-content-fabs ~ .artifact-content-markdown .markdown-text > .locked-box:first-child > .comment-slot:first-child:has(> div > .lock-request) {
   margin-right: -28px;
 }
 
-.artifact-content-surface .artifact-text .markdown-text > .locked-box:first-child > .comment-slot:first-child:has(> div > .lock-request) ~ .text-lock {
+.artifact-content-fabs ~ .artifact-content-markdown .markdown-text > .locked-box:first-child > .comment-slot:first-child:has(> div > .lock-request) ~ .text-lock {
   right: -16px;
 }
 

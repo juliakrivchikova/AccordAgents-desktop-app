@@ -2,7 +2,7 @@ import { createContext, useContext, type ReactNode } from "react";
 import { FilesIcon } from "@phosphor-icons/react";
 import { MarkdownPieces, type MarkdownPiece } from "@/components/content/markdown";
 import { t, useLocale } from "@/renderer/lib/i18n";
-import { ArtifactsContext } from "../artifacts/artifacts-context";
+import { ArtifactsContext, PaperLinkContext } from "../artifacts/artifacts-context";
 import { ExternalLinkContext } from "../browser/external-link-context";
 import { FileLinkAuthorContext } from "../files/file-panel-context";
 import { artifactSummaryStatusLabel } from "../../../shared/artifacts";
@@ -87,6 +87,7 @@ export function MessageLink({ messageId, label }: { messageId: string; label: st
 export function ArtifactLink({ artifactId, label, inert }: { artifactId: string; label?: string; inert?: boolean }): JSX.Element {
   useLocale();
   const artifacts = useContext(ArtifactsContext);
+  const open = useContext(PaperLinkContext) ?? artifacts?.openArtifact;
   const summary = artifacts?.byId.get(artifactId);
   const name = summary?.name ?? label ?? t("paper");
   // Opening another document would drop an edit in progress: the name only.
@@ -102,7 +103,7 @@ export function ArtifactLink({ artifactId, label, inert }: { artifactId: string;
     ? t('Open paper "{name}" · {status}', { name: summary.name, status: t(artifactSummaryStatusLabel(summary)) })
     : t("Paper reference");
   return (
-    <button type="button" className="chat-member-chip" title={title} data-testid="artifact-link" onClick={() => artifacts?.openArtifact(artifactId)}>
+    <button type="button" className="chat-member-chip" title={title} data-testid="artifact-link" onClick={() => open?.(artifactId)}>
       <FilesIcon size={14} aria-hidden />
       <span>{name}</span>
     </button>

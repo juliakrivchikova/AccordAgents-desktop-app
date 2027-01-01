@@ -36,6 +36,8 @@ export const zhCNPapersAndComments = {
   "{name} (Recommended)": "{name}（推荐）",
   "Locked": "已锁定",
   "Approve & lock": "批准并锁定",
+  "{count} paragraph": "{count} 段",
+  "{count} paragraphs": "{count} 段",
   "Unlock": "解锁",
   "Unlock this text?": "解锁这段文本？",
   "Agents will be able to change it without your permission.": "代理将无需你的允许即可更改它。",
@@ -104,6 +106,7 @@ export const zhCNPapersAndComments = {
   "Loading {name}…": "正在加载 {name}…",
   "Could not load {name}": "无法加载 {name}",
   "“{name}” is over {size}.": "“{name}”超过 {size}。",
+  "Try again once it answers.": "请待服务器恢复响应后重试。",
   "The file is not in the paper.": "该文件不在此文档中。",
 
   // Words looked for in a paper.
@@ -121,6 +124,9 @@ export const zhCNPapersAndComments = {
   // Sentences the app builds of its words and values (../sentences.ts).
   "{count} decision needed": "{count} 项待决定",
   "{count} decisions needed": "{count} 项待决定",
+  "Approved & locked": "已批准并锁定",
+  "Collapse approved & locked": "收起已批准并锁定的内容",
+  "Expand approved & locked": "展开已批准并锁定的内容",
   "{percent}% approved & locked": "已批准并锁定 {percent}%",
   "removed line {count}": "已删除的第 {count} 行",
   "removed lines {min}-{max}": "已删除的第 {min}-{max} 行",

@@ -421,6 +421,11 @@ export interface ChatAppToolApproval {
    *  quit between the two): her answer goes to the member as a message then,
    *  so a card never says Answered for an answer the member did not get. */
   questionUndeliveredAt?: string;
+  /** Her decision on a member's CLI's card (or the main session's) never
+   *  reached that CLI: its process was gone, or the request had ended, as the
+   *  decision was handed to it. The card keeps the decision, `error` says so
+   *  (saveDecisionNotReceived). A question's answer goes as a message instead. */
+  decisionNotReceived?: true;
   /** Answered by the chat's main session rather than the User
    *  (app_chat_answer_approval), or declined for a request of its delivered
    *  now: the card says who answered it. */

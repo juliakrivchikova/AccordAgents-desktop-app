@@ -54,7 +54,7 @@ export const ComparisonWindow = ({ open, onClose, ...content }: ComparisonWindow
 const WindowContent = ({ title, paperName, why, change, parts, state, question, children, canClose }: ComparisonWindowProps & { canClose: boolean }): JSX.Element => {
   const comparison = useMemo(() => change && compareDocuments(change, true), [change]);
   const area = useRef<HTMLDivElement>(null);
-  const stops = useTextStops(area, PLACE_ID, `${PLACE_ID}0`);
+  const stops = useTextStops(area, PLACE_ID, { first: `${PLACE_ID}0` });
   const { hasPrevious, hasNext } = useStopsInSight(stops);
   return (
     <>

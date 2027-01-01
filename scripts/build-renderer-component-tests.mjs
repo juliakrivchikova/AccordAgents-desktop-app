@@ -34,6 +34,7 @@ await build({
     "renderer/components/artifacts/edited-words.test.tsx",
     "renderer/components/artifacts/lock-request.test.tsx",
     "renderer/components/artifacts/step-arrows.test.tsx",
+    "renderer/components/artifacts/folded-pieces.test.tsx",
     "renderer/components/artifacts/paper-steps.test.ts",
     "components/content/markdown-notes.test.tsx",
     "renderer/components/cloud-provider-auth.test.tsx",

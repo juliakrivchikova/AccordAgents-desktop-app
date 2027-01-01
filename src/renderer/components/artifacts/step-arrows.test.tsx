@@ -11,9 +11,9 @@ import { StepArrows } from "./step-arrows";
 const STOPS = ["a", "b", "c"];
 let scrolled = 0;
 
-const Text = (): JSX.Element => {
+const Text = ({ of }: { of?: string }): JSX.Element => {
   const area = useRef<HTMLDivElement>(null);
-  const stops = useTextStops(area, "stop:");
+  const stops = useTextStops(area, "stop:", { of });
   const { standing, ...sight } = useStopsInSight(stops);
   return (
     <TooltipProvider>
@@ -47,6 +47,7 @@ test("the arrows lead to each stop in turn and are dim past the first and the la
     assert.deepEqual([await press(1), await press(0)], ["+- 3", "++ 2"]);
     assert.deepEqual([await scroll(1500), await press(0), await scroll(0), await scroll(2500)], ["++ none", "++ 2", "-+ none", "+- none"]);
     assert.equal(await press(0), "+- 3");
+    assert.equal(await after(() => root.render(<Text of="v2" />)), "++ none", "in the next text she stands nowhere yet");
   } finally {
     Object.assign(Element.prototype, { getBoundingClientRect, scrollIntoView });
     await act(async () => root.unmount());

@@ -1,6 +1,6 @@
 import { memo, useCallback, useContext, useMemo, useRef, type ReactNode } from "react";
 
-import { drawnText, NotedMarkdown } from "@/components/content/markdown";
+import { drawnText, NotedMarkdown } from "@/components/content/noted-markdown";
 import type { MarkdownMark } from "@/components/content/markdown-notes";
 import { locateInStretch, locatePassage, passageOf } from "../../../shared/documentText";
 import type { ChatMessage, CommentedReply, Passage, ReplyCommentPlace } from "../../../shared/types";

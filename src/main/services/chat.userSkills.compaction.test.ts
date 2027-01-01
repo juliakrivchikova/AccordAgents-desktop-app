@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import type { ChatParticipantSession, ChatSkillMention } from "../../shared/types";
+import type { ChatMessage, ChatParticipantSession, ChatSkillMention } from "../../shared/types";
 import { chatDependencies, chatParts } from "./chat/test/chatParts";
 import { defaultChatAgentPermissions } from "../../shared/agentPermissions";
 import { memoryIndexKey, runtimeConfigVersionFor, warmAgentContextKey } from "./chat/members/roleRuntime";
@@ -445,6 +445,23 @@ test("a message for a member whose new session a turn here is starting (Send now
     assert.deepEqual([[x2, x3, x4].every((item) => item.session === x1.session), [x1, x2, x3, x4].map((item) => item.joinsStarting), x1.session.participantAgentMode], [true, [undefined, undefined, true, undefined], "plan"]);
     for (const runId of ["x2", "x3", "x4"]) sessions.turnEnded(conversation.id, claude.id, runId); assert.notEqual((await look("x5")).session, x1.session);
   } finally { await rm(tempRoot, { recursive: true, force: true }); }
+});
+
+test("a compaction in a reply the CLI started itself is kept on the member's session when that reply fails", async () => {
+  const claude = chatParticipant({ id: "claude-1", handle: "claude", kind: "claude-code" });
+  const conversation = chatConversation([claude]);
+  conversation.metadata.participantSessions = [{ ...chatSession(claude), sessionId: "claude-s1", instructionsAccessHash: "told-hash" }];
+  const { service, storage } = testService({ conversation, userSkills: new UserSkillsService({ homeDir: tmpdir() }), run: async (participant) => ({ participant, ok: true, content: "", durationMs: 1 }) });
+  let compactions = 1;
+  const runner = chatDependencies(service).cliRunner as unknown as Record<string, unknown>;
+  runner.takeMemberCompactions = () => { const taken = compactions; compactions = 0; return taken; };
+  runner.hasMemberCompactions = () => compactions > 0;
+  chatParts(service).selfResumedTurns.handleSelfResumedTurn(conversation.id, claude.id, {
+    attach: async () => ({ participant: claude, ok: false, content: "", error: "API Error: 529", durationMs: 1 })
+  } as never);
+  await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.participantId === claude.id && message.status === "error"));
+  const [kept] = storage.current.metadata.participantSessions as ChatParticipantSession[];
+  assert.deepEqual([kept!.instructionsAccessHash, typeof kept!.compactedAt], ["restate", "string"]);
 });
 
 test("an Antigravity or Grok session that took the member's instructions in its first message keeps that over a copy of it read before", () => {

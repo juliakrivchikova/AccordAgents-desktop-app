@@ -1,5 +1,6 @@
 import { ClockCounterClockwiseIcon, FileDashedIcon, FileXIcon } from "@phosphor-icons/react";
 import { useMemo, useRef, useState } from "react";
+import { useStillText } from "@/components/content/use-still-text";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { ProgressRing } from "@/components/ui/progress-ring";
 import { decisionsNeeded, textApproved } from "../../shared/artifacts";
@@ -27,10 +28,9 @@ import { DocumentVersions, versionsOf } from "./document-versions";
 import { LinkedText } from "./linked-text";
 import { readDocument, type FoundDocument } from "./read-document";
 import { DecidingContext, useDeciding } from "./use-deciding";
-import { useStillText } from "./use-still-text";
 
 /** One whose locks are all gone still closes what was open over one of them. */
-const NO_LOCKS: readonly ArtifactLock[] = [];
+const NO_LOCKS: ArtifactLock[] = [];
 
 /** One document: its current version, which it follows, and the earlier ones. She answers its questions here; it is written and signed on the computer. */
 export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documentId: string }): JSX.Element => {
@@ -69,9 +69,11 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing }: ReadDocument
   const { reading, content, state } = document;
   const { deciding, open, unsent, problem, isSending, send } = useDeciding(document, chat);
   const isSlow = useDelayedFlag(isSending);
+  // Here, so that what she reads is kept in its place as a piece folds.
+  const pieces = useStore(usePhone().folds.pieces);
   const body = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLDivElement>(null);
-  useStillText(body, text);
+  useStillText(() => body.current, text);
   const versions = versionsOf(state, names);
   const { files, locks } = state.record;
   const approved = useMemo(() => (content === undefined ? undefined : approvedPercent(content, locks)), [content, locks]);
@@ -93,7 +95,7 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing }: ReadDocument
           <About document={document} chat={chat} />
           {content === undefined
             ? <Empty icon={FileDashedIcon} title="Drafts are being collected" note="The paper appears once it is published." />
-            : <><div ref={text}><DecidingContext.Provider value={deciding}><DocumentText text={content} chatId={chat.id} locks={locks ?? NO_LOCKS} /></DecidingContext.Provider></div><DocumentFiles text={content} /></>}
+            : <><div ref={text}><DecidingContext.Provider value={deciding}><DocumentText text={content} chatId={chat.id} locks={locks ?? NO_LOCKS} views={pieces} /></DecidingContext.Provider></div><DocumentFiles text={content} /></>}
           {reading.rationale && (
             <section className="border-t border-ui-border pt-3">
               <h2 className="pb-1 text-heading">Details{reading.asksSignatures && <span className="font-normal text-ui-text-2"> (not signed)</span>}</h2>

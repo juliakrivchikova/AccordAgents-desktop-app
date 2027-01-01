@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { create } from "react-test-renderer";
 
-import type { ArtifactDraftView, PublishedArtifactReadResult } from "../../../shared/types";
+import type { ArtifactApproval, ArtifactDraftView, PublishedArtifactReadResult } from "../../../shared/types";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ArtifactActionsMenu, artifactMenuActions } from "./artifact-actions-menu";
 import { ArtifactDetailView } from "./artifact-detail";
@@ -89,13 +89,13 @@ test("the header line names the version, or the draft being read", () => {
   assert.equal(join(artifactSubtitleParts({ ...base, archived: false, version: { version: 2, author: "drew" }, draft })), "Proposal by Taylor · Submitted");
 });
 
-test("a pending signature is a shortcut next to edit, not an extra line", () => {
+test("Sign stands beside edit, and in the row of signers where there is one", () => {
   const detail: PublishedArtifactReadResult = {
     lifecycle: "published",
     summary: {
       id: "a", conversationId: "chat-1", name: "Plan", owner: "drew", contributors: [], labels: [], lifecycle: "published",
       headVersion: 3, draftRosterRevision: 0, requiredDraftCount: 0, submittedDraftCount: 0, createdAt: NOW, updatedAt: NOW,
-      approval: { state: "partially-signed", requiredSigners: ["user", "drew"], signedCurrent: ["drew"] }
+      approval: { state: "none-required", requiredSigners: [], signedCurrent: [] }
     },
     version: { version: 3, versionEventId: "v3", contentHash: "3".repeat(64), author: "drew", content: "# Plan", createdAt: NOW, signatures: [] },
     history: []
@@ -110,8 +110,8 @@ test("a pending signature is a shortcut next to edit, not an extra line", () => 
   const shortcut = renderer.root.findByProps({ "data-testid": "artifact-sign-shortcut" });
   shortcut.props.onClick();
   assert.equal(signed, 1);
-  assert.equal(renderer.root.findAllByProps({ "data-testid": "artifact-sign-bar" }).length, 0);
-  renderer.update(<TooltipProvider><ArtifactDetailView {...props} signVersion={undefined} /></TooltipProvider>);
+  const approval: ArtifactApproval = { state: "partially-signed", requiredSigners: ["user", "drew"], signedCurrent: ["drew"] };
+  renderer.update(<TooltipProvider><ArtifactDetailView {...props} detail={{ ...detail, summary: { ...detail.summary, approval } }} /></TooltipProvider>);
   assert.equal(renderer.root.findAllByProps({ "data-testid": "artifact-sign-shortcut" }).length, 0);
   renderer.unmount();
 });

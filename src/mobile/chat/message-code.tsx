@@ -1,11 +1,11 @@
 import { ArrowsLeftRightIcon } from "@phosphor-icons/react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "../kit/button";
 import { CopyButton } from "../kit/copy";
 
-/** Code, a command or an output, to read and to copy. Long lines wrap until she wants them as they are. */
-export const CodeBlock = ({ text, language }: { text: string; language?: string }): JSX.Element => {
+/** Code, a command or an output, to read and to copy. Long lines wrap until she wants them as they are. `words`: the text with the marks on it. */
+export const CodeBlock = ({ text, language, words }: { text: string; language?: string; words?: ReactNode }): JSX.Element => {
   const [wraps, setWraps] = useState(true);
   return (
     <div className="overflow-clip rounded-ui-8 border border-ui-border bg-ui-code">
@@ -14,7 +14,7 @@ export const CodeBlock = ({ text, language }: { text: string; language?: string 
         <Button variant="text" className="shrink-0 px-3" onClick={() => setWraps(!wraps)}>{wraps ? "Unwrap" : "Wrap"}</Button>
         <CopyButton text={text} label="Copy" className="shrink-0 px-3" />
       </div>
-      <pre dir="ltr" className={cn("overflow-x-auto overscroll-x-contain p-3 font-mono text-literal", wraps ? "whitespace-pre-wrap" : "whitespace-pre")}><code>{text}</code></pre>
+      <pre dir="ltr" className={cn("overflow-x-auto overscroll-x-contain p-3 font-mono text-literal", wraps ? "whitespace-pre-wrap" : "whitespace-pre")}><code>{words ?? text}</code></pre>
     </div>
   );
 };

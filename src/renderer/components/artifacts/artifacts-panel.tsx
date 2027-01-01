@@ -76,9 +76,6 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
   }, []);
   useArtifactAccessDismiss({ accessOpen, panelRef: ownResize.panelRef, accessButtonRef, setAccessOpen });
   useEffect(() => {
-    setAccessOpen(false);
-  }, [props.selectedId]);
-  useEffect(() => {
     setMode("view");
     setViewVersion(undefined);
     setSelectedDraftId(undefined);
@@ -269,6 +266,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
           participants={props.participants}
           hidesSigners={Boolean(detail.summary.paper)}
           linksInert={mode !== "view"}
+          sign={signVersion === undefined ? undefined : { version: signVersion, isBusy: busy || diffBusy, onSign: () => void submitSign() }}
         />
       )}
       {props.selectedId && detail?.summary.paper && detail.summary.id === props.selectedId && mode !== "create" && (

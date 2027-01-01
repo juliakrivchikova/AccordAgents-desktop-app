@@ -67,7 +67,7 @@ export const PaperSignBlock = ({ sign, conversationId: chatId }: SignCardProps):
   return (
     <div className="paper-sign" data-testid="paper-sign-card">
       <p className="paper-sign-title">
-        <button type="button" className="paper-sign-name" onClick={() => openPaper({ artifactId, conversationId: sign.conversationId, taskId: sign.taskId }, { version: request.version })}>{known?.name ?? name}</button>
+        <button type="button" className="paper-sign-name" onClick={() => openPaper({ artifactId, conversationId: sign.conversationId }, { version: request.version })}>{known?.name ?? name}</button>
         <span>{`v${request.version}`}</span>
       </p>
       {noted.length > 0 && (

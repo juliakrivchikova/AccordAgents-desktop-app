@@ -1,3 +1,4 @@
+import type { PieceViews } from "../../shared/foldedPieces";
 import { isRecord, list, name } from "../protocol/read";
 import type { LocalStore } from "../storage/local";
 import { createStore, type ReadableStore } from "./store";
@@ -13,6 +14,9 @@ export interface Folds {
   /** The closed groups of the list of chats, by key, kept until she opens them again. */
   groups: ReadableStore<readonly string[]>;
   toggleGroup(key: string): void;
+  /** How she left the approved text of her papers, kept too. */
+  pieces: ReadableStore<PieceViews>;
+  keepPieces(change: (views: PieceViews) => PieceViews): void;
 }
 
 export const createFolds = (local: LocalStore): Folds => {
@@ -20,6 +24,8 @@ export const createFolds = (local: LocalStore): Folds => {
   const dock = isRecord(kept) ? kept : {};
   const opened = createStore<Readonly<Record<string, boolean>>>({});
   const foldedAccords = createStore<Readonly<Record<string, unknown>>>(isRecord(dock.folded) ? dock.folded : {});
+  const views = local.read("lockedPieces");
+  const pieces = createStore<PieceViews>(isRecord(views) ? views as PieceViews : {});
   const groups = createStore<readonly string[]>(list(name)(local.read("foldedGroups")) ?? []);
   return {
     opened,
@@ -35,6 +41,11 @@ export const createFolds = (local: LocalStore): Folds => {
       const next = folded.includes(key) ? folded.filter((one) => one !== key) : [...folded, key];
       groups.set(next);
       local.write("foldedGroups", next);
+    },
+    pieces,
+    keepPieces: (change) => {
+      pieces.set(change(pieces.get()));
+      local.write("lockedPieces", pieces.get());
     }
   };
 };
