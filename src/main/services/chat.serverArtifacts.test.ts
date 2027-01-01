@@ -372,7 +372,7 @@ const answerFrom = async ({ hubUrl, desktopIdentity }: Awaited<ReturnType<typeof
   assert.equal(answer.status, 200);
   return id;
 };
-const sql = (dbPath: string, input: string) => runCommand("sqlite3", ["-bail", dbPath], { input, primeLoginShellEnv: false });
+const sql = (dbPath: string, input: string) => runCommand("sqlite3", ["-bail", "-cmd", ".timeout 10000", dbPath], { input, primeLoginShellEnv: false });
 
 test("her answer is in this computer's copy of the paper before her message reads as taken by the server", async (t) => {
   const h = await setup(t, localChat("chat-t"));

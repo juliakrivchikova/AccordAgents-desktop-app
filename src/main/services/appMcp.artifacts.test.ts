@@ -15,7 +15,7 @@ import {
   APP_ARTIFACT_READ_TOOL, AppMcpService, appMcpToolDefinitionsForCapabilities, appMcpToolNamesForCapabilities, autoPreauthorizedAppMcpToolNames
 } from "./appMcp";
 import { appMcpParts } from "./appMcp/test/appMcpParts";
-import { validateArtifactCreateToolRequest, validateArtifactPublishToolRequest } from "./artifactToolRequest";
+import { signersOfNewPaper, validateArtifactCreateToolRequest, validateArtifactPublishToolRequest } from "./artifactToolRequest";
 
 interface ToolDefinition {
   name: string;
@@ -91,6 +91,7 @@ test("a member publishes a version only with words of it for the User", () => {
   assert.match(validateArtifactPublishToolRequest({ artifactId: "a" }) ?? "", /note/);
   assert.match(validateArtifactPublishToolRequest({ artifactId: "a", note: " " }) ?? "", /note/);
   assert.equal(validateArtifactPublishToolRequest({ artifactId: "a", note: "Friday, in the office" }), undefined);
+  assert.deepEqual([undefined, ["user"], ["@User", "@Main"], ["a1", "a2"]].map((named) => signersOfNewPaper(named, "main")), [undefined, ["user", "main"], ["@User", "@Main"], ["a1", "a2"]], "who signs with the User: the author too");
 });
 
 test("the old names of the paper tools are listed only to a session from before the rename, and a call by one works for anyone", async () => {

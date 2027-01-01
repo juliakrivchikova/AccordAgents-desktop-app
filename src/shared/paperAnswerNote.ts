@@ -18,7 +18,7 @@ export const yourSignature = (version: number): string =>
 /** Once she signed: the one question the papers skill has its author ask then. */
 export const firstSigned = "If you will work by this paper, have not asked this about it before, and neither your instructions, skills and notes nor an earlier answer of hers say which changes of a signed paper need her approval first, ask her that before you begin: " +
   `\`${APP_CHAT_ASK_USER_TOOL}\` with \`signedPaperChanges: true\`. Then begin at once: the card does not hold you, and "A signed paper has to change" in the \`papers\` skill says what each answer has you do. ` +
-  "While you work, do nothing differently from what the paper says without changing the paper too.";
+  `When a step cannot be done as the paper says, change the paper before you do it another way, and read it again for that with \`${APP_ARTIFACT_READ_TOOL}\`: lockedText names what she has locked, often after you wrote it, and that changes only with her permission.`;
 
 /** What a message of hers published, and signed, as her server says it. */
 export const paperSentNote = (paper: { artifactId: string; name?: string }, { version, signed }: PaperSentOutcome): string =>

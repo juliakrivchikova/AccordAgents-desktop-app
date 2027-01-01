@@ -15,7 +15,7 @@ import type {
   PublishArtifactSourceRequest
 } from "../shared/types";
 import type { ArtifactOperations } from "./services/artifactClient";
-import { validateArtifactCreateToolRequest, validateArtifactPublishToolRequest } from "./services/artifactToolRequest";
+import { signersOfNewPaper, validateArtifactCreateToolRequest, validateArtifactPublishToolRequest } from "./services/artifactToolRequest";
 import { askedChangeFromTool } from "./services/lockedChangeTool";
 import { asMemberReads, asMemberWrote, partAskedIn } from "./services/paperReadTool";
 import { artifactToolNumber, draftToPublish, wholeRevision } from "./services/paperRevision";
@@ -341,7 +341,7 @@ function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDis
           content: typeof args.content === "string" ? args.content : "",
           note: artifactToolString(args.note),
           contributors: artifactToolStringArray(args.contributors),
-          requiredSigners: artifactToolStringArray(args.requiredSigners),
+          requiredSigners: signersOfNewPaper(artifactToolStringArray(args.requiredSigners), member),
           labels: artifactToolStringArray(args.labels),
           ...(typeof args.signable === "boolean" ? { signable: args.signable } : {}),
           ...(args.publish === true ? { publish: true as const } : {}),
