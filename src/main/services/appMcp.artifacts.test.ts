@@ -15,7 +15,7 @@ import {
   APP_ARTIFACT_READ_TOOL, AppMcpService, appMcpToolDefinitionsForCapabilities, appMcpToolNamesForCapabilities, autoPreauthorizedAppMcpToolNames
 } from "./appMcp";
 import { appMcpParts } from "./appMcp/test/appMcpParts";
-import { validateArtifactCreateToolRequest } from "./artifactToolRequest";
+import { validateArtifactCreateToolRequest, validateArtifactPublishToolRequest } from "./artifactToolRequest";
 
 interface ToolDefinition {
   name: string;
@@ -83,8 +83,14 @@ test("create dispatch validation rejects mixed lifecycle fields", () => {
     operationId: "unexpected"
   }) ?? "", /operationId/);
   assert.match(validateArtifactCreateToolRequest({ initialState: "unknown" }) ?? "", /initialState/);
-  assert.equal(validateArtifactCreateToolRequest({ initialState: "collecting_drafts" }), undefined);
+  assert.equal(validateArtifactCreateToolRequest({ initialState: "collecting_drafts", signable: true }), undefined, "the schema asks every call for it");
   assert.equal(validateArtifactCreateToolRequest({ content: "v1" }), undefined);
+});
+
+test("a member publishes a version only with words of it for the User", () => {
+  assert.match(validateArtifactPublishToolRequest({ artifactId: "a" }) ?? "", /note/);
+  assert.match(validateArtifactPublishToolRequest({ artifactId: "a", note: " " }) ?? "", /note/);
+  assert.equal(validateArtifactPublishToolRequest({ artifactId: "a", note: "Friday, in the office" }), undefined);
 });
 
 test("the old names of the paper tools are listed only to a session from before the rename, and a call by one works for anyone", async () => {

@@ -161,6 +161,10 @@ export interface ChatUserQuestionSet {
    *  that end with one question, and its options are the card's buttons, the
    *  first one recommended. */
   proposal?: true;
+  /** Its member works on meanwhile, as on what it asks once about a paper
+   *  she signed (the User, 2027-01-01): the card holds no turn and no task,
+   *  and waits until she answers it, whatever else she writes. */
+  keepsWorking?: true;
 }
 
 /** Her answer to one question: the options she picked, in the card's

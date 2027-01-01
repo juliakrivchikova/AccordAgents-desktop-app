@@ -17,7 +17,7 @@ test("a member on the computer creates and revises a document, a member on a mac
     name: "Spec", content: "Version one", requiredSigners: ["drew", "user"], contributors: ["drew"]
   }));
   const artifactId = created.summary.id;
-  const publish = (versionEventId: string) => h.desktopTool("taylor", "chat-a", APP_ARTIFACT_PUBLISH_TOOL, { artifactId, versionEventId }).then(published);
+  const publish = (versionEventId: string) => h.desktopTool("taylor", "chat-a", APP_ARTIFACT_PUBLISH_TOOL, { artifactId, versionEventId, note: "As agreed" }).then(published);
   await publish(created.version.versionEventId);
   // The computer's own next read sees its change at once.
   assert.equal(value<ArtifactSummary[]>(await h.desktopArtifacts.list("taylor", "chat-a")).length, 1);
@@ -95,14 +95,14 @@ test("a member changes pieces of a paper, on the computer and on a machine: the 
   const revise = (tool: typeof h.desktopTool, member: string, request: Record<string, unknown>) => tool(member, "chat-a", APP_ARTIFACT_REVISE_TOOL, { artifactId, ...request }) as Promise<ArtifactResult<PublishedArtifactReadResult>>;
   const problem = async (answer: Promise<ArtifactResult<unknown>>) => { const { ok, ...rest } = await answer as { ok: boolean; error?: { code: string; message: string } }; return ok ? "accepted" : `${rest.error!.code}: ${rest.error!.message}`; };
 
-  published(await h.desktopTool("taylor", "chat-a", APP_ARTIFACT_PUBLISH_TOOL, { artifactId }));
-  const second = await revise(h.desktopTool, "taylor", { publish: true, baseVersion: 1, baseVersionEventId: created.version.versionEventId, edits: [...edits("Monday", "Friday"), ...edits("the office", "the garden")] });
+  published(await h.desktopTool("taylor", "chat-a", APP_ARTIFACT_PUBLISH_TOOL, { artifactId, note: "As agreed" }));
+  const second = await revise(h.desktopTool, "taylor", { publish: true, note: "Friday", baseVersion: 1, baseVersionEventId: created.version.versionEventId, edits: [...edits("Monday", "Friday"), ...edits("the office", "the garden")] });
   assert.ok(JSON.stringify(created).length + JSON.stringify(second).length < 4_000, "no answer repeats the text");
   assert.deepEqual([published(second).version.version, published(second).version.content], [2, undefined]);
   const onMachine = await until(() => h.machineArtifacts.read("drew", { conversationId: "chat-a", artifactId }), (read) => read.ok && read.value.summary.headVersion === 2);
   const { version } = published(onMachine);
   assert.equal(version.content, text.replace("Monday", "Friday").replace("the office", "the garden"));
-  published(await revise(h.machineTool, "drew", { publish: true, baseVersion: "2", edits: edits("Friday", "Sunday") }));
+  published(await revise(h.machineTool, "drew", { publish: true, note: "Sunday", baseVersion: "2", edits: edits("Friday", "Sunday") }));
 
   // The version it names is not the current one any more, or not the text it read.
   await until(() => h.desktopArtifacts.read("taylor", { conversationId: "chat-a", artifactId }), (read) => read.ok && read.value.summary.headVersion === 3);

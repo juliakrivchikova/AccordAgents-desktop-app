@@ -133,6 +133,12 @@ export function chatUserQuestionSet(request: unknown): ChatUserQuestionSet | und
   return isUserQuestionSet(value.userQuestion) ? value.userQuestion : undefined;
 }
 
+/** A question its member works on without: its card holds no turn and no
+ *  task, and only the User answers or closes it. Reads the one field: the
+ *  phone app's start script has no room for a question's whole check. */
+export const keepsWorking = (approval: { request?: unknown } | undefined): boolean =>
+  (approval?.request as { userQuestion?: Partial<ChatUserQuestionSet> } | undefined)?.userQuestion?.keepsWorking === true;
+
 function optionalString(value: unknown): boolean {
   return value === undefined || typeof value === "string";
 }
@@ -141,6 +147,7 @@ function isUserQuestionSet(value: unknown): value is ChatUserQuestionSet {
   const set = asRecord(value);
   if (!set || !optionalString(set.title) || !Array.isArray(set.questions) || set.questions.length === 0 || set.questions.length > MAX_QUESTIONS) return false;
   if (set.proposal !== undefined && (set.proposal !== true || set.questions.length !== 1)) return false;
+  if (set.keepsWorking !== undefined && set.keepsWorking !== true) return false;
   return set.questions.every((item) => {
     const question = asRecord(item);
     return Boolean(question) && typeof question!.id === "string" && typeof question!.question === "string" && optionalString(question!.header) &&

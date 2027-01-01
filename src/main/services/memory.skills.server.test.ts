@@ -142,11 +142,12 @@ test("a member's skills folder holds the memory skill and its runbooks as its CL
   assert.equal(await skills.ready(actor), true);
   const name = runbookSkillName(runbook);
   assert.match(name, /^runbook-release-the-beta-[0-9a-f]{8}$/);
-  assert.deepEqual(await names(), [name, "memory"].sort());
+  assert.deepEqual(await names(), [name, "memory", "papers"].sort());
   assert.deepEqual(JSON.parse(await readFile(path.join(launchDir, ".claude-plugin", "plugin.json"), "utf8")).name, "accordagents");
   const memorySkill = await readFile(path.join(folder, "memory", "SKILL.md"), "utf8");
   assert.match(memorySkill, /^---\nname: memory\n/);
   assert.doesNotMatch(memorySkill, /^(delivery|visibility):/m);
+  assert.match(await readFile(path.join(folder, "papers", "SKILL.md"), "utf8"), /^---\nname: papers\ndescription:/);
   const text = await readFile(path.join(folder, name, "SKILL.md"), "utf8");
   assert.match(text, new RegExp(`^---\\nname: ${name}\\ndescription: "Releases the beta: \\\\"quoted\\\\" too. Use when asked."\\n---\\n`));
   assert.match(text, new RegExp(`note ${runbook.id}, version 1, by @taylor`));
@@ -179,7 +180,7 @@ test("a member's skills folder holds the memory skill and its runbooks as its CL
   assert.deepEqual(reloads, ["claude-code", "grok-cli"]);
   ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_ARCHIVE_TOOL, { noteId: runbook.id }));
   await skills.sync(recording, actor, "claude-code");
-  assert.deepEqual(await names(), ["memory"]);
+  assert.deepEqual(await names(), ["memory", "papers"]);
 
   // A server slow to answer: the turn starts with what the folder had, the
   // next ones do not wait for it either, and its late answer still fills the
@@ -188,7 +189,7 @@ test("a member's skills folder holds the memory skill and its runbooks as its CL
     { kind: "runbook", description: DESCRIPTION, title: "Deploy the landing", body: "Steps.", scope: "project" }));
   await skills.sync(recording, actor, "claude-code");
   const kept = await names();
-  assert.deepEqual(kept, [runbookSkillName(again), "memory"].sort());
+  assert.deepEqual(kept, [runbookSkillName(again), "memory", "papers"].sort());
   const late = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL,
     { kind: "runbook", description: DESCRIPTION, title: "Answered late", body: "Late steps.", scope: "project" }));
   let answer: (() => void) | undefined;
@@ -203,7 +204,7 @@ test("a member's skills folder holds the memory skill and its runbooks as its CL
   const beforeLate = memberSkillsGeneration(launchDir);
   answer?.();
   await until(async () => memberSkillsGeneration(launchDir), (current) => current > beforeLate);
-  assert.deepEqual(await names(), [runbookSkillName(again), runbookSkillName(late), "memory"].sort());
+  assert.deepEqual(await names(), [runbookSkillName(again), runbookSkillName(late), "memory", "papers"].sort());
   // It answered in time after all: turns wait for it again.
   assert.equal(await skills.sync(recording, actor, "claude-code"), true);
   ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_ARCHIVE_TOOL, { noteId: late.id }));
@@ -235,13 +236,13 @@ test("a member's skills folder holds the memory skill and its runbooks as its CL
   // A server older than descriptions: no runbook is a skill, the list has them all.
   const older: MemoryServerAccess = { memory: async <T>() => ({ ok: false, error: { code: "invalid_request", message: "Unknown memory action: skills." } }) as MemoryResult<T> };
   assert.equal(await skills.sync(older, actor, "claude-code"), false);
-  assert.deepEqual(await names(), ["memory"]);
+  assert.deepEqual(await names(), ["memory", "papers"]);
   assert.equal(await skills.ready(actor), false);
 
   // Antigravity reads a workspace folder's skills from .agents/skills.
   const gemini = { conversationId: CHAT_A, participantId: sam.id };
   assert.equal(await skills.sync(desktopLink, gemini, "gemini-cli"), true);
-  assert.deepEqual(await names(path.join(memberSkillsLaunchDir(CHAT_A, sam.id), ".agents", "skills")), [runbookSkillName(again), "memory"].sort());
+  assert.deepEqual(await names(path.join(memberSkillsLaunchDir(CHAT_A, sam.id), ".agents", "skills")), [runbookSkillName(again), "memory", "papers"].sort());
 });
 
 test("a runbook's shell commands reach the member's SKILL.md as text, so Claude Code runs none of them as it loads the skill", async (t) => {

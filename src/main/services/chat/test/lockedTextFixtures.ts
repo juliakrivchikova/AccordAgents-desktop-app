@@ -29,7 +29,7 @@ export async function lockedDocument(t: test.TestContext, desktopWaitMs?: number
   const h = await setup(t, localChat(LOCKED_CHAT), { phone, agreedText, desktopWaitMs });
   const created = published(await h.desktopTool("taylor", LOCKED_CHAT, APP_ARTIFACT_CREATE_TOOL, { name: "Plan", content: CONTENT, contributors: ["drew"] }));
   const at = { conversationId: LOCKED_CHAT, artifactId: created.summary.id };
-  await h.desktopTool("taylor", LOCKED_CHAT, APP_ARTIFACT_PUBLISH_TOOL, { artifactId: at.artifactId });
+  await h.desktopTool("taylor", LOCKED_CHAT, APP_ARTIFACT_PUBLISH_TOOL, { artifactId: at.artifactId, note: "The plan" });
   const from = documentWords(CONTENT).text.indexOf(words);
   const locked = published(await h.desktopArtifacts.lock("user", { ...at, versionEventId: created.version.versionEventId, from, to: from + words.length }));
   const lock = locked.locks![0];

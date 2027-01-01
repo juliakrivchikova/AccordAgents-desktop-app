@@ -4,10 +4,19 @@ export function validateArtifactCreateToolRequest(args: Record<string, unknown>)
     return 'initialState must be "published" or "collecting_drafts".';
   }
   const forbidden = initialState === "collecting_drafts"
-    ? ["content", "note", "signable", "publish"]
+    ? ["content", "note", "publish"]
     : ["allowedDraftAuthors", "requiredDraftAuthors", "audiencePolicyByAuthor", "operationId"];
   const mixedField = forbidden.find((field) => Object.prototype.hasOwnProperty.call(args, field));
   return mixedField
     ? `Field "${mixedField}" is not valid for initialState "${initialState ?? "published"}".`
     : undefined;
+}
+
+/** A version's words for the User come with the call that publishes it: what
+ *  the changes of its Draft said is out of date by then, and the cheaper
+ *  models leave out what the tool only asks for. */
+export function validateArtifactPublishToolRequest(args: Record<string, unknown>): string | undefined {
+  return typeof args.note === "string" && args.note.trim()
+    ? undefined
+    : "Say in note, in one or two sentences for User in her language, what this version decides and what changed since the one before: she reads it on the card that asks her to sign. Nothing was changed or published.";
 }

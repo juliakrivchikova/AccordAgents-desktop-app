@@ -361,7 +361,10 @@ machines and members reach them through it; nothing keeps a copy.
     пользователем, зафиксировать решения, например план реализации задачи,
     hld, AC»): the instructions every member gets say that what has to be
     agreed with the User goes into a paper on its task, unless she explicitly
-    asked for something else (`MEMBER_PAPER_INSTRUCTIONS`). Small models wrote
+    asked for something else (`MEMBER_PAPER_INSTRUCTIONS`), and send the
+    member for everything after that (Draft, questions, signatures, comments)
+    to the app's `papers` skill (`src/main/appSkills/papers/SKILL.md`). Small
+    models wrote
     the paper and forgot the task, so the answer of `app_paper_create`
     starts with that next step (`PAPER_NEXT_STEP`) when the paper asks
     something; a question written without its block comes back with how it is

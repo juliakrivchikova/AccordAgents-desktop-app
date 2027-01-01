@@ -1,4 +1,4 @@
-import { APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SIGN_TOOL } from "./appMcpToolContracts/toolNames";
+import { APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SIGN_TOOL, APP_CHAT_ASK_USER_TOOL } from "./appMcpToolContracts/toolNames";
 import { allowsLockedChange, isLockedChange } from "./lockedChange";
 import { versionName } from "./paperStatus";
 import type { DecisionPlace, LockedChangeOutcome, PaperSentOutcome } from "./types";
@@ -12,12 +12,17 @@ export const paperOf = ({ version, draft, ...paper }: Pick<DecisionPlace, "artif
 
 /** What a member's signature says (the User, 2027-01-01: nobody is to sign without thinking). */
 export const yourSignature = (version: number): string =>
-  `Your signature on v${version} says that you have read it and agree with all of it. If you do, sign it with \`${APP_ARTIFACT_SIGN_TOOL}\`. If you do not, do not sign: start a new Draft with \`${APP_ARTIFACT_REVISE_TOOL}\` ` +
+  `Your signature on v${version} says that you have read it and agree with all of it. If you do, sign it with \`${APP_ARTIFACT_SIGN_TOOL}\`. If its text still has to follow what she answered or asked for, publish the next version with that change and sign that one. If you do not agree, do not sign: start a new Draft with \`${APP_ARTIFACT_REVISE_TOOL}\` ` +
   "and ask User there, in a decision block right under the place it is about, what is wrong, why, and which ways there are.";
+
+/** Once she signed: the one question the papers skill has its author ask then. */
+export const firstSigned = "If you will work by this paper, have not asked this about it before, and neither your instructions, skills and notes nor an earlier answer of hers say which changes of a signed paper need her approval first, ask her that before you begin: " +
+  `\`${APP_CHAT_ASK_USER_TOOL}\` with \`signedPaperChanges: true\`. Then begin at once: the card does not hold you, and "A signed paper has to change" in the \`papers\` skill says what each answer has you do. ` +
+  "While you work, do nothing differently from what the paper says without changing the paper too.";
 
 /** What a message of hers published, and signed, as her server says it. */
 export const paperSentNote = (paper: { artifactId: string; name?: string }, { version, signed }: PaperSentOutcome): string =>
-  `With this message User published ${versionName(version, false)} of ${named(paper)}${signed ? " and signed it" : ""}. Read it with \`${APP_ARTIFACT_READ_TOOL}\`. If you are among its signers: ${yourSignature(version)}`;
+  `With this message User published ${versionName(version, false)} of ${named(paper)}${signed ? " and signed it" : ""}. Read it with \`${APP_ARTIFACT_READ_TOOL}\`. If you are among its signers: ${yourSignature(version)}${signed ? ` ${firstSigned}` : ""}`;
 
 /** What a member asked to change in locked text, whole. */
 export const requestedChange = ({ replaces, wording = "" }: DecisionPlace): string => (replaces === undefined ? `The new text you asked for:\n\n${wording}`
@@ -50,7 +55,7 @@ export function paperAnswersNote(places: readonly DecisionPlace[]): string[] {
   const before = changes.flatMap((place) => (!allowsLockedChange(place) && place.outcome && "version" in place.outcome ? [`the change of ${pieceOf(place)} is in ${madeIn(place.outcome)}`] : []));
   return [
     ...(answers.length > 0 ? [`User made ${one ? "the decision quoted above" : `the ${answers.length} decisions quoted above`}, and the paper has ${one ? "it" : "them"} already: read it again with \`${APP_ARTIFACT_READ_TOOL}\`, which lists every question with its answer. ` +
-      "Go on by it now, and write into the text what follows from it. Only User changes an answer. An answered question may be taken out once the text says what was decided, and no question is ever reworded: what you still need to know is a new question with an id of its own."] : []),
+      `Go on by ${one ? "it" : "them"} now. ${one ? "Its card stays" : "Their cards stay"} in the text and show${one ? "s" : ""} what she chose: do not take ${one ? "it" : "them"} out or write the answer in ${one ? "its" : "their"} place, and change the text only where something else follows from it. Only User changes an answer. No question is ever reworded: what you still need to know is a new question with an id of its own.`] : []),
     ...answers.flatMap(({ question, before }) => (before === undefined ? [] : [`She changed her answer to ${JSON.stringify(question)}: it was ${JSON.stringify(before)}. Go through the text and your work for what rests on the former one.`])),
     ...pieceChangesNote(pieces),
     ...(changes.some((place) => allowsLockedChange(place) && place.replaces === undefined) ? [`User lets the locked text change. Make the change now: revise the paper with \`${APP_ARTIFACT_REVISE_TOOL}\`, with exactly the text quoted above in the place of the locked text. This lets that one change through; the lock stays on the new text.`] : []),

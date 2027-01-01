@@ -15,7 +15,7 @@ import type {
   PublishArtifactSourceRequest
 } from "../shared/types";
 import type { ArtifactOperations } from "./services/artifactClient";
-import { validateArtifactCreateToolRequest } from "./services/artifactToolRequest";
+import { validateArtifactCreateToolRequest, validateArtifactPublishToolRequest } from "./services/artifactToolRequest";
 import { askedChangeFromTool } from "./services/lockedChangeTool";
 import { asMemberReads, asMemberWrote, partAskedIn } from "./services/paperReadTool";
 import { artifactToolNumber, draftToPublish, wholeRevision } from "./services/paperRevision";
@@ -300,6 +300,9 @@ function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDis
       artifactId: artifactToolString(args.artifactId),
       name: artifactToolString(args.name)
     };
+    const problem = (toolName === APP_ARTIFACT_CREATE_TOOL ? validateArtifactCreateToolRequest(args) : undefined) ??
+      (toolName === APP_ARTIFACT_PUBLISH_TOOL || args.publish === true ? validateArtifactPublishToolRequest(args) : undefined);
+    if (problem) return { ok: false, error: { code: "invalid_request", message: problem } };
     switch (toolName) {
       case APP_ARTIFACT_LIST_TOOL:
         return artifactService.list(member, conversationId);
@@ -317,11 +320,7 @@ function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDis
           fromVersion: artifactToolNumber(args.fromVersion),
           toVersion: artifactToolNumber(args.toVersion)
         });
-      case APP_ARTIFACT_CREATE_TOOL: {
-        const validationError = validateArtifactCreateToolRequest(args);
-        if (validationError) {
-          return { ok: false, error: { code: "invalid_request", message: validationError } };
-        }
+      case APP_ARTIFACT_CREATE_TOOL:
         return artifactService.create(member, isCollectingCreate(args) ? {
           conversationId,
           name: typeof args.name === "string" ? args.name : "",
@@ -348,7 +347,6 @@ function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDis
           ...(args.publish === true ? { publish: true as const } : {}),
           ...artifactToolSubject(args.subject)
         });
-      }
       case APP_ARTIFACT_DRAFT_LIST_TOOL:
         return artifactService.listDrafts(member, { conversationId, ...ref });
       case APP_ARTIFACT_DRAFT_READ_TOOL:

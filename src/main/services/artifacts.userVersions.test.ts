@@ -145,7 +145,7 @@ test("locked text she took out is not put back when her computer hears of it aft
   for (const words of ["in the bar", "on the toolbar"]) {
     const { record, revision } = await onServer();
     published(await h.machineTool("drew", chat, APP_ARTIFACT_REVISE_TOOL, {
-      ...at, baseVersion: record.headVersion, baseVersionEventId: revision.versionEventId, content: content.replace("in the menu", words), publish: true
+      ...at, baseVersion: record.headVersion, baseVersionEventId: revision.versionEventId, content: content.replace("in the menu", words), publish: true, note: words
     }) as never);
   }
   await guard.notReworded(own!, true);

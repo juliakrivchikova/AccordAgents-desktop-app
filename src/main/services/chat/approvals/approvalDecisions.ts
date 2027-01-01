@@ -1,5 +1,5 @@
 import { CLAUDE_PLAN_KEEP_PLANNING_ID, isClaudePlanApprovalRequest } from "../../../../shared/claudePlanApproval";
-import { APP_ASK_USER_TOOL, chatUserQuestionSet } from "../../../../shared/userQuestions";
+import { APP_ASK_USER_TOOL, chatUserQuestionSet, keepsWorking } from "../../../../shared/userQuestions";
 import { randomUUID } from "node:crypto";
 import type { HubApprovalCardAnswer } from "../../../../shared/hubCards";
 import { taskBlockOf } from "../../../../shared/taskCards";
@@ -643,6 +643,12 @@ export class ApprovalDecisions {
       // helps); a Stop or a quit closes it with the work it was for.
       if (failed && approval.toolName === APP_CHAT_REQUEST_COMPACTION_TOOL) {
         return approval;
+      }
+      // What its member worked on without is no reason the turn ended, nor the end of the request it was for.
+      if (keepsWorking(approval)) {
+        const left = conversation.metadata.archived === true ? questionLeftOpen(conversation, approval, now) : approval;
+        changed ||= left !== approval;
+        return left;
       }
       changed = true;
       if (approval.toolName === APP_CHAT_REQUEST_PARTICIPANTS_TOOL && isParticipantRequestApprovalRequest(approval.request)) {

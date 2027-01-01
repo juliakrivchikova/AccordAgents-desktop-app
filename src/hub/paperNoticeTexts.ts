@@ -1,5 +1,5 @@
 import { APP_ARTIFACT_DIFF_TOOL, APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL } from "../shared/appMcpToolContracts/toolNames";
-import { yourSignature } from "../shared/paperAnswerNote";
+import { firstSigned, yourSignature } from "../shared/paperAnswerNote";
 import type { LockedChangeAsked, PaperNews } from "../shared/types";
 
 /**
@@ -29,9 +29,9 @@ export function paperNewsText({ id, name, before, signs }: NewsPaper, news: Pape
   const paper = `the paper "${name}" (artifactId ${id})`;
   switch (news.kind) {
     case "signed":
-      return [`User signed v${news.version} of ${paper}.`, ...(signs ? [`${READ} ${yourSignature(news.version)}`] : [])].join("\n\n");
+      return [`User signed v${news.version} of ${paper}.`, ...(signs ? [`${READ} ${yourSignature(news.version)}`] : []), firstSigned].join("\n\n");
     case "not-now":
-      return `User answered your request to sign v${news.version} of ${paper}: Not now. If the work cannot go on without her signature, ask her with a card what to do with the task: pause it, or change something in the paper. If it can, go on with it.`;
+      return `User answered your request to sign v${news.version} of ${paper}: Not now. If the work cannot go on without her signature, ask her with a card on the task (app_tasks_block) what to do with it: pause it, or change something in the paper. If it can, go on with it. Do not remind her of it.`;
     case "published":
       return [
         `User published v${news.version} of ${paper}. She may have changed its text herself. ${READ}${before ? ` ${APP_ARTIFACT_DIFF_TOOL} shows what changed since v${before}.` : ""}`,
@@ -46,7 +46,7 @@ export function paperNewsText({ id, name, before, signs }: NewsPaper, news: Pape
       return [
         `User declined your change of ${paper}. The Draft is as it was before it, with the questions and the answers it had.`,
         news.words ? `What she says is wrong:\n${quoted(news.words)}` : "She did not say what is wrong with it.",
-        `Read the paper again with ${APP_ARTIFACT_READ_TOOL} before you change it.`
+        `Do not make the same change again. Read the paper with ${APP_ARTIFACT_READ_TOOL} and ${news.words ? "propose something else that takes her words into account" : "propose something else; if you cannot go on without this change, ask her about it in the paper with a decision block"}.`
       ].join("\n\n");
     case "overtaken":
       return `The Draft of ${paper} has a new text of User's now, made before she decided about your change, so your change is not in it. Read the paper again with ${APP_ARTIFACT_READ_TOOL} and make the change on what it says now, if it is still needed.`;
@@ -68,7 +68,7 @@ export function requestGoneText(paper: { id: string; name: string }, asked: read
   return [
     `User ${isChanged ? "herself changed locked" : "unlocked"} text in the paper "${paper.name}" (artifactId ${paper.id}) that you had asked her to change with ${APP_ARTIFACT_REQUEST_CHANGE_TOOL}. ${gone}`,
     ...asked.map(({ from, to }) => (from === undefined ? wording(to) : `${wording(from)}\n${to ? `to become\n${wording(to)}` : "to be taken out"}`)),
-    isChanged ? `Read the paper with ${APP_ARTIFACT_READ_TOOL} now: the text reads as she wrote it, and what she locked stays locked. If it still has to change, ask for that with ${APP_ARTIFACT_REQUEST_CHANGE_TOOL}.`
+    isChanged ? `Read the paper with ${APP_ARTIFACT_READ_TOOL} now: the text reads as she wrote it, and what she locked stays locked. Do not bring back the old words or yours. If her words still have to change, ask for that with ${APP_ARTIFACT_REQUEST_CHANGE_TOOL}.`
       : `Read the paper with ${APP_ARTIFACT_READ_TOOL} now: lockedText names what is still locked, and everything else is open. Make the changes you wanted in the open text yourself with ${APP_ARTIFACT_REVISE_TOOL}. ` +
         `If text that is still locked has to change too, ask for that text again with ${APP_ARTIFACT_REQUEST_CHANGE_TOOL}.`
   ].join("\n\n");

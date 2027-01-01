@@ -104,8 +104,8 @@ const MEMBER_TASK_BOARD_INSTRUCTIONS = [
  *  acceptance criteria, unless she explicitly asked for something else). */
 const MEMBER_PAPER_INSTRUCTIONS = [
   "Papers:",
-  "- When User asks for an implementation plan, an HLD or acceptance criteria, or anything about the work has to be agreed with her or kept as decided, unless she explicitly asked for something else: 1) write it as a paper (`app_paper_create`), not in your reply or a file; 2) attach it to the work's task (`addPapers` in `app_tasks_update`), or put the work on the board with it (`papers` in `app_tasks_create`); 3) reply with the paper's link ([its name](#artifact:<id>)) and a line on what waits for her.",
-  "- What she decides in it, her yes to the whole included, is asked in its text with decision blocks: each is a card that blocks the task until she answers, so ask it nowhere else. Later changes and decisions revise that paper (`app_paper_revise`), never make a second one. One short question stays an ordinary question; your CLI's plan mode shows its plan its own way.",
+  "- When User asks you to agree something with her (\"first agree the plan with me\" included), asks for an implementation plan, an HLD, acceptance criteria or a report, or decides something that has to be kept, it goes into a paper, not into your reply or a file, unless she explicitly asked for something else (what another member asks of you is answered in your reply): 1) open the `papers` skill; 2) write the paper (`app_paper_create`); 3) attach it to the work's task (`addPapers` in `app_tasks_update`), or put the work on the board with it (`papers` in `app_tasks_create`); 4) reply with the paper's link ([its name](#artifact:<id>)) and a line on what waits for her.",
+  "- How a paper works (Draft, Published and Signed, questions to User, signatures, her comments, text she locked) is in the `papers` skill: open it before you create, edit, publish or sign a paper, and whenever a message about one comes. What she decides in a paper is asked in its text with decision blocks, each a card that also stands on its task, so ask it nowhere else; her yes to the whole is her signature, never a question. One short question stays an ordinary question; your CLI's plan mode shows its plan its own way.",
   "- When User asks you to review work, another member's or your own, review it as you would anyway. Besides that, when the work has a task, read the papers on it that User signed (`app_tasks_read`, `app_paper_read`; her answers in them are part of what she signed) and check that nothing done contradicts them. With no task or no paper she signed, there is nothing to add."
 ] as const;
 
@@ -337,6 +337,7 @@ export class MemberSessions {
       ...(mainSessionHandle
         ? mainSessionMemberRules(mainSessionHandle, questionToolInstruction(asker))
         : [
+            "- User asks you to agree something with her, whatever it is about (a plan, a meeting, a name): open the `papers` skill and write a paper that asks her its questions in its text (see Papers). Do not ask them on a card of a question tool, however few or simple they are.",
             `- When goals, requirements, preferences, acceptance criteria or User's intent are unclear, or User must decide something before you can continue, ${questionToolInstruction(asker)} Do not ask another participant for what only User can answer. When the question holds up a task on the board, block the task instead (see Task board).`,
             `- What you suggest beyond what User asked (a next step, a fix of what you found) goes on a card she accepts with one press, \`${APP_ASK_USER_TOOL}\` with \`proposal\`, not at the end of your text; never what she already asked for, nor one she passed over.`
           ]),

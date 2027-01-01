@@ -1,6 +1,6 @@
 import type { ChatMessage, Conversation } from "../../../../shared/types";
 import { taskBlockOf, taskCardNoticeOf, turnSourceIds } from "../../../../shared/taskCards";
-import { chatUserQuestionSet } from "../../../../shared/userQuestions";
+import { chatUserQuestionSet, keepsWorking } from "../../../../shared/userQuestions";
 import { isTakenBackReply } from "../../../../shared/waitingMessages";
 import { chatAppToolApprovals } from "../approvals/approvalRecords";
 import { repliesOfRun } from "../compaction/compactionText";
@@ -120,11 +120,12 @@ function stillAsked(conversation: Conversation, trigger: ChatMessage | undefined
   return !item || isOpenParticipantRequestStatus(item.status) || (item.status === "interrupted" && item.error === PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION);
 }
 
-/** Its CLI's question waits for the User: her answer has the member go on. */
+/** Its CLI's question waits for the User: her answer has the member go on.
+ *  One it worked on without (keepsWorking) does not stand for the turn cut. */
 function questionWaits(conversation: Conversation, participantId: string, runId: string): boolean {
   return chatAppToolApprovals(conversation).some((approval) => approval.status === "pending" && approval.requesterParticipantId === participantId &&
     Boolean(approval.resumeContext?.runId) && runIdBase(approval.resumeContext!.runId!) === runIdBase(runId) &&
-    Boolean(chatUserQuestionSet(approval.request)) && !taskBlockOf(approval));
+    Boolean(chatUserQuestionSet(approval.request)) && !keepsWorking(approval) && !taskBlockOf(approval));
 }
 
 function wentOnSince(conversation: Conversation, work: CutWork, runId: string, trigger: ChatMessage | undefined): boolean {

@@ -5,7 +5,7 @@ import { buildChatParticipantStatusMap } from "./chatRosterStatus";
 import { readParticipantCompactions } from "./chatRunState";
 import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
 import { memberApprovalChoices } from "./memberApprovalChoices";
-import { chatUserQuestionSet } from "./userQuestions";
+import { chatUserQuestionSet, keepsWorking } from "./userQuestions";
 import type { ChatParticipantRosterStatus } from "./chatParticipantStatus";
 import type {
   ChatAppToolApproval,
@@ -162,7 +162,8 @@ export function buildChatParticipantActivitySnapshot(
   }
 
   for (const approval of pendingAppToolApprovals(conversation)) {
-    if (!participantIds.has(approval.requesterParticipantId)) {
+    // One its member works on without is no work of its that waits for the User.
+    if (!participantIds.has(approval.requesterParticipantId) || keepsWorking(approval)) {
       continue;
     }
     const message = messageForApproval(conversation.messages, approval);

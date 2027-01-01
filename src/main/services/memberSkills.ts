@@ -15,8 +15,9 @@ import type { MemoryServerAccess, MemoryToolActor } from "./memoryTools";
 
 /**
  * A member's skills that come from members' memory (the User, 2026-12-08):
- * every runbook with a description it sees, and the `memory` skill on how to
- * keep them. Kept by the app in a folder of its own data per member of a chat,
+ * every runbook with a description it sees; and the app's own skills for
+ * members only, on how to keep them and how papers work (the User,
+ * 2027-01-01). Kept by the app in a folder of its own data per member of a chat,
  * never in the User's project or a CLI's own folders, rebuilt from the
  * User's server as each turn starts, and deleted with the chat. Each CLI
  * takes the folder its own way for its session only: Claude Code and Grok as
@@ -27,8 +28,9 @@ import type { MemoryServerAccess, MemoryToolActor } from "./memoryTools";
 
 /** The plugin's name, so Claude Code and Grok list `accordagents:<skill>`. */
 const PLUGIN_NAME = "accordagents";
-/** The skill on how to keep members' memory, shipped with the app. */
-const MEMORY_SKILL = "memory";
+/** Skills shipped with the app that only its members need (`delivery: member`
+ *  in their front matter): how to keep members' memory, and how papers work. */
+const MEMBER_APP_SKILLS = ["memory", "papers"] as const;
 /** Written once the folder holds what the server gave: the member's list of
  *  notes then leaves its runbooks out. */
 const SYNCED_MARK = ".synced";
@@ -130,10 +132,10 @@ export class MemberSkills {
   private readonly running = new Map<string, Promise<boolean>>();
   /** Until when turns do not wait for the server (MEMBER_SKILLS_SLOW_MS). */
   private slowUntil = 0;
-  private memorySkillText?: string;
+  private readonly appSkillTexts = new Map<string, string>();
 
   constructor(private readonly deps: {
-    /** The app's own skills, where `memory/SKILL.md` is (appSkillsSourceRoot). */
+    /** The app's own skills (appSkillsSourceRoot). */
     sourceRoot: () => string | undefined;
     log?: (event: string, payload: Record<string, unknown>) => void;
   }) {}
@@ -184,7 +186,7 @@ export class MemberSkills {
       // Always there, so its CLI launches with it even before the server answers.
       await mkdir(folder, { recursive: true });
       await write(this.writeManifest(launchDir));
-      await write(this.writeSkill(folder, MEMORY_SKILL, await this.memorySkill()));
+      for (const name of MEMBER_APP_SKILLS) await write(this.writeSkill(folder, name, await this.appSkill(name)));
       if (!access) return false;
       const asked = Date.now();
       const result = await this.ask(access, actor, ownCliMemory);
@@ -195,7 +197,7 @@ export class MemberSkills {
           // A server older than this app keeps no descriptions: no runbook is
           // a skill (one from a newer server it replaced neither), and the
           // member's list has them all.
-          await write(keepOnly(folder, new Set([MEMORY_SKILL])));
+          await write(keepOnly(folder, new Set(MEMBER_APP_SKILLS)));
           await rm(path.join(launchDir, SYNCED_MARK), { force: true });
         } else {
           this.deps.log?.("member-skills.unanswered", { conversationId: actor.conversationId, participantId: actor.participantId, error: result.error.message });
@@ -203,7 +205,7 @@ export class MemberSkills {
         return false;
       }
       // The skills to keep, with the text to write (none: as the folder has it).
-      const wanted = new Map<string, string | undefined>([[MEMORY_SKILL, undefined]]);
+      const wanted = new Map<string, string | undefined>(MEMBER_APP_SKILLS.map((name) => [name, undefined]));
       for (const skill of result.value.skills) {
         if (!skill.description) continue;
         const known = this.remember(skill);
@@ -260,7 +262,7 @@ export class MemberSkills {
   private writeManifest(launchDir: string): Promise<boolean> {
     return writeIfChanged(path.join(launchDir, ".claude-plugin", "plugin.json"), `${JSON.stringify({
       name: PLUGIN_NAME,
-      description: "Skills from members' memory in AccordAgents: runbooks members keep for each other, and how to keep them."
+      description: "Skills of AccordAgents' members: how papers work, runbooks members keep for each other, and how to keep them."
     }, null, 2)}\n`);
   }
 
@@ -268,16 +270,17 @@ export class MemberSkills {
     return text ? writeIfChanged(path.join(folder, name, "SKILL.md"), text) : false;
   }
 
-  /** The `memory` skill as the app ships it, its own front matter's
-   *  `visibility` and `delivery` (an app skill's) left out; read again until
-   *  it was read once. */
-  private async memorySkill(): Promise<string | undefined> {
-    if (this.memorySkillText !== undefined) return this.memorySkillText;
+  /** A skill as the app ships it, its front matter's `visibility` and
+   *  `delivery` (an app skill's) left out; read again until it was read once. */
+  private async appSkill(name: string): Promise<string | undefined> {
+    const kept = this.appSkillTexts.get(name);
+    if (kept !== undefined) return kept;
     const root = this.deps.sourceRoot();
     if (!root) return undefined;
-    const text = await readFile(path.join(root, MEMORY_SKILL, "SKILL.md"), "utf8").catch(() => undefined);
-    this.memorySkillText = text?.replace(/^visibility:.*\n/m, "").replace(/^delivery:.*\n/m, "");
-    return this.memorySkillText;
+    const file = await readFile(path.join(root, name, "SKILL.md"), "utf8").catch(() => undefined);
+    const text = file?.replace(/^visibility:.*\n/m, "").replace(/^delivery:.*\n/m, "");
+    if (text !== undefined) this.appSkillTexts.set(name, text);
+    return text;
   }
 }
 

@@ -16,7 +16,7 @@ export function artifactRef(): Record<string, { type: "string"; description: str
 const DECISION_HELP = "A question the User has to decide goes into the text as a decision block, right under the words it is about, never as plain text:\n" +
   "```decision\nid: file-format\nquestion: Which format should the file have?\noption: Markdown | Opens in any editor\noption: PDF | Easy to send, hard to edit\nrecommended: 1\n```\n" +
   "She sees a card there, picks an option (2 to 12, each with what choosing it means) or answers in her own words, and the answer comes to you as her message. " +
-  "The id is the block's own. A question is never reworded, not even while it is open: take it out and ask a new one with a new id. One she has answered may be taken out once the text says what was decided. recommended is the number of the option you advise, if any. " +
+  "The id is the block's own. A question is never reworded, not even while it is open: take it out and ask a new one with a new id. An answered question stays where it is: its card shows her answer, which is part of what is signed. Only one that lost its point, as when User decided otherwise since, is taken out, an answered one too: say why in the note. recommended is the number of the option you advise, if any. " +
   "Use it when several things have to be decided or one needs the text around it; a single short question stays an ordinary question in the chat.";
 /** How a picture gets into the text (paperFiles.ts). */
 const PICTURE_HELP = " A picture stands in the text where the text names it, as ![what it shows](file name.png); the file itself is put into the paper with app_paper_add_file, before or after.";
@@ -31,7 +31,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "List Papers",
-      "description": "List this chat's papers as lightweight summaries (id, name, current version, approval state, owner/contributors, last-updated) WITHOUT contents. Papers are durable shared work products (plans, QA checklists, specs, todo lists — any name works). They were called artifacts before: the tools' names and links still say artifact, and User may too; when you write to User, call one a paper, in User's language (its word for a paper one signs), not a document or an artifact. Reference one in chat as [name](#artifact:<id>); the link always shows the paper's current name and never embeds its body. Pass conversationId to list the papers of another chat of this chat's project (a search hit's conversationId): reading only.",
+      "description": "List this chat's papers as lightweight summaries (id, name, current version, approval state, owner/contributors, last-updated) WITHOUT contents. Papers are durable shared work products (plans, QA checklists, specs, todo lists — any name works). They were called artifacts before: links still say artifact, and User may too; when you write to User, call one a paper, in User's language (its word for a paper one signs), not a document or an artifact. Reference one in chat as [name](#artifact:<id>); the link always shows the paper's current name and never embeds its body. Pass conversationId to list the papers of another chat of this chat's project (a search hit's conversationId): reading only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -143,7 +143,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Create Paper",
-      "description": "Create a durable paper: a text of this chat with versions and sign-off. When you write to User, call it a paper, in User's language (its word for a paper one signs), not a document or an artifact. It starts as a Draft: nobody signs a Draft, and it is no version yet. Once its text is ready and the User has answered what it asks, publish it with app_paper_publish; a text that is ready at once and asks nothing is published right here with publish: true. " +
+      "description": "Create a durable paper: a text of this chat with versions and signatures. The `papers` skill says how papers work: open it before you write one. When you write to User, call it a paper, in User's language (its word for a paper one signs), not a document or an artifact. It starts as a Draft: nobody signs a Draft, and it is no version yet. Once its text is ready and the User has answered what it asks, publish it with app_paper_publish; a text that is ready at once and asks nothing is published right here with publish: true. " +
         "Omit initialState for an ordinary paper. Use collecting_drafts with a roster, per-author audience policy and stable operationId to collect the members' proposals before the first text is written. " +
         DECISION_HELP + PICTURE_HELP,
       "inputSchema": {
@@ -171,7 +171,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
           },
           "note": {
             "type": "string",
-            "description": "Optional short note on what this paper is."
+            "description": "One or two sentences for User, in her language: what this paper decides or says. She reads it on the paper's card in the chat and on the card that asks her to sign."
           },
           "publish": {
             "type": "boolean",
@@ -179,7 +179,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
           },
           "signable": {
             "type": "boolean",
-            "description": "Whether it is there to be signed, by the User and by you (name other signers with requiredSigners). Only for what has to be agreed with the User or kept as decided, such as a plan or acceptance criteria; not for a report or notes. Off by default."
+            "description": "Whether it is there to be signed, by the User and by you (name other signers with requiredSigners). true for everything she asks you to agree with her, whatever it is about (a meeting, a name, a plan), and for what work will follow: a plan, an HLD, acceptance criteria; an Accord's paper too. false when the paper itself is the result: a report, a selection, notes."
           },
           "contributors": {
             "type": "array",
@@ -246,7 +246,8 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
           }
         },
         "required": [
-          "name"
+          "name",
+          "signable"
         ],
         "allOf": [
           {
@@ -282,11 +283,6 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
                   {
                     "required": [
                       "publish"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "signable"
                     ]
                   }
                 ]
@@ -340,7 +336,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
       "title": "Revise Paper",
       "description": "Change the text of a paper. The change goes into its Draft: a published paper gets one beside the version in force, which holds until you publish the Draft with app_paper_publish, or here with publish: true. Change only what has to change, with edits: each replaces one piece of the text, several in one call, and everything else stays as it is. Pass content, the complete new text, only when most of it changes. " +
         "Name the text you read with baseVersionEventId (its versionEventId in app_paper_read, or in the answer to your last change). If the paper was changed since, by another member or by an answer of User, you get stale_version and nothing is saved: read it again and make your change on what it says now. Only the owner and contributors can change it. " +
-        "While the User has the Draft open, your change waits for her word and the answer says so: she accepts or declines it, and the app writes to you. " +
+        "Make everything you have to change now in one call: while the User has the Draft open, your change waits for her word and the answer says so. She accepts or declines it as a whole, the app writes to you, and until then nobody else's change is taken. " +
         "Text the User locked (lockedText in a read) stays exactly as it is and in its place: a change that touches it is refused with text_locked, which names the exact words. If its words really have to change, make the rest and ask her for those words with app_paper_request_change. " +
         "A question to the User (a decision block, see app_paper_create) may be added or taken out, never reworded. For an Accord's paper this is also how its owner writes the first text once the proposals are in. The answer says how the paper stands without repeating its text.",
       "inputSchema": {
@@ -387,11 +383,11 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
           },
           "note": {
             "type": "string",
-            "description": "Optional short note on what changed, for whoever reads the list of versions."
+            "description": "One or two sentences for User, in her language: what was decided and what changed. With publish: true it is about the whole new version, not only this edit: she reads it on the card that asks her to sign."
           },
           "publish": {
             "type": "boolean",
-            "description": "Publish it at once as the next version. It stays a Draft while something keeps it: blockedBy in the answer says what."
+            "description": "Publish it at once as the next version: once you have dealt with everything User sent, in the same call as your last change. Not after a comment she sent by itself: more may follow. It stays a Draft while something keeps it: blockedBy in the answer says what."
           }
         }
       },
@@ -475,7 +471,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Ask to Change Locked Text",
-      "description": "Ask the User to let a piece of text she locked in a paper change. Ask only for the words that have to change: oldText, the piece as it is written now, and newText, what comes in its place. She sees the change in the place of that text in the paper, compared with the text as it is now, and allows it or keeps the text as it is, and may write what is wrong with the change; the answer comes to you as her message, so do not ask her in the chat too. When she kept the text and it still has to change, ask for another wording, not for the same one again. When several places have to change, ask about all of them in one call with edits: each gets its own card, and she allows one while she keeps another. If one of them cannot be asked about, none is, and the answer says which and why. Once she allows a change, the app itself puts newText in the place of oldText, word for word, and her message tells you that it is done: never make that change yourself. A Draft cannot be published while a request waits for her answer. The lock stays on the new text. Ask only when locked text really has to change; everything outside it you change with app_paper_revise without asking. Asking again about the same words replaces what you asked before. To take a request back, pass withdraw: true and its requestId. Owner and contributors only.",
+      "description": "Ask the User to let a piece of text she locked in a paper change. Ask only for the words that have to change: oldText, the piece as it is written now, and newText, what comes in its place. She sees the change in the place of that text in the paper, compared with the text as it is now, and allows it or keeps the text as it is, and may write what is wrong with the change; the answer comes to you as her message, so do not ask her in the chat too. When she kept the text and it still has to change, ask for another wording, not for the same one again. When several places have to change, ask about all of them in one call with edits: each is a request of its own, and she allows one while she keeps another. If one of them cannot be asked about, none is, and the answer says which and why. Once she allows a change, the app itself puts newText in the place of oldText, word for word, and her message tells you that it is done: never make that change yourself. While a request waits for her answer the Draft cannot be published, and only the work that depends on that text waits with it. The lock stays on the new text. Ask only when locked text really has to change; everything outside it you change with app_paper_revise without asking. Asking again about the same words replaces what you asked before. To take a request back, pass withdraw: true and its requestId. Owner and contributors only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -601,7 +597,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Ask User to Sign",
-      "description": "Ask the User to sign the version in force of a paper: she gets a card with the paper, what changed since the version she signed last, and Sign or Not now. Only when her signature is needed to go on, as with a plan she has to agree to; a paper nobody has to sign needs none, and when the paper is on a task that waits for it this is how the task gets its card. The version must be out with no Draft beside it, signed by you first if you are its signer (sign only what you have read and agree with), and no comment of hers on it still open. The card goes away when she signs, answers Not now, comments, or the text changes; you hear what she answered.",
+      "description": "Ask the User to sign the version in force of a paper: she gets a card with the paper, what changed since the version she signed last, and Sign or Not now. Ask whenever a version of a paper that she is a signer of (user among its requiredSigners) is out, you have signed it and she has not: this is how she agrees to it, so do not ask her in the chat or with another card. An Accord's paper is signed by its members alone: never ask her there. Otherwise one exception: while work by a paper she signed goes on, the `papers` skill says when to ask. When the paper is on a task, the task gets the card too. The version must be out with no Draft beside it, signed by you first if you are its signer (sign only what you have read and agree with), and no comment of hers on it still open. The card goes away when she signs, answers Not now, comments, or the text changes; you hear what she answered. End your turn when nothing else is left to do.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

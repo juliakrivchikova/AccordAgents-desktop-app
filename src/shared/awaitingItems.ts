@@ -2,6 +2,7 @@ import { isWaitingChoice } from "./chatActiveRuns";
 import { taskBlockOf } from "./taskCards";
 import { urgentAlertAwaitsGotIt, urgentAlertOfMessage, type UrgentAlertView } from "./urgentAlerts";
 import type { ArtifactSummary, ChatAppToolApproval, ChatMessage, ChatPendingChoice, DecisionPlace, PaperSignRequest } from "./types";
+import { keepsWorking } from "./userQuestions";
 
 /**
  * Everything that waits for the User's answer, pinned above the composer in
@@ -128,9 +129,9 @@ function wroteSince(messages: readonly ChatMessage[], after: string | undefined,
     (index < 0 && (messages[0]?.createdAt ?? at) > at);
 }
 
-/** A card that folds as the User goes on without it: one that blocks a task, and a request to sign, with a task or without. */
+/** A card that folds as the User goes on without it: one that blocks a task, a question its member works on without, and a request to sign, with a task or without. */
 const foldingOf = (item: ChatAwaitingItem): { afterMessageId?: string } | undefined =>
-  item.kind === "approval" ? taskBlockOf(item.approval) : item.kind === "sign" ? item.sign : undefined;
+  item.kind === "approval" ? taskBlockOf(item.approval) ?? (keepsWorking(item.approval) ? {} : undefined) : item.kind === "sign" ? item.sign : undefined;
 
 /** Such a card folds into its line, and goes on waiting, once the User writes
  *  in the chat without answering it, on every device (the User, 2026-12-26).

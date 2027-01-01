@@ -38,7 +38,7 @@ test("a read says where the paper stands and what keeps its Draft from being pub
   assert.deepEqual((picked.decisions as Record<string, unknown>[]).map(({ state, answer, sent }) => [state, answer, sent]), [["decided", "Friday", false]]);
   const [listed] = (await call("list")).value as unknown as Record<string, unknown>[];
   assert.deepEqual([listed.status, listed.answersNotSentYet, "paper" in listed], ["Draft", 1, false]);
-  const refused = await call("publish", at);
+  const refused = await call("publish", { ...at, note: "As agreed" });
   assert.match(refused.error!.message, /still choosing.*"Which day\?"/);
 });
 
@@ -94,14 +94,14 @@ test("published, a paper is named by its number again, and the pictures of earli
   const add = (filename: string) => h.service.addFile("gera", { conversationId: CONVERSATION_ID, ...at, draft: true, file: {
     id: `f-${filename}`, filename, mimeType: "image/png", sizeBytes: 9, storageKey: "attachments/11111111-1111-4111-8111-111111111111.png", createdAt: "2026-12-31T00:00:00.000Z" } });
   for (const name of ["a.png", "b.png"]) expectOk(await add(name));
-  const v1 = await call("publish", at);
+  const v1 = await call("publish", { ...at, note: "As agreed" });
   assert.deepEqual([v1.value!.summary.status, v1.value!.version.version], ["Published", 1]);
   const { versionEventId } = (await call("read", at)).value!.version;
   const v2 = await call("revise", { ...at, baseVersionEventId: versionEventId, content: "Look ![b](b.png)", publish: true, note: "Another picture" });
   assert.deepEqual([v2.value!.summary.status, v2.value!.version.version], ["Published", 2]);
   const { files, picturesOnlyInEarlierTexts } = (await call("read", at)).value!;
   assert.deepEqual([(files as { name: string }[]).map(({ name }) => name), picturesOnlyInEarlierTexts], [["b.png"], 1]);
-  assert.match((await call("publish", at)).error?.message ?? "published again", /published again|has no Draft/);
+  assert.match((await call("publish", { ...at, note: "As agreed" })).error?.message ?? "published again", /published again|has no Draft/);
 });
 
 test("papers of before statuses: one with an open question is a Draft, any other is out and signed as it was", async (t) => {

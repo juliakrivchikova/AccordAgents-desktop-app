@@ -1,6 +1,8 @@
 import type { ChatComment, ChatMessageMetadata, CommentPlace, DecisionPlace } from "../../../../shared/types";
 import { commentImages, commentQuote, isDecisionComment } from "../../../../shared/chatComments";
-import { APP_ARTIFACT_READ_FILE_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL, APP_CHAT_READ_MESSAGES_TOOL, APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
+import {
+  APP_ARTIFACT_PUBLISH_TOOL, APP_ARTIFACT_READ_FILE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL, APP_CHAT_READ_MESSAGES_TOOL, APP_COMMENT_DONE_TOOL
+} from "../../../../shared/appMcpToolContracts";
 import { isLockedChange } from "../../../../shared/lockedChange";
 import { paperAnswersNote, paperOf, paperSentNote, requestedChange } from "../../../../shared/paperAnswerNote";
 
@@ -42,9 +44,14 @@ function attachedPictures({ id, text, images = [] }: ChatComment, before: number
   ].join("\n");
 }
 
+const PAPER_ROUND_DONE = ` Make every change this calls for in one call of \`${APP_ARTIFACT_REVISE_TOOL}\` with publish: true; with nothing to change, publish the Draft as it is with \`${APP_ARTIFACT_PUBLISH_TOOL}\`. When only your reply was asked for, the paper stays as it is.`;
+const PAPER_COMMENT_ALONE = "User sent this by itself, so more may follow. If it asks for a change, make it in the Draft and do not publish yet. Once you have dealt with everything she sent and no question of the paper is open, ask her in the chat whether that is all, and publish when she says so.";
+
 /** The app's note on what to do with the comments and answers above it. */
 function whatNext(comments: readonly ChatComment[], { lockedChanges, paperOutcomes = {}, sentAll }: CameOfIt): string {
   const [decided, asked] = [comments.filter(isDecisionComment), comments.filter((comment) => !isDecisionComment(comment))];
+  // One her message published already has a note of its own (paperSentNote).
+  const onPaper = comments.some(({ place }) => "artifactId" in place && !paperOutcomes[place.artifactId]);
   const lines: string[] = [];
   if (asked.length > 0) {
     const [one, many] = [asked.length === 1, asked.map(({ id }) => id).join(", ")];
@@ -56,7 +63,8 @@ function whatNext(comments: readonly ChatComment[], { lockedChanges, paperOutcom
   const nameOf = (artifactId: string): string | undefined => comments.flatMap(({ place }) => ("artifactId" in place && place.artifactId === artifactId ? [place.name] : []))[0];
   lines.push(...Object.entries(paperOutcomes).map(([artifactId, outcome]) => paperSentNote({ artifactId, name: nameOf(artifactId) }, outcome)));
   if (sentAll === "goes-on") lines.push("This is the first part of what User sent you at once (Send all): the rest comes in her next message. Publish nothing until you have read it.");
-  else if (sentAll) lines.push("User sent you all she had at once (Send all): she is done with this round, go on with your work.");
+  else if (sentAll) lines.push(`User sent you all she had at once (Send all): she is done with this round.${onPaper ? PAPER_ROUND_DONE : " Go on with your work."}`);
+  else if (onPaper && asked.length > 0) lines.push(PAPER_COMMENT_ALONE);
   return lines.join("\n");
 }
 

@@ -1,5 +1,5 @@
 import { normalizeArtifactMember } from "../../shared/artifacts";
-import { APP_ARTIFACT_ADD_FILE_TOOL, APP_ARTIFACT_PUBLISH_TOOL, APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SIGN_TOOL } from "../../shared/appMcpToolContracts/toolNames";
+import { APP_ARTIFACT_ADD_FILE_TOOL, APP_ARTIFACT_PUBLISH_TOOL, APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SIGN_TOOL, APP_CHAT_ASK_USER_TOOL } from "../../shared/appMcpToolContracts/toolNames";
 import { locksInPart } from "../../shared/askedPiece";
 import { decisionCards } from "../../shared/decisionCards";
 import { documentWords } from "../../shared/documentWords";
@@ -8,7 +8,7 @@ import { lockedTextOf } from "../../shared/lockedText";
 import { isPicture, missingPictures, pictureNamed, picturesIn } from "../../shared/paperFiles";
 import { lineAt, type PaperPart, paperHeadings, paperPathAt, paperPlaces, paperSection } from "../../shared/paperParts";
 import { publishBlockers } from "../../shared/paperStatus";
-import type { ArtifactFile, ArtifactLock, ArtifactResult, ArtifactSummary, PublishedArtifactReadResult } from "../../shared/types";
+import { ARTIFACT_USER_MEMBER, type ArtifactFile, type ArtifactLock, type ArtifactResult, type ArtifactSummary, type PublishedArtifactReadResult } from "../../shared/types";
 import { sayBlocker } from "./artifacts/paperGate";
 import { paperFileForTool } from "./chat/attachments/paperFiles";
 import { changesAsked, questionState } from "./lockedChangeTool";
@@ -140,8 +140,11 @@ const isSummary = (value: unknown): value is ArtifactSummary => typeof (value as
 
 const WAITS = "Nothing in the paper has changed yet: the User has this Draft open, so your change waits for her word. She sees it and accepts or declines it, and the app writes to you what she decided. Do not make the change again, and go on with your other work meanwhile.";
 
-const PUBLISH = `Nothing keeps this Draft from being published: publish it with ${APP_ARTIFACT_PUBLISH_TOOL} once its text is ready for others to go by.`;
+const PUBLISH = `Nothing keeps this Draft from being published. Publish it with ${APP_ARTIFACT_PUBLISH_TOOL} once you have dealt with everything User sent. If she sends comments one at a time, ask her in the chat first whether that is all.`;
 const SIGN = `This version is out, and your signature on it is still missing. It says that you have read all of the text and agree with all of it: if so, sign it with ${APP_ARTIFACT_SIGN_TOOL}; if not, do not.`;
+/** Of an Accord that published before: its leader, the skill read long ago, started the sign round by itself. */
+const SIGN_ACCORD = `This version is out, without signatures. If every member had signed an earlier one and this one follows an answer that User changed, sign nothing and ask nobody to sign: propose the new sign round to User first, on a card (${APP_CHAT_ASK_USER_TOOL} with proposal), as "User changed an answer after the members signed" in the accord skill says. ` +
+  `Otherwise your signature says that you have read all of the text and agree with all of it: if so, sign it with ${APP_ARTIFACT_SIGN_TOOL}, then ask the members; if not, do not.`;
 
 /** What can come next for who changed the paper; nothing, when that is not the paper's to say. */
 function nextStep({ summary, decisions, ...read }: Read, member: string): string | undefined {
@@ -150,7 +153,10 @@ function nextStep({ summary, decisions, ...read }: Read, member: string): string
   if (paper.change?.by === member) return WAITS;
   if (paper.status === "draft") return blocking({ summary, decisions, ...read }).canPublish ? PUBLISH : undefined;
   const approval = paper.inForce?.approval;
-  return approval?.requiredSigners.includes(member) && !approval.signedCurrent.includes(member) ? SIGN : undefined;
+  if (!approval?.requiredSigners.includes(member) || approval.signedCurrent.includes(member)) return undefined;
+  // Signed by members alone: an Accord's.
+  const isAccord = approval.requiredSigners.length > 1 && !approval.requiredSigners.includes(ARTIFACT_USER_MEMBER);
+  return isAccord && summary.owner === member && summary.headVersion > 1 ? SIGN_ACCORD : SIGN;
 }
 
 /** What a member gets once it changed a paper: how the paper stands now, without the text and the files, which it has already. */

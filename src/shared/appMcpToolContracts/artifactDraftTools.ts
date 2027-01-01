@@ -296,7 +296,7 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Publish Paper",
-      "description": "Publish the Draft of a paper as its next version, which then holds and can be signed. Publish once the text is ready for others to go by. It is refused while the Draft asks the User a question she has not answered, asks her to change locked text, lacks a picture it shows, or holds an answer she picked and has not sent: the refusal names each. Publishing signs nothing. Owner and contributors only. " +
+      "description": "Publish the Draft of a paper as its next version, which then holds and can be signed. Publish once you have dealt with everything User sent and nothing else has to change; with a change to make, pass publish: true to app_paper_revise instead. It is refused while the Draft asks the User a question she has not answered, asks her to change locked text, lacks a picture it shows, or holds an answer she picked and has not sent: the refusal names each. Publishing signs nothing. Owner and contributors only. " +
         "For an Accord's paper write its first text with app_paper_revise and publish that; content, requiredSigners, sources and operationId are for publishing a first text in one step, as sessions of before do.",
       "inputSchema": {
         "type": "object",
@@ -309,7 +309,7 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
           },
           "note": {
             "type": "string",
-            "description": "What this version is, in a line, for whoever reads the list of versions. Omitted: the notes of the changes in it."
+            "description": "One or two sentences for User, in her language, about the version as it is now: what was decided and what changed since the one before. She reads it on the card that asks her to sign, and the notes of the Draft's changes are out of date by then."
           },
           "content": {
             "type": "string"
@@ -349,7 +349,10 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
           "operationId": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "note"
+        ]
       },
       "annotations": {
         "readOnlyHint": false,
