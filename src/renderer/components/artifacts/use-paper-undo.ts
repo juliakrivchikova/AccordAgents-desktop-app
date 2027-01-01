@@ -1,15 +1,19 @@
 import { useContext, useEffect, useRef, useState, type RefObject } from "react";
 
+import { answerWords } from "../../../shared/decisionCards";
 import type { ArtifactError, ArtifactReadResult, ChatComment } from "../../../shared/types";
 import { OPEN_DIALOG_SELECTOR } from "../../app/chat-search-shortcut";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { pressesCommandLetter } from "../../lib/pressed-letter";
 import { ChatCommentsContext } from "../comments/chat-comments-context";
-import { useCommentDrafts } from "../comments/use-comment-drafts";
+import { asideId, putAside, typedOf, useCommentDrafts } from "../comments/use-comment-drafts";
 import { allDone, doing, dropPaperStep, forgetPaperSteps, isSameComment, lastPaperStep, optionOf, type PaperStep } from "./paper-steps";
 
 /** Fields that take back what is typed in them themselves. */
 const TYPED_IN = 'input:not([type="checkbox"], [type="radio"]), textarea, [contenteditable="true"]';
+
+/** What she typed herself in an answer to a card. */
+const typedIn = ({ place, text }: ChatComment): string => (place.kind === "decision" ? typedOf(answerWords({ place, text })) : "");
 
 interface PaperUndoArgs {
   panel: RefObject<HTMLElement>;
@@ -42,8 +46,17 @@ export function usePaperUndo({ panel, detail, isCurrent, undoLock, onError }: Pa
     if (!chat || chat.sent.some((comment) => comment.id === id) || !isSameComment(chat.waiting.find((comment) => comment.id === id), after)) return forgetPaperSteps(paper);
     await (before ? chat.save(before, true) : chat.remove(id, true));
     close(id);
+    const { place, createdAt } = (before ?? after)!;
+    const reopens = !before && after && optionOf(after) === undefined ? after : undefined;
+    if (place.kind === "decision") {
+      const typed = after ? typedIn(after) : drafts.find((draft) => draft.id === id)?.text.trim();
+      // On screen again, they are not kept twice: she may take them out there.
+      if (reopens || (before && typedIn(before))) close(asideId(place));
+      // Words for a card stay with it, whatever is chosen there now.
+      else if (typed) open(putAside(place, typed, createdAt));
+    }
     // Her words are not lost: they are in their box again, as before she added them.
-    if (!before && after && optionOf(after) === undefined) open(reopened.current = after);
+    if (reopens) open(reopened.current = reopens);
   };
 
   const takeBack = async (paper: string): Promise<void> => {

@@ -69,7 +69,7 @@ async function mount(decisions?: ArtifactDecision[], paper: { version?: number; 
 }
 
 test("what is chosen on a card waits with the comments, one answer to a question, for the paper's last author", async () => {
-  const { state, press, write, waiting, unmount } = await mount();
+  const { state, press, write, waiting, field, unmount } = await mount();
   await press("PDF");
   await press("Markdown");
   assert.deepEqual(waiting(), [["ann", "Markdown", "Markdown"]]);
@@ -78,6 +78,9 @@ test("what is chosen on a card waits with the comments, one answer to a question
   assert.deepEqual(waiting(), [], "an option is given up for words of her own");
   await write("  Both ");
   assert.deepEqual(waiting(), [["ann", "Both", undefined]]);
+  await press("PDF");
+  await press("Write your own answer");
+  assert.deepEqual([field()!.value, waiting()], ["Both", []], "what she wrote is there again");
   await write("");
   assert.deepEqual(waiting(), []);
   await unmount();
@@ -138,6 +141,7 @@ test("keeping locked text opens a field for what is wrong with the change, which
   assert.ok(!field());
   assert.deepEqual(waiting(), [["main", "Allow this change", "Allow this change"]]);
   await press("Keep as it is");
+  assert.deepEqual([field()!.value, waiting()], ["It is no text.", [["main", "Keep as it is:\n\nIt is no text.", "Keep as it is"]]], "what she wrote is back with it");
   await write("Too long");
   await press("Send now");
   assert.deepEqual([line(), card().querySelector(".decision-card-made")!.textContent!.includes("Too long")], ["Keep as it is", true]);
@@ -147,6 +151,16 @@ test("keeping locked text opens a field for what is wrong with the change, which
   assert.deepEqual(waiting(), [["main", "Keep as it is", "Keep as it is"]]);
   await write("Too long");
   assert.deepEqual(waiting(), []);
+  // Other words for it stay until she answers again; then they are gone.
+  await write("Too short");
+  await press("Allow this change");
+  await press("Keep as it is");
+  assert.deepEqual(waiting(), [["main", "Keep as it is:\n\nToo short", "Keep as it is"]]);
+  await press("Allow this change");
+  await press("Send now");
+  await press("Change locked text?");
+  await press("Keep as it is");
+  assert.deepEqual([field()!.value, waiting()], ["", [["main", "Keep as it is", "Keep as it is"]]]);
   await unmount();
 });
 

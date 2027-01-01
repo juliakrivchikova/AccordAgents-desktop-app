@@ -5,7 +5,7 @@ import { Markdown, type MarkdownParts } from "@/components/content/markdown";
 import { Button } from "@/components/ui/button";
 import { Fold } from "@/components/ui/fold";
 import { Textarea } from "@/components/ui/textarea";
-import { answerText, answerWords, type AnswerWords } from "../../../shared/decisionCards";
+import { answerText, type AnswerWords } from "../../../shared/decisionCards";
 import { DOCUMENT_INLINE } from "../../../shared/documentText";
 import { asksWhy, offeredAnswer } from "../../../shared/lockedChange";
 import { WHY_KEPT } from "../../../shared/lockedChangeWords";
@@ -16,20 +16,8 @@ import { ChatTime } from "../chat/chat-time";
 import { PictureCommentsContext } from "../comments/commentable-picture";
 import { useMarkdownParts } from "../content/markdown-text";
 import { STOP_ID } from "./artifact-changes";
-import { ArtifactDecisionsContext, type CardAnswer } from "./artifact-decisions";
+import { ArtifactDecisionsContext, chosenOf } from "./artifact-decisions";
 import { PaperPicture } from "./paper-picture";
-
-/** What she is writing. */
-function drafted({ text, place }: NonNullable<CardAnswer["draft"]>): AnswerWords {
-  const option = place.kind === "decision" ? place.option?.label : undefined;
-  return option !== undefined && option === text.trim() ? { option } : { words: text };
-}
-
-/** What is chosen on the card: what she is writing, else what waits, else what she decided. */
-function chosenOf(card: DecisionCard, { draft, waiting, made }: CardAnswer): AnswerWords | undefined {
-  const given = draft ? drafted(draft) : waiting ? answerWords(waiting) : made;
-  return given && offeredAnswer(card, given);
-}
 
 /**
  * A question to the User under the text it is about: the chat's question
@@ -50,7 +38,7 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
   const notSent = Boolean(waiting || (written && written !== (made && answerText(offeredAnswer(card, made)))));
   const [unfolded, setUnfolded] = useState(notSent);
   // Pressed and on its way to the batch.
-  const [pressed, setPressed] = useState<string>();
+  const [pressed, setPressed] = useState<AnswerWords>();
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string>();
   const name = useId();
@@ -59,7 +47,7 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
   const field = useRef<HTMLTextAreaElement>(null);
 
   // She may write what is wrong with a change before the press on its option is in the batch.
-  const chosen: AnswerWords | undefined = pressed === undefined || (draft && asksWhy(card, pressed)) ? answered : { option: pressed };
+  const chosen: AnswerWords | undefined = pressed === undefined || (draft && asksWhy(card, pressed.option)) ? answered : pressed;
   const isOpen = Boolean(answering) && !made;
   // On its line: the change while it is not sent, the decision once she took the words of a change out.
   const said = (draft || waiting || pressed !== undefined) && chosen && (chosen.option || chosen.words?.trim()) ? chosen : made;
@@ -86,7 +74,7 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
     }
   };
   const pick = async (option: DecisionCard["options"][number]): Promise<void> => {
-    setPressed(option.label);
+    setPressed(answering!.picked(card, option));
     setStarts(asksWhy(card, option.label));
     await act(() => answering!.pick(card, option));
     setPressed(undefined);
