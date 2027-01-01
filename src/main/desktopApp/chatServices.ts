@@ -147,6 +147,7 @@ export function createChatServices(desktopApp: DesktopApp): void {
     }
   });
 
+  desktopApp.chatService.comments.answeredPapers = (conversationId) => desktopApp.artifactService.answeredPapers(conversationId);
   desktopApp.chatService.comments.confirmLockedChanges = (answers) => desktopApp.artifactService.answerLockedChanges(answers, confirmLockedChanges);
   desktopApp.chatService.setArtifactCleanup((conversationId) => desktopApp.artifactService.deleteConversationArtifacts(conversationId));
 }

@@ -4,10 +4,11 @@ import { CHAT_LIST_ORDER_METADATA_KEYS, SHARED_CONVERSATION_METADATA_KEYS } from
 import { changesMembers, scopeMachineConversationUpdate } from "../hubMachineScope";
 import type { HubDevice } from "../../shared/hubProtocol";
 import { accordClosedLaunchId } from "../../shared/accordProgress";
+import { paperNoteMessage } from "../../shared/paperNoteMessage";
 import { noticedParticipantId } from "../../shared/serverNotices";
 import { turnSourceIds } from "../../shared/taskCards";
 import {
-  HUB_OP_MAX_BYTES, HUB_OPS_MAX_PER_REQUEST, hubOpShapeProblem, hubTurnRunId, isHubOpId, type HubClaimOutcome, type HubFeedEntry, type HubOp,
+  HUB_OP_MAX_BYTES, HUB_OPS_MAX_PER_REQUEST, hubOpShapeProblem, hubTurnRunId, isHubOpId, type HubArtifactNote, type HubClaimOutcome, type HubFeedEntry, type HubOp,
   type HubOpEffect, type HubOpResult, type HubOpsResponse, type HubTurn
 } from "../../shared/hubOps";
 import type { ChatMessage, Conversation } from "../../shared/types";
@@ -219,6 +220,20 @@ export class Operations {
     return { applied: { deviceId: HUB_SERVER_WRITER, entry, conversation, ...(current ? { previous: current } : {}) } };
   }
 
+  /** The chat's line about what a phone did to a paper: a computer and a machine write their own. */
+  private async writeNote(conversationId: string, artifactId: string, { eventId, content }: HubArtifactNote, { seq, at }: { seq: number; at: string }): Promise<HubOpApplied | undefined> {
+    const loaded = await this.ops.chatCache.load(conversationId);
+    if (!loaded) return undefined;
+    const launchId = (await this.deps.artifacts.store.getById(artifactId))?.originMessageId;
+    const line = paperNoteMessage({ id: randomUUID(), eventId, content, createdAt: at }, launchId, launchId === undefined ? undefined : loaded.messages.find(({ id }) => id === launchId));
+    const message = storedMessage(line, { serverSeq: seq, serverWriter: HUB_SERVER_WRITER });
+    const conversation: Conversation = { ...loaded, messages: [...loaded.messages, message], metadata: { ...loaded.metadata }, updatedAt: at };
+    const opId = randomUUID();
+    const entry: HubFeedEntry = { seq, opId, deviceId: HUB_SERVER_WRITER, conversationId, acceptedAt: at, effect: { kind: "message.create", message } };
+    await this.ops.chatCache.save(conversation, { result: { opId, status: "accepted", seq }, entry });
+    return { deviceId: HUB_SERVER_WRITER, entry, conversation };
+  }
+
   private async applyOne(device: HubDevice, raw: unknown, devices: HubDevice[]): Promise<Outcome> {
     const problem = hubOpShapeProblem(raw);
     const opId = isHubOpId((raw as { opId?: unknown } | undefined)?.opId) ? (raw as { opId: string }).opId : "";
@@ -271,7 +286,11 @@ export class Operations {
     }
     if (isArtifactOp(op)) {
       const outcome = await this.deps.artifacts.apply(device, op, { opId, seq, acceptedAt }, (conversation, participantId) => homeDeviceId(conversation, participantId, devices));
-      return { result: outcome.result, ...(outcome.entry ? { applied: { deviceId: device.deviceId, entry: outcome.entry } } : {}) };
+      if (!outcome.entry) return { result: outcome.result };
+      const applied: HubOpApplied[] = [{ deviceId: device.deviceId, entry: outcome.entry }];
+      const note = device.role === "phone" && "note" in outcome.entry.effect ? outcome.entry.effect : undefined;
+      const noted = note?.note && await this.writeNote(op.conversationId, note.artifactId, note.note, { seq: outcome.entry.seq + 1, at: acceptedAt });
+      return { result: outcome.result, applied: noted ? [...applied, noted] : applied };
     }
     if (op.kind === "card.raise" || op.kind === "card.answer" || op.kind === "card.settle") return this.ops.cards.applyCard(device, op, devices, { opId, seq, acceptedAt });
     if (op.kind === "turn.request" || op.kind === "turn.stop" || op.kind === "turn.withdraw" || op.kind === "turn.sendNow" || op.kind === "turn.edit" || op.kind === "turn.claim" ||
@@ -379,6 +398,7 @@ export class Operations {
         const answers = device.role === "machine" ? undefined : await this.ops.paperAnswers.change(conversation, message, { seq: seq + 1, at: acceptedAt, device });
         if (answers && "refused" in answers) return reject(opId, answers.refused);
         if (answers && Object.keys(answers.outcomes).length) message.metadata = { ...message.metadata, lockedChanges: answers.outcomes };
+        if (answers && Object.keys(answers.papers).length) message.metadata = { ...message.metadata, paperOutcomes: answers.papers };
         const done = accepted({ kind: "message.create", message, ...(turns.length ? { turns } : {}) });
         await this.ops.chatCache.save(conversation, done, (condition) => [...turns.map((turn) => store.turnSql(turn, condition)), answers?.sql(condition) ?? ""].join("\n"));
         return { result: done.result, applied: [{ deviceId: device.deviceId, entry: done.entry, conversation }, ...(answers?.applied ?? [])] };
@@ -403,7 +423,8 @@ export class Operations {
           serverWriter: writer ?? device.deviceId,
           reactions: current.metadata?.reactions,
           queueEdit: current.metadata?.queueEdit,
-          lockedChanges: current.metadata?.lockedChanges
+          lockedChanges: current.metadata?.lockedChanges,
+          paperOutcomes: current.metadata?.paperOutcomes
         });
         conversation.messages[index] = message;
         conversation.updatedAt = acceptedAt;
@@ -436,8 +457,8 @@ export class Operations {
         conversation.messages = conversation.messages.filter((message) => message.id !== op.messageId);
         conversation.updatedAt = acceptedAt;
         const done = accepted({ kind: "message.remove", messageId: op.messageId });
-        // Its answers to a paper's questions go with it.
-        const answers = removed && await this.ops.paperAnswers.change(conversation, removed, { seq: seq + 1, at: acceptedAt, device });
+        // Its answers to a paper's questions are picked and not sent again.
+        const answers = removed && await this.ops.paperAnswers.takenBack(conversation, removed, { seq: seq + 1, at: acceptedAt, device });
         if (answers && "refused" in answers) return reject(opId, answers.refused);
         await this.ops.chatCache.save(conversation, done, (condition) => `${store.removedSql(op.conversationId, op.messageId, acceptedAt, condition)} ${answers?.sql(condition) ?? ""}`);
         return { result: done.result, applied: [{ deviceId: device.deviceId, entry: done.entry, conversation }, ...(answers?.applied ?? [])] };

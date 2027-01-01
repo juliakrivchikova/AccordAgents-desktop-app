@@ -21,7 +21,7 @@ export interface ChatWaitingLine {
 }
 
 interface ChatWaitingMessageActionsProps extends ChatWaitingLine {
-  /** Absent for a message that cannot be taken back (publishesPaper). */
+  /** Absent for a message that cannot be taken back (canTakeBack). */
   onTakeBack?: (runId: string) => void;
   onSendNow?: (runId: string, waitingRunId?: string) => void;
 }

@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { documentWords } from "../../shared/documentWords";
 import type { ArtifactReadResult, ArtifactResult } from "../../shared/types";
-import { CONVERSATION_ID, expectError, expectOk, expectPublished, harness, SQLITE_EXECUTABLE } from "./artifacts/test/artifactFixtures";
-import { marksUpdateSql } from "./artifactStore";
+import { answeredSql, CONVERSATION_ID, expectError, expectOk, expectPublished, harness, SQLITE_EXECUTABLE } from "./artifacts/test/artifactFixtures";
 import { runCommand } from "./command";
 import { UserLocks, type UserLocksDeps } from "./userLocks";
 
@@ -37,7 +36,7 @@ async function paper(t: test.TestContext, wrap = (service: ReturnType<UserLocksD
   // As the server writes it with her message (hubOps/paperAnswers.ts).
   const askPiece = async (oldText: string, newText: string) => expectOk(await service.askLockedChange("gera", { ...at, lockId: "", piece: { oldText, newText } }));
   const answer = async (option: string) => runCommand(SQLITE_EXECUTABLE, ["-bail", dbPath], {
-    input: marksUpdateSql(at.artifactId, { decisions: (await read()).decisions!.map((one) => ({ ...one, answer: { option, at: "2026-12-31T01:00:00.000Z", messageId: "m" } })) }), primeLoginShellEnv: false
+    input: answeredSql(at.artifactId, (await read()).decisions!.map((one) => ({ ...one, answer: { option, at: "2026-12-31T01:00:00.000Z", messageId: "m" } }))), primeLoginShellEnv: false
   });
   const allow = () => answer("Allow this change");
   return { at, system, start, read, lock, piece, revise, ask, askPiece, allow, answer };

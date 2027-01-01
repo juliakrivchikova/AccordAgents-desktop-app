@@ -4,15 +4,39 @@ import type {
   SaveArtifactDraftRequest, SubmitArtifactDraftRequest, UpdateArtifactDraftRosterRequest, WithdrawArtifactDraftRequest
 } from "../../../shared/types";
 import { artifactMemberLabel, artifactReference, normalizeArtifactMemberList } from "../../../shared/artifacts";
+import { ARTIFACT_USER_MEMBER, type ArtifactError } from "../../../shared/types";
 import type { ArtifactDraftRecord, ArtifactRecord } from "../artifactStore";
 import { archivedMutationError, artifactEvent, artifactOperation } from "./artifactRules";
 import { canReadDraftContent, collectingValue, draftContent, draftSummary, mustSubmitOwnDraftFirst } from "./artifactViews";
 import { fail, invalid, ok } from "./results";
+import { versionInForce } from "./paperMoves";
 import { hashRequest, normalizeDraftReaders, normalizeDraftRoster, validateContent, validateOperationId } from "./validation";
 import type { ArtifactModules } from "./modules";
 import type { ArtifactServiceDeps } from "./dependencies";
 
-/** Drafts several members write before a document is published. */
+/** The version a proposal would be for now: the next one. */
+const nextVersion = (artifact: ArtifactRecord): number => (artifact.lifecycle === "collecting_drafts" ? 1 : versionInForce(artifact) + 1);
+
+const versionOf = ({ forVersion = 1 }: Pick<ArtifactDraftRecord, "forVersion">): number => forVersion;
+
+/** Who signs a paper proposes: while an Accord collects, those its roster names (the User, 2026-12-31). */
+function refusesProposal(artifact: ArtifactRecord, actor: string): ArtifactError | undefined {
+  if (artifact.lifecycle === "collecting_drafts") {
+    return artifact.allowedDraftAuthors.includes(actor) ? undefined : { code: "access_denied", message: `${artifactMemberLabel(actor)} is not among the members who propose a text for this paper.` };
+  }
+  if (!(artifact.paper?.signable ?? artifact.requiredSigners.length > 0)) return { code: "access_denied", message: `"${artifact.name}" is not there to be signed, and only its signers propose a text.` };
+  return artifact.requiredSigners.includes(actor) ? undefined : { code: "access_denied", message: `Only the signers of "${artifact.name}" propose a text for it: ${artifact.requiredSigners.map(artifactMemberLabel).join(", ")}.` };
+}
+
+/** Whom a proposal is shown: while an Accord collects, those its author and the roster name; else the whole chat. */
+const readersOf = (artifact: ArtifactRecord, actor: string, members: string[], readers: string[]): string[] | string => (artifact.lifecycle === "collecting_drafts"
+  ? normalizeDraftReaders(members, actor, readers, artifact.audiencePolicyByAuthor[actor]) : members.filter((member) => member !== actor && member !== ARTIFACT_USER_MEMBER));
+
+/** A proposal that replaces one of a version that is out replaces nothing. */
+const supersedes = (draft: ArtifactDraftRecord | undefined, forVersion: number): Pick<ArtifactDraftRecord, "supersedesDraftId"> =>
+  (draft?.supersedesDraftId && versionOf(draft) === forVersion ? { supersedesDraftId: draft.supersedesDraftId } : {});
+
+/** Proposals: the texts members propose for a paper's next version, one member one text a version. They stay with it once it is out. */
 export class ArtifactDrafts {
   constructor(
     private readonly artifacts: Pick<ArtifactModules, "artifactLookups" | "artifactMutations" | "artifactReads">,
@@ -44,7 +68,7 @@ export class ArtifactDrafts {
       }
       const expectedRevision = Math.floor(request.expectedEditRevision);
       if (!Number.isFinite(expectedRevision) || expectedRevision < 0) {
-        return invalid("expectedEditRevision must be zero for a new draft or the current positive edit revision.");
+        return invalid("expectedEditRevision must be zero for a new proposal or the current positive edit revision.");
       }
       const requestHash = hashRequest({
         artifactId: artifact.id,
@@ -71,17 +95,16 @@ export class ArtifactDrafts {
           ? this.artifacts.artifactReads.readDraft(actorRaw, { conversationId: request.conversationId, artifactId: artifact.id, draftId: prior.value.draftId })
           : invalid("Stored operation result is invalid.");
       }
-      const archivedError = archivedMutationError(artifact, "editing drafts");
+      const archivedError = archivedMutationError(artifact, "editing proposals");
       if (archivedError) {
         return fail<ArtifactDraftContent>(archivedError);
       }
-      if (artifact.lifecycle !== "collecting_drafts") {
-        return invalid("Drafts can only be edited while the paper is collecting drafts.");
+      const refused = refusesProposal(artifact, actor);
+      if (refused) {
+        return fail(refused);
       }
-      if (!artifact.allowedDraftAuthors.includes(actor)) {
-        return fail({ code: "access_denied", message: `${artifactMemberLabel(actor)} is not an allowed draft author.` });
-      }
-      const readersResult = normalizeDraftReaders(members, actor, request.readers, artifact.audiencePolicyByAuthor[actor]);
+      const forVersion = nextVersion(artifact);
+      const readersResult = readersOf(artifact, actor, members, request.readers);
       if (typeof readersResult === "string") {
         return invalid(readersResult);
       }
@@ -89,22 +112,22 @@ export class ArtifactDrafts {
       if (request.draftId) {
         existing = await this.deps.store.getDraft(request.draftId);
         if (!existing || existing.artifactId !== artifact.id || existing.author !== actor || existing.state !== "editing") {
-          return fail({ code: "not_found", message: "Editable draft not found." });
+          return fail({ code: "not_found", message: "Your proposal was not found among those you can still edit." });
         }
         if (existing.editRevision !== expectedRevision) {
           return fail({
             code: "stale_version",
-            message: `Draft is at edit revision ${existing.editRevision}; your save expected ${expectedRevision}.`,
+            message: `The proposal is at edit revision ${existing.editRevision}; your save expected ${expectedRevision}.`,
             currentEditRevision: existing.editRevision
           });
         }
       } else if (expectedRevision !== 0) {
-        return invalid("A new draft must use expectedEditRevision 0.");
+        return invalid("A new proposal must use expectedEditRevision 0.");
       } else {
         const currentSubmitted = (await this.deps.store.listDrafts(artifact.id))
-          .find((draft) => draft.author === actor && draft.state === "submitted");
+          .find((draft) => draft.author === actor && draft.state === "submitted" && versionOf(draft) === forVersion);
         if (currentSubmitted) {
-          return invalid("A submitted draft already exists. Use replaceDraft to create an editable replacement.");
+          return invalid("You have submitted a proposal for this version already. Replace it with app_paper_proposal_replace.");
         }
       }
       const now = this.artifacts.artifactMutations.now();
@@ -116,7 +139,8 @@ export class ArtifactDrafts {
         content: request.content,
         readers: readersResult,
         editRevision: existing ? existing.editRevision + 1 : 1,
-        supersedesDraftId: existing?.supersedesDraftId,
+        ...supersedes(existing, forVersion),
+        forVersion,
         createdAt: existing?.createdAt ?? now,
         updatedAt: now
       };
@@ -138,7 +162,7 @@ export class ArtifactDrafts {
         const refreshed = await this.deps.store.getDraft(draft.id);
         return fail({
           code: "stale_version",
-          message: "The draft changed before this save completed.",
+          message: "The proposal, or the version it is for, changed before this save completed.",
           currentEditRevision: refreshed?.editRevision
         });
       }
@@ -199,35 +223,34 @@ export class ArtifactDrafts {
           ? this.artifacts.artifactReads.readDraft(actorRaw, { conversationId: request.conversationId, artifactId: artifact.id, draftId: prior.value.draftId })
           : invalid("Stored operation result is invalid.");
       }
-      const archivedError = archivedMutationError(artifact, "submitting drafts");
+      const archivedError = archivedMutationError(artifact, "submitting proposals");
       if (archivedError) {
         return fail<ArtifactDraftContent>(archivedError);
       }
-      if (artifact.lifecycle !== "collecting_drafts") {
-        return invalid("Drafts can only be submitted while the paper is collecting drafts.");
+      const refused = refusesProposal(artifact, actor);
+      if (refused) {
+        return fail(refused);
       }
       const current = await this.deps.store.getDraft(request.draftId);
       if (!current || current.artifactId !== artifact.id || current.author !== actor || current.state !== "editing") {
-        return fail({ code: "not_found", message: "Editable draft not found." });
+        return fail({ code: "not_found", message: "Your proposal was not found among those you can still edit." });
       }
       if (current.editRevision !== Math.floor(request.expectedEditRevision)) {
         return fail({
           code: "stale_version",
-          message: `Draft is at edit revision ${current.editRevision}; submit expected ${request.expectedEditRevision}.`,
+          message: `The proposal is at edit revision ${current.editRevision}; submit expected ${request.expectedEditRevision}.`,
           currentEditRevision: current.editRevision
         });
       }
-      const readersError = normalizeDraftReaders(
-        members,
-        actor,
-        current.readers,
-        artifact.audiencePolicyByAuthor[actor]
-      );
+      const readersError = readersOf(artifact, actor, members, current.readers);
       if (typeof readersError === "string") {
         return invalid(readersError);
       }
       const now = this.artifacts.artifactMutations.now();
-      const submitted: ArtifactDraftRecord = { ...current, state: "submitted", submittedAt: now, updatedAt: now };
+      // Written for a version that came out meanwhile, it is for the next one.
+      const forVersion = nextVersion(artifact);
+      const { supersedesDraftId: _superseded, ...own } = current;
+      const submitted: ArtifactDraftRecord = { ...own, ...supersedes(current, forVersion), state: "submitted", submittedAt: now, updatedAt: now, forVersion };
       const operation = artifactOperation(
         request.conversationId,
         actor,
@@ -241,8 +264,8 @@ export class ArtifactDrafts {
       const event = artifactEvent(
         artifact,
         actor,
-        current.supersedesDraftId ? "draft_replaced" : "draft_submitted",
-        `${artifactMemberLabel(actor)} submitted a draft to ${artifactReference(artifact.id, artifact.name)} · Submitted`,
+        submitted.supersedesDraftId ? "draft_replaced" : "draft_submitted",
+        `${artifactMemberLabel(actor)} submitted a proposal to ${artifactReference(artifact.id, artifact.name)} · Submitted`,
         now
       );
       const accepted = await this.artifacts.artifactMutations.commit(
@@ -250,7 +273,7 @@ export class ArtifactDrafts {
         sql => this.deps.store.submitDraft(submitted, current.editRevision, artifact.draftRosterRevision, operation, event, sql)
       );
       if (!accepted) {
-        return invalid("The draft changed or another current submission already exists.");
+        return invalid("The proposal changed, the version it is for came out, or you have submitted another one already.");
       }
       const durable = await this.artifacts.artifactMutations.operationResult<ArtifactDraftContent>(
         request.conversationId,
@@ -315,18 +338,23 @@ export class ArtifactDrafts {
           ? this.artifacts.artifactReads.readDraft(actorRaw, { conversationId: request.conversationId, artifactId: artifact.id, draftId: prior.value.draftId })
           : invalid("Stored operation result is invalid.");
       }
-      const archivedError = archivedMutationError(artifact, "replacing drafts");
+      const archivedError = archivedMutationError(artifact, "replacing proposals");
       if (archivedError) {
         return fail<ArtifactDraftContent>(archivedError);
       }
-      if (artifact.lifecycle !== "collecting_drafts") {
-        return invalid("Submitted drafts can only be replaced while collecting.");
+      const refused = refusesProposal(artifact, actor);
+      if (refused) {
+        return fail(refused);
       }
+      const forVersion = nextVersion(artifact);
       const current = await this.deps.store.getDraft(request.supersedesDraftId);
       if (!current || current.artifactId !== artifact.id || current.author !== actor || current.state !== "submitted") {
-        return fail({ code: "not_found", message: "Current submitted draft not found." });
+        return fail({ code: "not_found", message: "Your submitted proposal was not found." });
       }
-      const readersResult = normalizeDraftReaders(members, actor, request.readers, artifact.audiencePolicyByAuthor[actor]);
+      if (versionOf(current) !== forVersion) {
+        return invalid(`v${versionOf(current)} is out, and this proposal stays with it. Propose a text for the next version as a new proposal.`);
+      }
+      const readersResult = readersOf(artifact, actor, members, request.readers);
       if (typeof readersResult === "string") {
         return invalid(readersResult);
       }
@@ -340,6 +368,7 @@ export class ArtifactDrafts {
         readers: readersResult,
         editRevision: 1,
         supersedesDraftId: current.id,
+        forVersion,
         createdAt: now,
         updatedAt: now
       };
@@ -415,21 +444,21 @@ export class ArtifactDrafts {
         const priorDraft = await this.deps.store.getDraft(prior.value.draftId);
         return priorDraft
           ? ok(draftSummary(priorDraft, canReadDraftContent(actor, artifact, priorDraft, await this.deps.store.listDrafts(artifact.id))))
-          : fail({ code: "not_found", message: "Draft not found." });
+          : fail({ code: "not_found", message: "Proposal not found." });
       }
-      const archivedError = archivedMutationError(artifact, "withdrawing drafts");
+      const archivedError = archivedMutationError(artifact, "withdrawing proposals");
       if (archivedError) {
         return fail<ArtifactDraftSummary>(archivedError);
       }
-      if (artifact.lifecycle !== "collecting_drafts") {
-        return invalid("Drafts can only be withdrawn while collecting.");
-      }
       const current = await this.deps.store.getDraft(request.draftId);
       if (!current || current.artifactId !== artifact.id || current.state !== "submitted") {
-        return fail({ code: "not_found", message: "Current submitted draft not found." });
+        return fail({ code: "not_found", message: "The submitted proposal was not found." });
       }
       if (current.author !== actor && artifact.owner !== actor) {
-        return fail({ code: "access_denied", message: "Only the draft author or paper owner can withdraw it." });
+        return fail({ code: "access_denied", message: "Only its author or the paper's owner can withdraw a proposal." });
+      }
+      if (versionOf(current) !== nextVersion(artifact)) {
+        return invalid(`v${versionOf(current)} is out, and this proposal stays with it.`);
       }
       const now = this.artifacts.artifactMutations.now();
       const withdrawn: ArtifactDraftRecord = { ...current, state: "withdrawn", updatedAt: now };
@@ -451,7 +480,7 @@ export class ArtifactDrafts {
         artifact,
         actor,
         "draft_withdrawn",
-        `${artifactMemberLabel(current.author)} withdrew a draft from ${artifactReference(artifact.id, artifact.name)} · Withdrawn`,
+        `${artifactMemberLabel(current.author)} withdrew a proposal from ${artifactReference(artifact.id, artifact.name)} · Withdrawn`,
         now
       );
       const accepted = await this.artifacts.artifactMutations.commit(
@@ -459,7 +488,7 @@ export class ArtifactDrafts {
         sql => this.deps.store.withdrawDraft(withdrawn, artifact.draftRosterRevision, operation, event, sql)
       );
       if (!accepted) {
-        return invalid("The draft is no longer current or has an editable replacement.");
+        return invalid("The proposal is no longer current, or its author is writing a replacement.");
       }
       const durable = await this.artifacts.artifactMutations.operationResult<ArtifactDraftSummary>(
         request.conversationId,
@@ -554,7 +583,7 @@ export class ArtifactDrafts {
       if (mustSubmitOwnDraftFirst(actor, artifact, drafts) && !rosterResult.requiredDraftAuthors.includes(actor)) {
         return fail({
           code: "access_denied",
-          message: "Submit your own draft before removing yourself from the required draft authors."
+          message: "Submit your own proposal before removing yourself from those who must propose."
         });
       }
       const updatedRecord: ArtifactRecord = {

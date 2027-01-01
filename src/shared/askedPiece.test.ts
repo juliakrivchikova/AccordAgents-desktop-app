@@ -57,8 +57,8 @@ test("a change is followed from the agreed text also when the same words were wr
   const made = [{ from: "3. Foo bar", to: "3. Foo baz", start: 0, version: 3 }];
   const passage = passageOf(agreed, "Foo", "bar");
   assert.equal(withPiecesMade(agreed, passage, made).content, agreed);
-  assert.equal(withPiecesMade(agreed, passage, made, new Map([[3, then]])).passage.quote, "Foo baz");
-  assert.equal(withPiecesMade(agreed, passage, made, new Map([[3, then.replace("Foo bar", "Foo bat")]])).content, agreed, "other words are no agreed text");
+  assert.equal(withPiecesMade(agreed, passage, made, new Map([["v2", then]])).passage.quote, "Foo baz");
+  assert.equal(withPiecesMade(agreed, passage, made, new Map([["v2", then.replace("Foo bar", "Foo bat")]])).content, agreed, "other words are no agreed text");
 });
 
 test("an allowed change goes into its place alone; the other requests and locks follow, and the same changes can be followed from the text before", () => {

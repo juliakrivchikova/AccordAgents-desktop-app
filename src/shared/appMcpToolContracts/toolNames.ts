@@ -14,10 +14,12 @@ export const APP_ARTIFACT_READ_TOOL = "app_paper_read";
 export const APP_ARTIFACT_READ_FILE_TOOL = "app_paper_read_file";
 export const APP_ARTIFACT_RENAME_TOOL = "app_paper_rename";
 export const APP_ARTIFACT_REQUEST_CHANGE_TOOL = "app_paper_request_change";
+export const APP_ARTIFACT_REQUEST_SIGNATURE_TOOL = "app_paper_request_signature";
 export const APP_ARTIFACT_REVISE_TOOL = "app_paper_revise";
 export const APP_ARTIFACT_SET_ACCESS_TOOL = "app_paper_set_access";
 export const APP_ARTIFACT_SET_ARCHIVED_TOOL = "app_paper_set_archived";
 export const APP_ARTIFACT_SET_RATIONALE_TOOL = "app_paper_set_rationale";
+export const APP_ARTIFACT_SET_SIGNABLE_TOOL = "app_paper_set_signable";
 export const APP_ARTIFACT_SIGN_TOOL = "app_paper_sign";
 export const APP_CHAT_ANSWER_APPROVAL_TOOL = "app_chat_answer_approval";
 export const APP_CHAT_ASK_USER_TOOL = "app_chat_ask_user";
@@ -166,6 +168,8 @@ export const APP_ARTIFACT_TOOL_NAMES = [
   APP_ARTIFACT_READ_FILE_TOOL,
   APP_ARTIFACT_RENAME_TOOL,
   APP_ARTIFACT_SIGN_TOOL,
+  APP_ARTIFACT_REQUEST_SIGNATURE_TOOL,
+  APP_ARTIFACT_SET_SIGNABLE_TOOL,
   APP_ARTIFACT_SET_ACCESS_TOOL,
   APP_ARTIFACT_SET_ARCHIVED_TOOL,
   APP_ARTIFACT_SET_RATIONALE_TOOL,

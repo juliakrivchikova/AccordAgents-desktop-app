@@ -1,10 +1,10 @@
 import { type AppText, appSentence } from "./i18n/appText";
 import { answerText, decisionCards, DECISION_CARD_LANGUAGE } from "./decisionCards";
-import { askedLockOf, askedLocks, changeOfPlace, isUnanswered } from "./lockedChange";
+import { askedLockOf, askedLocks, changeOfPlace, isUnanswered, letsPieceChange } from "./lockedChange";
 import { ALLOW_LOCKED_CHANGE } from "./lockedChangeWords";
 import { missingPictures } from "./paperFiles";
 import type {
-  ArtifactDecision, ArtifactFile, ArtifactLock, ArtifactSummary, ChatComment, DecisionAnswer, DecisionComment, PaperBlocker, PaperChange
+  ArtifactDecision, ArtifactFile, ArtifactLock, ArtifactSummary, ChatComment, ChatMessage, DecisionAnswer, DecisionComment, PaperBlocker, PaperChange
 } from "./types";
 
 /** Where a paper stands and what can be done with it (types/papers.ts): the
@@ -68,9 +68,16 @@ export function sendsAndSigns(draft: PaperAsRead & { signable: boolean }, signed
     textWithoutQuestions(draft.content) === textWithoutQuestions(signed.content) && fileIds(draft.files) === fileIds(signed.files);
 }
 
+/** Whether "Remove from queue" can still take a message of hers back: what it publishes, signs or lets change in locked text is done as the server takes it in. */
+export const canTakeBack = ({ metadata }: Pick<ChatMessage, "metadata">): boolean =>
+  !metadata?.papersSent?.length && !(metadata?.comments ?? []).some((comment) => {
+    const outcome = metadata?.lockedChanges?.[comment.id];
+    return outcome ? "version" in outcome : letsPieceChange(comment);
+  });
+
 /** Her unsent answers as the message that carries them has them. `to`: the member each goes to. */
 export function answersToSend(
-  paper: { artifactId: string; name: string; version: number } & Pick<PaperAsRead, "content" | "decisions" | "locks">, to: (asker: string | undefined) => string | undefined, newId: () => string
+  paper: { artifactId: string; name: string; version: number; draft?: true } & Pick<PaperAsRead, "content" | "decisions" | "locks">, to: (asker: string | undefined) => string | undefined, newId: () => string
 ): DecisionComment[] {
   const cards = decisionCards(paper.content);
   return unsentDecisions(paper.decisions).flatMap(({ id, question, answer, sent }) => {
@@ -81,7 +88,7 @@ export function answersToSend(
     return [{
       id: newId(), to: recipient, text: answerText(answer), createdAt: answer.at,
       place: {
-        kind: "decision", artifactId: paper.artifactId, name: paper.name, version: paper.version, decisionId: id, question,
+        kind: "decision", artifactId: paper.artifactId, name: paper.name, version: paper.version, ...(paper.draft ? { draft: true as const } : {}), decisionId: id, question,
         ...(option ? { option } : {}), ...(lock ? changeOfPlace(lock) : {}), ...(sent ? { before: answerText(sent) } : {})
       }
     }];

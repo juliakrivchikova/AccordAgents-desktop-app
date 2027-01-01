@@ -64,7 +64,7 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
   const chat = useContext(ChatCommentsContext);
   const { drafts, open: openDraft, change, close } = useCommentDrafts(chat?.conversationId);
   const to = useArtifactAddressee(detail);
-  const { summary: { id: artifactId, name, headVersion, archivedAt, paper }, version: { version, content }, decisions, locks } = detail;
+  const { summary: { id: artifactId, name, headVersion, archivedAt, paper }, version: { version, content, draft: isDraft }, decisions, locks } = detail;
   const isCurrent = version === headVersion;
   const cards = useMemo(() => askedCards(content, locks), [content, locks]);
 
@@ -92,7 +92,7 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
     if (!isCurrent || archivedAt || !chat) return { answerOf: answerOfCard, open };
 
     const placeOf = ({ id: decisionId, question, lock }: DecisionCard): DecisionPlace =>
-      ({ kind: "decision", artifactId, name, version, decisionId, question, ...(lock ? changeOfPlace(lock) : {}) });
+      ({ kind: "decision", artifactId, name, version, ...(isDraft ? { draft: true } : {}), decisionId, question, ...(lock ? changeOfPlace(lock) : {}) });
     // Who asked to change locked text need not be who owns the paper.
     const askedBy = ({ lock }: DecisionCard): string | undefined => (lock && chat.members.find(({ handle }) => normalizeArtifactMember(handle) === lock.asked.by)?.id) ?? to;
     // The same answer under the same id for as long as it waits, whoever it was turned to.
@@ -174,5 +174,5 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
       } })
     };
     return { answerOf: answerOfCard, open, answering };
-  }, [chat, drafts, openDraft, change, close, to, artifactId, name, version, isCurrent, archivedAt, paper, cards, decisions]);
+  }, [chat, drafts, openDraft, change, close, to, artifactId, name, version, isDraft, isCurrent, archivedAt, paper, cards, decisions]);
 }

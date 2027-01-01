@@ -1,26 +1,37 @@
-import { APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL } from "./appMcpToolContracts/toolNames";
+import { APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SIGN_TOOL } from "./appMcpToolContracts/toolNames";
 import { allowsLockedChange, isLockedChange } from "./lockedChange";
-import type { DecisionPlace } from "./types";
+import { versionName } from "./paperStatus";
+import type { DecisionPlace, PaperSentOutcome } from "./types";
 
 /** What a member is told of the User's answers to a paper's questions, sent
  *  as a message of hers or given on a task's card. */
 
-export const paperOf = ({ artifactId, name, version }: Pick<DecisionPlace, "artifactId" | "name" | "version">): string =>
-  `version ${version} of the paper "${name}" (artifactId ${artifactId})`;
+const named = ({ artifactId, name }: { artifactId: string; name?: string }): string => `the paper ${name === undefined ? "" : `"${name}" `}(artifactId ${artifactId})`;
+export const paperOf = ({ version, draft, ...paper }: Pick<DecisionPlace, "artifactId" | "name" | "version" | "draft">): string =>
+  `${draft ? "the Draft" : versionName(version, false)} of ${named(paper)}`;
+
+/** What a member's signature says (the User, 2027-01-01: nobody is to sign without thinking). */
+export const yourSignature = (version: number): string =>
+  `Your signature on v${version} says that you have read it and agree with all of it. If you do, sign it with \`${APP_ARTIFACT_SIGN_TOOL}\`. If you do not, do not sign: start a new Draft with \`${APP_ARTIFACT_REVISE_TOOL}\` ` +
+  "and ask User there, in a decision block right under the place it is about, what is wrong, why, and which ways there are.";
+
+/** What a message of hers published, and signed, as her server says it. */
+export const paperSentNote = (paper: { artifactId: string; name?: string }, { version, signed }: PaperSentOutcome): string =>
+  `With this message User published ${versionName(version, false)} of ${named(paper)}${signed ? " and signed it" : ""}. Read it with \`${APP_ARTIFACT_READ_TOOL}\`. If you are among its signers: ${yourSignature(version)}`;
 
 /** What a member asked to change in locked text, whole. */
 export const requestedChange = ({ replaces, wording = "" }: DecisionPlace): string => (replaces === undefined ? `The new text you asked for:\n\n${wording}`
   : `The piece you asked about:\n\n${replaces}\n\nWhat you asked to put in its place:\n\n${wording || "(nothing: the piece goes)"}`);
 
 const NAMED = 80;
-const named = ({ replaces = "" }: DecisionPlace): string => JSON.stringify(replaces.length > NAMED ? `${replaces.slice(0, NAMED)}…` : replaces);
+const pieceOf = ({ replaces = "" }: DecisionPlace): string => JSON.stringify(replaces.length > NAMED ? `${replaces.slice(0, NAMED)}…` : replaces);
 
 /** What a member is told of pieces of locked text that User let change: the app changes them itself (hub/hubOps/allowedChanges.ts). */
 function pieceChangesNote(places: readonly DecisionPlace[]): string[] {
   const told = (text: (place: DecisionPlace) => string | undefined): string => places.flatMap((place) => text(place) ?? []).join("; ");
-  const made = told((place) => (place.outcome && "version" in place.outcome ? `the change of ${named(place)} is in version ${place.outcome.version}` : undefined));
-  const failed = told((place) => (place.outcome && "problem" in place.outcome ? `the change of ${named(place)}: ${place.outcome.problem.replace(/\.$/, "")}` : undefined));
-  const waiting = told((place) => (place.outcome ? undefined : named(place)));
+  const made = told((place) => (place.outcome && "version" in place.outcome ? `the change of ${pieceOf(place)} is in ${versionName(place.outcome.version, place.outcome.draft)}` : undefined));
+  const failed = told((place) => (place.outcome && "problem" in place.outcome ? `the change of ${pieceOf(place)}: ${place.outcome.problem.replace(/\.$/, "")}` : undefined));
+  const waiting = told((place) => (place.outcome ? undefined : pieceOf(place)));
   return [
     ...(made ? [`User lets the locked text change, and the app has made the change itself, exactly as quoted above: ${made}. Do not make it again. The lock stays on the new text. Before you write another version, read the paper again with \`${APP_ARTIFACT_READ_TOOL}\`.`] : []),
     ...(waiting ? [`User lets the locked text change: ${waiting}. The app makes the change itself, exactly as quoted above: do not make it. Before you write another version, read the paper again with \`${APP_ARTIFACT_READ_TOOL}\`.`] : []),
@@ -34,10 +45,11 @@ export function paperAnswersNote(places: readonly DecisionPlace[]): string[] {
   const one = answers.length === 1;
   const pieces = changes.filter((place) => allowsLockedChange(place) && place.replaces !== undefined);
   // Kept as it is by this answer, but let through by one before it.
-  const before = changes.flatMap((place) => (!allowsLockedChange(place) && place.outcome && "version" in place.outcome ? [`the change of ${named(place)} is in version ${place.outcome.version}`] : []));
+  const before = changes.flatMap((place) => (!allowsLockedChange(place) && place.outcome && "version" in place.outcome ? [`the change of ${pieceOf(place)} is in ${versionName(place.outcome.version, place.outcome.draft)}`] : []));
   return [
-    ...(answers.length > 0 ? [`User made ${one ? "the decision quoted above" : `the ${answers.length} decisions quoted above`}. The paper keeps ${one ? "it" : "each"} on its card: leave ${one ? "that card" : "those cards"} in place and unchanged in later versions, since only User changes a decision. ` +
-      `\`${APP_ARTIFACT_READ_TOOL}\` lists every question of the paper with its answer.`] : []),
+    ...(answers.length > 0 ? [`User made ${one ? "the decision quoted above" : `the ${answers.length} decisions quoted above`}, and the paper has ${one ? "it" : "them"} already: read it again with \`${APP_ARTIFACT_READ_TOOL}\`, which lists every question with its answer. ` +
+      "Go on by it now, and write into the text what follows from it. Only User changes an answer. An answered question may be taken out once the text says what was decided, and no question is ever reworded: what you still need to know is a new question with an id of its own."] : []),
+    ...answers.flatMap(({ question, before }) => (before === undefined ? [] : [`She changed her answer to ${JSON.stringify(question)}: it was ${JSON.stringify(before)}. Go through the text and your work for what rests on the former one.`])),
     ...pieceChangesNote(pieces),
     ...(changes.some((place) => allowsLockedChange(place) && place.replaces === undefined) ? [`User lets the locked text change. Make the change now: revise the paper with \`${APP_ARTIFACT_REVISE_TOOL}\`, with exactly the text quoted above in the place of the locked text. This lets that one change through; the lock stays on the new text.`] : []),
     ...(before.length ? [`An earlier answer of User had let it change before this one came: ${before.join("; ")}. Tell her so in your reply.`] : []),

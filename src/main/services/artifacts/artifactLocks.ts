@@ -6,7 +6,7 @@ import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import { APP_ARTIFACT_REQUEST_CHANGE_TOOL } from "../../../shared/appMcpToolContracts";
 import { documentWords } from "../../../shared/documentWords";
 import { type HubArtifactRestore, isArtifactLock, isArtifactRevision } from "../../../shared/hubOps";
-import { allowedWordings, askedDecisions, askedLocks, isUnanswered, lockedChangeAnswer, lockToPutBack } from "../../../shared/lockedChange";
+import { allowedWordings, askedDecisions, askedLocks, isUnsettled, lockedChangeAnswer, lockToPutBack } from "../../../shared/lockedChange";
 import { ALLOW_LOCKED_CHANGE } from "../../../shared/lockedChangeWords";
 import { withLock, withoutLockOn } from "../../../shared/lockedPieces";
 import { lockablePlace, locksIn } from "../../../shared/lockedText";
@@ -14,6 +14,7 @@ import { touchedWords } from "../../../shared/touchedWords";
 import type { ArtifactRecord } from "../artifactStore";
 import { archivedMutationError, requireContributor } from "./artifactRules";
 import { locksAsked, meets, standingAgain } from "./lockedRequests";
+import { inDraft, standOf, withLocks, withoutIdleDraft } from "./paperMoves";
 import { fail, invalid, ok } from "./results";
 import { isVersionNumber, validateContent } from "./validation";
 import type { ArtifactModules } from "./modules";
@@ -26,7 +27,7 @@ const newLockId = (given: unknown, locks: readonly ArtifactLock[]): string =>
 /** Text of the current version that only the User lets change. */
 export class ArtifactLocks {
   constructor(
-    private readonly artifacts: Pick<ArtifactModules, "artifactLookups" | "artifactMutations" | "artifactReads">,
+    private readonly artifacts: Pick<ArtifactModules, "artifactLookups" | "artifactMutations" | "artifactReads" | "paperGate">,
     private readonly deps: Pick<ArtifactServiceDeps, "store">
   ) {}
 
@@ -39,7 +40,7 @@ export class ArtifactLocks {
       if (!place) return invalid("Select the text to lock.");
       if (locks.some(({ passage }) => passage.from <= place.from && passage.to >= place.to)) return ok(undefined);
       // What it meets becomes one lock with it: a question about the words of one of them would be lost.
-      const asking = askedLocks(locks.filter(({ passage }) => meets(passage, place))).find((lock) => isUnanswered(lock, record.decisions));
+      const asking = askedLocks(locks.filter(({ passage }) => meets(passage, place))).find((lock) => isUnsettled(lock, record.decisions));
       if (asking) return invalid(`@${asking.asked.by} asks to change a part of this text. Answer that first, then lock the rest.`);
       return ok(withLock(content, locks, { id: newLockId(request.lockId, locks), setAt: this.artifacts.artifactMutations.now(), passage: place }, (lock) => askedStill([lock], record).length > 0));
     });
@@ -101,9 +102,12 @@ export class ArtifactLocks {
       if (!isVersionNumber(request.version) || !isArtifactRevision(request.revision) || validateContent(request.revision.content) ||
           !Array.isArray(request.locks) || !request.locks.every(isArtifactLock)) return invalid("The version to put back is not valid.");
       const { record } = resolved.value;
+      const { asked: _setAside, signRequest: _asked, change: _change, published: _published, ...stands } = standOf(record);
       await this.artifacts.artifactMutations.commit({ conversationId: request.conversationId, artifactId: record.id }, "1", (sql) =>
-        this.deps.store.restoreVersion({ ...request, artifactId: record.id, decisions: askedDecisions(request.revision.content, request.locks, record.decisions) },
-          this.artifacts.artifactMutations.now(), sql));
+        this.deps.store.restoreVersion({
+          ...request, artifactId: record.id, decisions: askedDecisions(request.revision.content, request.locks, record.decisions),
+          paper: { ...stands, head: request.draft ? "draft" : "published", edit: randomUUID() }
+        }, this.artifacts.artifactMutations.now(), sql));
       this.artifacts.artifactMutations.notifyChanged(request.conversationId);
       return this.artifacts.artifactReads.read(actorRaw, { conversationId: request.conversationId, artifactId: record.id });
     });
@@ -154,17 +158,21 @@ export class ArtifactLocks {
       if (record.lifecycle !== "published") return invalid("Publish the paper before locking its text.");
       const archived = archivedMutationError(record, action);
       if (archived) return fail(archived);
-      const head = await this.deps.store.getVersion(record.id, record.headVersion);
-      if (!head?.versionEventId) return invalid("The current version of the paper could not be read.");
+      const held = await this.artifacts.paperGate.refusal(record, actor);
+      if (held) return fail(held);
+      const at = await this.artifacts.artifactLookups.paperNow(record);
+      if (!at) return invalid("The current version of the paper could not be read.");
+      const { head } = at;
       const locks = await next(record, head.content, head.versionEventId, actor);
       if (!locks.ok) return locks;
       if (locks.value) {
         const { value } = locks;
         const waiting = new Set(askedLocks(value).map(({ asked }) => asked.id));
         const unasked = usersOnly ? askedStill(record.locks, record).filter(({ id }) => !waiting.has(id)) : [];
-        await this.artifacts.artifactMutations.commit({ conversationId: request.conversationId, artifactId: record.id, ...(unasked.length ? { unasked } : {}) }, "1",
-          (sql) => this.deps.store.updateLocks(record.id, value, askedDecisions(head.content, value, record.decisions), sql));
-        this.artifacts.artifactMutations.notifyChanged(request.conversationId);
+        // A request stands in a Draft: the version in force goes on without it, signed as it was.
+        const now = this.artifacts.artifactMutations.now();
+        const stands = !usersOnly && waiting.size > 0 ? inDraft(at, actor, now) : at;
+        await this.artifacts.artifactMutations.store(withoutIdleDraft(withLocks(stands, value, askedDecisions(head.content, value, record.decisions))), unasked.length ? { unasked } : {});
       }
       const read = await this.artifacts.artifactReads.read(actorRaw, { conversationId: request.conversationId, artifactId: record.id });
       if (!usersOnly || !read.ok || read.value.lifecycle !== "published") return read;
@@ -181,7 +189,7 @@ export const selectAgain = (record: Pick<ArtifactRecord, "name" | "headVersion">
 /** The changes of these locks' words that wait: for the User's answer or, once she allowed it, for the version that makes it. */
 const askedStill = (locks: readonly ArtifactLock[] | undefined, { decisions }: ArtifactRecord): LockedChangeAsked[] => askedLocks(locks).filter((lock) => {
   const answer = lockedChangeAnswer(lock, decisions);
-  return !answer || answer.option === ALLOW_LOCKED_CHANGE;
+  return !answer || answer.unsent || answer.option === ALLOW_LOCKED_CHANGE;
 }).map(({ asked }) => asked);
 
 /** A lock on the text the User allowed it to become: nothing is asked any more.

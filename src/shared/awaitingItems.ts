@@ -34,9 +34,9 @@ export interface AskedSignature {
 /** The request to sign a paper that a task's card stands for. */
 export function askedSignatureOf(approval: ChatAppToolApproval | undefined): AskedSignature | undefined {
   const block = taskBlockOf(approval);
-  if (!approval || !block?.paper?.sign) return undefined;
-  const { artifactId, name, conversationId, sign } = block.paper;
-  return { artifactId, name, conversationId, taskId: block.taskId, afterMessageId: block.afterMessageId, request: { id: sign.requestId, version: sign.version, by: block.handle.replace(/^@/, "").toLowerCase(), at: approval.createdAt } };
+  if (!approval || !block?.signs) return undefined;
+  const { requestId: id, version, ...paper } = block.signs;
+  return { ...paper, taskId: block.taskId, afterMessageId: block.afterMessageId, request: { id, version, by: block.handle.replace(/^@/, "").toLowerCase(), at: approval.createdAt } };
 }
 
 export const signItemId = ({ request }: AskedSignature): string => `sign:${request.id}`;
@@ -76,7 +76,7 @@ export type AskedPaper = Pick<DecisionPlace, "artifactId" | "name" | "decisionId
 
 export function askedPaperOf(approval: ChatAppToolApproval | undefined): AskedPaper | undefined {
   const block = taskBlockOf(approval);
-  return block?.paper && !block.paper.sign ? { ...block.paper, taskId: block.taskId } : undefined;
+  return block?.paper && { ...block.paper, taskId: block.taskId };
 }
 
 /** What one paper asks and waits for: a line above the composer that opens

@@ -1,74 +1,130 @@
-import { normalizeArtifactMember } from "../shared/artifacts";
-import { APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL } from "../shared/appMcpToolContracts/toolNames";
+import { artifactMemberLabel, normalizeArtifactMember } from "../shared/artifacts";
 import type { HubFeedEntry } from "../shared/hubOps";
+import type { PaperNotice } from "../shared/paperNotices";
 import { turnSourceIds } from "../shared/taskCards";
 import { turnStartOf } from "../shared/timelineBottom";
-import type { ChatMessage, ChatParticipant, Conversation, LockedChangeAsked } from "../shared/types";
+import type { ChatMessage, ChatParticipant, Conversation, LockedChangeAsked, PaperNews } from "../shared/types";
 import { isWaitingReply } from "../shared/waitingMessages";
+import type { ArtifactRecord } from "../main/services/artifactStore";
 import type { HubOpsStore } from "../main/services/hubOpsStore";
 import { NOTICE_EXISTS, NOTICE_REMOVED } from "./hubOps/constants";
 import type { HubOps } from "./hubOps";
+import { paperNewsText, requestGoneText } from "./paperNoticeTexts";
 import { seededId } from "./seededId";
 
-/** How much of a wording the member asked for is repeated to it. */
-const WORDING_SHOWN = 600;
+/** What a member is told, and what its message is known by when it is told again. */
+interface Told { to: string; kind: PaperNotice["kind"]; seed: readonly unknown[]; content: string; askedAt?: string }
 
-/** Tells a member at once that text it asked to change was unlocked, and its
- *  request with it (shared/paperNotices.ts), on whatever device it runs. */
+/** Tells members at once what the User did to a paper that they have to know
+ *  (shared/paperNotices.ts), on whatever device they run: the change that is
+ *  in the server's order names whom it concerns (HubOpEffect). */
 export class PaperNotices {
   constructor(
-    private readonly ops: Pick<HubOps, "chat" | "writeServerNotice" | "artifacts">,
-    private readonly order: Pick<HubOpsStore, "endedRequests">,
+    private readonly ops: Pick<HubOps, "chat" | "writeServerNotice" | "artifacts" | "takeRefused">,
+    private readonly order: Pick<HubOpsStore, "endedRequests" | "lastNews">,
     private readonly log: (event: string, payload: Record<string, unknown>) => void,
     private readonly now: () => Date = () => new Date()
   ) {}
 
-  /** Once at the server's start: what a stop right after the unlocking left untold. A member is told once. */
+  /** Once at the server's start: what a stop right after a change left untold. A member is told once. */
   async reconcile(): Promise<void> {
-    const entries = await this.order.endedRequests().catch((error: unknown) => {
-      this.log("hub.papers.ended-requests-unread", { message: error instanceof Error ? error.message : String(error) });
-      return [];
-    });
-    for (const entry of entries) await this.tell(entry, entries);
+    try {
+      const entries = await this.order.endedRequests();
+      for (const entry of entries) await this.requestsGone(entry, entries);
+      for (const entry of await this.order.lastNews()) await this.news(entry);
+    } catch (error) {
+      this.log("hub.papers.ended-requests-unread", { message: messageOf(error) });
+    }
   }
 
   /** Follows what the server accepted. */
   async applied(entry: HubFeedEntry): Promise<void> {
-    if (endedBy(entry).length) await this.tell(entry);
+    if (endedBy(entry).length) await this.requestsGone(entry);
+    await this.news(entry);
   }
 
-  private async tell({ seq, conversationId, effect }: HubFeedEntry, ended?: readonly HubFeedEntry[]): Promise<void> {
+  /** The User is done editing a paper: those who could not change it meanwhile hear so, unless a change waits for her there. */
+  async edited(artifactId: string): Promise<void> {
+    try {
+      const paper = await this.ops.artifacts.store.getById(artifactId);
+      const refused = paper?.paper?.change ? [] : paper?.paper?.refused ?? [];
+      if (!paper || refused.length === 0) return;
+      const at = this.now().toISOString();
+      for (const to of refused) await this.write(paper, { to, kind: "free", seed: ["paper-free", artifactId, to, at], content: paperNewsText({ ...paper, signs: false }, { kind: "free", to }) });
+      await this.ops.takeRefused(artifactId, refused);
+    } catch (error) {
+      this.notTold(artifactId, messageOf(error));
+    }
+  }
+
+  /** After the server's start: nobody says any more that she is editing, or her device has said it again by now. */
+  async editedBefore(): Promise<void> {
+    for (const { id } of await this.ops.artifacts.store.withRefused().catch(() => [])) if (this.ops.artifacts.viewOf(id) !== "editing") await this.edited(id);
+  }
+
+  private async news({ opId, effect }: HubFeedEntry): Promise<void> {
+    if (!effect.kind.startsWith("artifact.") || !("tell" in effect) || !effect.tell) return;
+    for (const [index, news] of effect.tell.entries()) {
+      const artifactId = "artifactId" in effect ? effect.artifactId : (news as PaperNews & { artifactId: string }).artifactId;
+      try {
+        const paper = await this.ops.artifacts.store.getById(artifactId);
+        if (!paper) continue;
+        const version = "version" in news ? news.version : undefined;
+        const content = paperNewsText({
+          id: artifactId, name: paper.name, signs: await this.signs(paper, news.to, version), ...(version && version > 1 ? { before: version - 1 } : {}),
+          ...(news.kind === "signable" && paper.paper?.head === "published" ? { before: paper.headVersion } : {})
+        }, news);
+        await this.write(paper, { to: news.to, kind: news.kind, seed: ["paper-news", opId, index], content, ...(news.askedAt ? { askedAt: news.askedAt } : {}) });
+      } catch (error) {
+        this.notTold(artifactId, messageOf(error));
+      }
+    }
+  }
+
+  /** Whether this member signs the paper and has not signed this version, or the one in force. */
+  private async signs(paper: ArtifactRecord, member: string, version: number | undefined): Promise<boolean> {
+    if (!paper.paper?.signable || !paper.requiredSigners.includes(member)) return false;
+    const { signatures, inForce } = (await this.ops.artifacts.store.standings({ artifactId: paper.id })).get(paper.id) ?? { signatures: [] };
+    return inForce !== undefined && (version === undefined || inForce.version === version) && !signatures.some(({ signer, versionEventId }) => signer === member && versionEventId === inForce.versionEventId);
+  }
+
+  private async requestsGone({ seq, effect }: HubFeedEntry, ended?: readonly HubFeedEntry[]): Promise<void> {
     if (effect.kind !== "artifact.unlock") return;
     const { artifactId, unasked = [] } = effect;
     try {
       const earlier = (ended ?? await this.order.endedRequests()).filter((entry) => entry.seq < seq).map(endedBy);
-      const [chat, paper] = [await this.ops.chat(conversationId), await this.ops.artifacts.store.getById(artifactId)];
-      const members = (chat?.metadata?.participants ?? []) as ChatParticipant[];
-      for (const by of new Set(unasked.map((asked) => asked.by))) {
-        const participantId = members.find(({ handle }) => normalizeArtifactMember(handle) === by)?.id;
-        if (!chat || !paper || !participantId) continue;
-        const asked = unasked.filter((one) => one.by === by);
-        const sourceMessageId = askedFor(chat, participantId, asked.at(-1)!.at);
+      const paper = await this.ops.artifacts.store.getById(artifactId);
+      for (const to of paper ? new Set(unasked.map((asked) => asked.by)) : []) {
+        const asked = unasked.filter((one) => one.by === to);
         const ids = asked.map(({ id }) => id);
         // Locked again with ⌘Z, a request can go once more: that is told too.
         const times = earlier.filter((gone) => gone.some(({ id }) => ids.includes(id))).length;
-        const message: ChatMessage = {
-          id: seededId(["paper-request-gone", ...ids, ...(times ? [times] : [])].join("\n")), role: "system", content: requestGoneText(paper, asked),
-          createdAt: this.now().toISOString(), status: "done",
-          metadata: { paperNotice: { kind: "request-gone", participantId, artifactId }, askedParticipantIds: [participantId], hiddenFromTimeline: true, ...(sourceMessageId ? { sourceMessageId } : {}) }
-        };
-        const outcome = await this.ops.writeServerNotice(conversationId, message, participantId);
-        if ("refused" in outcome && outcome.refused !== NOTICE_EXISTS && outcome.refused !== NOTICE_REMOVED) this.notTold(artifactId, outcome.refused);
+        await this.write(paper!, { to, kind: "request-gone", seed: ["paper-request-gone", ...ids, ...(times ? [times] : [])], content: requestGoneText(paper!, asked), askedAt: asked.at(-1)!.at });
       }
     } catch (error) {
-      this.notTold(artifactId, error instanceof Error ? error.message : String(error));
+      this.notTold(artifactId, messageOf(error));
     }
   }
 
+  private async write({ id: artifactId, conversationId }: Pick<ArtifactRecord, "id" | "conversationId">, { to, kind, seed, content, askedAt }: Told): Promise<void> {
+    const chat = await this.ops.chat(conversationId);
+    const participantId = ((chat?.metadata?.participants ?? []) as ChatParticipant[]).find(({ handle }) => normalizeArtifactMember(handle) === to)?.id;
+    if (!chat || !participantId) return;
+    const sourceMessageId = askedAt && askedFor(chat, participantId, askedAt);
+    const message: ChatMessage = {
+      id: seededId(seed.join("\n")), role: "system", content, createdAt: this.now().toISOString(), status: "done",
+      metadata: { paperNotice: { kind, participantId, artifactId }, askedParticipantIds: [participantId], hiddenFromTimeline: true, ...(sourceMessageId ? { sourceMessageId } : {}) }
+    };
+    const outcome = await this.ops.writeServerNotice(conversationId, message, participantId);
+    if ("refused" in outcome && outcome.refused !== NOTICE_EXISTS && outcome.refused !== NOTICE_REMOVED) this.notTold(artifactId, `${artifactMemberLabel(to)}, ${kind}: ${outcome.refused}`);
+  }
+
   private notTold(artifactId: string, reason: string): void {
-    this.log("hub.papers.request-gone-not-told", { artifactId, reason: reason.slice(0, 200) });
+    this.log("hub.papers.not-told", { artifactId, reason: reason.slice(0, 200) });
   }
 }
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** The requests that went with an unlocking. */
 const endedBy = ({ effect }: HubFeedEntry): readonly LockedChangeAsked[] => (effect.kind === "artifact.unlock" ? effect.unasked ?? [] : []);
@@ -77,19 +133,4 @@ const endedBy = ({ effect }: HubFeedEntry): readonly LockedChangeAsked[] => (eff
 function askedFor({ messages }: Conversation, participantId: string, at: string): string | undefined {
   const turns = messages.filter((message) => message.role === "participant" && message.participantId === participantId && !isWaitingReply(message) && turnStartOf(message) <= at && turnSourceIds(message).length > 0);
   return turns.length ? turnSourceIds(turns.reduce((last, turn) => (turnStartOf(turn) > turnStartOf(last) ? turn : last)))[0] : undefined;
-}
-
-const wording = (text: string): string => `"""\n${text.length > WORDING_SHOWN ? `${text.slice(0, WORDING_SHOWN)}...` : text}\n"""`;
-
-/** It holds however late it is read: where the text stands now is in the paper. */
-function requestGoneText(paper: { id: string; name: string }, asked: readonly LockedChangeAsked[]): string {
-  const what = asked.some(({ from }) => from !== undefined) ? "change" : "wording";
-  const gone = asked.length > 1 ? `Your requests went with the lock and need no answer any more. They asked for these ${what}s:`
-    : `Your request went with the lock and needs no answer any more. It asked for this ${what}:`;
-  return [
-    `User unlocked text in the paper "${paper.name}" (artifactId ${paper.id}) that you had asked her to change with ${APP_ARTIFACT_REQUEST_CHANGE_TOOL}. ${gone}`,
-    ...asked.map(({ from, to }) => (from === undefined ? wording(to) : `${wording(from)}\n${to ? `to become\n${wording(to)}` : "to be taken out"}`)),
-    `Read the paper with ${APP_ARTIFACT_READ_TOOL} now: lockedText names what is still locked, and everything else is open. Make the changes you wanted in the open text yourself with ${APP_ARTIFACT_REVISE_TOOL}. ` +
-      `If text that is still locked has to change too, ask for that text again with ${APP_ARTIFACT_REQUEST_CHANGE_TOOL}.`
-  ].join("\n\n");
 }

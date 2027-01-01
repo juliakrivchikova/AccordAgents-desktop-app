@@ -19,7 +19,7 @@ import { commentedPicture, commentPlaceName } from "../../shared/chatComments";
 import { chatInterimPostsOf } from "../../shared/interimPosts";
 import { phoneLiveOrder, phoneWorkedOrder, type PhoneLiveOrder, type PhoneWorkedPiece } from "../../shared/liveReplyOrder";
 import { replyCardsOfMessage, withReplyCardEvents } from "../../shared/replyCards";
-import type { ChatComment, ChatMessageMetadata, CommentedPicture } from "../../shared/types";
+import type { ChatComment, ChatMessageMetadata, CommentedPicture, OpenSignRequest } from "../../shared/types";
 import { chatProcessingTranscriptView, chatProcessingTranscriptViewHasHidden } from "../../shared/processingTranscript";
 import { isClaudeMember, phoneSessionsActivity, type PhoneActivityRow } from "../../shared/sessionsActivity";
 import { turnFinishedNoteOf } from "../../shared/turnFinishedNoteSource";
@@ -44,6 +44,8 @@ import { noticedParticipantId, serverNoticeUserText } from "../../shared/serverN
 
 export interface MobileChatListItem {
   id: string;
+  /** Papers in it she is asked to sign, whether or not a task's card asks it too. */
+  signRequests?: OpenSignRequest[];
   /** The Accords folded into the chat (her server's record over the whole
    *  chat): the phone does not pin their cards. */
   accordClosed?: string[];

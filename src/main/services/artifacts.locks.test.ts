@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { documentWords } from "../../shared/documentWords";
 import type { ArtifactReadResult, AskLockedChangeRequest } from "../../shared/types";
-import { CONVERSATION_ID, expectError, expectOk, expectPublished, harness, SQLITE_EXECUTABLE } from "./artifacts/test/artifactFixtures";
-import { marksUpdateSql } from "./artifactStore";
+import { answeredSql, CONVERSATION_ID, expectError, expectOk, expectPublished, harness, SQLITE_EXECUTABLE } from "./artifacts/test/artifactFixtures";
 import { runCommand } from "./command";
 
 const CONTENT = "# Export\n\nSaved in one action: messages and pictures.\n\n## Where\n\nIt stands in the menu.";
@@ -96,7 +95,7 @@ test("a member asks to change locked text; what the User allowed goes through on
   assert.equal(asked.summary.openDecisions, 1, "the earlier wording is asked no more");
   // As the server writes it with her message (hubOps/paperAnswers.ts).
   const answer = (option: string) => runCommand(SQLITE_EXECUTABLE, ["-bail", h.dbPath], {
-    input: marksUpdateSql(at.artifactId, { decisions: asked.decisions!.map((one) => ({ ...one, answer: { option, at: "2026-12-31T01:00:00.000Z", messageId: "m" } })) }), primeLoginShellEnv: false
+    input: answeredSql(at.artifactId, asked.decisions!.map((one) => ({ ...one, answer: { option, at: "2026-12-31T01:00:00.000Z", messageId: "m" } }))), primeLoginShellEnv: false
   });
   const [two, other] = ["two steps", "2 steps"].map((words) => CONTENT.replace("one action", words));
   expectError(await revise("gera", 1, two), "text_locked");

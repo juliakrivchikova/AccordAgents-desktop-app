@@ -231,7 +231,7 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.attachments = new ChatAttachments(modules, deps);
   modules.paperFiles = new PaperFiles(modules, deps);
   modules.messageSending = new MessageSending(modules, deps);
-  modules.comments = new ChatComments(modules);
+  modules.comments = new ChatComments(modules, deps);
   modules.participantBatch = new ParticipantBatch(modules);
   modules.participantTurn = new ParticipantTurn(modules, deps);
   modules.turnQueue = new TurnQueue(modules);

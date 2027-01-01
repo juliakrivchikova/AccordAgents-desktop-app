@@ -2,8 +2,9 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { runCommand } from "../command";
 import { DatabaseFileGuard } from "../databaseFileGuard";
-import { migrateArtifactRevisions } from "../artifactRevisions";
+import { ensureColumn, migrateArtifactRevisions } from "../artifactRevisions";
 import { oneStatementPerLine } from "../sqliteStatements";
+import { ADOPT_STATUSES_SQL } from "./paperMoveSql";
 import { SQLITE_BUSY_TIMEOUT_MS, SQLITE_COMMAND_TIMEOUT_MS } from "./sqlText";
 import type { ArtifactStoreDependencies } from "./dependencies";
 
@@ -15,7 +16,7 @@ export class ArtifactDatabase {
   /** The sqlite3 shell makes an empty database where the file was: never once it existed. */
   private readonly fileGuard: DatabaseFileGuard;
 
-  constructor(private readonly deps: Pick<ArtifactStoreDependencies, "dbPath" | "executor" | "sqliteExecutable">) {
+  constructor(private readonly deps: Pick<ArtifactStoreDependencies, "dbPath" | "executor" | "isOwn" | "sqliteExecutable">) {
     this.fileGuard = new DatabaseFileGuard(deps.dbPath);
   }
 
@@ -91,10 +92,12 @@ export class ArtifactDatabase {
       ["subject", "alter table artifacts add column subject text;"],
       ["locks_json", "alter table artifacts add column locks_json text;"],
       ["decisions_json", "alter table artifacts add column decisions_json text;"],
-      ["files_json", "alter table artifacts add column files_json text;"]
+      ["files_json", "alter table artifacts add column files_json text;"],
+      ["paper_json", "alter table artifacts add column paper_json text;"]
     ] as const;
+    const database = { query: <T>(sql: string) => this.queryJson<T>(sql), execute: (sql: string) => this.runSql(sql) };
     for (const [name, sql] of additions) {
-      await this.ensureArtifactColumn(name, sql);
+      await ensureColumn(database, "artifacts", name, sql);
     }
     await this.runSql(`
       begin immediate;
@@ -109,7 +112,8 @@ export class ArtifactDatabase {
         supersedes_draft_id text,
         created_at text not null,
         updated_at text not null,
-        submitted_at text
+        submitted_at text,
+        for_version integer
       );
       create index if not exists idx_artifact_drafts_artifact on artifact_drafts(artifact_id, created_at);
       create unique index if not exists idx_artifact_drafts_one_editing
@@ -154,29 +158,12 @@ export class ArtifactDatabase {
       );
       commit;
     `);
-    await migrateArtifactRevisions({ query: <T>(sql: string) => this.queryJson<T>(sql), execute: sql => this.runSql(sql) });
+    await ensureColumn(database, "artifact_drafts", "for_version", "alter table artifact_drafts add column for_version integer;");
+    await migrateArtifactRevisions(database);
     // Documents are the server's (Д7): the fold of document events each device
     // kept before is gone with that scheme.
     await this.runSql("drop table if exists artifact_state_events;");
-  }
-
-  private async ensureArtifactColumn(name: string, sql: string): Promise<void> {
-    const hasColumn = async (): Promise<boolean> => {
-      const columns = await this.queryJson<{ name: string }>("pragma table_info(artifacts);");
-      return columns.some((column) => column.name === name);
-    };
-    if (await hasColumn()) {
-      return;
-    }
-    try {
-      await this.runSql(sql);
-    } catch (error) {
-      // Another app process may have added the column after our PRAGMA read.
-      // SQLite has no `add column if not exists`, so re-read before failing.
-      if (!(await hasColumn())) {
-        throw error;
-      }
-    }
+    if (this.deps.isOwn) await this.runSql(ADOPT_STATUSES_SQL);
   }
 
   async queryJson<T>(sql: string): Promise<T[]> {

@@ -250,7 +250,7 @@ export function taskAnswerNote(notice: Extract<TaskCardNotice, { kind: "answer" 
     : `${answered.by} answered ${together ? `${cardIds.length} cards that block` : "a card that blocks"} ${task}. The ${together ? "last of them" : "card"}, raised ${when(answered.askedAt)}: "${answered.question}" The answer follows this note.${newText(answered)}`;
   const before = earlier.length
     ? ` ${together ? "The others, answered with it" : "Answers given before, in case you did not read them"}: ${earlier.map((item) => `"${item.question}" ${item.by} answered: ${item.answer}${newText(item)}`).join("; ")}.` : "";
-  const places = [answered, ...earlier].flatMap(({ paper }) => paper ?? []);
+  const places = [answered, ...earlier].flatMap(({ paper }) => (paper && !paper.sign ? [paper] : []));
   const papers = places.length ? ` ${paperQuestionsNote(places)}` : "";
   const left = waiting.length
     ? ` Still unanswered: ${waiting.map((question) => `"${question}"`).join("; ")}. Do now only what this answer unblocks: do not guess the other answers, do nothing that depends on them, and do not ask them again. If it unblocks nothing, end your turn at once without a message. If a question is no longer needed, withdraw its card with app_tasks_block (withdraw). When you have done all you can, write where it stands in the task's notes and end your turn: the task stays blocked, and each answer starts you again.`

@@ -1,13 +1,14 @@
 import { artifactRevision, revisionInsertSql, revisionProjectionInsertSql } from "../artifactRevisions";
 import { openDecisionCount } from "../../../shared/decisionCards";
-import type { AccordRecord, ArtifactDecision, ArtifactFile, ArtifactLock, OpenDecisions } from "../../../shared/types";
-import { ARTIFACT_SELECT, type ArtifactRow, listText, parseDecisions, parseFiles, parseStringArray } from "./artifactRows";
+import type { AccordRecord, ArtifactFile, OpenDecisions, OpenSignRequest } from "../../../shared/types";
+import { ARTIFACT_SELECT, type ArtifactRow, IN_FORCE_SQL, listText, paperText, parseDecisions, parseFiles, parsePaper, parseStringArray } from "./artifactRows";
 import {
   deletePendingOperationSql, insertEventSql, insertOperationSql, operationAppliedSql, operationIdentitySql, operationPendingSql,
   recordFromRow
 } from "./artifactSql";
+import { eventIfSql, paperMovedSql, paperMoveSql } from "./paperMoveSql";
 import { sqlString } from "./sqlText";
-import type { ArtifactEventRecord, ArtifactOperationRecord, ArtifactRecord, ArtifactVersionRecord } from "./types";
+import type { ArtifactEventRecord, ArtifactOperationRecord, ArtifactRecord, ArtifactVersionRecord, PaperMove, StoredPaper } from "./types";
 import type { ArtifactStoreModules } from "./modules";
 
 /** A record of one of the chat's Accords as the database gives it: its lists as JSON. */
@@ -27,7 +28,7 @@ export class ArtifactRecords {
     alsoCommitSql?: string
   ): Promise<boolean> {
     await this.store.artifactDatabase.init();
-    const revision = artifactRevision(firstVersion, event?.id);
+    const revision = artifactRevision({ ...firstVersion, draft: true }, event?.id);
     const output = await this.store.artifactDatabase.queryText(`
       begin immediate;
       insert into artifacts (
@@ -35,7 +36,7 @@ export class ArtifactRecords {
         contributors_json, required_signers_json, labels_json,
         lifecycle, allowed_draft_authors_json, required_draft_authors_json,
         audience_policy_json, draft_roster_revision,
-        head_version, created_at, updated_at, subject, decisions_json
+        head_version, created_at, updated_at, subject, decisions_json, paper_json
       ) select
         ${sqlString(record.id)},
         ${sqlString(record.conversationId)},
@@ -54,7 +55,8 @@ export class ArtifactRecords {
         ${sqlString(record.createdAt)},
         ${sqlString(record.updatedAt)},
         ${sqlString(record.subject)},
-        ${sqlString(listText(record.decisions))}
+        ${sqlString(listText(record.decisions))},
+        ${sqlString(paperText(record.paper))}
       where not exists (
         select 1 from artifact_conversation_tombstones
         where conversation_id = ${sqlString(record.conversationId)}
@@ -94,7 +96,7 @@ export class ArtifactRecords {
         contributors_json, required_signers_json, labels_json,
         lifecycle, allowed_draft_authors_json, required_draft_authors_json,
         audience_policy_json, draft_roster_revision,
-        head_version, created_at, updated_at, origin_message_id, subject
+        head_version, created_at, updated_at, origin_message_id, subject, paper_json
       )
       select
         ${sqlString(record.id)},
@@ -114,7 +116,8 @@ export class ArtifactRecords {
         ${sqlString(record.createdAt)},
         ${sqlString(record.updatedAt)},
         ${sqlString(record.originMessageId)},
-        ${sqlString(record.subject)}
+        ${sqlString(record.subject)},
+        ${sqlString(paperText(record.paper))}
       where ${operationPendingSql(operation)}
         and not exists (
           select 1 from artifact_conversation_tombstones
@@ -178,6 +181,18 @@ export class ArtifactRecords {
       .filter(({ open }) => open > 0);
   }
 
+  /** The papers (of one chat, or of all) the User is asked to sign. */
+  async signRequests(conversationId?: string): Promise<(OpenSignRequest & { conversationId: string })[]> {
+    await this.store.artifactDatabase.init();
+    const rows = await this.store.artifactDatabase.queryJson<Pick<ArtifactRow, "id" | "conversationId" | "name" | "paperJson">>(`
+      select id, conversation_id as conversationId, name, paper_json as paperJson from artifacts
+      where ${conversationId === undefined ? "" : `conversation_id = ${sqlString(conversationId)} and `}archived_at is null and json_extract(paper_json, '$.signRequest') is not null order by updated_at;`);
+    return rows.flatMap(({ id, name, paperJson, ...chat }) => {
+      const request = parsePaper(paperJson)?.signRequest;
+      return request ? [{ artifactId: id, name, request, ...chat }] : [];
+    });
+  }
+
   /** The chat's Accords by their documents, the oldest first. No body is read. */
   async accordRecords(conversationId: string): Promise<AccordRecord[]> {
     await this.store.artifactDatabase.init();
@@ -189,7 +204,7 @@ export class ArtifactRecords {
         (select json_group_array(s.signer) from artifact_bound_signatures s
           where s.artifact_id = a.id and s.version_event_id = r.version_event_id and s.content_hash = r.content_hash) as signed
       from artifacts a
-      left join artifact_version_projection p on p.artifact_id = a.id and p.version = a.head_version
+      left join artifact_version_projection p on p.artifact_id = a.id and p.version = ${IN_FORCE_SQL}
       left join artifact_revisions r on r.version_event_id = p.version_event_id
       where a.conversation_id = ${sqlString(conversationId)} and a.origin_message_id is not null
       order by a.created_at, a.id;
@@ -227,7 +242,7 @@ export class ArtifactRecords {
 
   async updateAccess(
     id: string,
-    access: { owner: string; contributors: string[]; requiredSigners: string[]; labels: string[] },
+    access: { owner: string; contributors: string[]; requiredSigners: string[]; labels: string[]; paper?: StoredPaper },
     updatedAt: string,
     alsoCommitSql?: string
   ): Promise<void> {
@@ -240,6 +255,7 @@ export class ArtifactRecords {
         contributors_json = ${sqlString(JSON.stringify(access.contributors))},
         required_signers_json = ${sqlString(JSON.stringify(access.requiredSigners))},
         labels_json = ${sqlString(JSON.stringify(access.labels))},
+        paper_json = ${sqlString(paperText(access.paper))},
         updated_at = ${sqlString(updatedAt)}
       where id = ${sqlString(id)};
       ${alsoCommitSql ?? ""}
@@ -257,35 +273,43 @@ export class ArtifactRecords {
     `);
   }
 
-  /** The locked text is the document's own field too, measured on its head version; with it, what is asked about it. */
-  async updateLocks(id: string, locks: readonly ArtifactLock[], decisions: readonly ArtifactDecision[], alsoCommitSql?: string): Promise<void> {
+  /** Carries out one change of a paper (PaperMove), or nothing of it when the paper is not as it was decided on any more. */
+  async move(move: PaperMove, event?: ArtifactEventRecord, alsoCommitSql?: string): Promise<boolean> {
     await this.store.artifactDatabase.init();
-    await this.store.artifactDatabase.runSql(`
+    const moved = paperMovedSql(move);
+    const output = await this.store.artifactDatabase.queryText(`
       begin immediate;
-      update artifacts set locks_json = ${sqlString(listText(locks))}, decisions_json = ${sqlString(listText(decisions))} where id = ${sqlString(id)};
+      ${paperMoveSql(move)}
+      ${event ? eventIfSql(event, moved) : ""}
+      select ${moved};
       ${alsoCommitSql ?? ""}
       commit;
     `);
+    return Number.parseInt(output.trim(), 10) === 1;
   }
 
-  /** A file came or went: no version of the document. */
-  async updateFiles(id: string, files: readonly ArtifactFile[], updatedAt: string, alsoCommitSql?: string): Promise<void> {
+  /** Keeps whom the server refused a change while the User was at a Draft: nothing of the paper, and nothing a device is told. */
+  async setRefused(id: string, refused: readonly string[]): Promise<void> {
     await this.store.artifactDatabase.init();
-    await this.store.artifactDatabase.runSql(`
-      begin immediate;
-      update artifacts set files_json = ${sqlString(listText(files))}, updated_at = ${sqlString(updatedAt)} where id = ${sqlString(id)};
-      ${alsoCommitSql ?? ""}
-      commit;
-    `);
+    await this.store.artifactDatabase.runSql(`update artifacts set paper_json = ${refused.length
+      ? `json_set(paper_json, '$.refused', json(${sqlString(JSON.stringify(refused))}))` : "json_remove(paper_json, '$.refused')"} where id = ${sqlString(id)} and paper_json is not null;`);
   }
 
-  /** The files of every document, or of one chat's. */
+  /** The papers in which a member waits to hear that the User is done with the Draft. */
+  async withRefused(): Promise<ArtifactRecord[]> {
+    await this.store.artifactDatabase.init();
+    return (await this.store.artifactDatabase.queryJson<ArtifactRow>(`${ARTIFACT_SELECT} where json_array_length(paper_json, '$.refused') > 0;`)).map(recordFromRow);
+  }
+
+  /** The files of every document, or of one chat's, of all their versions: each once. */
   async files(conversationId?: string): Promise<ArtifactFile[]> {
     await this.store.artifactDatabase.init();
-    const rows = await this.store.artifactDatabase.queryJson<Pick<ArtifactRow, "filesJson">>(
-      `select files_json as filesJson from artifacts where files_json is not null${conversationId === undefined ? "" : ` and conversation_id = ${sqlString(conversationId)}`};`
-    );
-    return rows.flatMap(({ filesJson }) => parseFiles(filesJson));
+    const inChat = conversationId === undefined ? "" : ` and a.conversation_id = ${sqlString(conversationId)}`;
+    const rows = await this.store.artifactDatabase.queryJson<Pick<ArtifactRow, "filesJson">>(`
+      select a.files_json as filesJson from artifacts a where a.files_json is not null${inChat}
+      union all select json_extract(m.marks_json, '$.files') from artifact_revision_marks m join artifacts a on a.id = m.artifact_id
+        where json_extract(m.marks_json, '$.files') is not null${inChat};`);
+    return [...new Map(rows.flatMap(({ filesJson }) => parseFiles(filesJson)).reverse().map((file) => [file.id, file])).values()].reverse();
   }
 
   async touch(id: string, updatedAt: string): Promise<void> {

@@ -3,6 +3,7 @@ import { InfoIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
+import { canTakeBack } from "../../../shared/paperStatus";
 import { queuedBeforeReply } from "../../../shared/timelineBottom";
 import { splitPickedElements, withPickedElements } from "../../../shared/pickedElements";
 import { userQueueOf, waitingMessagesOfAll } from "../../../shared/waitingMessages";
@@ -19,15 +20,12 @@ export interface ChatQueuedRow {
   runIds: readonly string[];
   /** It carries comments: they are not one text to edit. */
   comments?: true;
-  /** It published a paper, which is not taken back: nor is the message (the User, 2027-01-01). */
+  /** It cannot be taken back (canTakeBack): what it published stays published (the User, 2027-01-01). */
   kept?: true;
   /** On the last one: each queued message here given at once to the member
    *  whose reply it waits behind (its run, then the message's). */
   sendAll?: { count: number; runs: readonly (readonly [string, string])[] };
 }
-
-/** Whether a message of hers published or signed a paper as it was sent. */
-export const publishesPaper = ({ metadata }: Pick<ChatMessage, "metadata">): boolean => Boolean(metadata?.papersSent?.length || Object.keys(metadata?.paperOutcomes ?? {}).length);
 
 const NO_QUEUED_ROWS: ReadonlyMap<string, ChatQueuedRow> = new Map();
 
@@ -40,7 +38,7 @@ export function queuedRowsOf(shown: readonly ChatMessage[], messages: readonly C
   const items = shown.flatMap((message) => {
     const members = queued.has(message.id) ? waiting.get(message.id) ?? [] : [];
     const here = only ? members.filter((member) => member.participantId === only) : members;
-    return here.length > 0 || unreplied.has(message.id) ? [{ id: message.id, members, here, ...(message.metadata?.comments ? { comments: true as const } : {}), ...(publishesPaper(message) ? { kept: true as const } : {}) }] : [];
+    return here.length > 0 || unreplied.has(message.id) ? [{ id: message.id, members, here, ...(message.metadata?.comments ? { comments: true as const } : {}), ...(canTakeBack(message) ? {} : { kept: true as const }) }] : [];
   });
   const runs = items.flatMap((item) => item.here.flatMap((member) => (member.behind ? [[member.behind.runId, member.runId] as const] : [])));
   // Send now stays under the last while it cannot send (no reply yet, a turn ending): it came and went with them.

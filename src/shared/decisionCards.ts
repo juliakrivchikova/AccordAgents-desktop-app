@@ -109,8 +109,9 @@ export const isAnswerTo = (card: DecisionCard, question: string, { option }: Pic
 export function decisionsOf(cards: readonly DecisionCard[], known: readonly ArtifactDecision[] | undefined): ArtifactDecision[] {
   return cards.map(({ id, question }, index) => {
     const before = known?.find((decision) => decision.id === id);
-    const kept = before?.answer && isAnswerTo(cards[index]!, before.question, before.answer);
-    return { id, question, ...(kept ? { answer: before!.answer! } : {}) };
+    const answers = (answer: DecisionAnswer | undefined): boolean => answer !== undefined && isAnswerTo(cards[index]!, before!.question, answer);
+    const sent = answers(before?.sent) ? { sent: before!.sent! } : {};
+    return { id, question, ...(answers(before?.answer) ? { answer: before!.answer!, ...sent } : {}) };
   });
 }
 
@@ -121,9 +122,20 @@ export function decisionsWith(
 ): ArtifactDecision[] | undefined {
   const card = cards.find(({ id }) => id === decisionId);
   if (!card || (answer && !isAnswerTo(card, question, answer))) return undefined;
-  return decisionsOf(cards, known).map(({ answer: before, ...decision }) => {
-    const now = decision.id === decisionId ? answer : before;
-    return { ...decision, ...(now ? { answer: now } : {}) };
+  return decisionsOf(cards, known).map((decision) => (decision.id === decisionId ? { id: decision.id, question: decision.question, ...(answer ? { answer } : {}) } : decision));
+}
+
+/** What its member knows of her answer: the last one she sent. */
+export const sentAnswer = ({ answer, sent }: Pick<ArtifactDecision, "answer" | "sent">): DecisionAnswer | undefined => (answer?.unsent ? sent : answer);
+
+/** The questions once she picks an answer to one of them, or takes her pick back (`undefined`): its member is not told. The answer she sent before is hers again when she picks it again. */
+export function decisionsPicked(decisions: readonly ArtifactDecision[], decisionId: string, pick: AnswerWords | undefined, at: string): ArtifactDecision[] {
+  return decisions.map((decision) => {
+    if (decision.id !== decisionId) return decision;
+    const { id, question } = decision;
+    const sent = sentAnswer(decision);
+    if (!pick || (sent && answerText(sent) === answerText(pick))) return { id, question, ...(sent ? { answer: sent } : {}) };
+    return { id, question, answer: { ...pick, at, messageId: "", unsent: true }, ...(sent ? { sent } : {}) };
   });
 }
 
@@ -156,11 +168,12 @@ const sameCard = (one: DecisionCard, other: DecisionCard | undefined): boolean =
   other?.question === one.question && other.options.length === one.options.length &&
   one.options.every(({ label, description }, index) => other.options[index]!.label === label && other.options[index]!.description === description);
 
-/** The questions the User answered that a new version changes or leaves out. */
-export function madeDecisionsTouched(before: string, known: readonly ArtifactDecision[] | undefined, after: readonly DecisionCard[]): string[] {
-  const made = new Set((known ?? []).filter(({ answer }) => answer).map(({ id }) => id));
-  if (made.size === 0) return [];
-  return decisionCards(before).filter((card) => made.has(card.id) && !sameCard(card, after.find(({ id }) => id === card.id))).map(({ question }) => question);
+/** The questions that stand in both texts under one id and ask something else in the second. */
+export function questionsReworded(before: string, after: readonly DecisionCard[]): string[] {
+  return decisionCards(before).filter((card) => {
+    const now = after.find(({ id }) => id === card.id);
+    return now !== undefined && !sameCard(card, now);
+  }).map(({ question }) => question);
 }
 
 export const openDecisionCount = (decisions: readonly ArtifactDecision[] | undefined): number => (decisions ?? []).filter(({ answer }) => !answer).length;

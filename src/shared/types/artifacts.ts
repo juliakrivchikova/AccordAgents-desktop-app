@@ -99,12 +99,14 @@ export interface LockedPieceAsked extends LockedChangeAsked {
 /** A change of a piece of locked text, in its place since `version`: who allowed it, when and with what (DecisionAnswer). */
 export interface LockedPieceMade extends Pick<LockedPieceAsked, "id" | "from" | "to">, Pick<DecisionAnswer, "at" | "messageId" | "confirmation"> {
   version: number;
+  /** The text it was made in, by its id; absent, the version before. */
+  base?: string;
   /** Where the piece began: words of the locked text before it. */
   start: number;
 }
 
-/** What came of a change of a piece of locked text the User allowed: the version it is in, or why it is in none. */
-export type LockedChangeOutcome = { version: number } | { problem: string };
+/** What came of a change of a piece of locked text the User allowed: the version it is in (`draft`: that one is not out yet), or why it is in none. */
+export type LockedChangeOutcome = { version: number; draft?: true } | { problem: string };
 
 export interface LockedChangeAllowed {
   /** The change it was (LockedChangeAsked.id), and the text it made. */
@@ -481,6 +483,8 @@ export interface LocksBefore {
 
 /** Puts a file whose bytes this device holds into a paper. */
 export interface AddArtifactFileRequest extends ArtifactReferenceRequest {
+  /** As ReviseArtifactRequest.draft. */
+  draft?: true;
   file: ChatFileAttachment & Pick<ArtifactFile, "width" | "height">;
 }
 
@@ -496,6 +500,7 @@ export interface AddedArtifactFile {
 }
 
 export interface RemoveArtifactFileRequest extends ArtifactReferenceRequest {
+  draft?: true;
   fileId: string;
 }
 
@@ -505,6 +510,8 @@ export interface AskLockedChangeRequest extends ArtifactReferenceRequest {
   to?: string;
   /** Instead of `to`: the piece of the locked text that would change. */
   piece?: PaperEdit;
+  /** Instead of `piece`: several, each a request of its own. One that cannot be asked, and none is. */
+  pieces?: (PaperEdit & { why?: string })[];
   why?: string;
   /** Takes back what is not answered: what is asked about this lock, or `askedId` alone. */
   withdraw?: boolean;

@@ -1,0 +1,87 @@
+# Papers: statuses, answers, signatures
+
+A paper (an `artifact` in code, see `docs/code-structure.md`) is a text with
+versions that members write and the User reads, answers and signs. What the
+User decided about it on 2026-12-29 to 2027-01-01 stands here as rules; the
+types with their meaning are in `src/shared/types/papers.ts`, the rules shared
+by every device in `src/shared/paperStatus.ts` and `src/shared/paperSummary.ts`.
+
+## Where a paper stands
+
+- **Draft**, **Published** or **Signed**. Signed means every signer has signed
+  the version in force.
+- The Draft is the head version with a mark. It already has the number it will
+  be published under, and people and members are never told that number: a
+  Draft is called "Draft" (`versionName`). Editing it changes its
+  `versionEventId`, never the number.
+- The version in force holds beside a Draft, with its signatures, until the
+  next one is published. Nobody signs a Draft; the version in force can be
+  signed while a Draft stands beside it.
+- Publishing is an act of its own (`PaperPublishing`). It is refused while the
+  text asks something unanswered, a request to change locked text waits, a
+  picture is missing, a change waits for the User, or, for a member, an answer
+  of hers is picked and not sent (`publishBlockers`).
+- With a version its answers and files freeze (`artifact_revision_marks`). The
+  locked text is the paper's own and goes on with the Draft.
+- A Draft that says nothing else than the version in force is dropped
+  (`withoutIdleDraft`): she took her answer back, or refused the change it was
+  started for.
+- **Signable** says whether the paper is there to be signed. Off, its
+  signatures are kept and shown nowhere. What the User set, a member changes
+  only when she asks it to.
+
+## The User's answers
+
+- A pick is in the paper at once (`artifact.answer`) and wakes nobody; members
+  read it as not sent. It becomes an answer with her message (Send all), which
+  the server takes in the same commit (`hub/hubOps/paperAnswers.ts`).
+- "Send and sign" is one commit: her answers, the allowed changes of locked
+  text, the version and her signature, or none of it.
+- Her message taken out of the queue leaves everything as it was before she
+  sent it. What it published, signed or changed in locked text is done: such a
+  message has no cross (`canTakeBack`).
+- Pressed again while the message waits, Send all leaves one message with her
+  last answers (`chat/comments/chatComments.ts`).
+- An answer she changed after it was sent gives the Draft another id, so a text
+  written for the former answer is refused with what she says now.
+- A question is never reworded. A member takes it out and asks a new one.
+
+## She reads, a member writes
+
+Her devices tell the server what she has open (`/v3/paper-view`, a lease in
+memory, `hub/paperViews.ts`). While she reads the Draft, a member's change
+waits beside it (`PaperState.change`) until she accepts or declines it; it is
+stored with the paper and outlives a restart. Other members are refused
+meanwhile, and so is everyone while she edits the text; the server writes to
+each of them once she is done.
+
+## Asking for her signature
+
+A member asks with `app_paper_request_signature`: only for a version that is
+out, that it has signed itself if it is a signer, with no Draft beside it and
+no comment of hers on it still open. The card goes away when she signs, says
+Not now, comments, answers, or the text changes. On a task the same request is
+a card of the task (`ChatTaskBlock.signs`).
+
+## Proposals
+
+Signers propose whole texts for the next version, one a member a version. They
+stay with that version. While an Accord collects, its roster says who proposes
+and who reads, and nobody reads the others' before proposing.
+
+## The server and older programs
+
+- The server decides everything, one operation at a time. A change is a
+  `PaperMove` built from pure steps (`artifacts/paperMoves.ts`) and written
+  only over the very state it was decided on (`paper_json.$.edit`).
+- What the server tells members is written in `hub/paperNoticeTexts.ts` and
+  sent by `hub/paperNotices.ts` from the feed entry of the change, so it is
+  told once, also after a restart.
+- A feed entry announces a new kind of act under an old one
+  (`paperEffectKind`), so an older device reads the paper again; `did` has what
+  it was.
+- A program of before Drafts (no `draft: true` in its request) publishes with
+  each change, unless the paper asks something.
+- Papers of before statuses got one once (`ADOPT_STATUSES_SQL`): one with an
+  open question is a Draft, any other is Published, and it is signable when
+  somebody was asked to sign it.

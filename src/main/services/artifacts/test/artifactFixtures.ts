@@ -6,7 +6,7 @@ import path from "node:path";
 import { ArtifactService } from "../../artifacts";
 import { ArtifactStore } from "../../artifactStore";
 import { resolveSqliteExecutable } from "../../sqliteCli";
-import type { ArtifactError, ArtifactReadResult, ArtifactResult, PublishedArtifactReadResult } from "../../../../shared/types";
+import type { ArtifactDecision, ArtifactError, ArtifactReadResult, ArtifactResult, PublishedArtifactReadResult } from "../../../../shared/types";
 
 export const CONVERSATION_ID = "chat-1";
 
@@ -60,6 +60,10 @@ export function attach(
   });
   return { store, service, notes, changed };
 }
+
+/** Her answers as the server keeps them with the message that carried them. */
+export const answeredSql = (artifactId: string, decisions: readonly ArtifactDecision[]): string =>
+  `update artifacts set decisions_json = '${JSON.stringify(decisions).replaceAll("'", "''")}' where id = '${artifactId}';`;
 
 export function expectOk<T>(result: ArtifactResult<T>): T {
   assert.ok(result.ok, `expected ok result, got: ${result.ok ? "" : JSON.stringify(result.error)}`);

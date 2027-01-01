@@ -24,7 +24,7 @@ export interface ArtifactComments extends PlacedComments<ArtifactCommentPlace> {
 /** The comments of one artifact, on whichever version they were written, and
  *  the way to write one on the version on screen (`text`, as it reads). */
 export function useArtifactComments(detail: PublishedArtifactReadResult, text: string): ArtifactComments | undefined {
-  const { summary: { id, name }, version: { version }, files } = detail;
+  const { summary: { id, name }, version: { version, draft }, files } = detail;
   const to = useArtifactAddressee(detail);
   const here = useCallback((place: CommentPlace): place is ArtifactCommentPlace => place.kind === "artifact" && place.artifactId === id, [id]);
   const comments = usePlacedComments(here, to);
@@ -32,8 +32,8 @@ export function useArtifactComments(detail: PublishedArtifactReadResult, text: s
   const start = useCallback(({ from, to: end, picture: named }: SelectedText) => {
     const passage = passageOf(text, from, end);
     const picture = named === undefined ? undefined : pictureNamed(files, named);
-    if (passage) open?.({ kind: "artifact", artifactId: id, name, version, passage, ...(picture ? { picture: { id: picture.id, filename: picture.filename, width: picture.width, height: picture.height } } : {}) });
-  }, [open, text, id, name, version, files]);
+    if (passage) open?.({ kind: "artifact", artifactId: id, name, version, ...(draft ? { draft } : {}), passage, ...(picture ? { picture: { id: picture.id, filename: picture.filename, width: picture.width, height: picture.height } } : {}) });
+  }, [open, text, id, name, version, draft, files]);
   const startOnPicture = useCallback((drawn: Element) => {
     // The words that stand for it in the text (markedPiece).
     const { at, length, picture } = drawn.closest<HTMLElement>("[data-at][data-length]")?.dataset ?? {};

@@ -1,9 +1,12 @@
 import type { HubArtifactDraftRow, HubArtifactRecord, HubArtifactRevisionMeta, HubArtifactState } from "../../../shared/hubOps";
+import type { PaperPublished, PaperState } from "../../../shared/types";
 import { sqlString } from "./sqlText";
-import type { ArtifactDraftRecord, ArtifactRecord } from "./types";
+import type { ArtifactDraftRecord, ArtifactRecord, StoredPaper } from "./types";
 
 export const REVISION_META_COLUMNS = `artifact_id as artifactId, version_event_id as versionEventId, original_version as originalVersion,
-  base_version_event_id as baseVersionEventId, content_hash as contentHash, author, note, created_at as createdAt`;
+  base_version_event_id as baseVersionEventId, content_hash as contentHash, author, note, created_at as createdAt,
+  (select marks_hash from artifact_revision_marks m where m.version_event_id = artifact_revisions.version_event_id) as marksHash,
+  (select json_extract(marks_json, '$.published') from artifact_revision_marks m where m.version_event_id = artifact_revisions.version_event_id) as published`;
 
 export interface RevisionMetaRow {
   artifactId: string;
@@ -14,6 +17,9 @@ export interface RevisionMetaRow {
   author: string;
   note: string | null;
   createdAt: string;
+  marksHash?: string | null;
+  /** As JSON. */
+  published?: string | null;
 }
 
 export function revisionMeta(row: RevisionMetaRow): HubArtifactRevisionMeta {
@@ -25,28 +31,36 @@ export function revisionMeta(row: RevisionMetaRow): HubArtifactRevisionMeta {
     contentHash: row.contentHash,
     author: row.author,
     ...(row.note !== null && row.note !== undefined ? { note: row.note } : {}),
-    createdAt: row.createdAt
+    createdAt: row.createdAt,
+    ...(row.marksHash ? { marksHash: row.marksHash } : {}),
+    ...(row.published ? { published: JSON.parse(row.published) as PaperPublished } : {})
   };
 }
 
 export function hubRecord(record: ArtifactRecord): HubArtifactRecord {
-  const { archivedAt, originMessageId, rationale, subject, locks, decisions, files, ...rest } = record;
+  const { archivedAt, originMessageId, rationale, subject, locks, decisions, files, paper, ...rest } = record;
   return {
     ...rest, ...(archivedAt ? { archivedAt } : {}), ...(originMessageId ? { originMessageId } : {}), ...(rationale ? { rationale } : {}),
-    ...(subject ? { subject } : {}), ...(locks?.length ? { locks } : {}), ...(decisions?.length ? { decisions } : {}), ...(files?.length ? { files } : {})
+    ...(subject ? { subject } : {}), ...(locks?.length ? { locks } : {}), ...(decisions?.length ? { decisions } : {}), ...(files?.length ? { files } : {}),
+    ...(paper ? { paper: paperState(paper) } : {})
   };
 }
 
+/** Where a paper stands, without what the server keeps to itself. */
+export function paperState({ asked: _asked, edit: _edit, hers: _hers, refused: _refused, ...state }: StoredPaper): PaperState {
+  return state;
+}
+
 export function hubDraft(draft: ArtifactDraftRecord): HubArtifactDraftRow {
-  const { supersedesDraftId, submittedAt, ...rest } = draft;
-  return { ...rest, ...(supersedesDraftId ? { supersedesDraftId } : {}), ...(submittedAt ? { submittedAt } : {}) };
+  const { supersedesDraftId, submittedAt, forVersion, ...rest } = draft;
+  return { ...rest, ...(supersedesDraftId ? { supersedesDraftId } : {}), ...(submittedAt ? { submittedAt } : {}), ...(forVersion ? { forVersion } : {}) };
 }
 
 export function draftInsertSql(draft: HubArtifactDraftRow, artifactId: string, condition?: string): string {
-  return `insert into artifact_drafts (id, artifact_id, author, state, content, readers_json, edit_revision, supersedes_draft_id, created_at, updated_at, submitted_at)
+  return `insert into artifact_drafts (id, artifact_id, author, state, content, readers_json, edit_revision, supersedes_draft_id, created_at, updated_at, submitted_at, for_version)
     select ${sqlString(draft.id)}, ${sqlString(artifactId)}, ${sqlString(draft.author)}, ${sqlString(draft.state)}, ${sqlString(draft.content)},
       ${sqlString(JSON.stringify(draft.readers))}, ${Math.floor(draft.editRevision)}, ${sqlString(draft.supersedesDraftId)}, ${sqlString(draft.createdAt)},
-      ${sqlString(draft.updatedAt)}, ${sqlString(draft.submittedAt)}
+      ${sqlString(draft.updatedAt)}, ${sqlString(draft.submittedAt)}, ${draft.forVersion ? Math.floor(draft.forVersion) : "NULL"}
     ${condition ? `where ${condition}` : ""};`;
 }
 
@@ -66,6 +80,7 @@ export function forgetSql(ids: string): string {
   return `
     delete from artifact_bound_sources where artifact_id in ${ids};
     delete from artifact_bound_signatures where artifact_id in ${ids};
+    delete from artifact_revision_marks where artifact_id in ${ids};
     delete from artifact_version_projection where artifact_id in ${ids};
     delete from artifact_drafts where artifact_id in ${ids};
     delete from artifact_revisions where artifact_id in ${ids};

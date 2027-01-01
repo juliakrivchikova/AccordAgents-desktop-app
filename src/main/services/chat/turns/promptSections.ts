@@ -96,8 +96,8 @@ export function triggerPromptText(participant: ChatParticipant, message: ChatMes
     return [`<<<MESSAGE ${nonce} from ${messageAuthor(message)}${sentMark(message)}>>>`, text, `<<<END MESSAGE ${nonce}>>>`].join("\n");
   }
   if (message.role === "user") {
-    const { comments, lockedChanges } = message.metadata ?? {};
-    if (comments?.length) return commentsPromptText(comments, nonce, lockedChanges);
+    const comments = message.metadata?.comments;
+    if (comments?.length) return commentsPromptText(comments, nonce, message.metadata);
     const own = splitPickedElements(text).text;
     const picked = text.slice(own.length).trim();
     return picked ? [own, `<<<PAGE ${nonce}>>>\n${picked}\n<<<END PAGE ${nonce}>>>`].filter(Boolean).join("\n\n") : text;

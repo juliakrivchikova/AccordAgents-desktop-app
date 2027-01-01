@@ -1,12 +1,15 @@
 import type {
   ArtifactDraftContent, ArtifactDraftView, ArtifactDiffResult, ArtifactReadResult, ArtifactResult, ArtifactSummary,
-  ArtifactVersionContent, ArtifactVersionMeta, DiffArtifactRequest, ListArtifactDraftsRequest, ReadArtifactDraftRequest,
+  ArtifactVersionContent, DiffArtifactRequest, ListArtifactDraftsRequest, PublishedArtifactReadResult, ReadArtifactDraftRequest,
   ReadArtifactRequest
 } from "../../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import { withAccords } from "../../../shared/accordProgress";
 import { unifiedLineDiff } from "../../../shared/artifactDiff";
+import { versionName } from "../../../shared/paperStatus";
+import { versionMeta } from "../../../shared/paperSummary";
 import { canReadDraft, draftContent, draftViews, mustSubmitOwnDraftFirst, summaryFromRecord } from "./artifactViews";
+import { versionInForce } from "./paperMoves";
 import { fail, invalid, ok, SUBMIT_OWN_DRAFT_FIRST_MESSAGE } from "./results";
 import { isVersionNumber } from "./validation";
 import type { ArtifactModules } from "./modules";
@@ -25,10 +28,10 @@ export class ArtifactReads {
       return context;
     }
     const records = await this.deps.store.listByConversation(conversationId);
-    const headSignatures = await this.deps.store.listHeadSignaturesByArtifact(conversationId);
+    const standings = await this.deps.store.standings({ conversationId });
     const summaries = await Promise.all(records.map(async (record) => {
       const drafts = record.lifecycle === "collecting_drafts" ? await this.deps.store.listDrafts(record.id) : [];
-      return summaryFromRecord(record, headSignatures.get(record.id) ?? [], drafts);
+      return summaryFromRecord(record, standings.get(record.id), drafts);
     }));
     // Her screens show where Accords stand; a member reads their documents.
     return ok(context.value.actor === ARTIFACT_USER_MEMBER && records.some((record) => record.originMessageId)
@@ -55,48 +58,34 @@ export class ArtifactReads {
       return invalid("version must be a positive integer.");
     }
     const version = request.version === undefined ? record.headVersion : Math.floor(request.version);
-    const versionRecord = await this.deps.store.getVersion(record.id, version);
+    const revision = request.versionEventId === undefined ? undefined : await this.deps.store.getRevision(record.id, request.versionEventId);
+    const versionRecord = request.versionEventId === undefined ? await this.deps.store.getVersion(record.id, version) : revision;
     if (!versionRecord) {
       return fail({
         code: "not_found",
-        message: `Version ${version} of paper "${record.name}" does not exist (versions run 1..${record.headVersion}).`
+        message: request.versionEventId === undefined
+          ? `Version ${version} of paper "${record.name}" does not exist (versions run 1..${versionInForce(record)}).`
+          : `That text of "${record.name}" is not kept any more.`
       });
     }
-    const signatures = await this.deps.store.listSignatures(record.id);
-    const summary = summaryFromRecord(record, signatures.filter((signature) => signature.version === record.headVersion));
-    const versionContent: ArtifactVersionContent = {
-      version: versionRecord.version,
-      versionEventId: versionRecord.versionEventId,
-      contentHash: versionRecord.contentHash,
-      author: versionRecord.author,
-      note: versionRecord.note,
-      createdAt: versionRecord.createdAt,
-      signatures: signatures
-        .filter((signature) => signature.versionEventId === versionRecord.versionEventId && signature.contentHash === versionRecord.contentHash)
-        .map((signature) => ({ signer: signature.signer, signedAt: signature.signedAt, versionEventId: signature.versionEventId, contentHash: signature.contentHash })),
-      content: versionRecord.content
+    const isHead = versionRecord.version === record.headVersion && !revision?.superseded;
+    const [standing, signatures, marks] = [
+      (await this.deps.store.standings({ artifactId: record.id })).get(record.id), await this.deps.store.listSignatures(record.id),
+      isHead ? undefined : await this.deps.store.marksOf(versionRecord.versionEventId)
+    ];
+    const summary = summaryFromRecord(record, standing);
+    const { content, baseVersionEventId: _base, ...meta } = versionRecord;
+    // A text that shows no number: a Draft as it stood before, or as a member would have it.
+    const listed = versionMeta(record, { ...meta, ...(marks?.published ? { published: marks.published } : {}) }, signatures);
+    const versionContent: ArtifactVersionContent = { ...listed, ...(revision?.superseded ? { note: meta.note, createdAt: meta.createdAt, signatures: [], draft: true } : {}), content };
+    const sources = revision?.superseded ? [] : await this.deps.store.listVersionSources(record.id, versionRecord.version);
+    const { locks, decisions } = isHead ? record : { locks: undefined, decisions: marks?.decisions };
+    const files = (isHead ? undefined : marks?.files) ?? record.files;
+    const value: PublishedArtifactReadResult = {
+      lifecycle: "published", summary, version: versionContent, ...(record.subject ? { subject: record.subject } : {}), ...(record.rationale ? { rationale: record.rationale } : {}),
+      ...(locks ? { locks } : {}), ...(decisions ? { decisions } : {}), ...(files ? { files } : {}), sources
     };
-    const sources = await this.deps.store.listVersionSources(record.id, versionRecord.version);
-    const subject = record.subject ? { subject: record.subject } : {};
-    const rationale = record.rationale ? { rationale: record.rationale } : {};
-    const { locks, decisions } = version === record.headVersion ? record : {};
-    const marks = { ...(locks ? { locks } : {}), ...(decisions ? { decisions } : {}), ...(record.files ? { files: record.files } : {}) };
-    if (!request.includeHistory) {
-      return ok({ lifecycle: "published", summary, version: versionContent, ...subject, ...rationale, ...marks, sources });
-    }
-    const metas = await this.deps.store.listVersionMetas(record.id);
-    const history: ArtifactVersionMeta[] = metas.map((meta) => ({
-      version: meta.version,
-      versionEventId: meta.versionEventId,
-      contentHash: meta.contentHash,
-      author: meta.author,
-      note: meta.note,
-      createdAt: meta.createdAt,
-      signatures: signatures
-        .filter((signature) => signature.versionEventId === meta.versionEventId && signature.contentHash === meta.contentHash)
-        .map((signature) => ({ signer: signature.signer, signedAt: signature.signedAt, versionEventId: signature.versionEventId, contentHash: signature.contentHash }))
-    }));
-    return ok({ lifecycle: "published", summary, version: versionContent, ...subject, ...rationale, ...marks, history, sources });
+    return ok(request.includeHistory ? { ...value, history: (await this.deps.store.listVersionMetas(record.id)).map((one) => versionMeta(record, one, signatures)) } : value);
   }
 
   async diff(actorRaw: string, request: DiffArtifactRequest): Promise<ArtifactResult<ArtifactDiffResult>> {
@@ -125,18 +114,17 @@ export class ArtifactReads {
       const missing = !from ? fromVersion : toVersion;
       return fail({
         code: "not_found",
-        message: `Version ${missing} of paper "${record.name}" does not exist (versions run 1..${record.headVersion}).`
+        message: `Version ${missing} of paper "${record.name}" does not exist (versions run 1..${versionInForce(record)}).`
       });
     }
-    const headSignatures = (await this.deps.store.listSignatures(record.id))
-      .filter((signature) => signature.version === record.headVersion);
+    const isDraft = (version: number): boolean => version > versionInForce(record);
     return ok({
-      summary: summaryFromRecord(record, headSignatures),
+      summary: summaryFromRecord(record, (await this.deps.store.standings({ artifactId: record.id })).get(record.id)),
       fromVersion,
       toVersion,
       diff: unifiedLineDiff(from.content, to.content, {
-        fromLabel: `${record.name} v${fromVersion}`,
-        toLabel: `${record.name} v${toVersion}`
+        fromLabel: `${record.name} ${versionName(fromVersion, isDraft(fromVersion))}`,
+        toLabel: `${record.name} ${versionName(toVersion, isDraft(toVersion))}`
       })
     });
   }
@@ -171,12 +159,12 @@ export class ArtifactReads {
     }
     const draft = await this.deps.store.getDraft(request.draftId);
     if (!draft || draft.artifactId !== resolved.value.id) {
-      return fail({ code: "not_found", message: "Draft not found." });
+      return fail({ code: "not_found", message: "Proposal not found." });
     }
     if (!canReadDraft(context.value.actor, draft)) {
       return draft.state === "editing"
-        ? fail({ code: "not_found", message: "Draft not found." })
-        : fail({ code: "access_denied", message: "This draft's content was not shared with you." });
+        ? fail({ code: "not_found", message: "Proposal not found." })
+        : fail({ code: "access_denied", message: "This proposal was not shared with you." });
     }
     const { actor } = context.value;
     if (draft.author !== actor

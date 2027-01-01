@@ -1,4 +1,4 @@
-import type { LockedChangeAsked } from "../../../shared/types";
+import type { LockedChangeAsked, PaperNews, PaperViewRequest } from "../../../shared/types";
 import type { ArtifactEventRecord, ArtifactStore } from "../artifactStore";
 
 export interface ArtifactServiceDeps {
@@ -10,6 +10,10 @@ export interface ArtifactServiceDeps {
   postNote?(conversationId: string, eventId: string, content: string): Promise<void>;
   // Notify the renderer that this chat's artifact list changed.
   onChanged?(conversationId: string): void;
+  /** On the server: what the User has of this paper on a screen now. */
+  viewOf?(artifactId: string): Exclude<PaperViewRequest["view"], "closed"> | undefined;
+  /** On the server: how many comments on this paper she sent that no member has answered for yet. */
+  openComments?(conversationId: string, artifactId: string): Promise<number>;
   logger?(event: string, payload: Record<string, unknown>): void;
   now?(): string;
   /**
@@ -37,4 +41,6 @@ export interface ArtifactCommittedChange {
   draftId?: string;
   /** The changes of locked text that waited and are asked no more, as their locks are gone. */
   unasked?: LockedChangeAsked[];
+  /** What the server tells members of it at once. */
+  tell?: PaperNews[];
 }

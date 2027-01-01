@@ -1,11 +1,13 @@
 import type { ArtifactRecord, ArtifactStore } from "../main/services/artifactStore";
 import { artifactAddressee } from "../shared/artifacts";
-import { decisionsOf, openDecisionCount } from "../shared/decisionCards";
-import { askedCards, madeChangeAnswer } from "../shared/lockedChange";
-import { TASK_PAPERS_MAX, paperQuestionPlace, paperQuestionSet, type TaskPaper } from "../shared/taskPapers";
+import { summaryFromRecord } from "../main/services/artifacts/artifactViews";
+import { decisionKey, sentAnswers } from "../shared/chatComments";
+import { answerOf, decisionsOf, openDecisionCount, sentAnswer } from "../shared/decisionCards";
+import { askedCards, isLockedChange, madeChangeAnswer } from "../shared/lockedChange";
+import { TASK_PAPERS_MAX, paperQuestionPlace, paperQuestionSet, signQuestionPlace, signQuestionSet, type TaskPaper } from "../shared/taskPapers";
 import { TASK_OPEN_PAPER_CARDS_MAX } from "../shared/taskCards";
 import type { TaskError, TaskFieldsChange } from "../shared/tasks";
-import type { Conversation, DecisionAnswer, DecisionCard } from "../shared/types";
+import type { Conversation, DecisionAnswer, DecisionCard, DecisionPlace } from "../shared/types";
 import { quote } from "./memoryRows";
 import { seededId } from "./seededId";
 import type { PaperAnswerGiven, PaperQuestion, TaskCardChats, TaskCards, TaskCardsStore } from "./taskCards";
@@ -13,7 +15,7 @@ import { normalizeHandle } from "./taskMembers";
 import { TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SEQ_SQL, oneLine, papersJson, rowCards, rowMembers, rowPapers, type StoredTaskCard, type StoredTaskPaper, type TaskRow } from "./taskRows";
 
 /** The server's papers, as tasks read them. */
-export type TaskPaperStore = Pick<ArtifactStore, "getById" | "getVersion">;
+export type TaskPaperStore = Pick<ArtifactStore, "getById" | "getVersion" | "standings">;
 
 interface TaskPapersDependencies {
   store: TaskCardsStore;
@@ -36,7 +38,7 @@ interface Asked {
 const questionKey = ({ lock, ...card }: DecisionCard): string => (lock ? card.id : seededId(JSON.stringify([card.id, card.question, card.options, card.recommended])));
 
 /** What changes nothing of what a task shows or asks of its paper. */
-const NO_NEWS = ["artifact.sign", "artifact.access", "artifact.rationale", "artifact.file.add", "artifact.file.remove"];
+const NO_NEWS = ["artifact.rationale"];
 
 /**
  * The papers attached to tasks (shared/taskPapers.ts), as the server keeps
@@ -63,6 +65,20 @@ export class TaskPapers {
     return [effect.artifactIds ?? effect.artifactId ?? []].flat().filter((id) => this.attached?.has(id) ?? true);
   }
 
+  /** Whether a task somebody works on has this paper: what it asks of the User is that task's card. */
+  async isOnTask(artifactId: string): Promise<boolean> {
+    for (const row of await this.deps.store.query<TaskRow>(`select ${TASK_FULL_COLUMNS} from ${TASK_FROM} where ${hasPaper(artifactId)};`)) {
+      if (row.conversationId && await this.isWorkedOn(row)) return true;
+    }
+    return false;
+  }
+
+  /** Nobody works on a task that is closed or has no assignee: nobody would get the answer. */
+  private async isWorkedOn(row: TaskRow): Promise<boolean> {
+    const board = await this.deps.store.board(row.project);
+    return Boolean(row.assigneeId) && board.columns.find((column) => column.id === row.columnId)?.kind !== "done";
+  }
+
   /** Once at the server's start, and after tasks came from another server. */
   async reconcile(): Promise<void> {
     const rows = await this.deps.store.query<TaskRow>(`select ${TASK_FULL_COLUMNS} from ${TASK_FROM} where t.papers_json is not null;`);
@@ -72,7 +88,7 @@ export class TaskPapers {
 
   /** Papers changed: their questions on the tasks they are attached to, and what those tasks show of them. */
   async changed(artifactIds: readonly string[]): Promise<void> {
-    if (artifactIds.length) await this.changedWhere(artifactIds.map((id) => `instr(t.papers_json, ${quote(`"artifactId":${JSON.stringify(id)}`)}) > 0`).join(" or "));
+    if (artifactIds.length) await this.changedWhere(artifactIds.map(hasPaper).join(" or "));
   }
 
   /** A chat was deleted, and its papers with it. */
@@ -123,7 +139,8 @@ export class TaskPapers {
     const papers = (await Promise.all(rowPapers(row).map(async ({ artifactId, conversationId }): Promise<TaskPaper[]> => {
       const record = await this.papers?.getById(artifactId);
       const openDecisions = record && !record.archivedAt ? openDecisionCount(record.decisions) : 0;
-      return record ? [{ artifactId, conversationId, name: record.name, version: record.headVersion, ...(openDecisions ? { openDecisions } : {}) }] : [];
+      const status = record && summaryFromRecord(record, (await this.papers!.standings({ artifactId })).get(artifactId)).paper?.status;
+      return record ? [{ artifactId, conversationId, name: record.name, version: record.headVersion, ...(status ? { status } : {}), ...(openDecisions ? { openDecisions } : {}) }] : [];
     }))).flat();
     return papers.length ? { papers } : {};
   }
@@ -133,17 +150,15 @@ export class TaskPapers {
     let row = await this.deps.store.row(taskId);
     if (!row?.conversationId || !this.papers) return;
     if (!rowPapers(row).length && !rowCards(row).some((card) => card.paper)) return;
-    const { columnId, conversationId } = row;
-    const board = await this.deps.store.board(row.project);
-    // Nobody works on a task that is closed or has no assignee: nobody would get the answer.
-    const works = Boolean(row.assigneeId) && board.columns.find((column) => column.id === columnId)?.kind !== "done";
-    const asked = works ? await this.askedOf(rowPapers(row), conversationId) : [];
+    const { conversationId } = row;
+    const asked = await this.isWorkedOn(row) ? await this.askedOf(rowPapers(row), conversationId) : [];
     const answered: Array<{ card: StoredTaskCard; answer: PaperAnswerGiven }> = [];
     const answeredHere = new Set<string>();
     for (const card of rowCards(row).filter((item) => item.paper && item.state === "open")) {
-      const answer = asked.find(({ question }) => question.key === card.key && question.place.artifactId === card.paper!.artifactId)?.answer
-        // A change of locked text is asked no more once the server has made it.
-        ?? madeChangeAnswer((await this.papers.getById(card.paper!.artifactId))?.locks, card.paper!);
+      const now = asked.find(({ question }) => question.key === card.key && question.place.artifactId === card.paper!.artifactId);
+      const answer = now ? now.answer
+        // A change of locked text is asked no more once the server has made it, or she refused it.
+        : madeChangeAnswer((await this.papers.getById(card.paper!.artifactId))?.locks, card.paper!) ?? await this.refusedIn(card.paper!, conversationId);
       // Answered on the task itself: the card's own answer says so (TaskCards.answered).
       if (answer?.messageId === card.id) answeredHere.add(card.id);
       else if (answer) answered.push({ card, answer });
@@ -163,6 +178,14 @@ export class TaskPapers {
     await this.deps.cards.paperCards(row, chat, raised, gone);
   }
 
+  /** Her answer to a request about locked text that is over: her message alone has it. */
+  private async refusedIn(place: DecisionPlace, taskChat: string): Promise<DecisionAnswer | undefined> {
+    if (!isLockedChange(place)) return undefined;
+    const chat = await this.chats!.chat(place.conversationId ?? taskChat);
+    const answer = sentAnswers(chat?.messages ?? []).find((one) => decisionKey(one.place) === decisionKey(place));
+    return answer && answerOf(answer, answer.messageId);
+  }
+
   private async askedOf(papers: readonly StoredTaskPaper[], taskChat: string): Promise<Asked[]> {
     const asked: Asked[] = [];
     for (const { artifactId } of papers) {
@@ -170,13 +193,19 @@ export class TaskPapers {
       if (!record || record.archivedAt || record.lifecycle !== "published") continue;
       const version = await this.papers!.getVersion(artifactId, record.headVersion);
       const cards = version ? askedCards(version.content, record.locks) : [];
-      const answers = decisionsOf(cards, record.decisions);
+      // What she picked and has not sent is no answer yet: the task waits for it.
+      const answers = decisionsOf(cards, record.decisions).map(sentAnswer);
       const paper = { artifactId, name: record.name, version: record.headVersion, ...(record.conversationId === taskChat ? {} : { conversationId: record.conversationId }) };
       asked.push(...cards.map((card, index): Asked => ({
         question: { key: questionKey(card), set: paperQuestionSet(card, record.name, version!.content), place: paperQuestionPlace(card, paper) },
         handle: normalizeHandle(card.lock?.asked.by ?? version!.author), to: normalizeHandle(card.lock?.asked.by ?? artifactAddressee(record)),
-        conversationId: record.conversationId, ...(answers[index]?.answer ? { answer: answers[index]!.answer! } : {})
+        conversationId: record.conversationId, ...(answers[index] ? { answer: answers[index] } : {})
       })));
+      const request = record.paper?.signRequest;
+      if (request) {
+        const by = normalizeHandle(request.by);
+        asked.push({ question: { key: `sign ${request.id}`, set: signQuestionSet(record.name, request.version), place: signQuestionPlace(paper, request) }, handle: by, to: by, conversationId: record.conversationId });
+      }
     }
     return asked;
   }
@@ -187,6 +216,8 @@ export class TaskPapers {
     return part ? { participantId: part.participantId, handle: part.handle, part } : { participantId: row.assigneeId!, handle: row.assigneeHandle ?? "" };
   }
 }
+
+const hasPaper = (artifactId: string): string => `instr(t.papers_json, ${quote(`"artifactId":${JSON.stringify(artifactId)}`)}) > 0`;
 
 /** The member the card stands with: the one that asks, while it is in the task's chat. */
 function askerOf(chat: Conversation, { handle, conversationId }: Asked): Pick<PaperQuestion, "asker"> {

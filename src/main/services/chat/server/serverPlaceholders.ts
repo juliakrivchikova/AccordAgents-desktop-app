@@ -12,7 +12,7 @@ export class ServerPlaceholders {
   private readonly goneServerPlaceholders = new Set<string>();
 
   constructor(
-    private readonly chat: Pick<ChatModules, "store">,
+    private readonly chat: Pick<ChatModules, "comments" | "store">,
     private readonly deps: Pick<ChatDependencies, "storage">
   ) {}
 
@@ -21,14 +21,17 @@ export class ServerPlaceholders {
   async markMessageRefused(conversationId: string, messageId: string, reason: string): Promise<void> {
     const conversation = await this.deps.storage.getConversation(conversationId);
     if (!conversation || conversation.kind !== "chat") return;
+    let refused: ChatMessage | undefined;
     await this.chat.store.withChatMutation(conversation, async () => {
       const message = conversation.messages.find((item) => item.id === messageId);
       if (!message || message.metadata?.serverRejected === reason) return;
       message.metadata = { ...(message.metadata ?? {}), serverRejected: reason };
+      refused = message;
       // A closed Accord's line refused: the save records its card as pinned
       // again, unless another device's line for it is here.
       await this.chat.store.saveConversation(conversation, { emitChanges: false });
     });
+    if (refused) await this.chat.comments.giveBack(conversationId, refused);
   }
 
   /** A placeholder this device showed for a member elsewhere, once that

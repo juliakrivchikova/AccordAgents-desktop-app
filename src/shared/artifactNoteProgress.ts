@@ -98,9 +98,11 @@ export function artifactNoteProgressById(
       case "created":
       case "published":
       case "revised": {
+        // Nobody signs a Draft: the signatures of the version in force hold beside it.
+        if (!version) break;
         // A new version: the signatures given to the last one no longer count.
         signatures.set(artifactId, []);
-        if (version) headVersion.set(artifactId, version);
+        headVersion.set(artifactId, version);
         const total = signers(artifactId);
         if (total && total > 0) result.set(id, { kind: "signatures", done: [], total, complete: false });
         break;

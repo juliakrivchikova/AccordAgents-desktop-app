@@ -41,7 +41,7 @@ test("of the cards that wait one stands open; a message without an answer folds 
 test("a request to sign a paper is one card, the one its task raised for it as well, and folds with a task or without", () => {
   const paper = (id: string, requestId: string, minute: number): ArtifactSummary => ({ id, name: id, paper: { status: "published", signable: true, signRequest: { id: requestId, version: 2, versionEventId: "e", by: "nora", at: at(minute) } } }) as unknown as ArtifactSummary;
   const raised = card("raised", 2, "asks");
-  (raised.request as { blocksTask?: ChatTaskBlock }).blocksTask!.paper = { kind: "decision", artifactId: "plan", name: "plan", version: 2, decisionId: "sign", question: "", sign: { requestId: "r1", version: 2 } };
+  (raised.request as { blocksTask?: ChatTaskBlock }).blocksTask!.signs = { artifactId: "plan", name: "plan", version: 2, requestId: "r1" };
   const items = chatAwaitingItems([], [raised], [paper("plan", "r1", 2), paper("report", "r2", 3)]);
   assert.deepEqual(items.map((item) => item.kind === "sign" && [item.sign.artifactId, item.sign.taskId]), [["plan", "t"], ["report", undefined]]);
   assert.deepEqual(chatAwaitingItems([], [raised]).map(({ id }) => id), [items[0]!.id], "the paper is another chat's");

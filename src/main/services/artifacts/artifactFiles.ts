@@ -3,18 +3,18 @@ import type {
 } from "../../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import { CHAT_FILE_MAX_BYTES } from "../../../shared/chatAttachments";
-import { freeFileName, isArtifactFile, PAPER_FILES_MAX, withPicturesOf } from "../../../shared/paperFiles";
+import { freeFileName, isArtifactFile, PAPER_FILES_MAX } from "../../../shared/paperFiles";
 import type { ArtifactRecord } from "../artifactStore";
 import { archivedMutationError, requireContributor } from "./artifactRules";
+import { keptFrom } from "./paperGate";
+import { withFiles, withoutIdleDraft } from "./paperMoves";
 import { fail, invalid, ok } from "./results";
 import type { ArtifactModules } from "./modules";
-import type { ArtifactServiceDeps } from "./dependencies";
 
-/** The files of a paper: beside its versions, so a file that comes or goes changes no text and no signature. */
+/** The files of a paper. They are signed with its text, so one that comes or goes is a change of the Draft, and a version keeps those it was published with. */
 export class ArtifactFiles {
   constructor(
-    private readonly artifacts: Pick<ArtifactModules, "artifactLookups" | "artifactMutations" | "artifactReads">,
-    private readonly deps: Pick<ArtifactServiceDeps, "store">
+    private readonly artifacts: Pick<ArtifactModules, "artifactLookups" | "artifactMutations" | "artifactReads" | "paperGate" | "paperPublishing">
   ) {}
 
   add(actorRaw: string, request: AddArtifactFileRequest): Promise<ArtifactResult<AddedArtifactFile>> {
@@ -33,10 +33,8 @@ export class ArtifactFiles {
       if (files.length >= PAPER_FILES_MAX) return invalid(`"${record.name}" holds ${PAPER_FILES_MAX} files already. Nothing was added.`);
       const { inText: _none, ...rest } = file;
       const named: ArtifactFile = { ...rest, filename: freeFileName(file.filename, files) };
-      const head = await this.deps.store.getVersion(record.id, record.headVersion);
-      const kept = withPicturesOf(head?.content ?? "", [...files, named]);
-      await this.keep(record, kept);
-      return ok({ artifactId: record.id, file: kept.at(-1)! });
+      const kept = await this.keep(record, [...files, named], actor, request.draft === true);
+      return kept ? ok({ artifactId: record.id, file: kept.find(({ id }) => id === named.id)! }) : invalid("The paper was changed at the same moment. Try again.");
     });
   }
 
@@ -49,16 +47,20 @@ export class ArtifactFiles {
       if (actor !== ARTIFACT_USER_MEMBER) return fail({ code: "access_denied", message: "Only the User removes a paper's files." });
       const file = record.files?.find(({ id }) => id === request.fileId);
       if (file?.inText) return invalid(`"${file.filename}" stands in the text of the paper: a version that shows it keeps it.`);
-      if (file) await this.keep(record, record.files!.filter((one) => one !== file));
+      if (file) await this.keep(record, record.files!.filter((one) => one !== file), actor, request.draft === true);
       return this.artifacts.artifactReads.read(actorRaw, { conversationId: request.conversationId, artifactId: record.id });
     });
   }
 
-  private async keep(record: ArtifactRecord, files: ArtifactFile[]): Promise<void> {
-    const { artifactMutations } = this.artifacts;
-    await artifactMutations.commit({ conversationId: record.conversationId, artifactId: record.id }, "1",
-      (sql) => this.deps.store.updateFiles(record.id, files, artifactMutations.now(), sql));
-    artifactMutations.notifyChanged(record.conversationId);
+  /** `isDraft`: from a program that knows Drafts. One of before publishes with each change, as it did. */
+  private async keep(record: ArtifactRecord, files: ArtifactFile[], actor: string, isDraft: boolean): Promise<ArtifactFile[] | undefined> {
+    const { artifactLookups, artifactMutations, paperPublishing } = this.artifacts;
+    const at = await artifactLookups.paperNow(record);
+    if (!at) return undefined;
+    const now = artifactMutations.now();
+    const next = withoutIdleDraft(withFiles(at, files, actor, now));
+    const done = !isDraft && next.record.paper.head === "draft" && !keptFrom(next, actor) ? await paperPublishing.asNext(next, actor, undefined, now) : next;
+    return await artifactMutations.store(done) ? done.record.files ?? [] : undefined;
   }
 
   private async resolved(actorRaw: string, request: ArtifactReferenceRequest, action: string): Promise<ArtifactResult<{ record: ArtifactRecord; actor: string }>> {
@@ -70,6 +72,8 @@ export class ArtifactFiles {
     const record = resolved.value;
     const refusal = requireContributor(record, actor, "add files to") ?? archivedMutationError(record, action);
     if (refusal) return fail(refusal);
+    const held = await this.artifacts.paperGate.refusal(record, actor);
+    if (held) return fail(held);
     return record.lifecycle === "published" ? ok({ record, actor }) : invalid(`Publish "${record.name}" first: a paper that is still collecting drafts holds no files.`);
   }
 }

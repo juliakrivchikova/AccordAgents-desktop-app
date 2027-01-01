@@ -3,10 +3,11 @@ import { usePopupsDeferred } from "@/components/ui/deferred-popups";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { CHAT_REACTION_EMOJIS } from "../../../shared/chatReactions";
+import { canTakeBack } from "../../../shared/paperStatus";
 import { ChatMessageHoverWhen } from "./chat-message-meta";
 import { IconButton } from "../primitives";
 import { ChatWaitingMessageActions } from "./chat-waiting-message";
-import { ChatQueuedActions, publishesPaper } from "./chat-queue";
+import { ChatQueuedActions } from "./chat-queue";
 import { ChatMessageForkButton } from "./chat-message-fork";
 import type { ChatMessageItemProps } from "./chat-message-item-props";
 import type { ChatMessageDerived } from "./chat-message-derived";
@@ -87,7 +88,7 @@ export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionP
             <ChatMessageForkButton message={message} />
             {reactAndReplyActions}
             {props.onStopRun && props.waiting?.map((line) => (
-              <ChatWaitingMessageActions key={line.runId} {...line} onTakeBack={publishesPaper(message) ? undefined : props.onStopRun} onSendNow={props.onSendNow} />
+              <ChatWaitingMessageActions key={line.runId} {...line} onTakeBack={canTakeBack(message) ? props.onStopRun : undefined} onSendNow={props.onSendNow} />
             ))}
           </div>
   );

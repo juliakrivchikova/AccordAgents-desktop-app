@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { documentWords } from "../../shared/documentWords";
 import type { HubArtifactHead, HubArtifactImportRows, HubArtifactRestore, HubArtifactState, HubOp } from "../../shared/hubOps";
-import { withPiecesMade } from "../../shared/askedPiece";
+import { madeIn, withPiecesMade } from "../../shared/askedPiece";
 import { askedLocks } from "../../shared/lockedChange";
 import { withoutLockOn } from "../../shared/lockedPieces";
 import { lockedTextChange, lockedTextKept, placeOf, rangeOf, wordingKept } from "../../shared/lockedText";
@@ -21,7 +21,7 @@ export interface AgreedTextFile {
 
 export interface LockedTextGuardDeps {
   file: AgreedTextFile;
-  store: Pick<ArtifactStore, "heldHeads" | "getVersion" | "restoreVersion" | "exportConversation">;
+  store: Pick<ArtifactStore, "heldHeads" | "getRevision" | "getVersion" | "restoreVersion" | "exportConversation">;
   link(): ArtifactServerLink | undefined;
   hasChat(conversationId: string): Promise<boolean>;
   /** The key of a phone of the User's, as this computer paired it. */
@@ -41,7 +41,8 @@ const IMPORT_MAX_BYTES = 3_000_000;
 const locksOf = (head: HubArtifactHead | undefined): readonly ArtifactLock[] => head?.record.locks ?? [];
 
 const restoreOf = (agreed: HubArtifactHead): HubArtifactRestore => ({
-  conversationId: agreed.record.conversationId, artifactId: agreed.record.id, version: agreed.record.headVersion, revision: agreed.revision, locks: [...locksOf(agreed)]
+  conversationId: agreed.record.conversationId, artifactId: agreed.record.id, version: agreed.record.headVersion, revision: agreed.revision, locks: [...locksOf(agreed)],
+  ...(agreed.record.paper?.head === "draft" ? { draft: true } : {})
 });
 
 /** Locks as they stand in this content, found by their words when they were set in another version. */
@@ -68,8 +69,8 @@ const isSame = (agreed: HubArtifactHead, now: HubArtifactHead): boolean =>
 interface Allowed {
   whole: ReadonlyMap<string, string>;
   pieces: ReadonlyMap<string, Pick<LockedChangeAsked, "from" | "to">>;
-  /** The text before each version that made such pieces. */
-  written?: ReadonlyMap<number, string>;
+  /** The texts such pieces were changed in (madeIn). */
+  written?: ReadonlyMap<string, string>;
 }
 
 /** The changes of pieces of a locked text that the server made since, when the User allowed them word for word.
@@ -253,12 +254,14 @@ export class LockedTextGuard {
   }
 
   /** The same, with the texts its pieces were changed in when they are not written that way in the agreed one (withPiecesMade). */
-  private async following(agreed: HubArtifactHead, now: HubArtifactHead | undefined, allowed: Allowed, textOf: (version: number) => Promise<string | undefined>): Promise<Allowed> {
+  private async following(
+    agreed: HubArtifactHead, now: HubArtifactHead | undefined, allowed: Allowed, textOf: (made: Pick<LockedPieceMade, "base" | "version">) => Promise<string | undefined>
+  ): Promise<Allowed> {
     if (!now || isKept(agreed, now, allowed)) return allowed;
-    const written = new Map<number, string>();
-    for (const version of new Set(locksOf(agreed).flatMap((lock) => madeSince(lock, agreed, now, allowed).map((made) => made.version)))) {
-      const text = await textOf(version - 1);
-      if (text !== undefined) written.set(version, text);
+    const written = new Map<string, string>();
+    for (const made of locksOf(agreed).flatMap((lock) => madeSince(lock, agreed, now, allowed))) {
+      const text = written.has(madeIn(made)) ? undefined : await textOf(made);
+      if (text !== undefined) written.set(madeIn(made), text);
     }
     return { ...allowed, written };
   }
@@ -296,7 +299,8 @@ export class LockedTextGuard {
       return false;
     }
     const agreed = this.standing(held, now);
-    const allowed = await this.following(agreed, now, await this.allowedIn(id, now), async (version) => (await this.deps.store.getVersion(id, version))?.content);
+    const allowed = await this.following(agreed, now, await this.allowedIn(id, now), async ({ base, version }) =>
+      (await (base ? this.deps.store.getRevision(id, base) : this.deps.store.getVersion(id, version - 1)))?.content);
     if (isKept(agreed, now, allowed)) return this.keep(now);
     if (locksOf(agreed).length === 0) return false;
     if (!now && !await this.deps.hasChat(conversationId)) return this.drop(id);
@@ -304,7 +308,7 @@ export class LockedTextGuard {
     if (!now && this.unread.has(id)) return false;
     this.note(agreed, now, "copy", allowed);
     this.unread.add(id);
-    await this.deps.store.restoreVersion(restoreOf(agreed), new Date().toISOString());
+    await this.deps.store.restoreVersion({ ...restoreOf(agreed), paper: agreed.record.paper }, new Date().toISOString());
     this.deps.changed(conversationId);
     void this.checkServer();
     return true;
@@ -356,8 +360,8 @@ export class LockedTextGuard {
     const unsure = locksOf(held).filter(({ id }) => this.released.get(id)?.unsure);
     if (unsure.length && await link.isSending("artifact.unlock", conversationId)) return;
     const { state, now } = await this.onServer(link, artifactId);
-    const allowed = await this.following(held, now, await this.allowedIn(artifactId, now), async (version) => {
-      const eventId = state?.projection.find((row) => row.version === version)?.versionEventId;
+    const allowed = await this.following(held, now, await this.allowedIn(artifactId, now), async ({ base, version }) => {
+      const eventId = base ?? state?.projection.find((row) => row.version === version - 1)?.versionEventId;
       return eventId ? (await link.revision(artifactId, eventId))?.content : undefined;
     });
     // The agreed text moved on while the server was answering.

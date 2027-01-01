@@ -84,7 +84,7 @@ export function usePaperAnswers(conversationId: string, papers: readonly Artifac
       const handle = asker ?? artifactAddressee(summary);
       return presentRecipient(members, members.find((member) => normalizeArtifactMember(member.handle) === handle)?.id)?.id;
     };
-    return answersToSend({ artifactId: summary.id, name: summary.name, version: version.version, content: version.content, decisions, locks }, to, () => "")
+    return answersToSend({ artifactId: summary.id, name: summary.name, version: version.version, draft: version.draft, content: version.content, decisions, locks }, to, () => "")
       .map((comment) => ({ ...comment, id: answerId(comment.place) }));
   }, [members]);
 
