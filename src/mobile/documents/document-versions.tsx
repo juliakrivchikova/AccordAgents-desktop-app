@@ -1,8 +1,7 @@
 import { useMemo } from "react";
 import { artifactMemberLabel, computeArtifactApproval, versionSigners } from "../../shared/artifacts";
 import type { HubArtifactRecord, HubArtifactRevision, HubArtifactState } from "../../shared/hubOps";
-import { versionName } from "../../shared/paperStatus";
-import { versionsOfState, versionStatus } from "../../shared/paperSummary";
+import { versionLabel, versionsOfState } from "../../shared/paperSummary";
 import { ARTIFACT_USER_MEMBER } from "../../shared/types";
 import { sessionsMentionText, type SessionsViewNames } from "../../shared/sessionsViewText";
 import { Layer } from "../app/layer";
@@ -39,9 +38,8 @@ export const versionsOf = (state: HubArtifactState, names: SessionsViewNames | u
   const { paper, requiredSigners, headVersion, decisions, files } = state.record;
   return versionsOfState(state).reverse().map((listed) => {
     const { version, versionEventId, author, createdAt, note, draft, signatures } = listed;
-    const name = !paper ? `Version ${version}` : draft ? versionName(version, draft) : `${versionName(version, draft)} · ${versionStatus(listed, requiredSigners) === "signed" ? "Signed" : "Published"}`;
     return {
-      name, id: versionEventId, by: [author === ARTIFACT_USER_MEMBER ? "You" : actorIn(names, artifactMemberLabel(author)), dayAndClockOf(createdAt)].filter(Boolean).join(", "),
+      name: paper ? versionLabel(listed, requiredSigners) : `Version ${version}`, id: versionEventId, by: [author === ARTIFACT_USER_MEMBER ? "You" : actorIn(names, artifactMemberLabel(author)), dayAndClockOf(createdAt)].filter(Boolean).join(", "),
       signers: draft || paper?.signable === false ? [] : versionSigners(computeArtifactApproval(requiredSigners, signatures)),
       ...(note ? { note: sessionsMentionText(note, names) } : {}),
       ...(paper && version === headVersion ? { marks: { decisions, files } } : {})

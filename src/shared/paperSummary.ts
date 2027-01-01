@@ -1,7 +1,7 @@
 import { computeArtifactApproval } from "./artifacts";
 import type { HubArtifactRecord, HubArtifactState } from "./hubOps";
 import { askedLocks, isUnsettled } from "./lockedChange";
-import { joinedNotes, unsentDecisions } from "./paperStatus";
+import { joinedNotes, unsentDecisions, versionName } from "./paperStatus";
 import { ARTIFACT_USER_MEMBER } from "./types";
 import type { ArtifactSignature, ArtifactVersionMeta, PaperPublished, PaperStatus, PaperSummary } from "./types";
 
@@ -80,6 +80,10 @@ export function versionMeta(record: PaperRecord, version: ListedVersion, signatu
 /** Where one version of a paper stands, in its lists of versions: signed, by everyone who signs the paper now. */
 export const versionStatus = ({ draft, signatures }: Pick<ArtifactVersionMeta, "draft" | "signatures">, requiredSigners: readonly string[]): PaperStatus =>
   (draft ? "draft" : computeArtifactApproval([...requiredSigners], signatures).state === "approved" ? "signed" : "published");
+
+/** One version in a list of them: "Draft", "v1 · Signed". */
+export const versionLabel = (listed: ArtifactVersionMeta, requiredSigners: readonly string[]): string =>
+  `${versionName(listed.version, listed.draft)}${listed.draft ? "" : ` · ${versionStatus(listed, requiredSigners) === "signed" ? "Signed" : "Published"}`}`;
 
 const numbered = ({ projection, signatures }: HubArtifactState): SignatureOfVersion[] => {
   const numbers = new Map(projection.map(({ version, versionEventId }) => [versionEventId, version]));

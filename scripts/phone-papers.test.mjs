@@ -9,16 +9,20 @@ const PLACE = question("place", "Where do we meet?", "Office", "Cafe");
 const DAY = question("day", "Which day?", "Tuesday", "Thursday");
 const TEXT = `We meet once.\n\n## Where\n\n${PLACE}\n\n## When\n\n${DAY}`;
 
+const steps = (lunch) => [...Array.from({ length: 40 }, (_, index) => `Step ${index + 1} of the day.`), lunch].join("\n\n");
+
 /** The paper is open on the phone; `act` is what a member or the computer does to it on the server. */
-const withPaper = (scenario) => {
+const withPaper = (scenario, begun = { content: TEXT, draft: true }) => {
   let paper;
   const acts = (hub) => async (kind, actor, request) => {
     const { results } = await hub.ops([{ opId: hub.nextOpId(), kind, conversationId: "papers", actor, request: { conversationId: "papers", ...request } }]);
-    return results[0].artifact.result.value;
+    const { result } = results[0].artifact;
+    assert.ok(result.ok, result.error?.message);
+    return result.value;
   };
   return withPhone({ async seed(hub) {
     await hub.createChat("papers", { title: "Papers", participants: [TAYLOR] });
-    const { summary } = await acts(hub)("artifact.create", "taylor", { name: "Team day", content: TEXT, signable: true, draft: true });
+    const { summary } = await acts(hub)("artifact.create", "taylor", { name: "Team day", signable: true, ...begun });
     paper = summary.id;
     await hub.addMessages("papers", [{ id: "m-1", role: "participant", participantId: TAYLOR.id, participantLabel: "@taylor", content: `See [Team day](#artifact:${paper})`, status: "done", createdAt: minutesAgo(5), metadata: {} }]);
   } }, async (on) => {
@@ -82,3 +86,46 @@ test("PAP-2: a member's change of the Draft she reads waits for her: declined, i
   await press("Accept");
   await eventually(async () => assert.match((await phone.documents.read()).words, /for an hour/));
 }));
+
+test("PAP-3: the version she reads stays where it is while the next one is written and comes out; each is told once, and she opens it when she likes", () => withPaper(async ({ phone, hub, page, press, stands, isOn, stored, act }) => {
+  await stands("v1 · Published");
+  const revise = async (content, more) => {
+    const { record: { headVersion }, projection } = await stored();
+    const { versionEventId } = projection.at(-1);
+    await act("artifact.revise", "taylor", { baseVersion: headVersion, baseVersionEventId: versionEventId, content, ...more });
+    // The member's program says so in the chat.
+    await hub.addMessages("papers", [{ id: `after-${versionEventId}`, role: "system", content: "@taylor revised Team day", status: "done", createdAt: minutesAgo(0), metadata: {} }]);
+  };
+  const told = (words) => eventually(async () => assert.match(await phone.words(), words));
+  const first = () => page.run((see) => {
+    const words = see.all("p", see.front()).find((node) => see.words(node) === "Step 20 of the day.");
+    return words && Math.round(words.getBoundingClientRect().top);
+  });
+  await page.run((see) => see.all("p", see.front()).find((node) => see.words(node) === "Step 20 of the day.").scrollIntoView({ block: "center" }));
+  const place = await first();
+  await revise(steps("Lunch is at one."), { draft: true });
+  await told(/A new draft has just been created/);
+  await press("Stay on v1");
+  await told(/A new draft has been created/);
+  assert.equal(await first(), place, "nothing of what she reads has moved");
+  assert.equal((await phone.documents.read()).state, "v1 · Published");
+  await press("Sign");
+  await eventually(async () => assert.deepEqual((await stored()).signatures.map(({ signer, versionEventId }) => [signer, versionEventId]), [["user", (await stored()).projection[0].versionEventId]]));
+
+  // Without a signal both the version and the Draft after it come at once.
+  await phone.loseSignal();
+  await revise(steps("Lunch is at two."));
+  await revise(steps("Lunch is at three."), { draft: true });
+  await phone.findSignal();
+  await told(/v2 has just been published/);
+  await press("Stay on v1");
+  await told(/v1 is outdated/);
+  assert.equal(await first(), place);
+  assert.equal(await isOn("Sign"), undefined, "v2 is in force");
+  await press("Open v2");
+  await stands("v2 · Published");
+  assert.match((await phone.documents.read()).words, /at two/);
+  await press("Open draft");
+  await stands("Draft");
+  assert.match((await phone.documents.read()).words, /at three/);
+}, { content: steps("Lunch is at noon.") }));

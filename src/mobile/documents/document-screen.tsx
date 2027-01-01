@@ -1,5 +1,5 @@
 import { ClockCounterClockwiseIcon, FileDashedIcon, FileXIcon } from "@phosphor-icons/react";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useStillText } from "@/components/content/use-still-text";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { ProgressRing } from "@/components/ui/progress-ring";
@@ -29,6 +29,8 @@ import { DocumentFiles, DocumentFilesContext } from "./document-files";
 import { DocumentText } from "./document-text";
 import { DocumentVersions, versionsOf } from "./document-versions";
 import { LinkedText } from "./linked-text";
+import { NewerLine, NewerPaper } from "./newer-paper";
+import { useOpenedText } from "./opened-text";
 import { readDocument, type FoundDocument } from "./read-document";
 import { DecidingContext, useDeciding, type Answering } from "./use-deciding";
 import { usePaper, type PaperAnswering } from "./use-paper";
@@ -37,7 +39,7 @@ import { usePaperView } from "./use-paper-view";
 /** One whose locks are all gone still closes what was open over one of them. */
 const NO_LOCKS: ArtifactLock[] = [];
 
-/** One paper: its current text, which it follows, and the earlier versions. She answers its questions here, publishes and signs it; it is written on the computer. */
+/** One paper: its current text, or the version she reads while a member writes the next one, and the earlier versions. She answers its questions here, publishes and signs it; it is written on the computer. */
 export const DocumentScreen = ({ chatId, documentId }: { chatId: string; documentId: string }): JSX.Element => {
   const nav = useNav();
   const phone = usePhone();
@@ -72,14 +74,18 @@ interface ShownProps {
   isRefreshing: boolean;
 }
 
-const Paper = ({ paper, ...shown }: ShownProps & { paper: PaperSummary }): JSX.Element => {
-  const { record } = shown.document.state;
-  const { signable, ...answering } = usePaper(shown.document, paper, shown.chat);
-  usePaperView(shown.chat.id, record.id, paper.status === "draft" && !record.archivedAt && shown.document.content !== undefined);
+const Paper = ({ paper, document, ...rest }: ShownProps & { paper: PaperSummary }): JSX.Element => {
+  const { shown, newer } = useOpenedText(document);
+  const { record } = shown.state;
+  const isNewest = shown === document && !record.archivedAt;
+  const { signable, ...answering } = usePaper(shown, paper, rest.chat);
+  usePaperView(rest.chat.id, record.id, isNewest && paper.status === "draft" && shown.content !== undefined);
   return (
     <>
-      <ReadDocument {...shown} answering={answering} status={shown.document.reading.status} signable={signable} />
-      <ChangedPaper document={shown.document} change={record.archivedAt ? undefined : paper.change} chat={shown.chat} />
+      <ReadDocument {...rest} document={shown} answering={answering} status={shown.reading.status} signable={signable}
+        line={newer && <NewerLine newer={newer} version={shown.version} />} />
+      <NewerPaper document={shown} newer={newer} chatId={rest.chat.id} />
+      <ChangedPaper document={shown} change={isNewest ? paper.change : undefined} chatId={rest.chat.id} />
     </>
   );
 };
@@ -95,12 +101,14 @@ interface ReadDocumentProps extends ShownProps {
   /** Where it stands, under its name. */
   status: string;
   signable?: Signable;
+  /** Over the text. */
+  line?: ReactNode;
 }
 
-const ReadDocument = ({ document, chat, load, read, isRefreshing, answering, status, signable }: ReadDocumentProps): JSX.Element => {
+const ReadDocument = ({ document, chat, load, read, isRefreshing, answering, status, signable, line }: ReadDocumentProps): JSX.Element => {
   const nav = useNav();
   const names = useNames();
-  const { reading, content, state } = document;
+  const { reading, content, state, marks: { files, locks } } = document;
   const { deciding, open = 0, answered, problem, foot } = answering;
   const isSlow = useDelayedFlag(foot?.busy === true);
   // Here, so that what she reads is kept in its place as a piece folds.
@@ -109,7 +117,6 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing, answering, sta
   const text = useRef<HTMLDivElement>(null);
   useStillText(() => body.current, text);
   const versions = versionsOf(state, names);
-  const { files, locks } = state.record;
   const approved = useMemo(() => (content === undefined ? undefined : approvedPercent(content, locks)), [content, locks]);
   const held = useMemo(() => ({ chatId: chat.id, files: files ?? [] }), [chat.id, files]);
   const failed = failureIn(load);
@@ -118,6 +125,7 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing, answering, sta
     <DocumentFilesContext.Provider value={held}>
       <Header title={reading.name} detail={status} failure={failure} refreshing={isRefreshing}
         tools={versions.length > 1 && <IconButton icon={ClockCounterClockwiseIcon} label="Versions" onClick={() => nav.show({ name: "document-versions" })} />} />
+      {line}
       {(open > 0 || approved !== undefined) && (
         <p className="flex shrink-0 flex-wrap items-center gap-x-4 border-b border-ui-border px-4 py-2.5 text-note">
           {open > 0 && <span className="text-ui-warning">{answered ? `${answered.done} of ${answered.of} answered` : decisionsNeeded(open)}</span>}
