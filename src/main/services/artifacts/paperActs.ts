@@ -91,11 +91,11 @@ export class PaperActs {
   }
 
   async declineSignature(actorRaw: string, request: DeclinePaperSignatureRequest): Promise<ArtifactResult<ArtifactSummary>> {
-    return summaryOf(await this.act(actorRaw, request, "answering it", USERS, async ({ at }) => {
+    return summaryOf(await this.act(actorRaw, request, "answering it", USERS, async ({ at, now }) => {
       const { signRequest } = at.record.paper;
       // Answered on another device, or gone with a change of the paper.
       if (signRequest?.id !== request.requestId) return undefined;
-      await this.artifacts.artifactMutations.store(withState(at, { signRequest: undefined }), { tell: notNow(signRequest) });
+      await this.artifacts.artifactMutations.store(withState(at, { signRequest: undefined, notNow: { id: signRequest.id, at: now } }), { tell: notNow(signRequest) });
       return undefined;
     }));
   }

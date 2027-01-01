@@ -52,6 +52,8 @@ export interface StoredPaper extends PaperState {
   hers?: { was: string[]; now: string };
   /** The signature asked of her before she began to change an answer: asked again when she leaves the answers as they were. */
   asked?: PaperSignRequest;
+  /** The request for her signature (PaperSignRequest.id) she last said Not now to: a task's card that stood for it says so. */
+  notNow?: { id: string; at: string };
 }
 
 /** One change of a paper: from the state it was decided on to the one it leaves (artifacts/paperMoves.ts). */

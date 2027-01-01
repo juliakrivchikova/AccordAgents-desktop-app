@@ -143,7 +143,7 @@ export class PaperAnswers {
       // The card's own answer tells the member whose work it holds.
       const told = card.conversationId === record.conversationId ? [normalizeArtifactMember(block.handle)] : [];
       done = signAnswer(given) ? await this.signed(at, place, told)
-        : { at: withState(at, { signRequest: undefined }), lines: [], outcomes: {}, tell: notNow(request).filter(({ to }) => !told.includes(to)) };
+        : { at: withState(at, { signRequest: undefined, notNow: { id: request.id, at: place.at } }), lines: [], outcomes: {}, tell: notNow(request).filter(({ to }) => !told.includes(to)) };
     } else {
       const answer = paperAnswer(block.paper!, given, { content: head.content, locks: record.locks }, { id: card.cardId, to: block.participantId, createdAt: place.at, ...(confirmation ? { confirmation } : {}) });
       const before = record.decisions;

@@ -8,6 +8,8 @@ import type { HubOp, HubOpResult } from "../../shared/hubOps";
 import type { TaskRecord } from "../../shared/tasks";
 import type { ChatAppToolApproval, ChatParticipant, ChatUserQuestionSet, DecisionPlace, LocksBefore } from "../../shared/types";
 import { PAPERS_ASK_NOTE } from "../../shared/taskPapers";
+import { usedQuestionLine } from "../../shared/usedCardView";
+import { chatUserQuestionSet } from "../../shared/userQuestions";
 import { APP_TASKS_CREATE_TOOL, APP_TASKS_READ_TOOL, APP_TASKS_UPDATE_TOOL } from "./appMcp";
 import { mainActor } from "./chat/test/mainSessionFixtures";
 import { phoneConfirmed } from "./artifacts/test/phoneConfirmed";
@@ -440,4 +442,38 @@ test("a paper a task waits to have signed is signed by the User alone; who asked
   assert.match((await context.told("taylor", 2))[1]!, /Sign “Plan” v1\?[\s\S]*Sign/);
   await context.inColumn(taskId, "working");
   assert.deepEqual([await signedBy(), (await until(news, (all) => all.length > 1)).at(-1), (await context.cards()).find(({ id }) => id === second.id)?.status], [1, `signed ${main.id}`, "approved"]);
+});
+
+test("Not now and a signature given in the paper are what the task's card says, and its member hears each once", async (t) => {
+  const context = await stand(t);
+  const { ops, write } = context;
+  const notices = new PaperNotices(ops, context.hubStorage.hubOps(), () => undefined);
+  ops.onApplied(({ entry }) => void notices.applied(entry));
+  const taskId = await context.started();
+  const asks = async (by: string, version: number) => {
+    const artifactId = (await write("artifact.create", by, { name: `Plan of ${by}`, content: "Text.", signable: true })).value!.summary!.id;
+    ok(await context.update(taskId, { addPapers: [artifactId] }));
+    for (const kind of ["artifact.sign", "artifact.askSign"]) assert.ok((await write(kind, by, { artifactId, version })).ok);
+    const { id } = await context.asked(`Plan of ${by}`);
+    return { artifactId, version, id, requestId: (await ops.artifacts.store.getById(artifactId))!.paper!.signRequest!.id };
+  };
+  const line = async (cardId: string) => {
+    const card = await until(async () => (await context.cards()).find(({ id }) => id === cardId), (one) => one?.status !== "pending");
+    const { ended, answer } = usedQuestionLine(card!, chatUserQuestionSet(card!.request)!);
+    return [ended, answer];
+  };
+  const told = async () => (await cardNotices(context.page, CHAT_E, taylor.id)).map(({ content }) => content);
+  // Her own paper: the paper tells @taylor, the task nothing more.
+  const own = await asks("taylor", 1);
+  assert.ok((await write("artifact.declineSign", "user", own)).ok);
+  assert.deepEqual(await line(own.id), ["Answered", "Not now"]);
+  assert.ok((await write("artifact.askSign", "taylor", own)).ok);
+  const again = await context.asked("Plan of taylor");
+  assert.ok((await write("artifact.sign", "user", own)).ok);
+  assert.deepEqual([await line(again.id), await told()], [["Answered", "Sign"], []]);
+  // Asked by main, it holds @taylor's work, whom only the task tells.
+  const mains = await asks("main", 1);
+  assert.ok((await write("artifact.declineSign", "user", mains)).ok);
+  assert.deepEqual(await line(mains.id), ["Answered", "Not now"]);
+  assert.match((await until(told, (all) => all.length > 0)).join("\n"), /Plan of main[\s\S]*Not now/);
 });

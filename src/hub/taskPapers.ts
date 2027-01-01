@@ -156,11 +156,14 @@ export class TaskPapers {
     const asked = await this.isWorkedOn(row) ? await this.askedOf(rowPapers(row), conversationId) : [];
     const answered: Array<{ card: StoredTaskCard; answer: PaperAnswerGiven }> = [];
     const answeredHere = new Set<string>();
+    const said = new Map<string, DecisionAnswer>();
     for (const card of rowCards(row).filter((item) => item.paper && item.state === "open")) {
       const now = asked.find(({ question }) => question.key === card.key && question.place.artifactId === card.paper!.artifactId);
+      const signing = !now && card.paper!.sign ? await this.saidToSign(card, conversationId) : undefined;
+      if (signing?.isTold) said.set(card.id, signing.answer);
       const answer = now ? now.answer
         // A change of locked text is asked no more once the server has made it, or she refused it.
-        : card.paper!.sign ? await this.signedIn(card, conversationId)
+        : card.paper!.sign ? signing?.isTold ? undefined : signing?.answer
         : madeChangeAnswer((await this.papers.getById(card.paper!.artifactId))?.locks, card.paper!) ?? await this.refusedIn(card.paper!, conversationId);
       // Answered on the task itself: the card's own answer says so (TaskCards.answered).
       if (answer?.messageId === card.id) answeredHere.add(card.id);
@@ -178,7 +181,7 @@ export class TaskPapers {
     const room = Math.max(0, TASK_OPEN_PAPER_CARDS_MAX - waiting.length + gone.length);
     const raised = open.filter((item) => !waiting.some((card) => isOf(card, item)) && !passed.has(`${item.question.place.artifactId} ${item.question.key}`))
       .slice(0, room).map((item): PaperQuestion => ({ ...item.question, held: this.heldBy(row!, item), ...askerOf(chat, item) }));
-    await this.deps.cards.paperCards(row, chat, raised, gone);
+    await this.deps.cards.paperCards(row, chat, raised, gone.map((card) => ({ card, said: said.get(card.id) })));
   }
 
   /** Her answer to a request about locked text that is over: her message alone has it. */
@@ -189,14 +192,17 @@ export class TaskPapers {
     return answer && answerOf(answer, answer.messageId);
   }
 
-  /** Her signature, given in the paper itself: an answer to the card, unless the member it holds is told of it as one the paper concerns (PaperNotices). */
-  private async signedIn({ paper, by, to }: StoredTaskCard, taskChat: string): Promise<DecisionAnswer | undefined> {
+  /** Her signature, or her Not now, given in the paper itself. `isTold`: the member the card holds hears it from the paper (PaperNotices), as the one that asked, or whom her signature concerns. */
+  private async saidToSign({ paper, by, to }: StoredTaskCard, taskChat: string): Promise<{ answer: DecisionAnswer; isTold: boolean } | undefined> {
     const { artifactId, sign, conversationId = taskChat } = paper!;
     const record = await this.papers!.getById(artifactId);
-    if (!record || (conversationId === taskChat && concerned(record, by).includes(normalizeHandle(to)))) return undefined;
+    if (!record) return undefined;
+    const isTold = (members: readonly string[]): boolean => conversationId === taskChat && members.includes(normalizeHandle(to));
+    const { notNow } = record.paper ?? {};
+    if (notNow?.id === sign!.requestId) return { answer: { option: SIGN_OPTIONS.notNow, at: notNow.at, messageId: "" }, isTold: isTold([normalizeHandle(by)]) };
     const { inForce, signatures } = (await this.papers!.standings({ artifactId })).get(artifactId) ?? { signatures: [] };
     const signed = inForce?.version === sign!.version && signatures.find(({ signer, versionEventId }) => signer === ARTIFACT_USER_MEMBER && versionEventId === inForce.versionEventId);
-    return signed ? { option: SIGN_OPTIONS.sign, at: signed.signedAt, messageId: "" } : undefined;
+    return signed ? { answer: { option: SIGN_OPTIONS.sign, at: signed.signedAt, messageId: "" }, isTold: isTold(concerned(record, by)) } : undefined;
   }
 
   private async askedOf(papers: readonly StoredTaskPaper[], taskChat: string): Promise<Asked[]> {
