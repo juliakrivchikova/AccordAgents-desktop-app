@@ -2,6 +2,7 @@
    note's card and the Start Accord icon as its content. */
 .chat-accord-launch-card {
   display: flex;
+  min-width: 0;
   max-width: 560px;
   margin-top: 2px;
   align-items: flex-start;
