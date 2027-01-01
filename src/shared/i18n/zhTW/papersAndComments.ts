@@ -81,9 +81,17 @@ export const zhTWPapersAndComments = {
   "AccordAgents is trying to {reason}.": "AccordAgents 正嘗試{reason}。",
   "remove a lock in “{name}”": "移除「{name}」中的一處鎖定",
   "unlock text in “{name}”": "解除鎖定「{name}」中的文字",
+  "change locked text in “{name}”": "變更「{name}」中的鎖定文字",
   "allow a change of locked text in “{name}”": "允許變更「{name}」中的鎖定文字",
   "allow {count} changes of locked text": "允許 {count} 處鎖定文字變更",
   "This system has no way to confirm that it is you.": "此系統無法確認是你本人。",
+
+  // Words changed where they are read.
+  "Change these words yourself": "直接在這裡修改這些文字",
+  "Words being edited": "正在編輯的文字",
+  "This text has changed in the paper since. What you wrote is kept.": "此後文件中的這段文字已變更。你寫的內容已保留。",
+  "These words can't be written in this place. Change them with Revise.": "這些文字無法寫在此處。請使用「修訂」進行修改。",
+  "The paper keeps changing, so this was not saved. Try again.": "文件一直在變更，因此未儲存。請再試一次。",
 
   // Files in papers.
   "Add picture": "新增圖片",

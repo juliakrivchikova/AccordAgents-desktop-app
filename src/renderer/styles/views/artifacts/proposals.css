@@ -155,35 +155,6 @@
   justify-self: flex-end;
 }
 
-/* Inline artifact reference in chat messages: shares the composer token style. */
-.artifact-link {
-  display: inline;
-  padding: 0;
-  border: 0;
-  color: inherit;
-  font-size: inherit;
-  cursor: pointer;
-  text-decoration: none;
-  vertical-align: baseline;
-}
-
-.artifact-link:hover {
-  text-decoration: none;
-}
-
-.artifact-link.is-inert {
-  cursor: default;
-}
-
-.artifact-link-unknown {
-  color: var(--app-muted);
-}
-
-.artifact-link-name {
-  font-weight: inherit;
-  overflow-wrap: anywhere;
-}
-
 /* Handoff artifact component refresh. */
 .artifacts-panel {
   position: relative;

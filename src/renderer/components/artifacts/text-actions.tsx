@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ChatTextIcon, LockIcon, LockOpenIcon, type Icon } from "@phosphor-icons/react";
+import { ChatTextIcon, LockIcon, LockOpenIcon, PencilSimpleIcon, type Icon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -18,6 +18,9 @@ export const TEXT_ACTIONS = {
   lock: { icon: LockIcon, name: "Approve & lock", about: "Agents can't change this text without your permission" }
 } satisfies Record<string, TextAction>;
 
+/** She changes the words herself, where they stand (the User, 2027-01-01). */
+export const EDIT_ACTION: TextAction = { icon: PencilSimpleIcon, name: "Edit", about: "Change these words yourself" };
+
 /** A picture takes the comment whole. */
 export const COMMENT_ON_PICTURE: TextAction = { ...TEXT_ACTIONS.comment, about: "Ask the agent about this picture or say what to change" };
 
@@ -29,7 +32,7 @@ export const TextActionButton = ({ action: { icon: Mark, name, about }, disabled
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={onPress}><Mark size={14} aria-hidden /> {t(name)}</Button>
+        <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={onPress}><Mark size={14} aria-hidden /> <span className="text-action-name">{t(name)}</span></Button>
       </TooltipTrigger>
       <TooltipContent className="max-w-none">{t(about)}</TooltipContent>
     </Tooltip>

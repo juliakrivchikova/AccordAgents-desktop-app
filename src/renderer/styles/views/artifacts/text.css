@@ -363,3 +363,27 @@
 .artifact-text-hint > button {
   justify-self: end;
 }
+
+/* Words the User is changing in their place (edited-words.tsx; the approved
+   mockup, 2027-01-01). Nothing here takes room: the line stands as it stood. */
+.edited-words {
+  padding-block: 3px;
+  border-radius: 4px;
+  outline: none;
+  background: color-mix(in srgb, var(--ui-primary) 24%, transparent);
+  box-shadow: inset 0 -2px 0 var(--ui-primary);
+  white-space: pre-wrap;
+}
+
+/* With nothing in it there is still a place for the caret, and it is seen. */
+.edited-words:empty {
+  padding-inline: 3px;
+}
+
+.edited-words:empty::before {
+  content: "\200b";
+}
+
+.text-selection-menu.words-actions {
+  gap: 2px;
+}

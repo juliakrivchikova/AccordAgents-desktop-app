@@ -220,30 +220,6 @@ function isMarkdownTableRow(line: string): boolean {
   return trimmed.startsWith("|") && trimmed.endsWith("|") && parseMarkdownTableRow(line).length > 1;
 }
 
-function parseMarkdownTableRow(line: string): string[] {
-  const trimmed = line.trim();
-  const content = trimmed.startsWith("|") && trimmed.endsWith("|") ? trimmed.slice(1, -1) : trimmed;
-  const cells: string[] = [];
-  let current = "";
-
-  for (let index = 0; index < content.length; index += 1) {
-    const character = content[index];
-    if (character === "\\" && content[index + 1] === "|") {
-      current += "|";
-      index += 1;
-      continue;
-    }
-    if (character === "|") {
-      cells.push(current.trim());
-      current = "";
-      continue;
-    }
-    current += character;
-  }
-  cells.push(current.trim());
-  return cells;
-}
-
 function normalizeMarkdownTableRow(row: string[], columnCount: number): string[] {
   if (row.length === columnCount) {
     return row;
@@ -253,6 +229,27 @@ function normalizeMarkdownTableRow(row: string[], columnCount: number): string[]
   }
   return [...row, ...Array.from({ length: columnCount - row.length }, () => "")];
 }
+
+/** Where the cells of a table's row are written in its line. */
+export function tableCellSpans(line: string): { from: number; to: number }[] {
+  const trimmed = line.trim();
+  const isFramed = trimmed.startsWith("|") && trimmed.endsWith("|");
+  const last = line.trimEnd().length - (isFramed ? 1 : 0);
+  const cells: { from: number; to: number }[] = [];
+  let from = line.length - line.trimStart().length + (isFramed ? 1 : 0);
+  for (let index = from; index <= last; index += 1) {
+    if (line[index] === "\\" && line[index + 1] === "|" && index + 1 < last) index += 1;
+    else if (line[index] === "|" || index === last) {
+      const cell = line.slice(from, index);
+      const at = from + cell.indexOf(cell.trim());
+      cells.push({ from: at, to: at + cell.trim().length });
+      from = index + 1;
+    }
+  }
+  return cells;
+}
+
+const parseMarkdownTableRow = (line: string): string[] => tableCellSpans(line).map(({ from, to }) => line.slice(from, to).replace(/\\\|/g, "|"));
 
 /** Whether two blocks draw the same: a block of a text parsed again (a
  *  streamed reply on every chunk) is a new object even when it did not change. */

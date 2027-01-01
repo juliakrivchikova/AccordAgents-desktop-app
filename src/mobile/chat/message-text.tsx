@@ -8,6 +8,7 @@ import type { Place } from "../app/places";
 import { useStore } from "../data/store";
 import { ProviderMark } from "../kit/marks";
 import { memberNamed, type LinkedMember } from "../view/sessions";
+import { DOCUMENT_INLINE } from "../../shared/documentText";
 import { CodeBlock, TableFrame } from "./message-code";
 
 const INLINE = { emphasis: true, keepsFileLinks: true };
@@ -47,7 +48,7 @@ export const useTextParts = (chatId: string, hasHandles: boolean, asWritten: boo
     piece: (piece) => piece.type === "picture" ? picture?.(piece.name, piece.label)
       : asWritten && piece.type === "mention" ? <>@{piece.handle}</> : <Piece piece={piece} chatId={chatId} />,
     mentions: asWritten ? AS_WRITTEN : names && ((words) => sessionsMentionPieces(words, (handle) => names.members.includes(handle), (handle) => handle === names.main)),
-    inline: picture ? { ...INLINE, pictures: true } : INLINE,
+    inline: picture ? { ...INLINE, ...DOCUMENT_INLINE } : INLINE,
     card,
     dir: "auto"
   }), [chatId, names, asWritten, card, picture]);

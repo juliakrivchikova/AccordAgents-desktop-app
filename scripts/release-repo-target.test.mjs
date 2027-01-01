@@ -3,18 +3,19 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createReleaseAtFreshCommit, createReleaseTargetCommit, preflightReleaseRepo, verifyReleaseListing } from "./release-repo-target.mjs";
+import { createReleaseAtFreshCommit, createReleaseTargetCommit, hideOutrankingBetas, preflightReleaseRepo, verifyReleaseListing } from "./release-repo-target.mjs";
 
 const repo = "owner/releases";
 const tag = "v1.11.1-beta.10";
+const today = "2027-01-01";
 
 // A fake GitHub: the releases repo holds beta.1 and beta.9 on one commit, as the real beta repo did.
 function fakeGitHub(overrides = {}) {
   const state = {
     tags: { "v1.11.1-beta.1": "old-sha", "v1.11.1-beta.9": "old-sha" },
     releases: [
-      { tag_name: "v1.11.1-beta.9", draft: false, prerelease: false },
-      { tag_name: "v1.11.1-beta.1", draft: false, prerelease: false }
+      { tag_name: "v1.11.1-beta.9", draft: false, prerelease: false, created_at: `${today}T08:00:00Z` },
+      { tag_name: "v1.11.1-beta.1", draft: false, prerelease: false, created_at: `${today}T07:00:00Z` }
     ]
   };
   const calls = [];
@@ -41,18 +42,25 @@ function fakeGitHub(overrides = {}) {
       assert.ok(args.includes("--jq"), "the full release list can outgrow the output buffer");
       return state.releases;
     }
+    if (key.startsWith(`GET ${repo}/releases/tags/`)) {
+      return state.releases.find((release) => release.tag_name === key.slice(`GET ${repo}/releases/tags/`.length));
+    }
     throw new Error(`Unexpected gh api call: ${key}`);
   };
   const ghCalls = [];
-  // Like GitHub with the real ordering: the fresh commit is newer, so the new release lists first.
+  // Like GitHub right after a publish: the new release lists first, whatever place it settles at later.
   const gh = (args) => {
     ghCalls.push(args);
     const tagName = args[2];
+    if (args[1] === "edit") {
+      state.releases.find((release) => release.tag_name === tagName).prerelease = args.includes("--prerelease");
+      return;
+    }
     const target = args[args.indexOf("--target") + 1];
     if (!args.includes("--draft")) {
       state.tags[tagName] ??= target;
     }
-    const release = { tag_name: tagName, draft: args.includes("--draft"), prerelease: args.includes("--prerelease") };
+    const release = { tag_name: tagName, draft: args.includes("--draft"), prerelease: args.includes("--prerelease"), created_at: `${today}T15:00:00Z` };
     state.releases = state.tags[tagName] === "fresh-sha" ? [release, ...state.releases] : [...state.releases, release];
   };
   return { api, gh, calls, ghCalls, state };
@@ -133,11 +141,35 @@ function publish(github) {
   createReleaseAtFreshCommit({ releaseRepo: repo, branch: "main", tagName: tag, releaseArgs: [] }, { api: github.api, gh: github.gh, ...quiet() });
 }
 
+function hide(github, tagName = tag) {
+  hideOutrankingBetas({ releaseRepo: repo, tagName }, { api: github.api, gh: github.gh, log: () => {} });
+}
+
 const noWait = { wait: async () => {} };
+
+test("marks the betas of the same version and day that would hide the new one, and no others", () => {
+  const github = fakeGitHub();
+  const release = (tag_name, day, rest = {}) => ({ tag_name, draft: false, prerelease: false, created_at: `${day}T09:00:00Z`, ...rest });
+  github.state.releases.push(
+    release("v1.11.1-beta.2", today), release("v1.11.1-beta.3", "2026-12-31"), release("v1.11.1-beta.4", today, { prerelease: true }),
+    release("v1.11.1-beta.5", today, { draft: true }), release("v1.11.1-beta.11", today), release("v1.11.0-beta.9", today), release("v1.9.5", today)
+  );
+  publish(github);
+  const edits = () => github.ghCalls.filter((args) => args[1] === "edit");
+  hide(github);
+  assert.deepEqual(edits(), ["v1.11.1-beta.9", "v1.11.1-beta.2"].map((name) => ["release", "edit", name, "--repo", repo, "--prerelease"]));
+  hide(github);
+  assert.equal(edits().length, 2, "marked once");
+
+  const stable = fakeGitHub();
+  hide(stable, "v1.11.1");
+  assert.deepEqual([stable.calls, stable.ghCalls], [[], []], "a stable release marks nothing");
+});
 
 test("a published release on its fresh commit at the head of the list passes", async () => {
   const github = fakeGitHub();
   publish(github);
+  hide(github);
   // Drafts and tags the feed ignores may sit above it.
   github.state.releases.unshift({ tag_name: "v1.9.5-beta.12", draft: true, prerelease: false }, { tag_name: "nightly", draft: false, prerelease: false });
 
@@ -155,7 +187,7 @@ test("reports a release that landed on another commit or behind an older release
 
   const hidden = fakeGitHub();
   publish(hidden);
-  hidden.state.releases.push(hidden.state.releases.shift());
+  assert.equal(hidden.state.releases[0].tag_name, tag, "first right after the publish, and below beta.9 once the list settles");
   assert.equal(
     await verifyReleaseListing({ releaseRepo: repo, tagName: tag, targetCommit: "fresh-sha", checkOrder: true }, { api: hidden.api, ...noWait }),
     "owner/releases lists v1.11.1-beta.9 first, so the update feed would not offer v1.11.1-beta.10"
@@ -172,6 +204,7 @@ test("retries a list that is briefly stale or unreadable and never throws", asyn
     }
   });
   publish(github);
+  github.state.releases.find((release) => release.tag_name === "v1.11.1-beta.9").prerelease = true;
   const waits = [];
 
   assert.equal(

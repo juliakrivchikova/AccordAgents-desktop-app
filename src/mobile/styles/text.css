@@ -126,9 +126,11 @@ ul.markdown-list {
   display: inline-flex;
   max-width: 100%;
   vertical-align: bottom;
+  white-space: nowrap;
 }
 
-.chat-chip-line > .phone-way {
+/* In a document it stands inside its place (data-at). */
+.chat-chip-line > :is(.phone-way, :has(.phone-way)) {
   min-width: 0;
 }
 

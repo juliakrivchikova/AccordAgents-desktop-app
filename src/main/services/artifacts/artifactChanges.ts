@@ -69,11 +69,12 @@ export class ArtifactChanges {
           (request.baseContentHash !== undefined && request.baseContentHash !== baseRevision.contentHash)) {
         return this.artifacts.artifactLookups.staleVersionError(record, baseVersion);
       }
-      const locks = this.artifacts.artifactLocks.carried(record, actor, baseRevision.content, request.content);
-      if (!locks.ok) {
-        return locks;
+      const carried = this.artifacts.artifactLocks.carried(record, actor, baseRevision.content, request.content, request.changesLocked === true);
+      if (!carried.ok) {
+        return carried;
       }
-      const decisions = carriedDecisions(record, actor, baseRevision.content, request.content, locks.value);
+      const { locks, unasked } = carried.value;
+      const decisions = carriedDecisions(record, actor, baseRevision.content, request.content, locks);
       if (!decisions.ok) {
         return decisions;
       }
@@ -101,10 +102,10 @@ export class ArtifactChanges {
       // The revision and whatever records it (on the User's server, its place
       // in the order) are one commit.
       const accepted = await this.artifacts.artifactMutations.commit(
-        { conversationId: request.conversationId, artifactId: record.id, event },
+        { conversationId: request.conversationId, artifactId: record.id, event, ...(unasked ? { unasked } : {}) },
         artifactRevisionExistsSql(record.id, versionEventId),
         (sql) => this.deps.store.appendVersion(appendVersionRecord, record.headVersion, event, sql, {
-          locks: locks.value, decisions: decisions.value, ...(record.files ? { files: withPicturesOf(request.content, record.files) } : {})
+          locks, decisions: decisions.value, ...(record.files ? { files: withPicturesOf(request.content, record.files) } : {})
         })
       );
       if (!accepted) {

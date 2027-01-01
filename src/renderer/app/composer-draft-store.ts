@@ -29,7 +29,8 @@ import {
  *
  * A key is `<part>|<composer>`; the composer is `chat:<id>`,
  * `member:<id>:<participantId>`, `thread:<id>:<rootMessageId>`, `files:<id>`
- * (comments being written: comments/use-comment-drafts.ts) or `new` (the
+ * (comments being written: comments/use-comment-drafts.ts; words of a paper
+ * being changed: artifacts/use-words-edit.ts) or `new` (the
  * New chat screen, which also keeps what was chosen on it: new-chat-draft.ts).
  */
 

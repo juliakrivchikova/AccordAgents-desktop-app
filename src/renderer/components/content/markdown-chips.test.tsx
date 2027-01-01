@@ -7,6 +7,7 @@ import type { ChatMessage } from "../../../shared/types";
 import { ChatMessageItem } from "../chat/chat-message-item";
 import { ListedChatsContext, OpenChatContext } from "../chat/listed-chats-context";
 import type { ChatActivityDisclosureState } from "../chat/use-chat-activity-disclosure";
+import { LinkedText } from "./markdown-links";
 
 const disclosure = {
   expandedProcessingTranscriptMessageIds: new Set<string>(), toggleProcessingTranscript: () => undefined
@@ -57,6 +58,14 @@ test("a reference is a chip while its reply is being written and in the User's w
   assert.equal(chipsOf(draw({ role: "user", content })).length, 1);
   const running = { liveProgress: { participantLabel: "main", state: "running" as const, partialContent: content, activityEvents: [] } };
   assert.equal(chipsOf(draw({ status: "pending" }, [], { ...running, presentation: "sessions" })).length, 1);
+});
+
+test("a paper's link keeps the marks around it on its line, in a message and in an Accord's subject", () => {
+  const root = draw({ content: "Описано в «[План](#artifact:plan-1)», **[Итог](#artifact:sum-1)**." });
+  assert.deepEqual(linesOf(root), ["«План»,", "Итог."]);
+  let subject: ReturnType<typeof create> | undefined;
+  act(() => { subject = create(<LinkedText text="Верен ли план ([План](#artifact:plan-1))?" />); });
+  assert.deepEqual(linesOf(subject!.root), ["(План)?"]);
 });
 
 test("only the words where there is nothing to open: the chat on screen, one not in the list, code", () => {
