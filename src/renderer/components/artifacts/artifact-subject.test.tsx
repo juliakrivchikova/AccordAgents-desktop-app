@@ -77,7 +77,7 @@ test("with no signers only the subject; a subject that repeats the name leaves t
 test("a document the subject points to shows as its link with its current name, never as markup; one of another chat opens there", async () => {
   const opened: unknown[] = [];
   window.consensus = {
-    artifactChat: async (id: string) => ({ ok: true, value: `chat of ${id}` }), openTaskChat: async (target: unknown) => { opened.push(target); }
+    artifactChat: async (id: string) => ({ ok: true, value: `chat of ${id}` }), openTaskChat: async (target: unknown) => opened.push(target) > 0
   } as unknown as typeof window.consensus;
   const artifacts = {
     byId: new Map([["plan-1", { id: "plan-1", name: "Pythia plan", approval: approval([], []) }]]),

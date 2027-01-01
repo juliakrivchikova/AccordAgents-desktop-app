@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useRef, type ReactNode } from "reac
 import { toast } from "sonner";
 
 import type { TaskPaper } from "../../../shared/taskPapers";
-import { leaveByLink } from "../chat/chat-reading-place";
+import { openTaskChat } from "../tasks/open-task-chat";
 import { artifactErrorText } from "./artifact-error-banner";
 import { ArtifactsContext, PaperLinkContext, type ArtifactFocus, type ArtifactsContextValue } from "./artifacts-context";
 
@@ -16,8 +16,7 @@ export async function openPaper(artifacts: ArtifactsContextValue | undefined, { 
   const chat = conversationId ? { ok: true as const, value: conversationId } : await window.consensus.artifactChat(artifactId);
   if (!wanted()) return;
   if (!chat.ok) return void toast.error(artifactErrorText(chat.error));
-  leaveByLink(chat.value);
-  await window.consensus.openTaskChat({ conversationId: chat.value, artifactId });
+  await openTaskChat({ conversationId: chat.value, artifactId });
 }
 
 /** The last press on any paper of this window. */

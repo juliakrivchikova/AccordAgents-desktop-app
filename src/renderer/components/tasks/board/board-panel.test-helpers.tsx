@@ -68,7 +68,7 @@ export async function openPanel(shown = <TasksBoardApp />) {
     respondToChatChoice: () => new Promise((_resolve, reject) => { answers.push(reject); }),
     listConversations: async () => [...listed],
     artifactChat: async (id: string) => id === "gone" ? { ok: false, error: { code: "not_found", message: "No paper with id gone." } } : { ok: true, value: `chat of ${id}` },
-    openTaskChat: async (target: unknown) => { opened.push(target); }
+    openTaskChat: async (target: { conversationId: string }) => target.conversationId !== "elsewhere" && opened.push(target) > 0
   };
   /** Changes wait for it on the way to the server. */
   let held: Promise<void> | undefined;

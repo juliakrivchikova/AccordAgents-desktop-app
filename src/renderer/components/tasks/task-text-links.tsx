@@ -1,9 +1,9 @@
 import { useCallback, useContext, useMemo, type ReactNode } from "react";
 
 import { sessionsMemberTitle } from "../../../shared/mainSessionView";
-import { leaveByLink } from "../chat/chat-reading-place";
 import { ChatSessionsLinksContext, useStableSessionsLinks, type ChatSessionsLinks } from "../chat/chat-sessions-links";
 import { ListedChatsContext, MessageChatContext, type ListedChat } from "../chat/listed-chats-context";
+import { openTaskChat } from "./open-task-chat";
 
 interface TaskTextLinksProps {
   /** The task's chat, once it has one. */
@@ -22,8 +22,7 @@ export const TaskTextLinks = ({ conversationId, shownChatId, children }: TaskTex
   // A classic chat has no sessions: the chat itself opens. So does the main session's, which is the chat.
   const openMember = useCallback((participantId: string) => {
     if (!conversationId) return;
-    leaveByLink(conversationId);
-    void window.consensus.openTaskChat({ conversationId, ...(sessions ? { participantId } : {}) });
+    void openTaskChat({ conversationId, ...(sessions ? { participantId } : {}) });
   }, [conversationId, sessions]);
   const links = useStableSessionsLinks(useMemo(() => memberLinks(chat, openMember), [chat, openMember]));
   return (
