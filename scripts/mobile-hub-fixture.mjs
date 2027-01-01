@@ -457,8 +457,11 @@ export const keepsOnly = (files) => `caches.keys().then((names) => names.length 
  */
 export const takesUpdate = (files) => `navigator.serviceWorker.ready.then((registration) => registration.update()).then(() => ${keepsOnly(files)})`;
 
-/** The debugging port a Chrome started on this new profile with `--remote-debugging-port=0` picked, once it listens there. */
-export async function pickedPort(chrome, profile, timeoutMs = 15_000) {
+/**
+ * The debugging port a Chrome started on this new profile with `--remote-debugging-port=0` picked, once it listens there.
+ * The first ones of a suite start together on a machine that has none of Chrome in memory yet: GitHub's took over 15 s (2027-01-01).
+ */
+export async function pickedPort(chrome, profile, timeoutMs = 60_000) {
   const end = Date.now() + timeoutMs;
   for (;;) {
     const port = Number((await readFile(path.join(profile, "DevToolsActivePort"), "utf8").catch(() => "")).split("\n")[0]);
