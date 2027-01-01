@@ -1,11 +1,11 @@
-import { useId, useMemo, useRef } from "react";
-import { CaretDownIcon, CaretUpIcon, ClockCounterClockwiseIcon } from "@phosphor-icons/react";
+import { useId, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
+import { ClockCounterClockwiseIcon } from "@phosphor-icons/react";
 
 import type { ArtifactDraftContent, ArtifactDraftView, ArtifactError, PublishedArtifactReadResult } from "../../../shared/types";
 import { artifactMemberLabel, decisionsNeeded, textApproved, versionSigners } from "../../../shared/artifacts";
 import { approvedPercent } from "../../../shared/lockedPieces";
 import { isDraft } from "../../../shared/paperStatus";
-import { useArtifactChanges, useArtifactShown, useTextStops, type ArtifactChanges, type OpenedArtifact } from "./artifact-changes";
+import { CARD_STOP, CHANGE_STOP, useArtifactChanges, useArtifactShown, useStopsInSight, useTextStops, type ArtifactChanges, type OpenedArtifact, type TextStops } from "./artifact-changes";
 import { ArtifactContentSurface } from "./artifact-content-surface";
 import type { ArtifactLocking } from "./artifact-locks";
 import { ArtifactDecisionsContext, useArtifactDecisions } from "./artifact-decisions";
@@ -14,15 +14,16 @@ import { ArtifactText } from "./artifact-text";
 import { PaperFilesList } from "./paper-files-list";
 import { PaperFilesContext } from "./paper-picture";
 import { comparedName, comparedOptions, type ComparedOption } from "./paper-versions";
+import { StepArrows } from "./step-arrows";
 import { TextHint } from "./text-actions";
 import type { PaperActs } from "./use-paper-acts";
 import type { PaperFiles } from "./use-paper-files";
+import { scrollerOf } from "./use-paper-search";
 import { AppSelect } from "../primitives/app-select";
-import { IconButton } from "../primitives/icon-button";
 import { Delayed } from "@/components/ui/delayed";
 import { ProgressRing } from "@/components/ui/progress-ring";
 import { Switch } from "@/components/ui/switch";
-import { appSentence, t, tc, tOwn, useLocale } from "@/renderer/lib/i18n";
+import { appSentence, t, tOwn, useLocale } from "@/renderer/lib/i18n";
 
 export interface ArtifactCompareState {
   fromVersion: number;
@@ -85,32 +86,59 @@ const ChangesSince = ({ changes: { list, since, compareWith }, earlier }: { chan
   );
 };
 
-/** What the text under it asks of the User, how much of it she approved and what is new in it, and the way through both. */
-const TextStrip = ({ decisions, approved, changes, earlier, onStep }: {
+/** A line that comes over the text or goes moves nothing of what is read; only at its very start the text goes down. */
+function useTextStays(over: RefObject<HTMLElement>, area: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    let height = 0;
+    const follow = (now: number): void => {
+      const scroller = now === height ? undefined : scrollerOf(area.current);
+      if (scroller?.scrollTop) scroller.scrollTop += now - height;
+      height = now;
+    };
+    const line = over.current!;
+    follow(line.offsetHeight);
+    const sizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => follow(line.offsetHeight));
+    sizes?.observe(line);
+    return () => {
+      sizes?.disconnect();
+      follow(0);
+    };
+  }, [over, area]);
+}
+
+/** What the text under it asks of the User and how much of it she approved, and what is new in it: each with a way of its own through it (the User, 2027-01-01). */
+const TextStrip = ({ decisions, approved, changes, earlier, cardStops, changeStops }: {
   decisions: number;
   /** In percent, once she approved any of it. */
   approved?: number;
   changes?: ArtifactChanges;
   /** What the current text can be compared with, newest first. */
   earlier: ComparedOption[];
-  onStep: (isBack: boolean) => void;
+  cardStops: TextStops;
+  changeStops: TextStops;
 }): JSX.Element => {
   const switchId = useId();
+  const { standing, ...cards } = useStopsInSight(cardStops);
+  const { hasPrevious, hasNext } = useStopsInSight(changeStops);
   const hasChanges = Boolean(changes?.list.length);
-  const hasStops = decisions > 0 || (hasChanges && !changes!.isHidden);
+  const strip = useRef<HTMLDivElement>(null);
+  useTextStays(strip, cardStops.area);
   return (
-    <div className="artifact-text-strip">
-      <IconButton size="xs" icon={CaretUpIcon} label={tc("text", "Previous")} tooltip={tc("text", "Previous")} disabled={!hasStops} onClick={() => onStep(true)} />
-      <IconButton size="xs" icon={CaretDownIcon} label={tc("text", "Next")} tooltip={tc("text", "Next")} disabled={!hasStops} onClick={() => onStep(false)} />
-      <div className="artifact-text-strip-words">
-        {decisions > 0 && <strong role="status">{t(decisionsNeeded(decisions))}</strong>}
-        {approved !== undefined && <span role="status" className="artifact-text-strip-approved"><ProgressRing value={approved} tone="success" />{t(textApproved(approved))}</span>}
+    <div ref={strip} className="artifact-text-strip">
+      <div className="artifact-text-strip-rows">
+        {(decisions > 0 || approved !== undefined) && (
+          <div>
+            {decisions > 0 && <StepArrows size="xs" previous={t("Previous decision")} next={t("Next decision")} {...cards} onStep={cardStops.step} />}
+            {decisions > 0 && <strong role="status">{standing === undefined ? t(decisionsNeeded(decisions)) : t("Decision {number} of {count}", { number: standing, count: decisions })}</strong>}
+            {approved !== undefined && <span role="status" className="artifact-text-strip-approved"><ProgressRing value={approved} tone="success" />{t(textApproved(approved))}</span>}
+          </div>
+        )}
         {changes && (
           <div className="artifact-text-strip-changes">
+            <StepArrows size="xs" previous={t("Previous change")} next={t("Next change")} hasPrevious={hasPrevious} hasNext={hasNext} onStep={changeStops.step} />
             <ChangesSince changes={changes} earlier={earlier} />
-            {/* Beside "3 decisions needed" or "41% approved & locked" the words give way in a narrow panel: the switch says them itself. */}
             <label htmlFor={switchId}>{t("Show changes")}</label>
-            <Switch id={switchId} aria-label={t("Show changes")} title={decisions > 0 || approved !== undefined ? t("Show changes") : undefined} checked={!changes.isHidden} disabled={!hasChanges} onChange={changes.toggle} />
+            <Switch id={switchId} aria-label={t("Show changes")} title={t("Show changes")} checked={!changes.isHidden} disabled={!hasChanges} onChange={changes.toggle} />
           </div>
         )}
       </div>
@@ -166,11 +194,12 @@ export function ArtifactDetailView(props: {
   const decisions = useArtifactDecisions(detail);
   const approved = useMemo(() => approvedPercent(detail.version.content, detail.locks), [detail.version.content, detail.locks]);
   const body = useRef<HTMLDivElement>(null);
-  const stops = useTextStops(body);
+  const changeStops = useTextStops(body, CHANGE_STOP);
+  const cardStops = useTextStops(body, CARD_STOP);
 
   return (
     <PaperFilesContext.Provider value={paper}>
-    {reading && (changes || decisions.open > 0 || approved !== undefined) && <TextStrip decisions={decisions.open} approved={approved} changes={changes} earlier={earlier} onStep={stops.step} />}
+    {reading && (changes || decisions.open > 0 || approved !== undefined) && <TextStrip decisions={decisions.open} approved={approved} changes={changes} earlier={earlier} cardStops={cardStops} changeStops={changeStops} />}
     <div ref={body} className="artifacts-panel-body artifact-detail" tabIndex={0} aria-label={t("Paper details")}>
       {selectedDraft || viewingOlder ? (
         <div className="artifact-view-notice" role="status" data-testid="artifact-view-notice">
@@ -262,7 +291,7 @@ export function ArtifactDetailView(props: {
                 <ArtifactText
                   detail={detail}
                   changes={changes && !changes.isHidden ? changes.list : NO_CHANGES}
-                  currentChange={stops.current}
+                  currentChange={changeStops.current}
                   locking={viewingOlder ? undefined : props.locking}
                 />
               </ArtifactDecisionsContext.Provider>

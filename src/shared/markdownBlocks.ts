@@ -35,14 +35,20 @@ function visualizationPath(line: string): string | undefined {
   }
 }
 
-export function markdownBlocks(content: string, depth = 0, visualizations = false): MarkdownBlock[] {
+/** `firstLines` takes the line each block begins on, those of a quote counted in the quote's own lines. */
+export function markdownBlocks(content: string, depth = 0, visualizations = false, firstLines?: Map<MarkdownBlock, number>): MarkdownBlock[] {
   const quotes = depth < MAX_QUOTE_DEPTH;
   // A lone carriage return ends a line too, as in CommonMark.
   const lines = content.replace(/\r\n?/g, "\n").split("\n");
   const blocks: MarkdownBlock[] = [];
+  const starts: number[] = [];
   let index = 0;
+  const readFrom = (from: number): number => {
+    while (starts.length < blocks.length) starts.push(from);
+    return index;
+  };
 
-  while (index < lines.length) {
+  for (let from = 0; index < lines.length; from = readFrom(from)) {
     const line = lines[index];
     const trimmed = line.trim();
     if (!trimmed) {
@@ -76,7 +82,7 @@ export function markdownBlocks(content: string, depth = 0, visualizations = fals
         else break;
         index += 1;
       }
-      blocks.push({ type: "quote", blocks: markdownBlocks(quoted.join("\n"), depth + 1) });
+      blocks.push({ type: "quote", blocks: markdownBlocks(quoted.join("\n"), depth + 1, false, firstLines) });
       continue;
     }
 
@@ -141,7 +147,9 @@ export function markdownBlocks(content: string, depth = 0, visualizations = fals
     if (start < paragraphLines.length) blocks.push({ type: "paragraph", lines: paragraphLines.slice(start) });
   }
 
-  return normalizeOrderedListStarts(blocks);
+  const read = normalizeOrderedListStarts(blocks);
+  read.forEach((block, position) => firstLines?.set(block, starts[position]!));
+  return read;
 }
 
 function normalizeOrderedListStarts(blocks: MarkdownBlock[]): MarkdownBlock[] {

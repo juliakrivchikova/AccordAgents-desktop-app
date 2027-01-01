@@ -28,7 +28,7 @@ function unmark(): void {
 const scrolls = (overflow: string): boolean => /auto|scroll/.test(overflow);
 
 /** What scrolls an open paper's text. */
-function scrollerOf(panel: Element | null): Element | undefined {
+export function scrollerOf(panel: Element | null): Element | undefined {
   let box: Element | null | undefined = readPaper(panel);
   while (box && box !== panel && !(scrolls(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement;
   return box && box !== panel ? box : undefined;

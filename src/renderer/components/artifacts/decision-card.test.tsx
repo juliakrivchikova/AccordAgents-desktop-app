@@ -4,13 +4,14 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 
 import { withWaitingComment } from "../../../shared/chatComments";
-import { lockedChangeCards } from "../../../shared/lockedChange";
+import { lockRequests } from "../../../shared/requestedChange";
 import type { ArtifactDecision, ArtifactLock, ChatComment, PublishedArtifactReadResult, SentComment } from "../../../shared/types";
 import { draftKey, isEmptyDraftList, setStoredDraft } from "../../app/composer-draft-store";
 import "../files/code-editor.test-helpers";
 import { ChatCommentsContext, type ChatCommentsView } from "../comments/chat-comments-context";
 import { ArtifactDecisionsContext, useArtifactDecisions } from "./artifact-decisions";
-import { DecisionCardView, PaperText } from "./decision-card";
+import { PaperText, usePaperParts } from "./decision-card";
+import { LockRequestView } from "./lock-request";
 
 const CONTENT = "Text\n\n```decision\nid: format\nquestion: Which format?\noption: Markdown | Reads anywhere\noption: PDF\nrecommended: 1\n```";
 const members = [{ id: "main", handle: "main", name: "Main session", provider: { kind: "claude-code" } }, { id: "ann", handle: "ann", name: "Export", provider: { kind: "codex-cli" } }] as ChatCommentsView["members"];
@@ -30,7 +31,12 @@ async function mount(decisions?: ArtifactDecision[], paper: { version?: number; 
       summary: { id: "paper", name: "Export", headVersion: 2, archivedAt, owner }, version: { version, content: CONTENT, author: "main" }, decisions: state.decisions, locks
     } as PublishedArtifactReadResult);
     state.open = value.open;
-    return <ArtifactDecisionsContext.Provider value={value}>{locks ? <DecisionCardView card={lockedChangeCards(locks)[0]!} /> : <PaperText content={CONTENT} />}</ArtifactDecisionsContext.Provider>;
+    const parts = usePaperParts();
+    return (
+      <ArtifactDecisionsContext.Provider value={value}>
+        {locks ? <LockRequestView request={lockRequests(CONTENT, locks)[0]!} parts={parts} paperName="Export" /> : <PaperText content={CONTENT} />}
+      </ArtifactDecisionsContext.Provider>
+    );
   };
   // As the chat does, a change is on screen before it is answered.
   const draw = (): void => {
@@ -63,9 +69,15 @@ async function mount(decisions?: ArtifactDecision[], paper: { version?: number; 
     await render();
   };
   const waiting = () => state.waiting.map(({ to, text, place }) => [to, text, place.kind === "decision" && place.option?.label]);
+  /** As Send all does, and the app once the paper has the answers. */
+  const sendAll = async () => {
+    state.sent = state.waiting.map((item) => ({ ...item, messageId: `m${state.sent.length + 1}` }) as SentComment);
+    state.waiting = [];
+    await render();
+  };
   const line = () => card().querySelector("[aria-expanded] strong")?.textContent;
   const field = () => card().querySelector("textarea");
-  return { conversationId, state, card, press, write, waiting, line, field, render, unmount: () => act(async () => { root.unmount(); host.remove(); }) };
+  return { conversationId, state, card, press, write, sendAll, waiting, line, field, render, unmount: () => act(async () => { root.unmount(); host.remove(); }) };
 }
 
 test("what is chosen on a card waits with the comments, one answer to a question, for the paper's owner", async () => {
@@ -139,11 +151,12 @@ test("a change of locked text is answered to the member who asked for it, with t
 });
 
 test("keeping locked text opens a field for what is wrong with the change, which may stay empty; allowing it closes the field", async () => {
-  const { card, press, write, waiting, line, field, unmount } = await mount(undefined, { locks: [lock] });
-  assert.equal(card().querySelectorAll("input").length, 2, "yes or no, no answer of her own");
-  assert.ok(!field());
+  const { card, press, write, sendAll, waiting, line, field, unmount } = await mount(undefined, { locks: [lock] });
+  const buttons = () => [...card().querySelectorAll("[aria-pressed]")].map((item) => [item.textContent, item.getAttribute("aria-pressed")]);
+  assert.deepEqual([buttons(), card().dataset.state, Boolean(field())], [[["Keep as it is", "false"], ["Allow this change", "false"]], "open", false]);
   await press("Keep as it is");
   assert.ok(document.activeElement === field());
+  assert.deepEqual([buttons()[0], card().dataset.state], [["Keep as it is", "true"], undefined]);
   assert.equal(field()!.placeholder, "What's wrong? (optional)");
   assert.deepEqual(waiting(), [["main", "Keep as it is", "Keep as it is"]], "a refusal with nothing written");
   await write(" It is no text. ");
@@ -154,7 +167,7 @@ test("keeping locked text opens a field for what is wrong with the change, which
   await press("Keep as it is");
   assert.deepEqual([field()!.value, waiting()], ["It is no text.", [["main", "Keep as it is:\n\nIt is no text.", "Keep as it is"]]], "what she wrote is back with it");
   await write("Too long");
-  await press("Submit");
+  await sendAll();
   assert.deepEqual([line(), card().querySelector(".decision-card-made")!.textContent!.includes("Too long")], ["Keep as it is", true]);
   // Opened again: taking the words out is a change of the answer, putting them back is none.
   await press("Change locked text?");
@@ -168,7 +181,7 @@ test("keeping locked text opens a field for what is wrong with the change, which
   await press("Keep as it is");
   assert.deepEqual(waiting(), [["main", "Keep as it is:\n\nToo short", "Keep as it is"]]);
   await press("Allow this change");
-  await press("Submit");
+  await sendAll();
   await press("Change locked text?");
   await press("Keep as it is");
   assert.deepEqual([field()!.value, waiting()], ["", [["main", "Keep as it is", "Keep as it is"]]]);
@@ -180,7 +193,7 @@ test("a change she answered in her own words before shows them as they are, and 
   const { card, press, waiting, line, field, unmount } = await mount(made, { locks: [lock] });
   assert.equal(line(), "Say it shorter");
   await press("Change locked text?");
-  assert.deepEqual([card().querySelector(".selected")?.textContent?.includes("Keep as it is"), field()!.value, waiting()], [true, "Say it shorter", []]);
+  assert.deepEqual([card().querySelector("[aria-pressed=true]")?.textContent, field()!.value, waiting()], ["Keep as it is", "Say it shorter", []]);
   await unmount();
 });
 

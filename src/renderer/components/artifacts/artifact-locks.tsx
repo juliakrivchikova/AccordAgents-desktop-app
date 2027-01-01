@@ -1,10 +1,9 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { LockIcon, ShieldWarningIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { askedChange, type AskedLock } from "../../../shared/lockedChange";
 import type { ChangedPiece, RestoredLockedText } from "../../../shared/types";
 import { t, useLocale, type AppText } from "../../lib/i18n";
 import { isWindowsPlatform } from "../../lib/platform";
@@ -75,18 +74,6 @@ const Pieces = ({ pieces }: { pieces: readonly ChangedPiece[] }): JSX.Element =>
 
 /** What the system asks the User for on this computer (userPresence.ts). */
 export const PRESENCE_NAME = isWindowsPlatform() ? "Windows Hello" : "Touch ID";
-
-/** On the card that asks to change locked text: why, and what of it changes. */
-export const LockedChange = ({ content, lock }: { content: string; lock: AskedLock }): JSX.Element => {
-  const { why } = lock.asked;
-  const pieces = useMemo(() => askedChange(content, lock), [content, lock]);
-  return (
-    <div className="locked-change">
-      {why && <p>{why}</p>}
-      <p className="locked-change-wording"><Pieces pieces={pieces} /></p>
-    </div>
-  );
-};
 
 /** Locked text, or its lock, was changed around the app: it is back, and this is what stood there. */
 export const RestoredText = ({ restored: { at, changes, unverified }, onSeen }: { restored: RestoredLockedText; onSeen: () => void }): JSX.Element => {

@@ -22,6 +22,10 @@ export interface WordedDocument extends DocumentText {
 // A script written without spaces has no words to cut at: each of its characters is one.
 const WORDS = /\s+|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]|\p{N}+(?:[.,:]\p{N}+)*|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}])[\p{L}\p{M}\p{N}_])+|[^\s]/gu;
 
+/** The words of one line of code: every blank in it counts. */
+export const wordsOfCode = (line: string, at: number): DocumentWord[] =>
+  [...line.matchAll(WORDS)].map(({ index, 0: word }) => ({ from: at + index, to: at + index + word.length, key: `\n${word}`, blank: !word.trim() }));
+
 /** What a piece of a line is besides its words. */
 function styleOf(node: MarkdownInlineNode): string {
   switch (node.type) {
@@ -80,10 +84,9 @@ function wordsOf({ text, blocks }: DocumentText, anyBlock: boolean): DocumentWor
 }
 
 /** `anyBlock`: a word is the same in a heading, a list or a paragraph. The words themselves stand in the same places. */
-export function documentWords(content: string, anyBlock = false): WordedDocument {
-  const document = documentText(content);
-  return { ...document, words: wordsOf(document, anyBlock) };
-}
+export const withWords = (document: DocumentText, anyBlock = false): WordedDocument => ({ ...document, words: wordsOf(document, anyBlock) });
+
+export const documentWords = (content: string, anyBlock = false): WordedDocument => withWords(documentText(content), anyBlock);
 
 /** The words that `from`..`to` touches, without the blanks at its ends, as `start`..`end` in the list. */
 export function wordsWithin(words: readonly DocumentWord[], from: number, to: number): { start: number; end: number } | undefined {

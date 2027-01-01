@@ -14,8 +14,8 @@ export const FileChangeIcon = (props: { name: string }): JSX.Element => (
   <FileTypeIcon name={props.name} size={14} className="file-change-icon" />
 );
 
-/** "+12 −3": what a change adds and removes; nothing for a file without lines (a picture). */
-export const FileChangeCounts = (props: { additions: number; deletions: number }): JSX.Element | null => {
+/** "+12 −3": what a change adds and removes; nothing for a file without lines (a picture). `isBrief`: nothing for none of one kind either. */
+export const FileChangeCounts = (props: { additions: number; deletions: number; isBrief?: boolean }): JSX.Element | null => {
   useLocale();
   if (props.additions === 0 && props.deletions === 0) return null;
   return (
@@ -23,8 +23,8 @@ export const FileChangeCounts = (props: { additions: number; deletions: number }
       className="file-change-counts"
       aria-label={t("{additions} lines added, {deletions} removed", { additions: props.additions, deletions: props.deletions })}
     >
-      <span className="file-change-added">+{props.additions}</span>
-      <span className="file-change-removed">−{props.deletions}</span>
+      {!(props.isBrief && props.additions === 0) && <span className="file-change-added">+{props.additions}</span>}
+      {!(props.isBrief && props.deletions === 0) && <span className="file-change-removed">−{props.deletions}</span>}
     </span>
   );
 };

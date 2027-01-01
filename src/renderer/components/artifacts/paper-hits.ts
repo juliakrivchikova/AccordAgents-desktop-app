@@ -2,8 +2,8 @@ import { escapeRegExp } from "../chat/chat-composer-draft-utils";
 
 /** What of an open paper is read: its text with the questions, comments and notes that stand in it. */
 const READ = ".artifact-detail :is(.artifact-content-markdown, .artifact-diff-pre)";
-/** What is pressed or typed into there, not read. */
-const CONTROLS = "button:not(.decision-card-made), textarea, input, select, .custom-answer-option, [aria-hidden='true']";
+/** What is pressed or typed into there, not read, and what is cut off (a long comparison). */
+const CONTROLS = "button:not(.decision-card-made), textarea, input, select, .custom-answer-option, [aria-hidden='true'], [inert]";
 /** Between two blocks: no words are found across it. */
 const BREAK = "\0";
 

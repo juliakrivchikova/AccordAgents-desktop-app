@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from "react";
+import type { ShownPart } from "../../shared/documentRows";
 
 /** A piece of a document's text drawn apart from the rest (documentText.ts counts its places). */
 export interface MarkdownMark {
@@ -32,19 +33,20 @@ export interface MarkdownNotes {
   removed: readonly MarkdownRemoved[];
   /** What `drawUnder` draws under the block or list item that holds the place `at`. */
   under: readonly { id: string; at: number }[];
+  /** The document cut around what `drawUnder` draws in the place of some of its rows (cutBlocks); without it, its blocks as they are. */
+  parts?: readonly ShownPart[];
   drawUnder: (id: string) => ReactNode;
   drawIn: (id: string) => ReactNode;
 }
 
-/** The notes of one block: only its own marks and places, so it is drawn again only when they change. */
-export function notesWithin(notes: MarkdownNotes, from: number, to: number): MarkdownNotes {
+/** The notes of one block: only its own marks and places, so it is drawn again only when they change. `until`: the last place that is its own. */
+export function notesWithin(notes: MarkdownNotes, { at: from, end: to, until }: Pick<ShownPart, "at" | "end" | "until">): MarkdownNotes {
   return {
     ...notes,
     marks: notes.marks.filter((mark) => mark.from < to && mark.to > from),
     boxes: [],
     removed: notes.removed.filter(({ at }) => at >= from && at <= to),
-    // The place between two blocks is the end of the first.
-    under: notes.under.filter(({ at }) => at >= from && at <= to + 1)
+    under: notes.under.filter(({ at }) => at >= from && at <= until)
   };
 }
 
@@ -127,7 +129,8 @@ export function selectedText(root: HTMLElement, selection: Selection | null): Se
   const range = selection.getRangeAt(0);
   let selected: SelectedText | undefined;
   for (const leaf of root.querySelectorAll<HTMLElement>("[data-at]")) {
-    if (!range.intersectsNode(leaf)) continue;
+    // Words of a comparison stand in two other texts (document-comparison.tsx).
+    if (!range.intersectsNode(leaf) || leaf.closest("[data-apart]")) continue;
     const at = Number(leaf.dataset.at);
     const whole = leaf.dataset.length === undefined ? undefined : Number(leaf.dataset.length);
     const { picture } = leaf.dataset;

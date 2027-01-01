@@ -96,7 +96,15 @@ button.aa-icon-button:focus-visible {
   box-shadow: var(--focus-ring);
 }
 
-button.aa-icon-button:disabled {
+/* aria-disabled: it has nothing to do now, and keeps the focus (an arrow at the
+   end of its way). One that is busy is not dimmed. */
+button.aa-icon-button:is(:disabled, [aria-disabled="true"]:not([data-busy])) {
   cursor: not-allowed;
   opacity: 0.45;
+}
+
+button.aa-icon-button[aria-disabled="true"]:not([data-busy]):is(:hover, :active) {
+  scale: none;
+  color: var(--ui-text-2);
+  background: transparent;
 }
