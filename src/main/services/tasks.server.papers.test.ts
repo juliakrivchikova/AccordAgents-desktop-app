@@ -405,3 +405,39 @@ test("a paper with many questions asks them all, and leaves its member's own car
   ok(await context.block(taylor, taskId, { cards: [{ kind: "question", text: "Which database?" }] }));
   assert.equal((await context.open(taskId)).length, 21);
 });
+
+test("a paper a task waits to have signed is signed by the User alone; who asked and who works on the task both hear it, and signed in the paper it lets the task go on", async (t) => {
+  const context = await stand(t);
+  const { answer, asked, ops, write, update } = context;
+  const notices = new PaperNotices(ops, context.hubStorage.hubOps(), () => undefined);
+  ops.onApplied(({ entry }) => void notices.applied(entry));
+  const taskId = await context.started();
+  // Main's own plan, on a task @taylor works on.
+  const created = await write("artifact.create", "main", { name: "Plan", content: "Text.", signable: true });
+  const artifactId = created.value!.summary!.id;
+  const news = async () => (await context.page(CHAT_E)).messages.flatMap(({ metadata }) => (metadata?.paperNotice ? [`${metadata.paperNotice.kind} ${metadata.paperNotice.participantId}`] : []));
+  const ask = async (version: number) => {
+    for (const kind of ["artifact.sign", "artifact.askSign"]) assert.ok((await write(kind, "main", { artifactId, version })).ok);
+    return asked(`v${version}`);
+  };
+  const signedBy = async () => (await ops.artifacts.store.listSignatures(artifactId)).filter(({ signer }) => signer === "user").length;
+  ok(await update(taskId, { addPapers: [artifactId] }));
+  const first = await ask(1);
+  assert.equal(setOf(first).question, "Sign “Plan” v1?");
+  await assert.rejects(answer(first, "Sign", { participantId: main.id, handle: "main" }), /Only the User/);
+  const byMain = await context.desktopChat.memberControlFromTool("answer", mainActor(["participants.control"], { conversationId: CHAT_E, participantId: main.id }),
+    { approvalId: first.id, choice: "answer", answers: { q1: { selected: ["Sign"] } } });
+  assert.match(String(byMain.error), /only User decides it/);
+  assert.equal(await signedBy(), 0);
+  await answer(first, "Not now");
+  assert.match((await context.told("taylor", 1))[0]!, /Not now/);
+  assert.deepEqual(await until(news, (all) => all.length > 0), [`not-now ${main.id}`]);
+
+  const second = await ask(1);
+  await context.inColumn(taskId, "blocked");
+  assert.ok((await write("artifact.sign", "user", { artifactId, version: 1 })).ok);
+  await until(() => context.open(taskId), (list) => list.length === 0);
+  assert.match((await context.told("taylor", 2))[1]!, /Sign “Plan” v1\?[\s\S]*Sign/);
+  await context.inColumn(taskId, "working");
+  assert.deepEqual([await signedBy(), (await until(news, (all) => all.length > 1)).at(-1), (await context.cards()).find(({ id }) => id === second.id)?.status], [1, `signed ${main.id}`, "approved"]);
+});

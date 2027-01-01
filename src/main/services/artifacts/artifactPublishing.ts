@@ -7,6 +7,7 @@ import { artifactContentHash, artifactRevision, artifactRevisionExistsSql } from
 import {
   artifactMemberLabel, artifactNameKey, artifactReference, normalizeArtifactMemberList, normalizeArtifactName
 } from "../../../shared/artifacts";
+import { APP_ARTIFACT_SET_ACCESS_TOOL } from "../../../shared/appMcpToolContracts";
 import { versionName } from "../../../shared/paperStatus";
 import { type ArtifactDraftRecord, type ArtifactRecord, type ArtifactVersionSourceRecord, paperState } from "../artifactStore";
 import { firstDecisions } from "./artifactDecisions";
@@ -348,6 +349,9 @@ export class ArtifactPublishing {
     const decisions = firstDecisions(request.content);
     if (!decisions.ok) {
       return decisions;
+    }
+    if (artifact.requiredSigners.length === 0) {
+      return invalid(`Nothing was saved: "${artifact.name}" says nobody who signs it. Name them with requiredSigners in ${APP_ARTIFACT_SET_ACCESS_TOOL}, then write its text again.`);
     }
     const ready = await this.firstTextReady(actor, members, artifact, artifact.requiredSigners);
     if (!ready.ok) {

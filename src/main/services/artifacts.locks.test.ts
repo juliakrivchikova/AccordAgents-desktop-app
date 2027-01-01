@@ -60,6 +60,21 @@ test("text around a piece a member asks to change is locked once the User answer
   assert.deepEqual(quotes(expectOk(await lock("one action: messages and"))), ["one action: messages and"]);
 });
 
+test("a request she refused long ago starts no Draft when other text of the paper is locked", async (t) => {
+  const { h, at, lock } = await documentWith(t);
+  expectOk(await lock("one action"));
+  const [asking] = expectPublished(expectOk(await h.service.read("user", at))).locks!;
+  const asked = expectPublished(expectOk(await h.service.askLockedChange("gera", { ...at, lockId: asking.id, to: "two steps" })));
+  assert.equal(asked.summary.paper!.status, "draft");
+  // As the papers of before statuses have it: refused, kept on its lock, and published so.
+  const refused = asked.decisions!.map((one) => ({ ...one, answer: { option: "Keep as it is", at: "2026-12-31T01:00:00.000Z", messageId: "m" } }));
+  await runCommand(SQLITE_EXECUTABLE, ["-bail", h.dbPath], { input: answeredSql(at.artifactId, refused), primeLoginShellEnv: false });
+  const { version } = expectPublished(expectOk(await h.service.read("gera", at)));
+  expectOk(await h.service.publishDraft("gera", { ...at, versionEventId: version.versionEventId }));
+  const locked = expectPublished(expectOk(await lock("It stands in the menu.")));
+  assert.deepEqual([locked.summary.paper!.status, quotes(locked)], ["published", ["one action", "It stands in the menu."]]);
+});
+
 test("the User unlocks a part of locked text: the rest stays locked, and what was asked about it is asked no more", async (t) => {
   const { h, at, lock, revise } = await documentWith(t);
   const { version, locks } = expectPublished(expectOk(await lock("one action: messages and pictures.")));

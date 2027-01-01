@@ -96,6 +96,7 @@ export class ChatComments {
       // She is back at what its member knows.
       if (group.comments.length === 0) groups.delete(key);
     }
+    if (papers.length > 0 && groups.size === 0) throw new Error("Nothing is left to send with it: your answers are the ones already sent. Publish or sign the paper itself.");
     const warnings: string[] = [];
     let after = groups.size === 0 ? await this.chat.store.requireChat(conversationId) : conversation;
     const published = papersByGroup(groups, papers);

@@ -5,7 +5,7 @@ import type { HubCard, HubFeedEntry, HubOp, HubOpEffect, HubOpResult } from "../
 import { isApprovalAnsweredBy, isHubApprovalCardAnswer, isServerCard, type HubApprovalCardPayload } from "../../shared/hubCards";
 import { mainSessionParticipantId } from "../../shared/mainSession";
 import { APP_CHAT_ASK_USER_TOOL } from "../../shared/appMcpToolContracts/toolNames";
-import { taskBlockOf } from "../../shared/taskCards";
+import { paperAsked, taskBlockOf } from "../../shared/taskCards";
 import type { ChatAppToolApproval, ChatParticipant, ChatTaskBlock, ChatUserQuestionAnswers, ChatUserQuestionSet, Conversation } from "../../shared/types";
 import { chatUserQuestionSet, keptUserQuestionAnswers, normalizeUserQuestionAnswers, userQuestionSummary } from "../../shared/userQuestions";
 import { homeDeviceId, reject } from "./chatRecords";
@@ -118,7 +118,7 @@ export class ServerCards {
     if (by === undefined ? device.role === "machine" : !mainAnswers(device, by, card, conversation, devices)) {
       return reject(op.opId, "Only the User, or the chat's main session as itself, answers this card.");
     }
-    if (by !== undefined && taskBlockOf(approval)?.paper) return reject(op.opId, "Only the User decides a question of a paper.");
+    if (by !== undefined && paperAsked(taskBlockOf(approval))) return reject(op.opId, "Only the User decides a question of a paper, and signs it.");
     if (conversation.metadata?.archived === true) return reject(op.opId, "Unarchive the chat before starting a member.");
     if (!answer.approve || !answer.questionAnswers) return reject(op.opId, "This card blocks a task: it takes an answer, and stays until it has one.");
     try {

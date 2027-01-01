@@ -1,4 +1,4 @@
-import { type ArtifactError, ARTIFACT_USER_MEMBER, type PaperBlocker, type PaperNews } from "../../../shared/types";
+import { type ArtifactError, ARTIFACT_USER_MEMBER, type PaperBlocker, type PaperNews, type PaperSignRequest } from "../../../shared/types";
 import { artifactMemberLabel, normalizeArtifactMember } from "../../../shared/artifacts";
 import { publishBlockers } from "../../../shared/paperStatus";
 import type { ArtifactRecord } from "../artifactStore";
@@ -37,6 +37,9 @@ export const freed = (record: ArtifactRecord, but?: string): PaperNews[] =>
 /** Whom the User's own acts on a paper concern: its owner, and who else waits for that very act. */
 export const concerned = (record: ArtifactRecord, ...others: (string | undefined)[]): string[] =>
   [...new Set([record.owner, ...others].filter((member): member is string => member !== undefined).map(normalizeArtifactMember))].filter((member) => member !== ARTIFACT_USER_MEMBER);
+
+/** She said Not now to a request for her signature: the member that asked hears it. */
+export const notNow = ({ by, version, at }: PaperSignRequest): PaperNews[] => [{ kind: "not-now", to: normalizeArtifactMember(by), version, askedAt: at }];
 
 /** What keeps a Draft from being published, as its members are told. */
 export const sayBlocker = (blocker: PaperBlocker): string => {

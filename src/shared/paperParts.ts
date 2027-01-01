@@ -76,7 +76,8 @@ const BESIDE_MAX = 600;
 export function paperPlaces(content: string, words: string): { places: PaperPart[]; count: number } | { problem: string } {
   const asked = read(words).split(" ").filter(Boolean);
   if (asked.length === 0) return { problem: "Name the words to look for." };
-  const pattern = new RegExp(asked.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s*_`~]+"), "giu");
+  // The marks are left out of the words, and may stand anywhere in the text: in user_id too.
+  const pattern = new RegExp(asked.map((word) => [...word].map((sign) => sign.replace(/[.+?^${}()|[\]\\]/, "\\$&")).join("[*_`~]*")).join("[\\s*_`~]+"), "giu");
   const found = [...content.matchAll(pattern)].map(({ index, 0: text }) => ({ from: index, to: index + text.length }));
   if (found.length === 0) return { problem: `"${words}" is not in the text.` };
   const places: PaperPart[] = [];

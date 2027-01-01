@@ -164,7 +164,8 @@ export const answerOf = (comment: DecisionComment, messageId: string): DecisionA
 export const laterAnswer = (kept: DecisionAnswer | undefined, sent: DecisionAnswer | undefined): DecisionAnswer | undefined =>
   sent && (!kept || sent.at > kept.at) ? sent : kept;
 
-const sameCard = (one: DecisionCard, other: DecisionCard | undefined): boolean =>
+/** Whether two cards ask the same thing. */
+export const sameCard = (one: DecisionCard, other: DecisionCard | undefined): boolean =>
   other?.question === one.question && other.options.length === one.options.length &&
   one.options.every(({ label, description }, index) => other.options[index]!.label === label && other.options[index]!.description === description);
 

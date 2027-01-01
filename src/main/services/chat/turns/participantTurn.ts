@@ -149,10 +149,10 @@ export class ParticipantTurn {
     const queuedReplyEnd = (): "taken-back" | "stopped" | "ended" => {
       if (!signal?.aborted || this.chat.appQuit.endsByQuit(runId) || this.chat.activeRuns.sentNowRunIds.has(runId)) return "ended";
       if (this.chat.activeRuns.takenBackRunIds.has(runId)) return "taken-back";
-      return signal.reason === ARCHIVE_STOP || signal.reason === MEMBER_STOP ? "ended" : "stopped";
+      return signal.reason === ARCHIVE_STOP || signal.reason === MEMBER_STOP || this.chat.activeRuns.memberStoppedWaitingRunIds.has(runId) ? "ended" : "stopped";
     };
     // Its waiting bubble was made before its turn (ParticipantBatch), which takes it away: a member Stop dropped it from the queue.
-    const droppedWaitingByMemberStop = (): boolean => Boolean(options.existingPendingMessage && signal?.aborted) && !this.chat.activeRuns.sentNowRunIds.has(runId) && signal?.reason === MEMBER_STOP && this.chat.activeRuns.memberStoppedWaitingRunIds.has(runId);
+    const droppedWaitingByMemberStop = (): boolean => Boolean(options.existingPendingMessage && signal?.aborted) && !this.chat.activeRuns.sentNowRunIds.has(runId) && this.chat.activeRuns.memberStoppedWaitingRunIds.has(runId);
     // One nonce for everything this message carries (buildPromptParts).
     const turnNonce = newMessageNonce();
     const requestDepth = combinedRequestDepth(options.participantRequestDepth, options.combinedTriggers);

@@ -1,4 +1,4 @@
-import type { ArtifactApproval, ArtifactDecision, ArtifactFile, ArtifactReferenceRequest } from "./artifacts";
+import type { ArtifactApproval, ArtifactDecision, ArtifactFile, ArtifactReferenceRequest, DecisionCard } from "./artifacts";
 
 // --- Where a paper stands --------------------------------------------------
 // The User, 2027-01-01: a paper is a Draft, which changes freely, has no
@@ -99,6 +99,8 @@ export interface RemovedQuestion {
   /** The member, by handle. */
   by: string;
   at: string;
+  /** What it was, kept and shown nowhere: put back word for word, it has her answer again. */
+  was?: { card: DecisionCard; decision: ArtifactDecision };
 }
 
 /** What stood with a version's text when it was published, and does not change any more.

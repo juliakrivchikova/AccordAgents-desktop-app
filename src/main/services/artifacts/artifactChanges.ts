@@ -92,11 +92,10 @@ export class ArtifactChanges {
       if (!carried.ok) {
         return carried;
       }
-      const { decisions, removed } = carried.value;
+      const { decisions, removed, out } = carried.value;
       const read = (): Promise<ArtifactResult<ArtifactReadResult>> => artifactReads.read(actorRaw, { conversationId: request.conversationId, artifactId: record.id });
       const note = normalizeNote(request.note);
-      const written = withText(at, { content: request.content, author: actor, note, locks: locks.value, decisions }, now);
-      const next = removed.length ? withState(written, { removed: [...(written.record.paper.removed ?? []), ...removed] }) : written;
+      const next = withState(withText(at, { content: request.content, author: actor, note, locks: locks.value, decisions }, now), { removed: out });
       const isToBePublished = (request.publish === true || request.draft !== true) && !keptFrom(next, actor);
       const change = at.record.paper.change;
       if (actor !== ARTIFACT_USER_MEMBER && paperGate.isReading(record)) {

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ARTIFACT_USER_MEMBER, type ArtifactDecision, type ArtifactFile, type ArtifactLock, type VersionMarks } from "../../../shared/types";
 import { answerText, openDecisionCount, sentAnswer } from "../../../shared/decisionCards";
-import { askedLocks } from "../../../shared/lockedChange";
+import { askedLocks, isUnsettled } from "../../../shared/lockedChange";
 import { withPicturesOf } from "../../../shared/paperFiles";
 import { artifactRevision, type ArtifactRevision } from "../artifactRevisions";
 import type { ArtifactRecord, PaperMove, StoredPaper } from "../artifactStore";
@@ -133,7 +133,7 @@ const sameFiles = (one: readonly ArtifactFile[], other: readonly ArtifactFile[])
 export function withoutIdleDraft(at: PaperAt): PaperAt {
   const { record, head, inForce } = at;
   const marks = inForce?.marks;
-  if (record.paper.head !== "draft" || !marks || record.paper.change || head.content !== inForce.revision.content || askedLocks(record.locks).length > 0 ||
+  if (record.paper.head !== "draft" || !marks || record.paper.change || head.content !== inForce.revision.content || askedLocks(record.locks).some((lock) => isUnsettled(lock, record.decisions)) ||
       !sameAnswers(record.decisions ?? [], marks.decisions ?? []) || !sameFiles(record.files ?? [], marks.files ?? [])) return at;
   return {
     ...withPaper(at, { head: "published", published: marks.published, asked: undefined, removed: undefined, signRequest: record.paper.asked }, {

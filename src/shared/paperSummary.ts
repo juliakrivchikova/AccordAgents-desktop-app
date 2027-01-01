@@ -53,7 +53,7 @@ export function paperSummary({ paper, requiredSigners, decisions }: PaperRecord,
     status: head === "draft" ? "draft" : approval.state === "approved" ? "signed" : "published", signable, ...(signableBy ? { signableBy } : {}),
     ...(inForce ? { inForce: { ...inForce, approval } } : {}),
     ...(last ? { signedByUser: { version: last.version!, versionEventId: last.versionEventId } } : {}),
-    ...(unsent ? { unsentAnswers: unsent } : {}), ...(signRequest ? { signRequest } : {}), ...(change ? { change } : {}), ...(removed?.length ? { removed } : {})
+    ...(unsent ? { unsentAnswers: unsent } : {}), ...(signRequest ? { signRequest } : {}), ...(change ? { change } : {}), ...(removed?.length ? { removed: removed.map(({ was: _was, ...question }) => question) } : {})
   };
 }
 

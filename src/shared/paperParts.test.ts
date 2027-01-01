@@ -26,6 +26,8 @@ test("words are found over marks and line breaks, with the paragraphs beside the
   assert.ok("places" in later);
   assert.deepEqual([later.count, later.places.length], [2, 2]);
   assert.equal(paperPathAt(TEXT, TEXT.indexOf("Ask again")), "Plan > Costs > Later");
+  const code = paperPlaces("Ask `app_paper_read` with the user_id, not *o*ne.", "app_paper_read");
+  assert.ok("places" in code && "places" in paperPlaces("Ask with the user_id.", "the user_id") && "places" in paperPlaces("Not *o*ne.", "one"));
   const many = paperPlaces(Array.from({ length: 9 }, (_, index) => `word ${index}`).join("\n\n\n"), "word");
   assert.ok("places" in many && many.count === 9);
   assert.match("problem" in found ? "" : JSON.stringify(paperPlaces(TEXT, "(.*) nowhere")), /is not in the text/);

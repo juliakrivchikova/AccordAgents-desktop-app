@@ -176,7 +176,8 @@ export class ArtifactLocks {
         const waiting = new Set(asking.map(({ asked }) => asked.id));
         const unasked = usersOnly ? askedStill(record.locks, record).filter(({ id }) => !waiting.has(id)) : [];
         // A request stands in a Draft: the version in force goes on without it, signed as it was.
-        const stands = asking[0] ? inDraft(at, asking[0].asked.by, this.artifacts.artifactMutations.now()) : at;
+        const open = asking.find((lock) => isUnsettled(lock, record.decisions));
+        const stands = open ? inDraft(at, open.asked.by, this.artifacts.artifactMutations.now()) : at;
         await this.artifacts.artifactMutations.store(withoutIdleDraft(withLocks(stands, value, askedDecisions(head.content, value, record.decisions))), unasked.length ? { unasked } : {});
       }
       const read = await this.artifacts.artifactReads.read(actorRaw, { conversationId: request.conversationId, artifactId: record.id });

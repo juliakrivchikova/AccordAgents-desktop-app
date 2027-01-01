@@ -106,6 +106,10 @@ test("collecting lifecycle enforces draft ACLs, blocks early publication, and pu
     assert.equal(created.lifecycle, "collecting_drafts");
     assert.equal(created.summary.headVersion, 0);
     assert.equal(created.readyToPublish, false);
+    const first = { conversationId: CONVERSATION_ID, artifactId: created.summary.id, baseVersion: 1, draft: true as const, content: "First." };
+    assert.match(expectError(await h.service.revise("gera", first), "invalid_request").message, /nobody who signs it[\s\S]*app_paper_set_access/);
+    expectOk(await h.service.updateAccess("gera", { conversationId: CONVERSATION_ID, artifactId: created.summary.id, requiredSigners: ["gera", "codex", "drew"] }));
+    assert.match(expectError(await h.service.revise("gera", first), "invalid_request").message, /drafts are submitted|proposals/);
     expectError(await h.service.revise("gera", {
       conversationId: CONVERSATION_ID,
       artifactId: created.summary.id,
