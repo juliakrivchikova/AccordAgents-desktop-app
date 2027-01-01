@@ -59,8 +59,15 @@ const PROBLEMS = {
   "not-read": "Image unavailable"
 } as const;
 
+interface PictureProps extends Omit<FileProps, "file"> {
+  file: Pick<KeptFile, "id" | "filename" | "width" | "height">;
+  place: keyof typeof HEIGHT;
+  /** It stands for the name of what this comment is on: one that cannot be shown says the name. */
+  commentId?: string;
+}
+
 /** It keeps its place from the start: nothing below it moves when it comes. A small one is not blown up. */
-export const FilePicture = ({ place, ...part }: FileProps & { place: keyof typeof HEIGHT }): JSX.Element => {
+export const FilePicture = ({ place, commentId, ...part }: PictureProps): JSX.Element => {
   const { file: { filename, width, height }, messageId } = part;
   const nav = useNav();
   const frame = useRef<HTMLButtonElement>(null);
@@ -69,15 +76,17 @@ export const FilePicture = ({ place, ...part }: FileProps & { place: keyof typeo
   const url = picture && "url" in picture && picture.url !== broken ? picture.url : undefined;
   const problem = picture && ("problem" in picture ? picture.problem : url ? undefined : "unavailable");
   const own = width && height ? width / height : 4 / 3;
-  const ratio = place === "text" ? own : Math.min(LONGEST, Math.max(1 / LONGEST, own));
-  const id = `${messageId ?? "document"} ${part.file.id}`;
+  // A name takes the room of one whose size is not known: a tall picture's is too narrow for it.
+  const isNamed = commentId && problem;
+  const ratio = place === "text" ? own : Math.min(LONGEST, Math.max(isNamed ? 4 / 3 : 1 / LONGEST, own));
+  const id = `${commentId ?? messageId ?? "document"} ${part.file.id}`;
   return (
     <>
       <button ref={frame} type="button" disabled={!url} aria-label={`Open ${filename}`} onClick={() => nav.show({ name: "picture", id })}
         className={cn("min-h-11 min-w-11 max-w-full items-center justify-center overflow-hidden rounded-ui-8 text-caption text-ui-text-2", place === "text" ? "inline-flex align-middle" : "flex", !(url && place === "text") && "bg-ui-muted")}
-        style={{ aspectRatio: ratio, width: `min(var(--spacing) * ${ratio * HEIGHT[place]}, ${width ? `${width}px` : "100%"})` }}>
+        style={{ aspectRatio: ratio, width: `min(var(--spacing) * ${ratio * HEIGHT[place]}, ${width && !isNamed ? `${width}px` : "100%"})` }}>
         {url ? <img src={url} alt={filename} onError={() => setBroken(url)} className={cn("size-full", ratio === own ? "object-scale-down" : "object-cover")} />
-          : problem ? <span className="p-2">{PROBLEMS[problem]}</span> : <Spinner label="Loading picture" />}
+          : problem ? <span className="m-2 line-clamp-5 wrap-anywhere">{isNamed ? filename : PROBLEMS[problem]}</span> : <Spinner label="Loading picture" />}
       </button>
       {url && <MessageLayer name="picture" id={id}><FullPicture url={url} name={filename} /></MessageLayer>}
     </>
@@ -88,7 +97,7 @@ export const FilePicture = ({ place, ...part }: FileProps & { place: keyof typeo
 const NEAR = "600px";
 
 /** One she has just sent is on this phone, and stays when the server has it; any other is read when it comes near the screen. */
-const usePicture = ({ file: { id }, chatId, messageId, sent }: FileProps, frame: RefObject<Element>): Picture | undefined => {
+const usePicture = ({ file: { id }, chatId, messageId, sent }: Omit<PictureProps, "place">, frame: RefObject<Element>): Picture | undefined => {
   const { pictures } = usePhone();
   const mine = useMemo(() => sent && { url: `data:${sent.mimeType};base64,${sent.dataBase64}` }, [sent]);
   const held = useStore(pictures.held, (all) => all[id]);

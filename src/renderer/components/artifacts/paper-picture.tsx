@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { ImageBrokenIcon, ImageIcon } from "@phosphor-icons/react";
 
 import { isPicture, paperFileNamed } from "../../../shared/paperFiles";
@@ -6,6 +6,7 @@ import type { ArtifactFile } from "../../../shared/types";
 import { t, useLocale } from "../../lib/i18n";
 import { CommentablePicture, PictureCommentsContext } from "../comments/commentable-picture";
 import { AttachmentPanelContext } from "../files/file-panel-context";
+import { usePicturePreview } from "../files/use-picture-preview";
 
 /** The files of the paper on screen, for the pictures its text names. */
 export const PaperFilesContext = createContext<{ conversationId: string; files: readonly ArtifactFile[] } | undefined>(undefined);
@@ -36,25 +37,12 @@ const LoadedPicture = ({ conversationId, file, beside, alt }: { conversationId: 
   useLocale();
   const { requestOpenAttachment } = useContext(AttachmentPanelContext);
   const comment = useContext(PictureCommentsContext);
-  const [src, setSrc] = useState<string>();
-  const [failed, setFailed] = useState(false);
-  const [tries, setTries] = useState(0);
+  const { src, failed, fail, retry } = usePicturePreview(conversationId, file.id);
   const [size, setSize] = useState(() => sizeOf(file));
 
-  useEffect(() => {
-    let isCurrent = true;
-    window.consensus.chatImagePreviewUrl({ conversationId, attachmentId: file.id })
-      .then((url) => { if (isCurrent) setSrc(url); }, () => { if (isCurrent) setFailed(true); });
-    return () => { isCurrent = false; };
-  }, [conversationId, file.id, tries]);
-
   const open = (): void => {
-    if (failed) {
-      setFailed(false);
-      setTries(tries + 1);
-      return;
-    }
-    void requestOpenAttachment?.({ attachmentId: file.id, kind: "image", filename: file.filename, beside: beside.filter(isPicture) });
+    if (failed) retry();
+    else void requestOpenAttachment?.({ attachmentId: file.id, kind: "image", filename: file.filename, beside: beside.filter(isPicture) });
   };
 
   // Its place is kept while it loads. A photo's bytes may lie on their side: then its own shape is the right one.
@@ -74,7 +62,7 @@ const LoadedPicture = ({ conversationId, file, beside, alt }: { conversationId: 
       >
         {failed
           ? <span className="paper-picture-failed"><ImageBrokenIcon size={16} aria-hidden /> {t("Could not load {name}", { name: alt })}</span>
-          : src && <img key={tries} src={src} alt={alt} draggable={false} onLoad={(event) => settle(event.currentTarget)} onError={() => setFailed(true)} />}
+          : src && <img src={src} alt={alt} draggable={false} onLoad={(event) => settle(event.currentTarget)} onError={fail} />}
       </button>
     </CommentablePicture>
   );

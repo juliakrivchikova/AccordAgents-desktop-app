@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
-/** How long a comment is waited for while its file is read and drawn. One whose lines are gone is not there by then. */
-const WAIT_MS = 5000;
+/** How long a comment is waited for while its file is read and drawn: of an old reply's change, the reply is looked for on her server first. One whose lines are gone is not there by then. */
+const WAIT_MS = 30_000;
 /** Long enough for an editor that scrolls to it (`reveal`) to have done so. */
 const AGAIN_MS = 50;
 

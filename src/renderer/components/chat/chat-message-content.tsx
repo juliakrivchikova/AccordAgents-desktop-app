@@ -87,7 +87,7 @@ export function ChatMessageContent({ props, d }: {
                 ) : accordLaunch ? (
                   <ChatAccordLaunchCard card={accordLaunch} participants={props.participants} />
                 ) : message.role === "user" && message.metadata?.comments ? (
-                  <SentComments comments={message.metadata.comments} />
+                  <SentComments conversationId={props.conversationId} comments={message.metadata.comments} />
                 ) : continued && !sessions && activityEvents.length > 0 ? (
                   // The classic view's part its turn went on from: "N steps ›", which opens to its steps between its words.
                   <ChatStepsFold count={activityEvents.length} folded={<><ChatReplyCardList events={placedActivityEvents} /><ReplyText content={displayContent} /></>}>

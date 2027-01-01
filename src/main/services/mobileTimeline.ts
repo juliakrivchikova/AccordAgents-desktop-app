@@ -15,11 +15,11 @@ import { remoteRunStreamingStartedAt } from "../../shared/remoteRunStreaming";
 import { firstTextLine, sessionsTaskTitle } from "../../shared/mainSessionView";
 import { compactingInTurn } from "../../shared/chatRosterStatus";
 import { APP_CHAT_SEND_MESSAGE_TOOL } from "../../shared/appMcpToolContracts";
-import { commentPlaceName } from "../../shared/chatComments";
+import { commentedPicture, commentPlaceName } from "../../shared/chatComments";
 import { chatInterimPostsOf } from "../../shared/interimPosts";
 import { phoneLiveOrder, phoneWorkedOrder, type PhoneLiveOrder, type PhoneWorkedPiece } from "../../shared/liveReplyOrder";
 import { replyCardsOfMessage, withReplyCardEvents } from "../../shared/replyCards";
-import type { ChatMessageMetadata } from "../../shared/types";
+import type { ChatComment, ChatMessageMetadata, CommentedPicture } from "../../shared/types";
 import { chatProcessingTranscriptView, chatProcessingTranscriptViewHasHidden } from "../../shared/processingTranscript";
 import { isClaudeMember, phoneSessionsActivity, type PhoneActivityRow } from "../../shared/sessionsActivity";
 import { turnFinishedNoteOf } from "../../shared/turnFinishedNoteSource";
@@ -287,6 +287,8 @@ export interface MobileComment {
   /** "chatExport.ts, lines 23-26". */
   place: string;
   text: string;
+  /** The picture it is on, shown in the place of `place`; `messageId`: of a reply, else of the paper of this name. */
+  picture?: CommentedPicture & { messageId?: string; paper?: string };
 }
 
 export interface MobileInterimPost {
@@ -499,6 +501,12 @@ function messageTravelsToPhone(conversation: Pick<Conversation, "messages">, mes
   return message.role === "participant" || Boolean(message.metadata?.takenBack) || !messageIsHiddenOnPhone(conversation, message);
 }
 
+function mobileComment({ id, place, text }: ChatComment): MobileComment {
+  const picture = commentedPicture(place);
+  const of = place.kind === "reply" ? { messageId: place.messageId } : place.kind === "artifact" ? { paper: place.name } : {};
+  return { id, place: commentPlaceName(place), text, ...(picture ? { picture: { ...picture, ...of } } : {}) };
+}
+
 export function timelineAttachmentsFromMessage(message: ChatMessage): MobileTimelineAttachment[] {
   const result: MobileTimelineAttachment[] = [];
   const images = message.metadata?.imageAttachments;
@@ -611,7 +619,7 @@ function timelineEventFromMessage(
     ...(addressees.length ? { addressees } : {}),
     ...(message.role === "user" && message.metadata?.queueEdit ? { queueEdit: message.metadata.queueEdit } : {}),
     ...(message.role === "user" && message.metadata?.comments
-      ? { comments: message.metadata.comments.map(({ id, place, text }) => ({ id, place: commentPlaceName(place), text })) } : {}),
+      ? { comments: message.metadata.comments.map(mobileComment) } : {}),
     ...(request ? { participantRequest: request } : {}),
     ...(message.role === "participant" && message.metadata?.accordLaunchByMainSession === true ? { accordLaunchByMainSession: true as const } : {}),
     ...(message.role === "participant" && message.status !== "pending" && typeof message.metadata?.workedMs === "number" &&

@@ -32,7 +32,7 @@ export function useArtifactComments(detail: PublishedArtifactReadResult, text: s
   const start = useCallback(({ from, to: end, picture: named }: SelectedText) => {
     const passage = passageOf(text, from, end);
     const picture = named === undefined ? undefined : pictureNamed(files, named);
-    if (passage) open?.({ kind: "artifact", artifactId: id, name, version, passage, ...(picture ? { picture: { id: picture.id, filename: picture.filename } } : {}) });
+    if (passage) open?.({ kind: "artifact", artifactId: id, name, version, passage, ...(picture ? { picture: { id: picture.id, filename: picture.filename, width: picture.width, height: picture.height } } : {}) });
   }, [open, text, id, name, version, files]);
   const startOnPicture = useCallback((drawn: Element) => {
     // The words that stand for it in the text (markedPiece).
