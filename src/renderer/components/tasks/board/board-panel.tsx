@@ -11,6 +11,7 @@ import { taskStatus } from "../../../../shared/taskView";
 import type { TaskBoard, TaskChatTarget, TaskRecord } from "../../../../shared/tasks";
 import type { ConversationSummary } from "../../../../shared/types";
 import { IconButton } from "../../primitives";
+import { TaskPaperLinks } from "../open-paper";
 import { TaskChecklist } from "../task-checklist";
 import { TaskComments, TaskSubscribers } from "../task-comments";
 import { TaskFieldRow, TaskSelect, taskColumnOptions, type TaskUpdate } from "../task-fields";
@@ -69,9 +70,11 @@ export const BoardPanel = ({ taskId, board, onClose }: BoardPanelProps): JSX.Ele
       {pending && !record.error && <LoadingBar label={t("Loading task")} />}
       {shown && own && (
         <div key={shown.id} className="tasks-board-drawer-body" aria-busy={dimmed || undefined} data-testid="task-view" data-task-id={shown.id} {...(pending ? { inert: "" } : {})}>
-          <BoardTask task={shown} board={own} chat={chat} update={record.update} rewrite={record.rewrite} openInChat={openInChat}
-            start={{ ...board.startOf(shown), press: () => void board.start(shown).then(record.reload) }}
-            reload={() => { record.reload(); board.reload(); }} />
+          <TaskPaperLinks>
+            <BoardTask task={shown} board={own} chat={chat} update={record.update} rewrite={record.rewrite} openInChat={openInChat}
+              start={{ ...board.startOf(shown), press: () => void board.start(shown).then(record.reload) }}
+              reload={() => { record.reload(); board.reload(); }} />
+          </TaskPaperLinks>
         </div>
       )}
     </aside>

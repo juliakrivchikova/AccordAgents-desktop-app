@@ -638,6 +638,7 @@ const bridge: AppBridge = {
   sendNowChatRun: (runId: string, waitingRunId?: string) => ipcRenderer.invoke("chat:send-now", runId, waitingRunId),
   listArtifacts: (request: ListArtifactsRequest) => ipcRenderer.invoke("artifacts:list", request),
   readArtifact: (request: ReadArtifactRequest) => ipcRenderer.invoke("artifacts:read", request),
+  artifactChat: (artifactId: string) => ipcRenderer.invoke("artifacts:chat-of", artifactId),
   diffArtifactVersions: (request: DiffArtifactRequest) => ipcRenderer.invoke("artifacts:diff", request),
   createArtifact: (request: CreateArtifactRequest) => ipcRenderer.invoke("artifacts:create", request),
   reviseArtifact: (request: ReviseArtifactRequest) => ipcRenderer.invoke("artifacts:revise", request),

@@ -91,6 +91,7 @@ export const zhTWPapersAndComments = {
   "Load {name} again": "重新載入 {name}",
   "Could not load {name}": "無法載入 {name}",
   "“{name}” is over {size}.": "「{name}」超過 {size}。",
+  "Try again once it answers.": "請待伺服器恢復回應後再試。",
   "The file is not in the paper.": "該檔案不在此文件中。",
 
   // Words looked for in a paper.

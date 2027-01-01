@@ -406,6 +406,8 @@ export interface AppBridge {
   sendNowChatRun(runId: string, waitingRunId?: string): Promise<void>;
   listArtifacts(request: ListArtifactsRequest): Promise<ArtifactResult<ArtifactSummary[]>>;
   readArtifact(request: ReadArtifactRequest): Promise<ArtifactResult<ArtifactReadResult>>;
+  /** The id of the chat a paper was written in, by the paper's id alone. */
+  artifactChat(artifactId: string): Promise<ArtifactResult<string>>;
   diffArtifactVersions(request: DiffArtifactRequest): Promise<ArtifactResult<ArtifactDiffResult>>;
   createArtifact(request: CreateArtifactRequest): Promise<ArtifactResult<ArtifactReadResult>>;
   /** Changed text that the User locked is saved once she confirmed that it is she. */

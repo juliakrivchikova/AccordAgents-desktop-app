@@ -33,6 +33,9 @@ export function ArtifactErrorBanner(props: {
   );
 }
 
+/** Why a paper was not opened, where there is no panel to say it in. */
+export const artifactErrorText = (error: ArtifactError): string => `${t(errorTitle(error))}: ${tMessage(error.message)}`;
+
 function errorTitle(error: ArtifactError): AppText {
   switch (error.code) {
     case "stale_version": return "Out-of-date edit";

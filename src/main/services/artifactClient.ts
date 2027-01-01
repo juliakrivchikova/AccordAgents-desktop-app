@@ -215,6 +215,23 @@ export class ArtifactClient implements ArtifactOperations {
     return read.ok ? { ok: true, value: { ...read.value, summary: this.withRestored(actor, read.value.summary) } } : read;
   }
 
+  /** The chat a paper was written in, by its id alone: all a link to it holds.
+   *  This copy may not have a new one yet: the server is asked then, and the
+   *  paper copied, as the chat's panel reads this copy. */
+  async chatOf(artifactId: string): Promise<ArtifactResult<string>> {
+    const held = await this.deps.store.getById(artifactId).catch(() => undefined);
+    if (held) return { ok: true, value: held.conversationId };
+    try {
+      const state = await this.requireLink().artifact(artifactId);
+      if (!state) return notFound(`No paper with id ${artifactId}.`);
+      await this.refresh(state.record.conversationId, artifactId);
+      return { ok: true, value: state.record.conversationId };
+    } catch (error) {
+      this.log("artifact.server.chat-unknown", { artifactId, message: error instanceof Error ? error.message : String(error) });
+      return unavailable("Try again once it answers.");
+    }
+  }
+
   diff(actor: string, request: DiffArtifactRequest): Promise<ArtifactResult<ArtifactDiffResult>> {
     return this.reader.diff(actor, request);
   }
