@@ -6,7 +6,7 @@ import type { ArtifactDecision, ArtifactLock, ChangedPiece, ChatComment, Decisio
 import type { MobileLockedChange } from "./mobileControlCards";
 
 /**
- * A member asks the User to let locked text change (app_artifact_request_change).
+ * A member asks the User to let locked text change (app_paper_request_change).
  * The request lies with its lock (ArtifactLock.asks; about all of its text,
  * from a program that asks no other way, ArtifactLock.asked) and is answered
  * as every question of a paper is: as a decision, on any of her devices, at

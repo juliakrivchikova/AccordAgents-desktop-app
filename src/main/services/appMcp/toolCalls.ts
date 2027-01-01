@@ -10,7 +10,7 @@ import {
   APP_CHAT_COMPACT_PARTICIPANT_TOOL, APP_CHAT_ANSWER_APPROVAL_TOOL, APP_CHAT_ASK_USER_TOOL, APP_CHAT_STOP_PARTICIPANT_TOOL,
   APP_ARTIFACT_TOOL_NAMES, APP_SCRIPT_TOOL_NAMES, APP_MEMORY_TOOL_NAMES, APP_TASK_TOOL_NAMES, APP_URGENT_ALERT_TOOL, APP_TOOL_PERMISSION_WAIT_MS,
   APP_CHAT_CREATE_TOOL, APP_COMMENT_TOOL_NAMES, APP_CROSS_CHAT_TOOL_NAMES,
-  APP_ENVIRONMENT_SAVE_TOOL, isAppBrowserTool
+  APP_ENVIRONMENT_SAVE_TOOL, isAppBrowserTool, toolNameNow
 } from "../../../shared/appMcpToolContracts";
 import { CONNECTOR_CALL_WAIT_MS } from "../../../shared/connectorSignIn";
 import { appToolPolicyDenialCode, diagnosticToolName, structuredToolDenialCode, toolImageResult, toolPartsResult, toolTextResult } from "./toolResults";
@@ -51,6 +51,11 @@ function requireRoles(actor: AppMcpActor): void {
   }
 }
 
+const withToolNameNow = (params: unknown): unknown => {
+  const name = (params as { name?: unknown } | null | undefined)?.name;
+  return typeof name === "string" ? { ...(params as object), name: toolNameNow(name) } : params;
+};
+
 /** Calls the tool a member asked for. */
 export class ToolCalls {
   constructor(
@@ -58,7 +63,8 @@ export class ToolCalls {
     private readonly deps: Pick<AppMcpDependencies, "debugLogs">
   ) {}
 
-  async callTool(actor: AppMcpActor, params: unknown, signal?: AbortSignal): Promise<unknown> {
+  async callTool(actor: AppMcpActor, asked: unknown, signal?: AbortSignal): Promise<unknown> {
+    const params = withToolNameNow(asked);
     const toolName = diagnosticToolName(params);
     try {
       // Claude Code's permission prompt waits as long as a question card may

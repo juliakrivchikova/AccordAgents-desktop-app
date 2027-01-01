@@ -120,7 +120,7 @@ test("the User moves the task on without an answer: that question blocks it no m
   const taskId = await context.started();
   const artifactId = await context.paper(`Text.\n\n${FORMAT}`);
   ok(await update(taskId, { addPapers: [artifactId] }));
-  assert.match(refused(await tool("desktop", CHAT_E, taylor, APP_TASKS_UPDATE_TOOL, { taskId, column: "In progress" }), "invalid_request").message, /app_artifact_revise/);
+  assert.match(refused(await tool("desktop", CHAT_E, taylor, APP_TASKS_UPDATE_TOOL, { taskId, column: "In progress" }), "invalid_request").message, /app_paper_revise/);
   assert.match(refused(await context.block(taylor, taskId, { withdraw: [openTaskCards(await read(taskId))[0]!.id] }), "invalid_request").message, /stands in the paper "Plan"/);
   const moved = ok<TaskRecord>(await update(taskId, { column: "In progress" }));
   assert.deepEqual([moved.labels.columnKind, moved.cards], ["working", undefined]);

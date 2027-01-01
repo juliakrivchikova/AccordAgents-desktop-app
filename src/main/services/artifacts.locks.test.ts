@@ -27,7 +27,7 @@ test("a version keeps locked text or is refused with that text named; the lock f
   const { h, at, lock, revise } = await documentWith(t);
   assert.deepEqual(quotes(expectOk(await lock("ne actio"))), ["one action"]);
   const refused = expectError(await revise("gera", 1, CONTENT.replace("one action", "two steps")), "text_locked");
-  assert.match(refused.message, /Nothing was saved[\s\S]*- "one action" became "two steps"[\s\S]*app_artifact_request_change/);
+  assert.match(refused.message, /Nothing was saved[\s\S]*- "one action" became "two steps"[\s\S]*app_paper_request_change/);
   assert.match(expectError(await revise("user", 1, CONTENT.replace("one action", "two steps")), "text_locked").message, /remove the lock first/);
   assert.equal(expectOk(await h.service.read("gera", at)).summary.headVersion, 1);
   const moved = expectOk(await revise("gera", 1, `Intro.\n\n${CONTENT}`));

@@ -161,7 +161,7 @@ test("the classic view's part of a turn her next message joined folds its steps 
 test("a Claude Code member's live line names the step it is at; opened, its steps are folded as its CLI folds them: how many of each; pressed, their rows", () => {
   const sessions = sessionsOf(sessionsConversation());
   const steps = [
-    activity("a1", "tool", "accord_agents - app_artifact_read (MCP)", 0),
+    activity("a1", "tool", "accord_agents - app_paper_read (MCP)", 0),
     activity("a2", "command", "Listing the old chat's artifacts", 0, "sqlite3 -readonly app.db '.tables'"),
     activity("a3", "tool", "Reading /tmp/known-issues.md", 0),
     activity("a4", "file-edit", "Update(/tmp/known-issues.md)", 0),

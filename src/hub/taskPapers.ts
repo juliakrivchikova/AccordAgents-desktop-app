@@ -99,7 +99,7 @@ export class TaskPapers {
     for (const id of new Set(add)) {
       if (papers.some(({ artifactId }) => artifactId === id)) continue;
       const record = await this.papers?.getById(id);
-      if (!record || await this.deps.projectOf(record.conversationId) !== row.project) return bad(`There is no paper ${oneLine(id, 64)} in this project (app_artifact_list lists a chat's papers).`);
+      if (!record || await this.deps.projectOf(record.conversationId) !== row.project) return bad(`There is no paper ${oneLine(id, 64)} in this project (app_paper_list lists a chat's papers).`);
       if (record.lifecycle !== "published") return bad(`The paper "${oneLine(record.name, 80)}" is still collecting drafts: attach it once it is published.`);
       papers.push({ artifactId: record.id, conversationId: record.conversationId });
       if (row.version) note(`Paper attached: ${oneLine(record.name, 120)}`);

@@ -116,7 +116,7 @@ test("an answer that lets locked text change is sent only once the User confirme
   confirmed = true;
   await h.change({ action: "send", runId: "run-2" });
   await h.settle(1);
-  assert.match(h.runs[0]!.prompt, /The new text you asked for:\n\nTwo steps\.\n[^]+Make the change now: revise the paper with `app_artifact_revise`/);
+  assert.match(h.runs[0]!.prompt, /The new text you asked for:\n\nTwo steps\.\n[^]+Make the change now: revise the paper with `app_paper_revise`/);
 });
 
 test("a change of a piece that she lets through is the app's to make: its member is told so, and to make nothing", async () => {

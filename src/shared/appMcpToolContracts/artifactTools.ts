@@ -19,9 +19,9 @@ const DECISION_HELP = "A question the User has to decide goes into the text as a
   "The id is the block's own and stays the same in every version; recommended is the number of the option you advise, if any. " +
   "Use it when several things have to be decided or one needs the text around it; a single short question stays an ordinary question in the chat.";
 /** How a picture gets into the text (paperFiles.ts). */
-const PICTURE_HELP = " A picture stands in the text where the text names it, as ![what it shows](file name.png); the file itself is put into the paper with app_artifact_add_file, before or after.";
+const PICTURE_HELP = " A picture stands in the text where the text names it, as ![what it shows](file name.png); the file itself is put into the paper with app_paper_add_file, before or after.";
 /** Said again where the text is written: the description above is read long before. */
-const CONTENT_QUESTIONS = " What the User has to decide is asked in it with decision blocks (see app_artifact_create).";
+const CONTENT_QUESTIONS = " What the User has to decide is asked in it with decision blocks (see app_paper_create).";
 
 /** Documents of the chat. */
 export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
@@ -56,7 +56,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Read Paper",
-      "description": "Read one paper. Published papers return the current version by default; collecting papers return only drafts visible to the caller plus durable draft progress. Set includeHistory for published version metadata. lockedText lists the text the User locked, each with its id: only the User lets it change, a revision must keep it exactly as it is, and app_artifact_request_change asks her to let a piece of it change; lockedTextRequests lists what is asked about it, each open or decided. decisions lists the questions the current version asks her, each open or decided with her answer. files lists the pictures of its text and the files attached to it: app_artifact_read_file reads one. Pass conversationId to read a paper of another chat of this chat's project (a published one, as its members agreed it; a text beyond about 300 KB is cut, and says so): reading only.",
+      "description": "Read one paper. Published papers return the current version by default; collecting papers return only drafts visible to the caller plus durable draft progress. Set includeHistory for published version metadata. lockedText lists the text the User locked, each with its id: only the User lets it change, a revision must keep it exactly as it is, and app_paper_request_change asks her to let a piece of it change; lockedTextRequests lists what is asked about it, each open or decided. decisions lists the questions the current version asks her, each open or decided with her answer. files lists the pictures of its text and the files attached to it: app_paper_read_file reads one. Pass conversationId to read a paper of another chat of this chat's project (a published one, as its members agreed it; a text beyond about 300 KB is cut, and says so): reading only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -310,7 +310,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Revise Paper",
-      "description": "Create the next version of a paper. Change only what has to change, with edits: each replaces one piece of the text, several in one call, and everything else stays as it is. Pass content, the complete new text, only when most of it changes. You MUST pass baseVersion = the version your edit is based on; if someone else already revised it you get a stale_version error carrying the current version and its content — redo your edit on top of that and retry. Nothing is ever silently overwritten. Only the owner and contributors can revise. Text the User locked (lockedText in a read) stays exactly as it is and in its place: a revision that changes, moves out or removes it is refused with text_locked, which names the exact words. If its words really have to change, publish the rest and ask her for those words with app_artifact_request_change. A question to the User (a decision block, see app_artifact_create) may be added, changed or removed while it is open; one she has answered stays as it is, or the revision is refused with decision_made. New versions start unsigned. The answer names the new version without repeating its text.",
+      "description": "Create the next version of a paper. Change only what has to change, with edits: each replaces one piece of the text, several in one call, and everything else stays as it is. Pass content, the complete new text, only when most of it changes. You MUST pass baseVersion = the version your edit is based on; if someone else already revised it you get a stale_version error carrying the current version and its content — redo your edit on top of that and retry. Nothing is ever silently overwritten. Only the owner and contributors can revise. Text the User locked (lockedText in a read) stays exactly as it is and in its place: a revision that changes, moves out or removes it is refused with text_locked, which names the exact words. If its words really have to change, publish the rest and ask her for those words with app_paper_request_change. A question to the User (a decision block, see app_paper_create) may be added, changed or removed while it is open; one she has answered stays as it is, or the revision is refused with decision_made. New versions start unsigned. The answer names the new version without repeating its text.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -376,7 +376,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Add a File to a Paper",
-      "description": "Put a file into a paper: a picture its text shows (a screenshot where it helps the User understand), or a file attached to it, listed under the text and opened from there. Any type, up to 25 MB; PNG, JPEG, WebP, GIF and SVG can stand in the text. The answer gives the name the file has in the paper (a number is added when another file has that name) and, for a picture, the markdown that shows it: put it into the text with app_artifact_revise. A text may name the picture before the file is added. Adding a file makes no new version. Owner and contributors only; the User alone removes files.",
+      "description": "Put a file into a paper: a picture its text shows (a screenshot where it helps the User understand), or a file attached to it, listed under the text and opened from there. Any type, up to 25 MB; PNG, JPEG, WebP, GIF and SVG can stand in the text. The answer gives the name the file has in the paper (a number is added when another file has that name) and, for a picture, the markdown that shows it: put it into the text with app_paper_revise. A text may name the picture before the file is added. Adding a file makes no new version. Owner and contributors only; the User alone removes files.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -409,7 +409,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Read a File of a Paper",
-      "description": "Read a picture or an attached file of a paper (files in app_artifact_read): a picture comes as an image, a text file as its text, any other file as a path on this device. Pass conversationId for a paper of another chat of this chat's project.",
+      "description": "Read a picture or an attached file of a paper (files in app_paper_read): a picture comes as an image, a text file as its text, any other file as a path on this device. Pass conversationId for a paper of another chat of this chat's project.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -442,7 +442,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Ask to Change Locked Text",
-      "description": "Ask the User to let a piece of text she locked in a paper change. Ask only for the words that have to change: oldText, the piece as it is written now, and newText, what comes in its place. She sees the change as a card right under that line of the paper and allows it, keeps the text as it is, or answers in her own words; the answer comes to you as her message, so do not ask her in the chat too. For another place call this again: each place has its own card, and one can be allowed while another is not. Once she allows it, the app itself puts newText in the place of oldText, word for word, as the next version of the paper, and her message tells you which: never make that change yourself. The lock stays on the new text. Ask only when locked text really has to change; everything outside it you change with app_artifact_revise without asking. Asking again about the same words replaces what you asked before. To take a request back, pass withdraw: true and its requestId. Owner and contributors only.",
+      "description": "Ask the User to let a piece of text she locked in a paper change. Ask only for the words that have to change: oldText, the piece as it is written now, and newText, what comes in its place. She sees the change as a card right under that line of the paper and allows it, keeps the text as it is, or answers in her own words; the answer comes to you as her message, so do not ask her in the chat too. For another place call this again: each place has its own card, and one can be allowed while another is not. Once she allows it, the app itself puts newText in the place of oldText, word for word, as the next version of the paper, and her message tells you which: never make that change yourself. The lock stays on the new text. Ask only when locked text really has to change; everything outside it you change with app_paper_revise without asking. Asking again about the same words replaces what you asked before. To take a request back, pass withdraw: true and its requestId. Owner and contributors only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -466,11 +466,11 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
           },
           "requestId": {
             "type": "string",
-            "description": "With withdraw: the request (lockedTextRequests in app_artifact_read)."
+            "description": "With withdraw: the request (lockedTextRequests in app_paper_read)."
           },
           "lockedTextId": {
             "type": "string",
-            "description": "Only when this tool tells you that the User's server is older: the id of the locked text (lockedText in app_artifact_read), with newText as the whole of it after the change and without oldText."
+            "description": "Only when this tool tells you that the User's server is older: the id of the locked text (lockedText in app_paper_read), with newText as the whole of it after the change and without oldText."
           }
         }
       },
@@ -530,11 +530,11 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
           },
           "versionEventId": {
             "type": "string",
-            "description": "Immutable version identity returned by app_artifact_read. Send it with contentHash to bind approval to the text you reviewed."
+            "description": "Immutable version identity returned by app_paper_read. Send it with contentHash to bind approval to the text you reviewed."
           },
           "contentHash": {
             "type": "string",
-            "description": "SHA-256 content hash returned by app_artifact_read; a mismatch rejects the signature."
+            "description": "SHA-256 content hash returned by app_paper_read; a mismatch rejects the signature."
           }
         }
       },

@@ -2,3 +2,4 @@
 export * from "./appMcpToolContracts/types";
 export * from "./appMcpToolContracts/toolNames";
 export * from "./appMcpToolContracts/contracts";
+export { toolNameNow } from "./appMcpToolContracts/oldPaperTools";

@@ -39,6 +39,7 @@ test("the new chat's first message forks the member's CLI session; the copy is t
   const session = sessionsOf(storage.store.get(id)).find((item) => item.participantId === mainId)!;
   assert.equal(session.forkFrom, undefined, "the fork is made once");
   assert.equal(session.forkedFromParticipantId, REVIEWER.id);
+  assert.equal(session.paperToolNames, undefined, "the copied conversation has the old names of the paper tools");
 
   await service.sendMessage({ conversationId: id, runId: "run-second", content: "And now the tests.", targetParticipantIds: [mainId] });
   await waitFor(() => runs.length === 2);

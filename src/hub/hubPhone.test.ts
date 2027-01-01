@@ -126,7 +126,7 @@ test("a machine's card on the server is the phone's card: it rings once, an answ
   await client.registerPushSubscription({ endpoint: "https://fcm.googleapis.com/fcm/send/phone-1", keys: { p256dh: "x", auth: "y" } });
   const approval: ChatAppToolApproval = {
     id: "approval-1", conversationId: "chat-1", requesterParticipantId: machineMember.id, requesterHandle: "box", requesterRoleConfigId: "software-engineer",
-    toolName: "app_artifact_create", capability: "artifacts.write" as ChatAppToolApproval["capability"], status: "pending", request: {} as ChatAppToolApproval["request"],
+    toolName: "app_paper_create", capability: "artifacts.write" as ChatAppToolApproval["capability"], status: "pending", request: {} as ChatAppToolApproval["request"],
     summary: "Create a document", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), homeMachineId: "m-1"
   };
   const raise = () => write(machine, { opId: opId(), kind: "card.raise", conversationId: "chat-1", cardId: approval.id, cardKind: "permission", participantId: machineMember.id, card: { approval } });
@@ -221,7 +221,7 @@ test("an approved removal on the server waits on the phone, however many cards c
   await client.postOps([{ opId: crypto.randomUUID(), kind: "card.answer", conversationId: "chat-1", cardId: removal.id, answer: { approve: true } }]);
   // Many cards after it, raised and settled (a member asking permission after permission).
   for (let index = 0; index < 40; index += 1) {
-    const other = { ...removal, id: `answered-${index}`, toolName: "app_artifact_create", capability: "artifacts.write" as ChatAppToolApproval["capability"],
+    const other = { ...removal, id: `answered-${index}`, toolName: "app_paper_create", capability: "artifacts.write" as ChatAppToolApproval["capability"],
       request: {} as ChatAppToolApproval["request"], summary: "Create a document" };
     await write(machine, { opId: opId(), kind: "card.raise", conversationId: "chat-1", cardId: other.id, cardKind: "permission", participantId: machineMember.id, card: { approval: other } },
       { opId: opId(), kind: "card.settle", conversationId: "chat-1", cardId: other.id, outcome: { withdrawn: true } });
@@ -411,7 +411,7 @@ test("a desktop's card for its own member rings once however often it is raised,
   await client.registerPushSubscription({ endpoint: "https://fcm.googleapis.com/fcm/send/phone-3", keys: { p256dh: "x", auth: "y" } });
   const approval: ChatAppToolApproval = {
     id: "approval-local", conversationId: "chat-1", requesterParticipantId: localMember.id, requesterHandle: "mac", requesterRoleConfigId: "software-engineer",
-    toolName: "app_artifact_create", capability: "artifacts.write" as ChatAppToolApproval["capability"], status: "pending", request: {} as ChatAppToolApproval["request"],
+    toolName: "app_paper_create", capability: "artifacts.write" as ChatAppToolApproval["capability"], status: "pending", request: {} as ChatAppToolApproval["request"],
     summary: "Create a document", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
   };
   const raise = (card: ChatAppToolApproval) => ({ opId: opId(), kind: "card.raise" as const, conversationId: "chat-1", cardId: card.id, cardKind: "permission" as const, participantId: localMember.id, card: { approval: card } });

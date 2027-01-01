@@ -80,7 +80,7 @@ test("Accord treats a signature with document-directed findings as a correction,
   // The update rule is decided before a launch, beside the start-Accord rule,
   // not inside the launched flow that always collects drafts first.
   assert.ok(body.indexOf("**Updating an agreed document.**") < body.indexOf("## Core Rules"));
-  assert.match(body, /`app_artifact_set_rationale`/);
+  assert.match(body, /`app_paper_set_rationale`/);
   assert.match(body, /A revision\s+replaces the text a finding is about instead of adding to it/);
   assert.match(body, /`Subject` is the Accord's subject word for word/);
   assert.doesNotMatch(body, /complete proposal|Reasoning \/ Dispositions|substantive concern/);

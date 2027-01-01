@@ -473,7 +473,7 @@ export function mainSessionMemberRules(mainSessionHandle: string, askUser?: stri
 
 /** Decided by the member's chat and CLI (memberToolCapabilities), never by
  *  its role. */
-const MEMBER_TOOL_CAPABILITIES: ReadonlySet<ChatAppToolCapability> = new Set(["roles.manage", "permissions.prompt", "chat.title", "connectors.sign-in", "browser.use"]);
+const MEMBER_TOOL_CAPABILITIES: ReadonlySet<ChatAppToolCapability> = new Set(["roles.manage", "permissions.prompt", "chat.title", "connectors.sign-in", "browser.use", "papers.old-names"]);
 
 export function appToolCapabilitiesForRun(
   conversation: Conversation,
@@ -503,7 +503,8 @@ export function appToolCapabilitiesForRun(
     agentMode: normalizeChatAgentMode(participant.agentMode),
     cliApprovals: permissions.cliApprovals === true
   });
-  return [...capabilities, ...(way.app ? ["questions.ask" as const] : []), ...(browser ? ["browser.use" as const] : [])];
+  return [...capabilities, ...(way.app ? ["questions.ask" as const] : []), ...(browser ? ["browser.use" as const] : []),
+    ...(session.paperToolNames ? [] : ["papers.old-names" as const])];
 }
 
 /** A member uses the browser of the computer or the machine it runs on. */

@@ -635,7 +635,7 @@ export function cardsAfterChange(found: TaskRow, row: TaskRow, actor: TaskCommen
 }
 
 /** How a question of a paper is taken back. */
-const PAPER_CARD_NOTE = "A question of a paper goes away once the paper asks it no more (app_artifact_revise), or once the paper is taken off the task (app_tasks_update, removePapers).";
+const PAPER_CARD_NOTE = "A question of a paper goes away once the paper asks it no more (app_paper_revise), or once the paper is taken off the task (app_tasks_update, removePapers).";
 
 /** A member with app_tasks_block never moves a task into Blocked by a plain
  *  move: a task is blocked with the card that says what it waits for. */

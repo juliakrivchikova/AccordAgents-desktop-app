@@ -16,6 +16,7 @@ import { bareCliVersion, importDifferences, importSupported, transcriptAdapterFo
 import { snapshotFingerprint } from "../../cliAgents/transcripts/inserts";
 import type { TranscriptAdapter } from "../../cliAgents/transcripts/types";
 import { imageHeadDimensions } from "../attachments/imageRecords";
+import { paperToolNamesOf } from "../sessions/paperToolNames";
 import { chatFolderPath } from "../store/chatFolder";
 import { createChatMessage } from "../store/messages";
 import { chatParticipants, chatSessions } from "./identity";
@@ -450,6 +451,7 @@ export class ProviderSwitches {
       const session: ChatParticipantSession = moved
         ? {
             ...freshSession,
+            ...paperToolNamesOf(oldSession),
             sessionId: moved.newSessionId,
             // The session holds the chat as far as the old one had it, and
             // the skill workflow it ran: its next turn goes on from there.

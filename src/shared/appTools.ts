@@ -34,7 +34,10 @@ export const CHAT_APP_TOOL_CAPABILITIES: ChatAppToolCapability[] = [
   "connectors.sign-in",
   // The chat's browser (app_browser_*): members that run on this computer,
   // while the User lets members use it.
-  "browser.use"
+  "browser.use",
+  // The old names of the tools for papers (app_artifact_*), listed beside
+  // those of now: a session from before the rename (oldPaperTools.ts).
+  "papers.old-names"
 ];
 
 export function normalizeChatAppToolCapabilities(value: unknown): ChatAppToolCapability[] {

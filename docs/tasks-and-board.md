@@ -362,7 +362,7 @@ machines and members reach them through it; nothing keeps a copy.
     hld, AC»): the instructions every member gets say that what has to be
     agreed with the User goes into a paper on its task, unless she explicitly
     asked for something else (`MEMBER_PAPER_INSTRUCTIONS`). Small models wrote
-    the paper and forgot the task, so the answer of `app_artifact_create`
+    the paper and forgot the task, so the answer of `app_paper_create`
     starts with that next step (`PAPER_NEXT_STEP`) when the paper asks
     something; a question written without its block comes back with how it is
     written (`looseOptionsProblem`, `src/main/appToolWiring.ts`).

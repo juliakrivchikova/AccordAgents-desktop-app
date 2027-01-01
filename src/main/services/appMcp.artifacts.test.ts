@@ -11,8 +11,10 @@ import {
   APP_ARTIFACT_CREATE_TOOL,
   APP_ARTIFACT_PUBLISH_TOOL,
   APP_ARTIFACT_SET_ARCHIVED_TOOL,
-  artifactToolDefinitions
+  artifactToolDefinitions,
+  APP_ARTIFACT_READ_TOOL, AppMcpService, appMcpToolDefinitionsForCapabilities, appMcpToolNamesForCapabilities, autoPreauthorizedAppMcpToolNames
 } from "./appMcp";
+import { appMcpParts } from "./appMcp/test/appMcpParts";
 import { validateArtifactCreateToolRequest } from "./artifactToolRequest";
 
 interface ToolDefinition {
@@ -85,4 +87,22 @@ test("create dispatch validation rejects mixed lifecycle fields", () => {
   assert.match(validateArtifactCreateToolRequest({ initialState: "unknown" }) ?? "", /initialState/);
   assert.equal(validateArtifactCreateToolRequest({ initialState: "collecting_drafts" }), undefined);
   assert.equal(validateArtifactCreateToolRequest({ content: "v1" }), undefined);
+});
+
+test("the old names of the paper tools are listed only to a session from before the rename, and a call by one works for anyone", async () => {
+  const isOld = (name: string) => name.startsWith("app_artifact_");
+  assert.deepEqual(appMcpToolNamesForCapabilities([]).filter(isOld), []);
+  const names = appMcpToolNamesForCapabilities(["papers.old-names"]);
+  assert.equal(names.filter(isOld).length, artifactToolDefinitions().length);
+  assert.ok(["app_artifact_read", "app_artifact_draft_save", "app_paper_read", "app_paper_proposal_save"].every((name) => names.includes(name)));
+  assert.ok(autoPreauthorizedAppMcpToolNames(names).includes("app_artifact_read"), "nothing is asked for it that is not asked for the tool itself");
+  const listed = appMcpToolDefinitionsForCapabilities(["papers.old-names"]).filter(({ name }) => isOld(name));
+  assert.ok(JSON.stringify(listed).length < 7_000, `${JSON.stringify(listed).length} characters`);
+
+  const called: unknown[] = [];
+  const appMcp = new AppMcpService();
+  appMcp.setArtifactToolHandler(async (_actor, name, args) => { called.push([name, args]); return { ok: true }; });
+  const actor = { conversationId: "c", participantId: "p", roleConfigId: "r", roleConfigVersion: 1, capabilities: [] };
+  for (const name of ["app_artifact_read", "app_artifact_draft_list"]) await appMcpParts(appMcp).toolCalls.callTool(actor, { name, arguments: { name: "Plan" } });
+  assert.deepEqual(called, [[APP_ARTIFACT_READ_TOOL, { name: "Plan" }], [APP_ARTIFACT_DRAFT_LIST_TOOL, { name: "Plan" }]]);
 });
