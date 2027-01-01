@@ -93,7 +93,7 @@ export const zhTWPapersAndComments = {
   // Sentences the app builds of its words and values (../sentences.ts).
   "{count} decision needed": "{count} 項待決定",
   "{count} decisions needed": "{count} 項待決定",
-  "{percent}% approved": "已核准 {percent}%",
+  "{percent}% approved & locked": "已核准並鎖定 {percent}%",
   "removed line {count}": "已刪除的第 {count} 行",
   "removed lines {min}-{max}": "已刪除的第 {min}-{max} 行",
   "line {count}": "第 {count} 行",
