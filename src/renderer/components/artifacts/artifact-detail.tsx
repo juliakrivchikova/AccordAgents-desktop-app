@@ -118,7 +118,9 @@ export function ArtifactDetailView(props: {
   const changes = newer && since?.since === `version:${detail.version.version}` ? undefined : since;
   useArtifactShown(detail.summary.id, reading ? detail.version.versionEventId : undefined);
   const earlier = comparedOptions({ ...detail.summary, headVersion: detail.version.version }, detail.history ?? [], props.drafts);
-  const decisions = useArtifactDecisions(detail);
+  const asked = useArtifactDecisions(detail);
+  const fresh = changes?.isHidden ? undefined : changes?.questions;
+  const decisions = useMemo(() => ({ ...asked, fresh }), [asked, fresh]);
   const approved = useMemo(() => approvedPercent(detail.version.content, detail.locks), [detail.version.content, detail.locks]);
   const body = useRef<HTMLDivElement>(null);
   const changeStops = useTextStops(body, CHANGE_STOP, { of: `${detail.version.versionEventId} ${changes?.since}` });

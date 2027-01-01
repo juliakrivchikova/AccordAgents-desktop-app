@@ -367,6 +367,10 @@
     margin-left: -7px;
   }
 
+  .artifact-text-strip-changes:not([data-long]) .artifact-text-strip-since > button {
+    flex-basis: auto;
+  }
+
   .artifact-text-strip-rows > :is(.artifact-text-strip-asks:not(:has(+ .artifact-text-strip-approved)), .artifact-text-strip-approved) {
     margin-right: 0;
   }

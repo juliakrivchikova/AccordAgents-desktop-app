@@ -12,8 +12,7 @@ import { StepArrows } from "./step-arrows";
 import { useTextStays } from "./use-text-stays";
 
 /** "21 changes since v1": what it is compared with is picked in the line itself (the User, 2026-12-31). */
-const ChangesSince = ({ changes: { list, since, compareWith }, earlier }: { changes: ArtifactChanges; earlier: ComparedOption[] }): JSX.Element => {
-  const count = list.length;
+const ChangesSince = ({ changes: { count, since, compareWith }, earlier }: { changes: ArtifactChanges; earlier: ComparedOption[] }): JSX.Element => {
   const line = since.startsWith("proposal:")
     ? count === 0 ? t("No differences from {version}") : t(count === 1 ? "{count} difference from {version}" : "{count} differences from {version}", { count })
     : count === 0 ? t("No changes since {version}") : t(count === 1 ? "{count} change since {version}" : "{count} changes since {version}", { count });
@@ -68,7 +67,7 @@ export const TextStrip = ({ decisions, hasLocks, approved, changes, earlier, car
   const switchId = useId();
   const { standing, ...cards } = useStopsInSight(cardStops);
   const { hasPrevious, hasNext } = useStopsInSight(changeStops);
-  const hasChanges = Boolean(changes?.list.length);
+  const hasChanges = Boolean(changes?.count);
   const strip = useRef<HTMLDivElement>(null);
   useTextStays(strip, cardStops.area);
   return (

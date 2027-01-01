@@ -73,10 +73,12 @@ test("a task with cards says what it waits for and that its member works meanwhi
   // A paper's questions are one wait, in the words of its row on the task.
   const inPaper = (decisionId: string, artifactId = "plan", state: TaskCard["state"] = "open"): TaskCard => ({ ...taskCard(`${artifactId} ${decisionId}?`, 10, state),
     paper: { kind: "decision", artifactId, name: artifactId === "plan" ? "Meeting plan" : "Draft", version: 1, decisionId, question: "?" } });
+  const signature = { ...inPaper("sign"), paper: { ...inPaper("sign").paper!, sign: { requestId: "r", version: 2 } } };
   for (const [cards, says] of [
     [[inPaper("day"), inPaper("place"), inPaper("size")], "Meeting plan: 3 decisions needed"],
     [[inPaper("day"), inPaper("place", "plan", "answered"), inPaper("size", "draft")], "Meeting plan: 1 decision needed (+1 more)"],
-    [[taskCard("Which?", 10), inPaper("day"), inPaper("place")], "Which? (+1 more)"]
+    [[taskCard("Which?", 10), inPaper("day"), inPaper("place")], "Which? (+1 more)"],
+    [[signature], "Meeting plan v2"]
   ] as const) assert.equal(taskStatus(held([...cards]), undefined, now, "board").question, says);
   assert.equal(taskStatus(held([inPaper("day", "plan", "answered")]), undefined, now, "board").question, "Meeting plan");
   const answered = held([taskCard("Which?", 10, "answered")]);

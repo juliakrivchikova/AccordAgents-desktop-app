@@ -57,6 +57,8 @@ export interface ArtifactDecisions {
   answerOf: (card: DecisionCard) => CardAnswer;
   /** How many still ask her (CardAnswer.asks). */
   open: number;
+  /** Those marked as new, by DecisionCard.id (ArtifactChanges.questions). */
+  fresh?: ReadonlySet<string>;
   /** Absent where they only read: an older version, an archived artifact, no chat to send to. */
   answering?: CardAnswering;
 }
@@ -122,7 +124,9 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
     };
     const drop = async (card: DecisionCard): Promise<void> => {
       const { waiting } = answerOfCard(card);
-      if (waiting) await chat.remove(waiting.id);
+      // One she picked a moment ago is on its way to the paper.
+      const id = waiting?.id ?? (paper && answerId(placeOf(card)));
+      if (id) await chat.remove(id);
     };
     /** What she wrote herself, or what waits. */
     const given = (card: DecisionCard): ChatComment | undefined => {
