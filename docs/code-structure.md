@@ -268,7 +268,9 @@ it, is in `public/`.
   an answer goes into the paper as she picks it, as a `paper.act` of the queue,
   and `view/paper.ts` says what stands now and what the one button does. From a
   server of before statuses it is `use-deciding.ts`: answers stay on the phone
-  until they are sent.
+  until they are sent. Which text is on screen is `opened-text.ts`: a version
+  stays there while a member writes the next one, by the rules the computer has
+  too (`src/shared/newerText.ts`).
 - `styles/phone.css`: the phone's sizes and type over the desktop's tokens.
 - `worker/`: the service worker. `page/`: the page's entry, and which screen
   stands for which place (`screens.tsx`).

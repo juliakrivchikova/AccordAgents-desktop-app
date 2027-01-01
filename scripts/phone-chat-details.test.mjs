@@ -260,6 +260,8 @@ test("DET-7: text approved on the computer is one line here, opens as she left i
   await page.tap((see) => see.control("Collapse"));
   await stands(folded);
   await act("artifact.ask", "taylor", { artifactId, lockId, piece: { oldText: "First step.", newText: "The very first step." } });
+  // It is asked in the next Draft, beside the version she reads.
+  await page.tap((see) => see.control("Open draft", see.layer()));
   await stands({ ...open, folds: 0 }, "what waits for her is not folded away: it stands in the place of its text, in the same frame");
   await act("artifact.ask", "taylor", { artifactId, lockId, withdraw: true });
   await stands(open);

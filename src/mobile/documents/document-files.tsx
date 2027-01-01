@@ -7,6 +7,9 @@ import { FileParts, FilePicture } from "../chat/message-files";
 /** The files of the document on screen, for the pictures its text names. */
 export const DocumentFilesContext = createContext<{ chatId: string; files: readonly ArtifactFile[] }>({ chatId: "", files: [] });
 
+/** What the texts of a comparison show: the files of the newer one, and those only the other still has. */
+export const filesOf = (now: readonly ArtifactFile[] = [], before: readonly ArtifactFile[] = []): ArtifactFile[] => [...now, ...before.filter(({ id }) => !now.some((file) => file.id === id))];
+
 export const drawPicture = (name: string): JSX.Element => <DocumentPicture name={name} />;
 
 /** In its place in the text, by the name the text gives. */

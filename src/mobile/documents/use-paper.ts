@@ -44,17 +44,20 @@ export interface PaperAnswering extends Answering {
  */
 export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat): PaperAnswering => {
   const { data, documents, drafts, presence, queue, rows, server } = usePhone();
-  const { state: { record }, content = "", readAt } = found;
-  const { id, headVersion, locks, files } = record;
+  const { state: { record }, version, content = "", marks, readAt } = found;
+  const { id, headVersion } = record;
+  const { locks, files } = marks;
+  /** A newer text is there: her answers go to that one, and this one is only read, or signed while it is in force. */
+  const isOlder = version !== headVersion;
   const place: DraftPlace = `document:${id}`;
   const draft = useStore(drafts.all, (all) => all[place]);
   const { entries } = useStore(queue.state);
   const cards = useMemo(() => askedCards(content, locks, PRESENCE_NAME), [content, locks]);
-  const decisions = useMemo(() => decisionsNow(cards, answersNow(cards, record.decisions, entries, id, readAt), draft), [cards, record, entries, id, readAt, draft]);
+  const decisions = useMemo(() => decisionsNow(cards, answersNow(cards, marks.decisions, isOlder ? [] : entries, id, readAt), isOlder ? undefined : draft), [cards, marks, isOlder, entries, id, readAt, draft]);
   const signed = useSigned(found, paper);
   const [openedAt] = useState(() => new Date().toISOString());
   const [isActing, setActing] = useState(false);
-  const isRead = Boolean(record.archivedAt);
+  const isRead = Boolean(record.archivedAt) || isOlder;
 
   const act = useCallback((did: PaperAct): Promise<void> => queue.add(actOnPaper(chat.id, did)), [queue, chat.id]);
   const fail = useCallback((what: string, error: unknown): void => drafts.change(place, { problem: `${what} ${failureOf(error).reason}` }), [drafts, place]);
@@ -62,8 +65,8 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
   const now = useRef({ found, cards });
   now.current = { found, cards };
   const answerNow = useCallback((card: DecisionCard): AnswerNow => {
-    const { state, readAt: at } = now.current.found;
-    return answersNow([card], state.record.decisions, queue.state.get().entries, id, at)[0]!;
+    const { marks: { decisions: known }, readAt: at } = now.current.found;
+    return answersNow([card], known, queue.state.get().entries, id, at)[0]!;
   }, [queue, id]);
   const saving = useRef(Promise.resolve());
   /** Gives the paper every pick it does not have yet, one after another. */
@@ -140,7 +143,7 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
   const draftToSign = async (): Promise<{ headVersion: number; versionEventId: string }> => {
     const { state: { record: fresh }, reading, content: text } = await settled();
     const isSame = reading.paper?.status === "draft" && text === content && areAnswersIn(fresh.decisions, decisions) &&
-      footOf({ paper: reading.paper, headVersion: fresh.headVersion, content, decisions, locks: fresh.locks, files: fresh.files }, signed)?.act === "send-and-sign";
+      footOf({ paper: reading.paper, version: fresh.headVersion, headVersion: fresh.headVersion, content, decisions, locks: fresh.locks, files: fresh.files }, signed)?.act === "send-and-sign";
     if (!isSame || !reading.head) throw new AnswerError("The paper has changed since. Look at it again.");
     return { headVersion: fresh.headVersion, versionEventId: reading.head.versionEventId };
   };
@@ -166,8 +169,8 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
     const picked = drafts.all.get()[place];
     const signing = signs ? await draftToSign() : undefined;
     // Her answers stand in the Draft; where there was none, they have begun the next version's.
-    const version = signing?.headVersion ?? (paper.status === "draft" ? headVersion : headVersion + 1);
-    const comments = answersToSend({ artifactId: id, name: record.name, version, draft: true, content, decisions: answersOf(decisions, new Date().toISOString()), locks }, recipient, () => crypto.randomUUID())
+    const answered = signing?.headVersion ?? (paper.status === "draft" ? headVersion : headVersion + 1);
+    const comments = answersToSend({ artifactId: id, name: record.name, version: answered, draft: true, content, decisions: answersOf(decisions, new Date().toISOString()), locks }, recipient, () => crypto.randomUUID())
       .map((comment) => (confirmation && allowsLockedChange(comment.place) ? { ...comment, confirmation } : comment));
     const resent = await unreadWith(byMember(comments));
     const last = resent.filter(({ message }) => message).at(-1);
@@ -184,7 +187,7 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
     if (does === "send" || does === "send-and-sign") return send(does === "send-and-sign");
     await act(does === "publish"
       ? { op: "artifact.publishDraft", artifactId: id, request: { versionEventId: head.versionEventId } }
-      : { op: "artifact.sign", artifactId: id, request: { version: headVersion, versionEventId: head.versionEventId, contentHash: head.contentHash } });
+      : { op: "artifact.sign", artifactId: id, request: { version, versionEventId: head.versionEventId, contentHash: head.contentHash } });
   };
 
   const isPressed = useRef(false);
@@ -208,7 +211,7 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
 
   const { open, answered } = progressOf(decisions);
   const isSignable = signableNow(paper, entries, id, readAt);
-  const foot = footOf({ paper: { ...paper, signable: isSignable }, headVersion, content, decisions, locks, files }, signed);
+  const foot = footOf({ paper: { ...paper, signable: isSignable }, version, headVersion, content, decisions, locks, files }, signed);
   const isGiven = decisions.some(({ given }) => given);
   // Until the paper is read with what she did, the button stays what she pressed: there is something new to send, or it is done.
   const pressed = isGiven ? undefined : pressOnItsWay(entries, id, readAt);
@@ -222,7 +225,7 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
   return {
     deciding,
     ...(isRead ? {} : { open, answered }),
-    ...(isRead || found.content === undefined || !shown || (shown !== "sign" && shown !== "publish" && !to) ? {} : {
+    ...(record.archivedAt || found.content === undefined || !shown || (shown !== "sign" && shown !== "publish" && !to) ? {} : {
       foot: {
         label: LABELS[shown],
         busy: isActing || isWaiting,
@@ -267,14 +270,14 @@ const allTaken = (queue: Pick<Queue, "state" | "send">, artifactId: string): Pro
 type Signed = { content: string; files?: readonly ArtifactFile[] };
 
 /** The text and the files of the version she signed last, to tell whether a Draft says anything else. */
-const useSigned = ({ state: { record }, reading: { head }, content }: FoundDocument, { signable, signedByUser }: PaperSummary): Signed | undefined => {
+const useSigned = ({ state: { record }, marks: { files }, reading: { head }, content }: FoundDocument, { signable, signedByUser }: PaperSummary): Signed | undefined => {
   const { server } = usePhone();
   const [read, setRead] = useState<Signed & { of: string }>();
   const wanted = signable ? signedByUser?.versionEventId : undefined;
   const isHead = wanted !== undefined && wanted === head?.versionEventId;
   const isRead = read?.of === wanted;
   // Kept for when her next answer puts a Draft in its place.
-  if (isHead && !isRead && content !== undefined) setRead({ of: wanted, content, files: record.files });
+  if (isHead && !isRead && content !== undefined) setRead({ of: wanted, content, files });
   useEffect(() => {
     if (!wanted || isHead || isRead) return;
     let isWanted = true;
