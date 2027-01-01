@@ -53,6 +53,8 @@ export function useChatComments(props: {
 
   const waitingNow = useRef({ waiting, comments });
   waitingNow.current = { waiting, comments };
+  /** What she picks goes to her server first: a send that overtakes it would take what the paper had before. */
+  const picking = useRef(new Map<Promise<void>, DecisionComment>());
   const change = useCallback((request: ChatCommentsRequest, takesBack = false) => doing((async () => {
     // Its answer names these alone: what papers keep is not gone when it is not among them.
     const { current: { comments: before } } = waitingNow;
@@ -66,14 +68,20 @@ export function useChatComments(props: {
 
   return useMemo((): ChatCommentsView => {
     /** `text`: none takes the answer back. */
-    const answer = (comment: DecisionComment, text: string | undefined, takesBack = false): Promise<void> => doing((async () => {
-      const { current: { waiting: before } } = waitingNow;
-      const after = await answers.answer(comment.place, text);
-      if (!takesBack) recordComments({ conversationId, action: "save", comment: { ...comment, id: answerId(comment.place) } }, before, { waiting: after, sent: NONE });
-      // One that waits with the chat since before papers kept them gives way to it.
-      const old = comments.find((other) => isDecisionComment(other) && decisionKey(other.place) === decisionKey(comment.place));
-      if (old) await change({ conversationId, action: "remove", id: old.id }, true);
-    })());
+    const answer = (comment: DecisionComment, text: string | undefined, takesBack = false): Promise<void> => {
+      const pick = doing((async () => {
+        const { current: { waiting: before } } = waitingNow;
+        const after = await answers.answer(comment.place, text);
+        if (!takesBack) recordComments({ conversationId, action: "save", comment: { ...comment, id: answerId(comment.place) } }, before, { waiting: after, sent: NONE });
+        // One that waits with the chat since before papers kept them gives way to it.
+        const old = comments.find((other) => isDecisionComment(other) && decisionKey(other.place) === decisionKey(comment.place));
+        if (old) await change({ conversationId, action: "remove", id: old.id }, true);
+      })());
+      picking.current.set(pick, comment);
+      const done = (): void => void picking.current.delete(pick);
+      pick.then(done, done);
+      return pick;
+    };
     return {
       conversationId,
       members,
@@ -85,7 +93,7 @@ export function useChatComments(props: {
       save: (comment, takesBack) => (isDecisionComment(comment) && answers.keeps(comment.place.artifactId)
         ? answer(comment, comment.text, takesBack) : change({ conversationId, action: "save", comment, ...(takesBack ? {} : picturesOf(conversationId, comment)) }, takesBack)),
       remove: (id, takesBack) => {
-        const waits = answers.waiting.find((comment) => comment.id === id);
+        const waits = [...answers.waiting, ...picking.current.values()].find(({ place }) => answerId(place) === id);
         return waits ? answer(waits, undefined, takesBack) : change({ conversationId, action: "remove", id }, takesBack);
       },
       sending,
@@ -93,6 +101,8 @@ export function useChatComments(props: {
         const ids = comment ? [comment.id] : waiting.flatMap(({ id, place }) => (!paper || ("artifactId" in place && place.artifactId === paper) ? [id] : []));
         setSending((others) => [...others, ...ids]);
         try {
+          // One that failed is told on its card and here: nothing goes without it.
+          if (!comment) await Promise.all(picking.current.keys());
           await change({
             conversationId, action: "send", runId: crypto.randomUUID(),
             ...(comment ? { comment, ...picturesOf(conversationId, comment) } : {}), ...(paper ? { onlyPaper: paper } : {}), ...(published?.length ? { papers: published } : {})

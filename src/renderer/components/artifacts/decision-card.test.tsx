@@ -24,7 +24,7 @@ async function mount(decisions?: ArtifactDecision[], paper: { version?: number; 
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const state = { waiting: [] as ChatComment[], sent: [] as SentComment[], decisions, open: 0 };
+  const state = { waiting: [] as ChatComment[], sent: [] as SentComment[], taken: [] as string[], decisions, open: 0 };
   const conversationId = `decisions-${chats += 1}`;
   const Paper = (): JSX.Element => {
     const { version = 2, archivedAt, locks, owner = "ann", keeps } = paper;
@@ -44,7 +44,7 @@ async function mount(decisions?: ArtifactDecision[], paper: { version?: number; 
     const chat: ChatCommentsView = {
       conversationId, members, ...state, recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
       save: async (item) => { state.waiting = withWaitingComment(state.waiting, item); draw(); },
-      remove: async (id) => { state.waiting = state.waiting.filter((item) => item.id !== id); draw(); },
+      remove: async (id) => { state.taken.push(id); state.waiting = state.waiting.filter((item) => item.id !== id); draw(); },
       send: async ({ comment } = {}) => { state.sent = [{ ...comment!, messageId: `m${state.sent.length + 1}` }]; state.waiting = []; draw(); }
     };
     root.render(<ChatCommentsContext.Provider value={chat}><Paper /></ChatCommentsContext.Provider>);
@@ -85,6 +85,15 @@ test("an answer that the paper keeps asks no more before it is sent", async () =
   const question = "Which format?";
   const { state, card, unmount } = await mount([{ id: "format", question, answer: { option: "PDF", at: "2027-01-01T10:00:00.000Z", messageId: "", unsent: true } }], { keeps: true });
   assert.deepEqual([state.open, card().dataset.mark], [0, undefined]);
+  await unmount();
+});
+
+test("back at the answer she sent, one picked just before is taken back though the paper does not show it yet", async () => {
+  const { state, press, unmount } = await mount([{ id: "format", question: "Which format?", answer: { option: "PDF", at: "2027-01-01T10:00:00.000Z", messageId: "m1" } }], { keeps: true });
+  await press("Which format?");
+  await press("Write your own answer");
+  await press("PDF");
+  assert.deepEqual([state.waiting, [...new Set(state.taken)]], [[], ["answer paper format"]]);
   await unmount();
 });
 

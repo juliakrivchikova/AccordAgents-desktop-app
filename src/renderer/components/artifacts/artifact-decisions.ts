@@ -124,7 +124,9 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
     };
     const drop = async (card: DecisionCard): Promise<void> => {
       const { waiting } = answerOfCard(card);
-      if (waiting) await chat.remove(waiting.id);
+      // One she picked a moment ago is on its way to the paper.
+      const id = waiting?.id ?? (paper && answerId(placeOf(card)));
+      if (id) await chat.remove(id);
     };
     /** What she wrote herself, or what waits. */
     const given = (card: DecisionCard): ChatComment | undefined => {

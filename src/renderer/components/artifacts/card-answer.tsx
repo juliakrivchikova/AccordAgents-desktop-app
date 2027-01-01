@@ -49,6 +49,7 @@ export function useCardAnswer(card: DecisionCard): CardAnswerState {
 
   // She may write what is wrong with a change before the press on its option is in the batch.
   const chosen = pressed === undefined || (draft && asksWhy(card, pressed.option)) ? answered : pressed;
+  const saying = pressed ? chosen && answerText(chosen) : written;
   const act = async (change: () => Promise<void>): Promise<boolean> => {
     setProblem(undefined);
     try {
@@ -63,12 +64,14 @@ export function useCardAnswer(card: DecisionCard): CardAnswerState {
     answering, isNew: decisions?.fresh?.has(card.id) ?? false, asks: Boolean(answering && answer.asks), made, chosen, problem, starts, setStarts, act, isApplying,
     said: (draft || waiting || pressed !== undefined) && chosen && (chosen.option || chosen.words?.trim()) ? chosen : made,
     typed: asksWhy(card, chosen?.option) ? chosen?.why ?? "" : chosen?.words,
-    notSent: Boolean(waiting || (written && written !== (made && answerText(offeredAnswer(card, made))))),
+    notSent: Boolean(waiting || (saying && saying !== (made && answerText(offeredAnswer(card, made))))),
     pick: async (option) => {
-      setPressed(answering!.picked(card, option));
+      const press = answering!.picked(card, option);
+      setPressed(press);
       setStarts(asksWhy(card, option.label));
       await act(() => answering!.pick(card, option));
-      setPressed(undefined);
+      // She may have pressed another meanwhile.
+      setPressed((last) => (last === press ? undefined : last));
     }
   };
 }
