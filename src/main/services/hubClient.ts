@@ -8,11 +8,12 @@ import {
   type HubComposerCatalog, type HubDevice, type HubHealth, type HubMachineWakeRequest, type HubMemberRules, type HubPhoneInvite,
   type HubPlanUsagePut, type HubPlanUsageRefresh, type HubPlanUsageResponse, type HubProgressPost, type HubRosterResponse
 } from "../../shared/hubProtocol";
-import type { PlanUsageSnapshot } from "../../shared/types";
+import type { PaperViewRequest, PlanUsageSnapshot } from "../../shared/types";
 import type { MachineProgressFrame } from "../../shared/machineProgress";
 import {
   HUB_ARTIFACT_PATH,
   HUB_ARTIFACTS_PATH,
+  HUB_PAPER_VIEW_PATH,
   HUB_CARDS_PATH,
   HUB_CHAT_PATH,
   HUB_CHATS_PATH,
@@ -312,6 +313,11 @@ export class HubClient {
   artifactRevision(artifactId: string, versionEventId: string): Promise<HubArtifactRevisionResponse> {
     return this.request<HubArtifactRevisionResponse>("GET", `${HUB_ARTIFACT_PATH}?${new URLSearchParams({ artifactId, revision: versionEventId }).toString()}`,
       undefined, undefined, OPS_TIMEOUT_MS);
+  }
+
+  /** What the User has open of a chat's papers. */
+  async paperView(request: PaperViewRequest): Promise<void> {
+    await this.request<unknown>("POST", HUB_PAPER_VIEW_PATH, JSON.stringify(request), "application/json");
   }
 
   /** Members' memory: a read goes as GET, a change (or a message's text, or

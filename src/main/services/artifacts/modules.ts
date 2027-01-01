@@ -7,6 +7,7 @@ import { ArtifactLookups } from "./artifactLookups";
 import { ArtifactMutations } from "./artifactMutations";
 import { ArtifactPublishing } from "./artifactPublishing";
 import { ArtifactReads } from "./artifactReads";
+import { PaperActs } from "./paperActs";
 
 /** The documents service's parts. Each names the ones it uses in its constructor. */
 export interface ArtifactModules {
@@ -18,6 +19,7 @@ export interface ArtifactModules {
   readonly artifactDrafts: ArtifactDrafts;
   readonly artifactMutations: ArtifactMutations;
   readonly artifactLookups: ArtifactLookups;
+  readonly paperActs: PaperActs;
 }
 
 /** Builds every part around one registry: parts call each other only once all of them exist. */
@@ -31,5 +33,6 @@ export function createArtifactModules(deps: ArtifactServiceDeps): ArtifactModule
   modules.artifactDrafts = new ArtifactDrafts(modules, deps);
   modules.artifactMutations = new ArtifactMutations(deps);
   modules.artifactLookups = new ArtifactLookups(deps);
+  modules.paperActs = new PaperActs();
   return modules;
 }

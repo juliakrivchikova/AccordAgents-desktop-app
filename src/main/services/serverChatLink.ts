@@ -134,7 +134,8 @@ export class ServerChatLink {
       // request that failed (a server without this route answers 404) is an
       // error, tried again, and never taken to mean the document is gone.
       artifact: async (artifactId) => (await this.requireClient().artifact(artifactId)).artifact,
-      revision: async (artifactId, versionEventId) => (await this.requireClient().artifactRevision(artifactId, versionEventId)).revision
+      revision: async (artifactId, versionEventId) => (await this.requireClient().artifactRevision(artifactId, versionEventId)).revision,
+      view: (request) => this.requireClient().paperView(request)
     };
   }
 

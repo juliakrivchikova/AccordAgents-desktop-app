@@ -13,7 +13,9 @@
  * device any more (Д10), only the request that carries it.
  */
 
-import type { ArtifactDecision, ArtifactFile, ArtifactLock, ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor, LockedChangeAsked, PhoneConfirmation } from "./types";
+import type {
+  ArtifactDecision, ArtifactFile, ArtifactLock, ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor, LockedChangeAsked, PaperState, PhoneConfirmation, VersionMarks
+} from "./types";
 import { MAX_AGENT_TOOL_SURFACE_JSON } from "./agentToolSurface";
 import { isArtifactFile } from "./paperFiles";
 import { isRecord } from "./stableJson";
@@ -68,7 +70,18 @@ export type HubArtifactOpKind =
   | "artifact.ask"
   | "artifact.file.add"
   | "artifact.file.remove"
-  | "artifact.restore";
+  | "artifact.restore"
+  | HubPaperOpKind;
+
+/** What is done to where a paper stands (shared/types/papers.ts). A program of before them skips a feed entry of a kind
+ *  it does not know, so each is announced as an older kind that has it read the document again (`paperEffectKind`). */
+export type HubPaperOpKind =
+  | "artifact.answer"
+  | "artifact.publishDraft"
+  | "artifact.signable"
+  | "artifact.askSign"
+  | "artifact.declineSign"
+  | "artifact.decide";
 
 export const HUB_ARTIFACT_OP_KINDS: readonly HubArtifactOpKind[] = [
   "artifact.create",
@@ -89,7 +102,13 @@ export const HUB_ARTIFACT_OP_KINDS: readonly HubArtifactOpKind[] = [
   "artifact.ask",
   "artifact.file.add",
   "artifact.file.remove",
-  "artifact.restore"
+  "artifact.restore",
+  "artifact.answer",
+  "artifact.publishDraft",
+  "artifact.signable",
+  "artifact.askSign",
+  "artifact.declineSign",
+  "artifact.decide"
 ];
 
 export function isHubArtifactOpKind(value: unknown): value is HubArtifactOpKind {
@@ -324,6 +343,14 @@ export interface HubTurn {
   toolSurface?: Record<string, unknown>;
 }
 
+const PAPER_EFFECT_KINDS: Record<HubPaperOpKind, HubArtifactOpKind> = {
+  "artifact.answer": "artifact.access", "artifact.publishDraft": "artifact.publish", "artifact.signable": "artifact.access",
+  "artifact.askSign": "artifact.access", "artifact.declineSign": "artifact.access", "artifact.decide": "artifact.revise"
+};
+
+/** The kind an operation is announced under in the feed. */
+export const paperEffectKind = (kind: HubArtifactOpKind): HubArtifactOpKind => PAPER_EFFECT_KINDS[kind as HubPaperOpKind] ?? kind;
+
 /** What an accepted operation did, as every device applies it to its copy. */
 export type HubOpEffect =
   | { kind: "conversation.create"; conversation: HubConversationFields; updatedAt: string }
@@ -348,7 +375,7 @@ export type HubOpEffect =
    *  `note` is the chat note the device that acted writes into the chat;
    *  `unasked`, the changes of locked text asked no more as their lock went,
    *  of which the server tells their members (hub/paperNotices.ts). */
-  | { kind: HubArtifactOpKind; artifactId: string; note?: HubArtifactNote; unasked?: LockedChangeAsked[] }
+  | { kind: HubArtifactOpKind; artifactId: string; note?: HubArtifactNote; unasked?: LockedChangeAsked[]; /** What it was, when it is announced as another kind (paperEffectKind). */ did?: HubPaperOpKind }
   /** Documents moved to the server, or a message of the User answered their
    *  questions (or was taken back): every device reads these again. */
   | { kind: "artifact.import"; artifactIds: string[] };
@@ -504,6 +531,13 @@ export const HUB_ARTIFACTS_PATH = "/v3/artifacts";
 /** One document (GET ?artifactId), or one revision's body (&revision=<id>). */
 export const HUB_ARTIFACT_PATH = "/v3/artifact";
 
+/** What the User has open of a chat's papers (POST PaperViewRequest): kept in the server's memory for PAPER_VIEW_LASTS_MS.
+ *  A server of before it answers 404, and a device then tells it nothing. */
+export const HUB_PAPER_VIEW_PATH = "/v3/paper-view";
+export const PAPER_VIEW_LASTS_MS = 60_000;
+/** How often a device tells it again while the paper stays open. */
+export const PAPER_VIEW_RENEW_MS = 20_000;
+
 /** A document's own fields. */
 export interface HubArtifactRecord {
   id: string;
@@ -534,6 +568,8 @@ export interface HubArtifactRecord {
   /** The questions of the head version, with what the User answered. */
   decisions?: ArtifactDecision[];
   files?: ArtifactFile[];
+  /** Where it stands; absent from a server of before that. */
+  paper?: PaperState;
 }
 
 /** One immutable revision, without its body. `originalVersion` is the number
@@ -547,10 +583,13 @@ export interface HubArtifactRevisionMeta {
   author: string;
   note?: string;
   createdAt: string;
+  /** Of what stood with it when it was published (HubArtifactRevision.marks): a device that holds other marks reads it again. */
+  marksHash?: string;
 }
 
 export interface HubArtifactRevision extends HubArtifactRevisionMeta {
   content: string;
+  marks?: VersionMarks;
 }
 
 /** The text the User agreed to, put back after something changed it around
@@ -561,6 +600,8 @@ export interface HubArtifactRestore {
   version: number;
   revision: HubArtifactRevision;
   locks: ArtifactLock[];
+  /** That version was a Draft. */
+  draft?: true;
 }
 
 /** A document and its current version. */
@@ -604,6 +645,8 @@ export interface HubArtifactDraftRow {
   createdAt: string;
   updatedAt: string;
   submittedAt?: string;
+  /** The version it was proposed for; absent: the first. */
+  forVersion?: number;
 }
 
 /** A document whole, except its revisions' bodies (each read once, by id:

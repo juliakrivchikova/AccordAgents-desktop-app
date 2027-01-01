@@ -25,6 +25,9 @@ import type {
   UpdateArtifactDraftRosterRequest, WithdrawArtifactDraftRequest
 } from "./artifacts";
 import type {
+  AnswerDecisionRequest, DecidePaperChangeRequest, DeclinePaperSignatureRequest, PaperViewRequest, PublishPaperRequest, SetPaperSignableRequest
+} from "./papers";
+import type {
   AwsDiskChangeResult, AwsDiskChosenWork, AwsDiskCleanCategory, AwsDiskListing, AwsDiskReport, AwsInstanceProjectProgress,
   AwsInstanceProjects
 } from "./awsDisk";
@@ -434,6 +437,17 @@ export interface AppBridge {
   withdrawArtifactDraft(request: WithdrawArtifactDraftRequest): Promise<ArtifactResult<ArtifactDraftSummary>>;
   updateArtifactDraftRoster(request: UpdateArtifactDraftRosterRequest): Promise<ArtifactResult<CollectingArtifactReadResult>>;
   publishArtifact(request: PublishArtifactRequest): Promise<ArtifactResult<PublishedArtifactReadResult>>;
+  /** Her pick on a question's card, kept in the paper at once; sent with chatComments. */
+  answerPaperDecision(request: AnswerDecisionRequest): Promise<ArtifactResult<ArtifactReadResult>>;
+  /** Publish with nothing to send; with something, chatComments does both. */
+  publishPaper(request: PublishPaperRequest): Promise<ArtifactResult<ArtifactReadResult>>;
+  setPaperSignable(request: SetPaperSignableRequest): Promise<ArtifactResult<ArtifactSummary>>;
+  /** Not now, to a member's request for her signature. */
+  declinePaperSignature(request: DeclinePaperSignatureRequest): Promise<ArtifactResult<ArtifactSummary>>;
+  /** Accept or Decline, to a member's change of the Draft she has open. */
+  decidePaperChange(request: DecidePaperChangeRequest): Promise<ArtifactResult<ArtifactReadResult>>;
+  /** The Draft is on this window's screen, or its text is being edited there; told again every PAPER_VIEW_RENEW_MS, and once it ends. */
+  paperView(request: PaperViewRequest): Promise<void>;
   onArtifactsUpdated(callback: (event: ArtifactsUpdatedEvent) => void): () => void;
   // Scheduled scripts on this desktop.
   listScripts(): Promise<import("../scripts").ScheduledScriptSummary[]>;

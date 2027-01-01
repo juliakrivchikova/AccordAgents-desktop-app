@@ -1,4 +1,5 @@
 import type { DecisionOption, LockedChangeOutcome, PhoneConfirmation } from "./artifacts";
+import type { PaperSent } from "./papers";
 
 /** One line a comment is about, as it stood when the User wrote it. */
 export interface CommentedLine {
@@ -90,10 +91,14 @@ export interface DecisionPlace {
   wording?: string;
   /** With `wording`: the piece of the locked text it takes the place of; absent, all of that text. */
   replaces?: string;
+  /** What she had answered and sent before this, when she changed it. */
+  before?: string;
   /** She allowed that, and what came of it, as her server says it. */
   outcome?: LockedChangeOutcome;
   /** The chat the paper was written in, where a task of another chat asks its question. */
   conversationId?: string;
+  /** No question of its text: a member asks the User to sign this version (PaperSignRequest), and the task's card stands for that. */
+  sign?: { requestId: string; version: number };
 }
 
 /** What a comment is about. */
@@ -127,8 +132,9 @@ export type ChatCommentsRequest = { conversationId: string } & (
   /** Into the batch, or a waiting one's new text or member. */
   | { action: "save"; comment: ChatComment }
   | { action: "remove"; id: string }
-  /** One comment at once, or the whole batch. */
-  | { action: "send"; runId: string; comment?: ChatComment }
+  /** One comment at once, or the whole batch with her unsent answers in the chat's papers: of one paper alone with
+   *  `onlyPaper`. `papers` are published, and signed, with it (Send and sign, or Publish with something to send). */
+  | { action: "send"; runId: string; comment?: ChatComment; onlyPaper?: string; papers?: PaperSent[] }
 );
 
 export interface ChatCommentsResult {

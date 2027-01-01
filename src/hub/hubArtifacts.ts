@@ -38,7 +38,13 @@ import {
   type UnlockArtifactTextRequest,
   type UpdateArtifactAccessRequest,
   type UpdateArtifactDraftRosterRequest,
-  type WithdrawArtifactDraftRequest
+  type WithdrawArtifactDraftRequest,
+  type AnswerDecisionRequest,
+  type AskPaperSignatureRequest,
+  type DecidePaperChangeRequest,
+  type DeclinePaperSignatureRequest,
+  type PublishPaperRequest,
+  type SetPaperSignableRequest
 } from "../shared/types";
 
 type ArtifactOp = Extract<HubOp, { kind: HubArtifactOpKind }>;
@@ -215,6 +221,12 @@ export class HubArtifacts {
       case "artifact.file.remove": return this.rules.removeFile(actor, request as unknown as RemoveArtifactFileRequest);
       case "artifact.restore": return this.rules.restore(actor, request as unknown as HubArtifactRestore);
       case "artifact.rationale": return this.rules.setRationale(actor, request as unknown as SetArtifactRationaleRequest);
+      case "artifact.answer": return this.rules.answerDecision(actor, request as unknown as AnswerDecisionRequest);
+      case "artifact.publishDraft": return this.rules.publishDraft(actor, request as unknown as PublishPaperRequest);
+      case "artifact.signable": return this.rules.setSignable(actor, request as unknown as SetPaperSignableRequest);
+      case "artifact.askSign": return this.rules.askSignature(actor, request as unknown as AskPaperSignatureRequest);
+      case "artifact.declineSign": return this.rules.declineSignature(actor, request as unknown as DeclinePaperSignatureRequest);
+      case "artifact.decide": return this.rules.decideChange(actor, request as unknown as DecidePaperChangeRequest);
     }
   }
 

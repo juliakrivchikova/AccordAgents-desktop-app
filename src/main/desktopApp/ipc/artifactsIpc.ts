@@ -6,7 +6,8 @@ import type {
   LockArtifactTextRequest, PublishArtifactRequest,
   ReadArtifactRequest, ReadArtifactDraftRequest, ReadChatAttachmentRequest, RemoveArtifactFileRequest, RenameArtifactRequest, ReplaceArtifactDraftRequest, ReviseArtifactRequest,
   SaveArtifactDraftRequest, SetArtifactArchivedRequest, SignArtifactRequest, SubmitArtifactDraftRequest,
-  UndoArtifactLockRequest, UnlockArtifactTextRequest, UpdateArtifactDraftRosterRequest, WithdrawArtifactDraftRequest, UpdateArtifactAccessRequest
+  UndoArtifactLockRequest, UnlockArtifactTextRequest, UpdateArtifactDraftRosterRequest, WithdrawArtifactDraftRequest, UpdateArtifactAccessRequest,
+  AnswerDecisionRequest, DecidePaperChangeRequest, DeclinePaperSignatureRequest, PaperViewRequest, PublishPaperRequest, SetPaperSignableRequest
 } from "../../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import { normalizeChatFileFilename } from "../../../shared/chatAttachments";
@@ -74,6 +75,18 @@ export function registerArtifactsIpc(desktopApp: DesktopApp): void {
     // Its bytes alone: the app's own copy is read-only.
     await writeFile(filePath, await readFile(localPath));
   });
+
+  ipcMain.handle("papers:answer", (_event, request: AnswerDecisionRequest) => desktopApp.artifactService.answerDecision(ARTIFACT_USER_MEMBER, request));
+
+  ipcMain.handle("papers:publish", (_event, request: PublishPaperRequest) => desktopApp.artifactService.publishDraft(ARTIFACT_USER_MEMBER, request));
+
+  ipcMain.handle("papers:signable", (_event, request: SetPaperSignableRequest) => desktopApp.artifactService.setSignable(ARTIFACT_USER_MEMBER, request));
+
+  ipcMain.handle("papers:decline-signature", (_event, request: DeclinePaperSignatureRequest) => desktopApp.artifactService.declineSignature(ARTIFACT_USER_MEMBER, request));
+
+  ipcMain.handle("papers:decide-change", (_event, request: DecidePaperChangeRequest) => desktopApp.artifactService.decideChange(ARTIFACT_USER_MEMBER, request));
+
+  ipcMain.handle("papers:view", (_event, request: PaperViewRequest) => desktopApp.artifactService.view(request));
 
   ipcMain.handle("artifacts:drafts:list", (_event, request: ListArtifactDraftsRequest) =>
     desktopApp.artifactService.listDrafts(ARTIFACT_USER_MEMBER, request));

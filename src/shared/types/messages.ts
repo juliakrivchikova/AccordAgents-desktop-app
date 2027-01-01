@@ -341,6 +341,11 @@ export interface ChatMessageMetadata {
   /** A User's message: the comments it carries, each with its place
    *  (shared/chatComments.ts); its text says the same in words. */
   comments?: import("./chatComments").ChatComment[];
+  /** She sent everything she had with it (Send all), not one comment by itself. */
+  sentAll?: true;
+  /** The papers it publishes and signs, as she sent it, and what came of each: that, only the server writes. */
+  papersSent?: import("./papers").PaperSent[];
+  paperOutcomes?: Record<string, import("./papers").PaperSentOutcome>;
   /** A member's reply: the comments that turn took off as done, by id. */
   commentsDone?: string[];
   /** A member's reply that ended a turn: the files that turn changed, as

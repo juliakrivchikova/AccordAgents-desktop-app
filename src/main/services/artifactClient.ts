@@ -49,7 +49,14 @@ import type {
   RemoveArtifactFileRequest,
   UpdateArtifactAccessRequest,
   UpdateArtifactDraftRosterRequest,
-  WithdrawArtifactDraftRequest
+  WithdrawArtifactDraftRequest,
+  AnswerDecisionRequest,
+  AskPaperSignatureRequest,
+  DecidePaperChangeRequest,
+  DeclinePaperSignatureRequest,
+  PaperViewRequest,
+  PublishPaperRequest,
+  SetPaperSignableRequest
 } from "../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../shared/types";
 import { allowsLockedChange, askedLockOf } from "../../shared/lockedChange";
@@ -93,13 +100,16 @@ export interface ArtifactServerLink {
   artifact(artifactId: string): Promise<HubArtifactState | undefined>;
   /** One revision's body (undefined: the server has none). */
   revision(artifactId: string, versionEventId: string): Promise<HubArtifactRevision | undefined>;
+  /** Tells the server what the User has open. */
+  view(request: PaperViewRequest): Promise<void>;
 }
 
 /** The document actions the tools and the window call. The same on the
  *  computer and on every machine (parity requirement 1). */
 export type ArtifactOperations = Pick<ArtifactService,
   "list" | "read" | "diff" | "create" | "revise" | "rename" | "sign" | "updateAccess" | "setArchived" | "setRationale" | "lock" | "unlock" | "askLockedChange" | "addFile" | "removeFile" |
-  "listDrafts" | "readDraft" | "saveDraft" | "submitDraft" | "replaceDraft" | "withdrawDraft" | "updateDraftRoster" | "publish">;
+  "listDrafts" | "readDraft" | "saveDraft" | "submitDraft" | "replaceDraft" | "withdrawDraft" | "updateDraftRoster" | "publish" |
+  "answerDecision" | "publishDraft" | "setSignable" | "askSignature" | "declineSignature" | "decideChange">;
 
 /** What a document's chat note is filed under besides its own text. */
 export interface ArtifactNoteLinks {
@@ -366,6 +376,39 @@ export class ArtifactClient implements ArtifactOperations {
       const read = await this.readBack(member, request, answer);
       if (!read.ok) return read;
       return read.value.lifecycle === "published" ? { ok: true, value: read.value } : invalid("Published paper could not be read.");
+    });
+  }
+
+  // --- where a paper stands --------------------------------------------------
+
+  answerDecision(actor: string, request: AnswerDecisionRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.write("artifact.answer", actor, request, (answer, member) => this.readBack(member, request, answer));
+  }
+
+  publishDraft(actor: string, request: PublishPaperRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.write("artifact.publishDraft", actor, request, (answer, member) => this.readBack(member, request, answer));
+  }
+
+  setSignable(actor: string, request: SetPaperSignableRequest): Promise<ArtifactResult<ArtifactSummary>> {
+    return this.write("artifact.signable", actor, request, (answer, member) => this.summaryBack(member, request, answer));
+  }
+
+  askSignature(actor: string, request: AskPaperSignatureRequest): Promise<ArtifactResult<ArtifactSummary>> {
+    return this.write("artifact.askSign", actor, request, (answer, member) => this.summaryBack(member, request, answer));
+  }
+
+  declineSignature(actor: string, request: DeclinePaperSignatureRequest): Promise<ArtifactResult<ArtifactSummary>> {
+    return this.write("artifact.declineSign", actor, request, (answer, member) => this.summaryBack(member, request, answer));
+  }
+
+  decideChange(actor: string, request: DecidePaperChangeRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.write("artifact.decide", actor, request, (answer, member) => this.readBack(member, request, answer));
+  }
+
+  /** What the User has open. Nothing waits for it: one that was not told is told again while the paper stays open. */
+  async view(request: PaperViewRequest): Promise<void> {
+    await this.link?.view(request).catch((error: unknown) => {
+      this.log("artifact.view-not-told", { artifactId: request.artifactId, view: request.view, message: error instanceof Error ? error.message : String(error) });
     });
   }
 
