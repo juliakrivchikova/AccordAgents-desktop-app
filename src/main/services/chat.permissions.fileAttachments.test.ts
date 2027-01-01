@@ -8,6 +8,7 @@ import {
   chatAttachmentCategory,
   inferChatAttachmentMimeType,
   normalizeChatFileFilename,
+  normalizeChatImageFilename,
   sanitizeChatAttachmentExtension
 } from "../../shared/chatAttachments";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
@@ -722,6 +723,28 @@ test("long filenames preserve extension, prototype-property extensions stay safe
   assert.equal(inferChatAttachmentMimeType("report.toString"), "application/octet-stream");
   assert.equal(normalizeChatFileFilename("parser.C", "text/plain", 0), "parser.C");
   assert.equal(chatAttachmentCategory("app.ts", "video/vnd.dlna.mpeg-tts"), "code");
+});
+
+test("a name keeps its letters in any language, and loses only what is unsafe", () => {
+  const family = "👨‍👩‍👧";
+  const cases: Array<[string | undefined, string]> = [
+    ["Правишь строку сама.png", "Правишь строку сама.png"], ["图片 é Ünï 한글 عربي.png", "图片 é Ünï 한글 عربي.png"], [`Кот ${family}.png`, `Кот ${family}.png`],
+    ["Отче\u0308т \u05E9\u200F.png", "Отче\u0308т \u05E9\u200F.png"], ["../../etc/Схема.png", "Схема.png"], ["C:\\Фото\\Схема.png", "Схема.png"],
+    ["а\u0000б\nв.png", "а_б_в.png"], ["фото\u202Egnp.exe.png", "фото_gnp.exe.png"], ["\uD83D.png", "_.png"], ["/ Схема .png", "Схема.png"],
+    ["CON.png", "_CON.png"], ["Что: где? .png", "Что_ где_.png"], ["....png", "image-1.png"], [" ", "image-1.png"], [undefined, "image-1.png"],
+    ["Схема", "Схема.png"], ["Схема.heic", "Схема.png"], ["Снимок в 12.30.45", "Снимок в 12.30.45.png"], ["Вариант 2.Кнопка", "Вариант 2.Кнопка.png"], ["Схема.PNG", "Схема.PNG"]
+  ];
+  for (const [given, kept] of cases) assert.equal(normalizeChatImageFilename(given, "image/png", 0), kept, JSON.stringify(given));
+  assert.equal(normalizeChatImageFilename("Фото.jpeg", "image/jpeg", 0), "Фото.jpeg");
+  for (const [given, kept] of [[".gitignore", ".gitignore"], [".env.example", ".env.example"], ["..", "file-1"], ["../..", "file-1"]] as const) {
+    assert.equal(normalizeChatFileFilename(given, "", 0), kept, given);
+  }
+  for (const letter of ["Ж", "图", family, "e\u0323\u0302"]) {
+    const [name, long] = [normalizeChatImageFilename, normalizeChatFileFilename].map((clean) => clean(`${letter.repeat(200)}.png`, "image/png", 0));
+    assert.equal(name, long);
+    assert.match(name!, new RegExp(`^(?:${letter})+\\.png$`, "u"), "whole characters, and its extension");
+    assert.ok(name!.length <= 120 && Buffer.byteLength(name!) <= 255, "a Linux disk takes it");
+  }
 });
 
 test("open-copies resist attachment.id traversal, CLI/MCP use isolated working copies, and binary bytes after 8 KiB classify as binary", async () => {

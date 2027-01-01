@@ -50,6 +50,9 @@ test("what one member alone can take is refused before it goes to two or to nobo
 test("a file the browser names no type for has the one of its name", async () => {
   const server = { health: async () => ({ fileAttachmentsSupported: true }), upload: async () => ({}) } as unknown as Parameters<typeof uploadFiles>[0];
   assert.equal((await uploadFiles(server, withFile("", "plan.md"), () => true))!.fileAttachments[0]?.mimeType, "text/markdown");
+  const picture = withFile("", "x/Снимок 🖼.png");
+  Object.assign(picture.payload.attachments![0]!, { kind: "image", mimeType: "image/png" });
+  assert.equal((await uploadFiles(server, picture, () => true))!.imageAttachments[0]?.filename, "Снимок 🖼.png", "a picture's name goes as it is, without its folders");
 });
 
 test("a chat the server refused to make is not there to be read", () => {

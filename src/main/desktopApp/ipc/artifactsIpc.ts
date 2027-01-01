@@ -9,6 +9,7 @@ import type {
   UndoArtifactLockRequest, UnlockArtifactTextRequest, UpdateArtifactDraftRosterRequest, WithdrawArtifactDraftRequest, UpdateArtifactAccessRequest
 } from "../../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
+import { normalizeChatFileFilename } from "../../../shared/chatAttachments";
 import { t } from "../../../shared/i18n";
 import { UserLocks } from "../../services/userLocks";
 import type { DesktopApp } from "../desktopApp";
@@ -65,8 +66,8 @@ export function registerArtifactsIpc(desktopApp: DesktopApp): void {
     desktopApp.artifactService.removeFile(ARTIFACT_USER_MEMBER, request));
 
   ipcMain.handle("artifacts:files:save", async (_event, request: ReadChatAttachmentRequest): Promise<void> => {
-    const { filename } = await desktopApp.chatService.storedAttachment(request);
-    const options = { defaultPath: path.join(app.getPath("downloads"), path.basename(filename)) };
+    const { filename, mimeType } = await desktopApp.chatService.storedAttachment(request);
+    const options = { defaultPath: path.join(app.getPath("downloads"), normalizeChatFileFilename(filename, mimeType, 0)) };
     const { canceled, filePath } = desktopApp.mainWindow ? await dialog.showSaveDialog(desktopApp.mainWindow, options) : await dialog.showSaveDialog(options);
     if (canceled || !filePath) return;
     const { localPath } = await desktopApp.chatService.resolveChatAttachmentPath(request);
