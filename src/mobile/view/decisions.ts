@@ -1,10 +1,14 @@
+import { artifactAddressee } from "../../shared/artifacts";
 import { commentsText, isDecisionComment } from "../../shared/chatComments";
 import { answerOf, answerText, isAnswerTo, laterAnswer, type AnswerWords } from "../../shared/decisionCards";
 import { asksWhy, changeOfPlace, offeredAnswer } from "../../shared/lockedChange";
 import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "../../shared/lockedChangeWords";
-import type { ArtifactDecision, ChatComment, DecisionAnswer, DecisionCard, DecisionPlace, LockedChangeAsked, PhoneConfirmation } from "../../shared/types";
+import type { ArtifactDecision, ArtifactSummary, ChatComment, DecisionAnswer, DecisionCard, DecisionPlace, LockedChangeAsked, PhoneConfirmation } from "../../shared/types";
 import type { Draft, Pick as Picked } from "../data/drafts";
+import type { Chat } from "../protocol/chats";
 import { isKind, type Payloads, type QueueEntry } from "../queue/entry";
+import { mainSessionOf } from "./members";
+import { memberNamed } from "./names";
 import { notYetIn } from "./waiting";
 
 /** One question of a document: what she decided, and what is picked on its card. */
@@ -78,6 +82,10 @@ const allows = ({ card, given }: Decision): boolean => card.lock !== undefined &
 
 /** The changes of locked text she is about to allow. */
 export const allowedChanges = (decisions: readonly Decision[]): LockedChangeAsked[] => decisions.filter(allows).map(({ card }) => card.lock!.asked);
+
+/** The member her answers go to: the document's owner, else the main session. */
+export const addresseeOf = (document: Pick<ArtifactSummary, "owner">, chat: Chat): string | undefined =>
+  memberNamed(chat, artifactAddressee(document))?.id ?? mainSessionOf(chat) ?? chat.members?.[0]?.id;
 
 /** Her answers, one message for each member they go to. `confirmation`: the phone's word for the changes of locked text among them. */
 export const answersMessages = (

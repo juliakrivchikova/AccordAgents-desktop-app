@@ -1,5 +1,5 @@
 import { ARTIFACT_USER_MEMBER } from "./types";
-import type { ArtifactApproval, ArtifactSignature, ArtifactSummary, ArtifactVersionMeta, ChatParticipant, Conversation } from "./types";
+import type { ArtifactApproval, ArtifactSignature, ArtifactSummary, ChatParticipant, Conversation } from "./types";
 import { type AppText, appSentence } from "./i18n/appText";
 
 // metadata.appMessageSource marker for the brief system notes artifacts post
@@ -34,10 +34,11 @@ export function artifactMemberLabel(member: string): string {
   return member === ARTIFACT_USER_MEMBER ? "User" : `@${member}`;
 }
 
-/** Whom comments and answers on a document are for: the member who last wrote
- *  a version of it; none when the User wrote them all. */
-export function artifactLastAuthor(versions: readonly Pick<ArtifactVersionMeta, "version" | "author">[]): string | undefined {
-  return [...versions].sort((left, right) => right.version - left.version).find(({ author }) => author !== ARTIFACT_USER_MEMBER)?.author;
+/** Whom the User's comments and answers on a document go to: its owner, whoever
+ *  saved the last version. Only her own pick turns one to another member (the
+ *  User, 2027-01-01). */
+export function artifactAddressee({ owner }: Pick<ArtifactSummary, "owner">): string {
+  return normalizeArtifactMember(owner);
 }
 
 // Current member set of a chat conversation: the human user plus every

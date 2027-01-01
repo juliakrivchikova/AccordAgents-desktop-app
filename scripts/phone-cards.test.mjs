@@ -234,14 +234,14 @@ test("CARD-9: a card that blocks a task takes a proposal's answer by one button 
   });
 });
 
-test("CARD-10: the questions of a paper are one line that opens it; what she answers there waits no more", () => inChat({ members: [MAIN] }, async ({ phone, hub, page }) => {
+test("CARD-10: the questions of a paper are one line that opens it; what she answers there goes to its owner, whoever saved it last, and waits no more", () => inChat({ members: [MAIN, DREW] }, async ({ phone, hub, page }) => {
   const question = (id, asks) => `\`\`\`decision\nid: ${id}\nquestion: ${asks}\noption: Yes\noption: No\n\`\`\``;
-  const { results } = await hub.ops([{ opId: hub.nextOpId(), kind: "artifact.create", conversationId: "cards", actor: "main",
-    request: { conversationId: "cards", name: "The plan", content: `${question("day", "On Friday?")}\n\n${question("place", "In the office?")}` } }]);
-  const { id: artifactId, name } = results[0].artifact.result.value.summary;
+  const write = async (kind, actor, request) => (await hub.ops([{ opId: hub.nextOpId(), kind, conversationId: "cards", actor, request: { conversationId: "cards", ...request } }])).results[0].artifact.result.value.summary;
+  const { id: artifactId, name } = await write("artifact.create", "drew", { name: "The plan", content: "To come.", contributors: ["main"] });
+  await write("artifact.revise", "main", { artifactId, baseVersion: 1, content: `${question("day", "On Friday?")}\n\n${question("place", "In the office?")}` });
   for (const [id, text] of [["day", "On Friday?"], ["place", "In the office?"]]) {
     await raise(hub, approval(id, MAIN, { toolName: "app_chat_ask_user", capability: "questions.ask", summary: text, request: { kind: "userQuestion",
-      blocksTask: { taskId: "t-1", title: "Meet", participantId: MAIN.id, handle: "main", batchId: "b-1", paper: { artifactId, name, version: 1, decisionId: id, question: text } },
+      blocksTask: { taskId: "t-1", title: "Meet", participantId: MAIN.id, handle: "main", batchId: "b-1", paper: { artifactId, name, version: 2, decisionId: id, question: text } },
       userQuestion: { questions: [{ id: "q1", question: text, options: [{ label: "Yes" }, { label: "No" }], multiSelect: false, allowsOther: true }] } } }));
   }
   const line = () => page.run((see) => see.all("button", see.front()).map((node) => see.words(node)).find((words) => words.endsWith("Open")));
@@ -249,6 +249,7 @@ test("CARD-10: the questions of a paper are one line that opens it; what she ans
   await page.tap((see) => see.all("button", see.front()).find((node) => see.words(node).endsWith("Open")));
   await page.tap((see) => see.all("[role=radio]").find((node) => see.words(node).startsWith("Yes")));
   await page.tap((see) => see.control("Send 1 answer"));
+  await eventually(async () => assert.deepEqual((await hub.storage.getConversation("cards")).messages.at(-1).metadata.deliveryTargets, [DREW.id]));
   await phone.back();
   await eventually(async () => assert.match(await line() ?? "", /The plan 1 decision needed/));
 }));

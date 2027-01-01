@@ -6,7 +6,7 @@ import { askedCards, asksWhy, changeOfPlace, offeredAnswer } from "../../../shar
 import { isDecisionComment } from "../../../shared/chatComments";
 import type { ChatComment, DecisionAnswer, DecisionCard, DecisionComment, DecisionOption, DecisionPlace, PublishedArtifactReadResult } from "../../../shared/types";
 import { ChatCommentsContext } from "../comments/chat-comments-context";
-import { useArtifactAuthor } from "../comments/use-artifact-comments";
+import { useArtifactAddressee } from "../comments/use-artifact-comments";
 import { asideId, canSend, draftedComment, putAside, typedOf, useCommentDrafts, type CommentDraft } from "../comments/use-comment-drafts";
 
 /** What the User said to one question of an artifact. */
@@ -62,7 +62,7 @@ export const ArtifactDecisionsContext = createContext<ArtifactDecisions | undefi
 export function useArtifactDecisions(detail: PublishedArtifactReadResult): ArtifactDecisions {
   const chat = useContext(ChatCommentsContext);
   const { drafts, open: openDraft, change, close } = useCommentDrafts(chat?.conversationId);
-  const to = useArtifactAuthor(detail);
+  const to = useArtifactAddressee(detail);
   const { summary: { id: artifactId, name, headVersion, archivedAt }, version: { version, content }, decisions, locks } = detail;
   const isCurrent = version === headVersion;
   const cards = useMemo(() => askedCards(content, locks), [content, locks]);
@@ -91,7 +91,7 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
 
     const placeOf = ({ id: decisionId, question, lock }: DecisionCard): DecisionPlace =>
       ({ kind: "decision", artifactId, name, version, decisionId, question, ...(lock ? changeOfPlace(lock) : {}) });
-    // Who asked to change locked text need not be who wrote the version.
+    // Who asked to change locked text need not be who owns the paper.
     const askedBy = ({ lock }: DecisionCard): string | undefined => (lock && chat.members.find(({ handle }) => normalizeArtifactMember(handle) === lock.asked.by)?.id) ?? to;
     // The same answer under the same id for as long as it waits, whoever it was turned to.
     const started = (card: DecisionCard, text: string, place = placeOf(card)): CommentDraft => {

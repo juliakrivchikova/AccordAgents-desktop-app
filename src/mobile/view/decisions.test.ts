@@ -3,9 +3,10 @@ import test from "node:test";
 import { lockedChangeCards } from "../../shared/lockedChange";
 import type { ArtifactDecision, DecisionCard, DecisionPlace, PhoneConfirmation } from "../../shared/types";
 import type { Draft } from "../data/drafts";
+import type { Chat } from "../protocol/chats";
 import type { NewEntry, QueueEntry } from "../queue/entry";
 import { sendMessage } from "../queue/operations";
-import { allowedChanges, answersMessages, decisionsIn, unreadAnswers, withDecision } from "./decisions";
+import { addresseeOf, allowedChanges, answersMessages, decisionsIn, unreadAnswers, withDecision } from "./decisions";
 
 const at = (minute: number): string => new Date(Date.UTC(2026, 11, 31, 10, minute)).toISOString();
 const FORMAT: DecisionCard = { id: "format", question: "Which format?", options: [{ label: "Markdown", description: "Reads anywhere" }, { label: "HTML" }], recommended: 0 };
@@ -31,6 +32,12 @@ test("all she picked goes as one message to the member, each answer with the que
     ["Only the failed ones", { kind: "decision", ...PAPER, decisionId: "steps", question: "Keep the steps?" }]
   ]);
   assert.match(message!.content, /Which format\?[^]*Markdown[^]*Keep the steps\?[^]*Only the failed ones/);
+});
+
+test("her answers go to the document's owner; when it is not in the chat, to the main session, and without one to the first member", () => {
+  const members = ["ann", "drew", "main"].map((handle) => ({ id: `${handle}-id`, handle, mentionHandle: handle, kind: "claude-code" }));
+  const to = (owner: string, chat: object = { mainSessionParticipantId: "main-id" }) => addresseeOf({ owner }, { id: "c", members, ...chat } as unknown as Chat);
+  assert.deepEqual([to("drew"), to("gone"), to("user"), to("gone", {})], ["drew-id", "main-id", "main-id", "ann-id"]);
 });
 
 test("a pick is for the question as it was asked: put otherwise, or without that option, the card waits again", () => {
