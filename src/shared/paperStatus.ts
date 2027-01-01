@@ -57,8 +57,29 @@ export function publishBlockers({ content, decisions, locks, files, change }: Pa
 
 const CARD = new RegExp(`^(\`{3,}|~{3,})${DECISION_CARD_LANGUAGE}[^\\n]*\\n[\\s\\S]*?\\n\\1[ \\t]*$`, "gm");
 
-/** A text without its questions to her, for telling whether anything else in it changed. */
-export const textWithoutQuestions = (content: string): string => content.replace(CARD, "").replace(/\n{3,}/g, "\n\n").trim();
+/** The lines of a text, each with what stands before it: nothing, an empty line, or a question to her. */
+function linesOf(content: string): { words: string; after: "" | "gap" | "question" }[] {
+  const question = "\0", lines: ReturnType<typeof linesOf> = [];
+  let after: (typeof lines)[number]["after"] = "";
+  for (const words of content.replace(CARD, question).split("\n")) {
+    if (words === question) after = "question";
+    else if (!words.trim()) after ||= "gap";
+    else {
+      lines.push({ words, after });
+      after = "";
+    }
+  }
+  return lines;
+}
+
+/** Whether nothing but the questions to her differs. Taken out from between two lines, a question leaves an empty one there, or none. */
+function isSameBesideQuestions(one: string, other: string): boolean {
+  const [lines, others] = [linesOf(one), linesOf(other)];
+  return lines.length === others.length && lines.every(({ words, after }, at) => {
+    const beside = others[at]!;
+    return words === beside.words && (at === 0 || after === beside.after || after === "question" || beside.after === "question");
+  });
+}
 
 const fileIds = (files: readonly ArtifactFile[] | undefined): string => (files ?? []).map(({ id }) => id).sort().join(" ");
 
@@ -74,7 +95,7 @@ export function sendsAndSigns(draft: PaperAsRead & { signable: boolean }, signed
   const unsent = unsentDecisions(draft.decisions);
   return draft.signable && signed !== undefined && unsent.some(({ id, answer }) => !askedLockOf(draft.locks, { decisionId: id }) || answer.option === ALLOW_LOCKED_CHANGE) &&
     batch.every(({ place }) => place.kind === "decision") && publishBlockers(draft, "user").length === 0 &&
-    textWithoutQuestions(draft.content) === textWithoutQuestions(signed.content) && fileIds(draft.files) === fileIds(signed.files);
+    isSameBesideQuestions(draft.content, signed.content) && fileIds(draft.files) === fileIds(signed.files);
 }
 
 /** Whether "Remove from queue" can still take a message of hers back: what it publishes, signs or lets change in locked text is done as the server takes it in. */

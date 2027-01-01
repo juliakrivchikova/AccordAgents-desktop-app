@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "../../shared/lockedChangeWords";
+import { sendsAndSigns } from "../../shared/paperStatus";
 import type { ArtifactDecision, DecisionAnswer, DecisionCard, DecisionPlace, PaperSummary } from "../../shared/types";
 import type { Draft, Pick as Picked } from "../data/drafts";
 import type { NewEntry, QueueEntry } from "../queue/entry";
@@ -92,6 +93,18 @@ test("one button: what it does follows the paper and her answers", () => {
   assert.deepEqual(foot(paper("draft"), made, undefined, undefined, 1), { act: "sign" }, "the version in force, beside the next Draft");
   assert.equal(foot(paper("published"), made, undefined, undefined, 1), undefined, "the next one is out");
   assert.equal(answersOf(decisionsNow([DAY], now(made), saturday))[0]?.sent?.option, "Friday");
+});
+
+test("signed again with the answer to a new question, wherever it stands; not once anything else changed", () => {
+  const card = TEXT.slice(TEXT.indexOf("```")).trim();
+  const signs = (signed: string, draft: string): boolean => sendsAndSigns({
+    content: draft, signable: true, decisions: [{ id: "day", question: "Which day?", answer: { ...sentAnswer("Friday"), messageId: "", unsent: true } }]
+  }, { content: signed }, []);
+  for (const around of ["\n", "\n\n"]) {
+    for (const signed of ["Led by Ann.\nAway: Bob.", "Led by Ann.\n\nAway: Bob."]) assert.ok(signs(signed, `Led by Ann.${around}${card}${around}Away: Bob.`));
+  }
+  assert.ok(signs("Led by Ann.", `Led by Ann.\n\n${card}\n`) && signs("Led by Ann.", `${card}\n\nLed by Ann.`) && signs(`Led by Ann.\n${card}`, `Led by Ann.\n\n${card}`));
+  for (const other of ["Led by Bob.", "Led by Ann.\nAway: Bob.\nTea.", "Led by Ann.\n\nAway: Bob."]) assert.ok(!signs("Led by Ann.\nAway: Bob.", `${other}\n\n${card}`));
 });
 
 test("sent again while nobody has read the first message, it is one message with the last answer to each question, told against what the member knows", () => {
