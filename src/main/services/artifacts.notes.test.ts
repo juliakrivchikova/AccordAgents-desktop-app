@@ -106,7 +106,7 @@ test("every chat note the service writes reads as a timeline card", async () => 
     assert.equal(artifactNoteActorLabel("user"), "You");
     assert.equal(artifactNoteActorLabel("assistant"), "Chat Assistant");
     assert.equal(artifactNoteActorLabel("gera"), "@gera");
-    assert.equal(artifactNoteVerb("withdrew-draft"), "withdrew a draft");
+    assert.equal(artifactNoteVerb("withdrew-draft"), "withdrew a proposal");
   } finally {
     await h.cleanup();
   }

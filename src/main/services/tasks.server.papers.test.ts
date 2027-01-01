@@ -69,7 +69,7 @@ test("a paper's open questions block the task as its ordinary cards; answered on
   assert.deepEqual(setOf(first).options, [{ label: "Markdown (Recommended)", description: "Reads anywhere" }, { label: "HTML" }]);
 
   await answer(first, "Markdown (Recommended)");
-  assert.match((await told("taylor", 1))[0]!, /question of version 1 of the paper "Plan"[\s\S]*Still unanswered: "Where does the button go\?"[\s\S]*Markdown/);
+  assert.match((await told("taylor", 1))[0]!, /question of v1 of the paper "Plan"[\s\S]*Still unanswered: "Where does the button go\?"[\s\S]*Markdown/);
   assert.deepEqual(await answers(artifactId), [["format", "Markdown"], ["place", undefined]]);
   assert.deepEqual(await open(taskId), ["Where does the button go?"]);
 

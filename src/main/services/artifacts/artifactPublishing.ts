@@ -1,15 +1,19 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type {
-  ArtifactReadResult, ArtifactResult, CreateArtifactRequest, PublishArtifactRequest, PublishedArtifactReadResult
+  ArtifactDecision, ArtifactReadResult, ArtifactResult, CreateArtifactRequest, PublishArtifactRequest, PublishedArtifactReadResult, ReviseArtifactRequest
 } from "../../../shared/types";
-import { artifactRevisionExistsSql } from "../artifactRevisions";
+import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
+import { artifactContentHash, artifactRevision, artifactRevisionExistsSql } from "../artifactRevisions";
 import {
   artifactMemberLabel, artifactNameKey, artifactReference, normalizeArtifactMemberList, normalizeArtifactName
 } from "../../../shared/artifacts";
-import type { ArtifactRecord, ArtifactVersionSourceRecord } from "../artifactStore";
+import { versionName } from "../../../shared/paperStatus";
+import { type ArtifactDraftRecord, type ArtifactRecord, type ArtifactVersionSourceRecord, paperState } from "../artifactStore";
 import { firstDecisions } from "./artifactDecisions";
 import { archivedMutationError, artifactEvent, artifactOperation } from "./artifactRules";
 import { summaryFromRecord } from "./artifactViews";
+import { keptFrom } from "./paperGate";
+import { asVersion, isDraftNow, paperAt, standOf } from "./paperMoves";
 import { artifactCreateMixedFieldError, fail, invalid, ok } from "./results";
 import {
   hashRequest, isOriginMessageId, normalizeDraftReaders, normalizeDraftRoster, normalizeLabels, normalizeNote, normalizeSubject, validateContent,
@@ -42,9 +46,7 @@ export class ArtifactPublishing {
         return invalid<ArtifactReadResult>(nameError);
       }
       const contributors = normalizeArtifactMemberList(request.contributors ?? []);
-      const requiredSigners = request.initialState === "collecting_drafts"
-        ? []
-        : normalizeArtifactMemberList(request.requiredSigners ?? []);
+      const requiredSigners = normalizeArtifactMemberList(request.requiredSigners ?? []);
       const memberError = validateMemberSets(members, contributors, requiredSigners);
       if (memberError) {
         return invalid<ArtifactReadResult>(memberError);
@@ -76,7 +78,8 @@ export class ArtifactPublishing {
           contributors,
           labels: labelsResult,
           ...rosterResult,
-          ...subject
+          ...subject,
+          ...(requiredSigners.length ? { requiredSigners } : {})
         });
         const prior = await this.artifacts.artifactMutations.operationResult(
           request.conversationId,
@@ -104,9 +107,10 @@ export class ArtifactPublishing {
           name,
           owner: actor,
           contributors: contributors.filter((member) => member !== actor),
-          requiredSigners: [],
+          requiredSigners,
           labels: labelsResult,
           lifecycle: "collecting_drafts",
+          paper: { head: "draft", signable: true, signableBy: actor },
           allowedDraftAuthors: rosterResult.allowedDraftAuthors,
           requiredDraftAuthors: rosterResult.requiredDraftAuthors,
           audiencePolicyByAuthor: rosterResult.audiencePolicyByAuthor,
@@ -194,9 +198,10 @@ export class ArtifactPublishing {
         name,
         owner: actor,
         contributors: contributors.filter((member) => member !== actor),
-        requiredSigners,
+        requiredSigners: request.signable === true && requiredSigners.length === 0 ? [...new Set([ARTIFACT_USER_MEMBER, actor])] : requiredSigners,
         labels: labelsResult,
         lifecycle: "published",
+        paper: { head: "draft", signable: request.signable ?? requiredSigners.length > 0, signableBy: actor },
         allowedDraftAuthors: [],
         requiredDraftAuthors: [],
         audiencePolicyByAuthor: {},
@@ -208,16 +213,19 @@ export class ArtifactPublishing {
         decisions: decisions.value
       };
       const note = normalizeNote(request.note);
+      const firstVersion = artifactRevision({ artifactId: record.id, version: 1, versionEventId: randomUUID(), content: request.content, author: actor, note, createdAt: now });
+      const at = paperAt(record, firstVersion);
+      const isToBePublished = (request.publish === true || request.draft !== true) && !keptFrom(at, actor);
+      const first = isToBePublished ? asVersion(at, { by: actor, at: now, ...(note ? { note } : {}) }).record : record;
       const event = artifactEvent(
         record,
         actor,
         "created",
-        `${artifactMemberLabel(actor)} created paper ${artifactReference(record.id, name)} · v1`,
+        `${artifactMemberLabel(actor)} created paper ${artifactReference(record.id, name)} · ${versionName(1, isDraftNow(first))}`,
         now
       );
-      const firstVersion = { artifactId: record.id, version: 1, versionEventId: event.id, content: request.content, author: actor, note, createdAt: now };
-      const inserted = await this.artifacts.artifactMutations.commit({ conversationId: request.conversationId, artifactId: record.id, event }, artifactRevisionExistsSql(record.id, event.id),
-        sql => this.deps.store.insertArtifact(record, artifactNameKey(name), firstVersion, event, sql)
+      const inserted = await this.artifacts.artifactMutations.commit({ conversationId: request.conversationId, artifactId: record.id, event }, artifactRevisionExistsSql(record.id, firstVersion.versionEventId),
+        sql => this.deps.store.insertArtifact(first, artifactNameKey(name), firstVersion, event, sql)
       );
       if (!inserted) {
         return invalid("The chat was deleted before the paper could be created.");
@@ -282,48 +290,11 @@ export class ArtifactPublishing {
           ? priorRead as ArtifactResult<PublishedArtifactReadResult>
           : invalid("Published paper could not be read.");
       }
-      const archivedError = archivedMutationError(artifact, "publishing it");
-      if (archivedError) {
-        return fail<PublishedArtifactReadResult>(archivedError);
+      const ready = await this.firstTextReady(actor, members, artifact, requiredSigners);
+      if (!ready.ok) {
+        return ready;
       }
-      if (artifact.lifecycle !== "collecting_drafts") {
-        return invalid("Only a collecting paper can publish its first version.");
-      }
-      if (artifact.owner !== actor) {
-        return fail({ code: "access_denied", message: "Only the paper owner can publish v1." });
-      }
-      const signerError = validateMemberSets(members, [], requiredSigners);
-      if (signerError) {
-        return invalid(signerError);
-      }
-      const rosterResult = normalizeDraftRoster(
-        members,
-        artifact.allowedDraftAuthors,
-        artifact.requiredDraftAuthors,
-        artifact.audiencePolicyByAuthor
-      );
-      if (typeof rosterResult === "string") {
-        return invalid(`Draft roster is no longer valid: ${rosterResult}`);
-      }
-      const drafts = await this.deps.store.listDrafts(artifact.id);
-      const currentSubmitted = new Map(
-        drafts.filter((draft) => draft.state === "submitted").map((draft) => [draft.author, draft])
-      );
-      const missing = artifact.requiredDraftAuthors.filter((author) => !currentSubmitted.has(author));
-      if (missing.length > 0) {
-        return invalid(`Cannot publish until required drafts are submitted: ${missing.map(artifactMemberLabel).join(", ")}.`);
-      }
-      for (const draft of currentSubmitted.values()) {
-        const readersResult = normalizeDraftReaders(
-          members,
-          draft.author,
-          draft.readers,
-          artifact.audiencePolicyByAuthor[draft.author]
-        );
-        if (typeof readersResult === "string") {
-          return invalid(`Draft audience for ${artifactMemberLabel(draft.author)} is no longer valid: ${readersResult}`);
-        }
-      }
+      const { drafts, currentSubmitted } = ready.value;
       if (!Array.isArray(request.sources) || request.sources.length === 0) {
         return invalid("sources must include every required submitted draft.");
       }
@@ -351,7 +322,7 @@ export class ArtifactPublishing {
           draftId: draft.id,
           author: draft.author,
           submittedAt: draft.submittedAt ?? draft.updatedAt,
-          contentHash: createHash("sha256").update(draft.content).digest("hex"),
+          contentHash: artifactContentHash(draft.content),
           disposition: source.disposition,
           exclusionRationale: rationale
         });
@@ -363,69 +334,155 @@ export class ArtifactPublishing {
           return invalid(`The current required draft from ${artifactMemberLabel(author)} must be a considered source.`);
         }
       }
-      const now = this.artifacts.artifactMutations.now();
-      const note = normalizeNote(request.note);
-      const publishedRecord: ArtifactRecord = {
-        ...artifact,
-        lifecycle: "published",
-        headVersion: 1,
-        requiredSigners,
-        updatedAt: now,
-        decisions: decisions.value
-      };
-      const event = artifactEvent(
-        artifact,
-        actor,
-        "published",
-        `${artifactMemberLabel(actor)} published ${artifactReference(artifact.id, artifact.name)} · v1${note ? ` — ${note}` : ""}`,
-        now
-      );
-      const storedValue: PublishedArtifactReadResult = {
-        lifecycle: "published",
-        summary: summaryFromRecord(publishedRecord, []),
-        version: {
-          version: 1,
-          versionEventId: event.id,
-          contentHash: createHash("sha256").update(request.content).digest("hex"),
-          author: actor,
-          note,
-          createdAt: now,
-          signatures: [],
-          content: request.content
-        },
-        ...(decisions.value.length ? { decisions: decisions.value } : {}),
-        sources
-      };
-      const operation = artifactOperation(
-        request.conversationId,
-        actor,
-        "publish_v1",
-        request.operationId,
-        requestHash,
-        { artifactId: artifact.id, value: storedValue },
-        now,
-        artifact.id
-      );
-      const firstVersion = { artifactId: artifact.id, version: 1, versionEventId: event.id, content: request.content, author: actor, note, createdAt: now };
-      const accepted = await this.artifacts.artifactMutations.commit({ conversationId: request.conversationId, artifactId: artifact.id, event }, this.deps.store.operationCommittedSql(operation),
-        sql => this.deps.store.publishFirstVersion({ ...artifact, decisions: decisions.value }, firstVersion, sources, requiredSigners, operation, event, sql)
-      );
-      if (!accepted) {
-        return invalid("Publication readiness changed before v1 could be committed.");
-      }
-      const durable = await this.artifacts.artifactMutations.operationResult<PublishedArtifactReadResult>(
-        request.conversationId,
-        actor,
-        "publish_v1",
-        request.operationId,
-        requestHash
-      );
-      if (!durable?.ok || !durable.value.value) {
-        return durable?.ok ? invalid("Stored operation result is invalid.") : durable ?? invalid("Stored operation result is missing.");
-      }
-      this.artifacts.artifactMutations.notifyChanged(request.conversationId);
-      await this.artifacts.artifactMutations.flushPendingArtifactEvents();
-      return ok(durable.value.value);
+      return this.writeFirst(actor, artifact, { content: request.content, note: normalizeNote(request.note), requiredSigners, decisions: decisions.value, sources, publish: true },
+        request.operationId, requestHash);
     });
+  }
+
+  /**
+   * The text an Accord's facilitator writes from the proposals: the Draft of
+   * v1, which the facilitator publishes once it stands (paperPublishing.ts).
+   * Each proposal that is in was read for it.
+   */
+  async writeFirstDraft(actorRaw: string, actor: string, members: string[], artifact: ArtifactRecord, request: ReviseArtifactRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    const decisions = firstDecisions(request.content);
+    if (!decisions.ok) {
+      return decisions;
+    }
+    const ready = await this.firstTextReady(actor, members, artifact, artifact.requiredSigners);
+    if (!ready.ok) {
+      return ready;
+    }
+    const sources = [...ready.value.currentSubmitted.values()].map((draft): ArtifactVersionSourceRecord => ({
+      artifactId: artifact.id, version: 1, draftId: draft.id, author: draft.author, submittedAt: draft.submittedAt ?? draft.updatedAt,
+      contentHash: artifactContentHash(draft.content), disposition: "considered"
+    }));
+    const written = await this.writeFirst(actor, artifact, {
+      content: request.content, note: normalizeNote(request.note), requiredSigners: artifact.requiredSigners, decisions: decisions.value, sources, publish: request.publish === true
+    }, randomUUID(), hashRequest(request));
+    return written.ok ? this.artifacts.artifactReads.read(actorRaw, { conversationId: request.conversationId, artifactId: artifact.id }) : written;
+  }
+
+  /** The proposals a first text is written from, or why it cannot be written yet. */
+  private async firstTextReady(
+    actor: string, members: string[], artifact: ArtifactRecord, requiredSigners: string[]
+  ): Promise<ArtifactResult<{ drafts: ArtifactDraftRecord[]; currentSubmitted: Map<string, ArtifactDraftRecord> }>> {
+    const archivedError = archivedMutationError(artifact, "publishing it");
+    if (archivedError) {
+      return fail(archivedError);
+    }
+    if (artifact.lifecycle !== "collecting_drafts") {
+      return invalid("Only a collecting paper can publish its first version.");
+    }
+    if (artifact.owner !== actor) {
+      return fail({ code: "access_denied", message: "Only the paper owner can publish v1." });
+    }
+    const signerError = validateMemberSets(members, [], requiredSigners);
+    if (signerError) {
+      return invalid(signerError);
+    }
+    const rosterResult = normalizeDraftRoster(
+      members,
+      artifact.allowedDraftAuthors,
+      artifact.requiredDraftAuthors,
+      artifact.audiencePolicyByAuthor
+    );
+    if (typeof rosterResult === "string") {
+      return invalid(`Draft roster is no longer valid: ${rosterResult}`);
+    }
+    const drafts = await this.deps.store.listDrafts(artifact.id);
+    const currentSubmitted = new Map(
+      drafts.filter((draft) => draft.state === "submitted").map((draft) => [draft.author, draft])
+    );
+    const missing = artifact.requiredDraftAuthors.filter((author) => !currentSubmitted.has(author));
+    if (missing.length > 0) {
+      return invalid(`Cannot publish until required drafts are submitted: ${missing.map(artifactMemberLabel).join(", ")}.`);
+    }
+    for (const draft of currentSubmitted.values()) {
+      const readersResult = normalizeDraftReaders(
+        members,
+        draft.author,
+        draft.readers,
+        artifact.audiencePolicyByAuthor[draft.author]
+      );
+      if (typeof readersResult === "string") {
+        return invalid(`Draft audience for ${artifactMemberLabel(draft.author)} is no longer valid: ${readersResult}`);
+      }
+    }
+    return ok({ drafts, currentSubmitted });
+  }
+
+  private async writeFirst(
+    actor: string, artifact: ArtifactRecord, first: { content: string; note?: string; requiredSigners: string[]; decisions: ArtifactDecision[]; sources: ArtifactVersionSourceRecord[]; publish: boolean },
+    operationId: string, requestHash: string
+  ): Promise<ArtifactResult<PublishedArtifactReadResult>> {
+    const { content, note, requiredSigners, decisions, sources } = first;
+    const { conversationId } = artifact;
+    const now = this.artifacts.artifactMutations.now();
+    const revision = artifactRevision({ artifactId: artifact.id, version: 1, versionEventId: randomUUID(), content, author: actor, note, createdAt: now });
+    const draft: ArtifactRecord = {
+      ...artifact,
+      lifecycle: "published",
+      headVersion: 1,
+      requiredSigners,
+      updatedAt: now,
+      decisions,
+      paper: { ...standOf(artifact), signable: requiredSigners.length > 0 }
+    };
+    const at = paperAt(draft, revision);
+    const written = first.publish && !keptFrom(at, actor) ? asVersion(at, { by: actor, at: now, ...(note ? { note } : {}) }).record : draft;
+    const event = artifactEvent(
+      artifact,
+      actor,
+      "published",
+      `${artifactMemberLabel(actor)} ${isDraftNow(written) ? "revised" : "published"} ${artifactReference(artifact.id, artifact.name)} · ${versionName(1, isDraftNow(written))}${note ? ` — ${note}` : ""}`,
+      now
+    );
+    const storedValue: PublishedArtifactReadResult = {
+      lifecycle: "published",
+      summary: summaryFromRecord({ ...written, paper: paperState(standOf(written)) }, isDraftNow(written) ? undefined : { inForce: { version: 1, versionEventId: revision.versionEventId }, signatures: [] }),
+      version: {
+        version: 1,
+        versionEventId: revision.versionEventId,
+        contentHash: revision.contentHash,
+        author: actor,
+        note,
+        createdAt: now,
+        signatures: [],
+        content,
+        ...(isDraftNow(written) ? { draft: true } : {})
+      },
+      ...(decisions.length ? { decisions } : {}),
+      sources
+    };
+    const operation = artifactOperation(
+      conversationId,
+      actor,
+      "publish_v1",
+      operationId,
+      requestHash,
+      { artifactId: artifact.id, value: storedValue },
+      now,
+      artifact.id
+    );
+    const accepted = await this.artifacts.artifactMutations.commit({ conversationId: conversationId, artifactId: artifact.id, event }, this.deps.store.operationCommittedSql(operation),
+      sql => this.deps.store.publishFirstVersion(artifact, written, revision, sources, operation, event, sql)
+    );
+    if (!accepted) {
+      return invalid("Publication readiness changed before v1 could be committed.");
+    }
+    const durable = await this.artifacts.artifactMutations.operationResult<PublishedArtifactReadResult>(
+      conversationId,
+      actor,
+      "publish_v1",
+      operationId,
+      requestHash
+    );
+    if (!durable?.ok || !durable.value.value) {
+      return durable?.ok ? invalid("Stored operation result is invalid.") : durable ?? invalid("Stored operation result is missing.");
+    }
+    this.artifacts.artifactMutations.notifyChanged(conversationId);
+    await this.artifacts.artifactMutations.flushPendingArtifactEvents();
+    return ok(durable.value.value);
   }
 }

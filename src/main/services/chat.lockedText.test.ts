@@ -7,7 +7,7 @@ import type { ArtifactReadResult, ArtifactResult, ChangedPiece, DecisionPlace, P
 import { APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL } from "./appMcp";
 import { phoneConfirmed } from "./artifacts/test/phoneConfirmed";
 import type { ArtifactServerLink } from "./artifactClient";
-import { marksUpdateSql } from "./artifactStore";
+import { answeredSql } from "./artifacts/test/artifactFixtures";
 import { LOCKED_CHAT as chat, LOCKED_CONTENT as CONTENT, lockedDocument, rewrite, sql } from "./chat/test/lockedTextFixtures";
 import { published, until } from "./chat/test/serverArtifactsFixtures";
 import { UserLocks } from "./userLocks";
@@ -297,7 +297,7 @@ test("a change the User allowed here or on her phone stays, once; one allowed in
   };
   const first = await ask("two steps");
   assert.equal(await h.desktopArtifacts.answerLockedChanges([first], async () => false), false, "her finger was not given");
-  await sql(h.hubDb, marksUpdateSql(at.artifactId, { decisions: [{ id: first.decisionId, question: first.question, answer: { option: ALLOW_LOCKED_CHANGE, at: "2026-12-31T01:00:00.000Z", messageId: "m" } }] }));
+  await sql(h.hubDb, answeredSql(at.artifactId, [{ id: first.decisionId, question: first.question, answer: { option: ALLOW_LOCKED_CHANGE, at: "2026-12-31T01:00:00.000Z", messageId: "m" } }]));
   assert.ok((await revise("one action", "two steps")).ok, "the server's database says so");
   assert.deepEqual(await settled(), ["Saved in one action:", "one action", true]);
   await h.desktopArtifacts.seenRestored(at);

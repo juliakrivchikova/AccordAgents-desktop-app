@@ -60,9 +60,11 @@ import type {
 } from "../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../shared/types";
 import { allowsLockedChange, askedLockOf } from "../../shared/lockedChange";
+import { unsentDecisions } from "../../shared/paperStatus";
 import { lockedWithin } from "../../shared/lockedPieces";
 import { ArtifactService, artifactCreateMixedFieldError } from "./artifacts";
 import { serverStateProblem, type ArtifactStore } from "./artifactStore";
+import type { AnsweredPaper } from "./chat/comments/batch";
 import { newOpId } from "./chatServerOps";
 import { type AgreedTextFile, LockedTextGuard, type Releasing } from "./lockedTextGuard";
 import type { HubOpOutcome } from "./hubOpsClient";
@@ -244,11 +246,11 @@ export class ArtifactClient implements ArtifactOperations {
       const mixed = artifactCreateMixedFieldError(request);
       if (mixed) return Promise.resolve(invalid(mixed));
     }
-    return this.write("artifact.create", actor, request, (answer, member) => this.readBack(member, request, answer));
+    return this.write("artifact.create", actor, inDraft(request), (answer, member) => this.readBack(member, request, answer));
   }
 
   revise(actor: string, request: ReviseArtifactRequest): Promise<ArtifactResult<ArtifactReadResult>> {
-    return this.write("artifact.revise", actor, request, (answer, member) => this.readBack(member, request, answer));
+    return this.write("artifact.revise", actor, inDraft(request), (answer, member) => this.readBack(member, request, answer));
   }
 
   rename(actor: string, request: RenameArtifactRequest): Promise<ArtifactResult<ArtifactSummary>> {
@@ -305,19 +307,28 @@ export class ArtifactClient implements ArtifactOperations {
 
   /** Its bytes, kept on this device, go to the server first (serverFiles.ts). */
   addFile(actor: string, request: AddArtifactFileRequest): Promise<ArtifactResult<AddedArtifactFile>> {
-    return this.write("artifact.file.add", actor, request, async (answer) => {
+    return this.write("artifact.file.add", actor, inDraft(request), async (answer) => {
       const file = await this.file(request.conversationId, request.file.id);
       return file && answer?.artifactId ? { ok: true, value: { artifactId: answer.artifactId, file } } : notFound("The file is not in the paper.");
     }, normalizeArtifactMember(actor) === ARTIFACT_USER_MEMBER ? USER_FILE_WAIT_MS : undefined);
   }
 
   removeFile(actor: string, request: RemoveArtifactFileRequest): Promise<ArtifactResult<ArtifactReadResult>> {
-    return this.write("artifact.file.remove", actor, request, (answer, member) => this.readBack(member, request, answer));
+    return this.write("artifact.file.remove", actor, inDraft(request), (answer, member) => this.readBack(member, request, answer));
   }
 
   /** A file of any of a chat's papers. */
   async file(conversationId: string, fileId: string): Promise<ArtifactFile | undefined> {
     return (await this.deps.store.files(conversationId)).find(({ id }) => id === fileId);
+  }
+
+  /** The papers of a chat she answered questions of and has not sent, for her Send all. */
+  async answeredPapers(conversationId: string): Promise<AnsweredPaper[]> {
+    const answered = (await this.deps.store.listByConversation(conversationId)).filter(({ archivedAt, decisions }) => !archivedAt && unsentDecisions(decisions).length > 0);
+    return Promise.all(answered.map(async ({ id, name, owner, headVersion, paper, decisions, locks }) => ({
+      artifactId: id, name, owner, version: headVersion, ...(paper?.head === "draft" ? { draft: true as const } : {}), decisions, locks,
+      content: (await this.deps.store.getVersion(id, headVersion))?.content ?? ""
+    })));
   }
 
   /**
@@ -578,14 +589,15 @@ export class ArtifactClient implements ArtifactOperations {
     });
   }
 
-  /** The bodies of the revisions this copy does not hold yet (each read once:
-   *  a revision never changes). */
+  /** The bodies of the revisions this copy does not hold yet, or holds without what
+   *  stood with them when they stopped being the current version. */
   private async bodiesFor(link: ArtifactServerLink, states: HubArtifactState[]): Promise<Map<string, HubArtifactRevision>> {
     const metas = states.flatMap((state) => state.revisions);
     const held = await this.deps.store.heldRevisions(metas.map((meta) => meta.versionEventId));
     const bodies = new Map<string, HubArtifactRevision>();
     for (const meta of metas) {
-      if (held.get(meta.versionEventId) === meta.contentHash) continue;
+      const own = held.get(meta.versionEventId);
+      if (own?.contentHash === meta.contentHash && own.marksHash === meta.marksHash) continue;
       const revision = await link.revision(meta.artifactId, meta.versionEventId);
       if (!revision || revision.contentHash !== meta.contentHash) {
         throw new Error(`The server could not give revision ${meta.versionEventId} of paper ${meta.artifactId}.`);
@@ -625,6 +637,11 @@ export class ArtifactClient implements ArtifactOperations {
 
 function isRequest(value: unknown): value is { conversationId?: unknown } & Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/** This program knows Drafts: what it writes goes into one, until it is published (a program of before publishes with each change). */
+function inDraft<T>(request: T): T | T & { draft: true } {
+  return isRequest(request) ? { ...request, draft: true } : request;
 }
 
 /**

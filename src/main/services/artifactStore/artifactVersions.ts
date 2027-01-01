@@ -1,12 +1,11 @@
 import { artifactRevision, revisionInsertSql, revisionProjectionInsertSql, type ArtifactRevision } from "../artifactRevisions";
 import type { HubArtifactRestore } from "../../../shared/hubOps";
-import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
-import { type ArtifactVersionSourceRow, listText } from "./artifactRows";
-import { nextVersionSql } from "./artifactSql";
+import type { PaperStanding, SignatureOfVersion } from "../../../shared/paperSummary";
+import type { PaperPublished, VersionMarks } from "../../../shared/types";
+import { type ArtifactVersionSourceRow, IN_FORCE_SQL, listText, paperText } from "./artifactRows";
 import { sqlString } from "./sqlText";
 import type {
-  ArtifactEventRecord, ArtifactSignatureRecord, ArtifactVersionMetaRecord, ArtifactVersionRecord, ArtifactVersionSourceRecord,
-  HeadMarks
+  ArtifactRecord, ArtifactSignatureRecord, ArtifactVersionMetaRecord, ArtifactVersionSourceRecord
 } from "./types";
 import type { ArtifactStoreModules } from "./modules";
 
@@ -31,15 +30,16 @@ export class ArtifactVersions {
 
   async listVersionMetas(artifactId: string): Promise<ArtifactVersionMetaRecord[]> {
     await this.store.artifactDatabase.init();
-    const rows = await this.store.artifactDatabase.queryJson<ArtifactVersionMetaRecord & { note: string | null }>(
+    const rows = await this.store.artifactDatabase.queryJson<Omit<ArtifactVersionMetaRecord, "published"> & { note: string | null; published: string | null }>(
       `
         select r.artifact_id as artifactId, p.version, r.version_event_id as versionEventId, r.content_hash as contentHash,
-          r.author, r.note, r.created_at as createdAt
+          r.author, r.note, r.created_at as createdAt, json_extract(m.marks_json, '$.published') as published
         from artifact_revisions r join artifact_version_projection p on p.version_event_id = r.version_event_id
+          left join artifact_revision_marks m on m.version_event_id = r.version_event_id
         where r.artifact_id = ${sqlString(artifactId)} order by p.version asc;
       `
     );
-    return rows.map((row) => ({ ...row, note: row.note ?? undefined }));
+    return rows.map(({ published, ...row }) => ({ ...row, note: row.note ?? undefined, ...(published ? { published: JSON.parse(published) as PaperPublished } : {}) }));
   }
 
   /** An immutable revision remains readable even when it loses its displayed
@@ -84,7 +84,7 @@ export class ArtifactVersions {
       select 1 from artifact_bound_signatures s
       join artifact_version_projection p on p.artifact_id = s.artifact_id and p.version_event_id = s.version_event_id
       join artifact_revisions r on r.version_event_id = s.version_event_id and r.content_hash = s.content_hash
-      where s.artifact_id = a.id and p.version = a.head_version`;
+      where s.artifact_id = a.id and p.version = ${IN_FORCE_SQL}`;
     const rows = await this.store.artifactDatabase.queryJson<{ started: number; signed: number; plain: number }>(
       `
         select
@@ -112,67 +112,43 @@ export class ArtifactVersions {
     return { started: Number(rows[0]?.started) === 1, signed: Number(rows[0]?.signed) === 1, plain: Number(rows[0]?.plain) === 1 };
   }
 
-  async listHeadSignaturesByArtifact(conversationId: string): Promise<Map<string, ArtifactSignatureRecord[]>> {
+  /** Who signed what of a chat's papers (or of one paper), and the version of each that is in force. No body is read. */
+  async standings(of: { conversationId: string } | { artifactId: string }): Promise<Map<string, PaperStanding>> {
     await this.store.artifactDatabase.init();
-    const rows = await this.store.artifactDatabase.queryJson<ArtifactSignatureRecord>(
-      `
-        select s.artifact_id as artifactId, p.version, s.version_event_id as versionEventId, s.content_hash as contentHash, s.signer, s.signed_at as signedAt
-        from artifact_bound_signatures s
-        join artifact_version_projection p on p.artifact_id = s.artifact_id and p.version_event_id = s.version_event_id
-        join artifact_revisions r on r.version_event_id = s.version_event_id and r.content_hash = s.content_hash
-        join artifacts a on a.id = s.artifact_id and a.head_version = p.version
-        where a.conversation_id = ${sqlString(conversationId)}
-        order by s.signed_at asc;
-      `
-    );
-    const byArtifact = new Map<string, ArtifactSignatureRecord[]>();
-    for (const row of rows) {
-      const list = byArtifact.get(row.artifactId) ?? [];
-      list.push(row);
-      byArtifact.set(row.artifactId, list);
-    }
-    return byArtifact;
+    const where = "artifactId" in of ? `a.id = ${sqlString(of.artifactId)}` : `a.conversation_id = ${sqlString(of.conversationId)}`;
+    const rows = await this.store.artifactDatabase.queryJson<{ artifactId: string; version: number; versionEventId: string }>(`
+      select a.id as artifactId, p.version, p.version_event_id as versionEventId
+      from artifacts a join artifact_version_projection p on p.artifact_id = a.id and p.version = ${IN_FORCE_SQL} where ${where};`);
+    const standings = new Map<string, PaperStanding & { signatures: SignatureOfVersion[] }>(rows.map(({ artifactId, ...inForce }) => [artifactId, { inForce, signatures: [] }]));
+    const signatures = await this.store.artifactDatabase.queryJson<ArtifactSignatureRecord>(`
+      select s.artifact_id as artifactId, p.version, s.version_event_id as versionEventId, s.content_hash as contentHash, s.signer, s.signed_at as signedAt
+      from artifact_bound_signatures s join artifacts a on a.id = s.artifact_id
+      join artifact_version_projection p on p.artifact_id = s.artifact_id and p.version_event_id = s.version_event_id
+      join artifact_revisions r on r.version_event_id = s.version_event_id and r.content_hash = s.content_hash
+      where ${where} order by s.signed_at asc;`);
+    for (const row of signatures) standings.get(row.artifactId)?.signatures.push(row);
+    return standings;
   }
 
-  // Append a new head version guarded by the expected current head. Returns
-  // true only when THIS call performed the write. Comparing the resulting head
-  // to the target version is not enough: a competing writer racing to the same
-  // target would make the loser look successful and silently drop its content.
-  // Instead the guarded update runs inside one immediate transaction and
-  // `changes()` reports whether this writer's update took effect.
-  async appendVersion(
-    record: ArtifactVersionRecord,
-    expectedHeadVersion: number,
-    event?: ArtifactEventRecord,
-    /** Statements committed with this change, so the two are one transaction.
-     *  A caller uses it for the chat event that makes the change visible to
-     *  other peers: a failure here loses both, never one. */
-    alsoCommitSql?: string,
-    /** The locked text and the questions of the new version, and the files with it. */
-    marks: HeadMarks = {}
-  ): Promise<boolean> {
+  /** What stood with an earlier version; nothing of one published before that was kept, nor of the head, whose marks are the paper's own. */
+  async marksOf(versionEventId: string): Promise<VersionMarks | undefined> {
     await this.store.artifactDatabase.init();
-    const base = await this.getVersion(record.artifactId, expectedHeadVersion);
-    if (!base || (record.baseVersionEventId && record.baseVersionEventId !== base.versionEventId)) return false;
-    const revision = artifactRevision({ ...record, baseVersionEventId: base.versionEventId }, event?.id);
-    const output = await this.store.artifactDatabase.queryText(`
-      begin immediate;
-      ${nextVersionSql(revision, marks)}
-      ${event ? `
-        insert into artifact_event_outbox (
-          id, conversation_id, artifact_id, kind, actor, content, created_at, delivered_at
-        )
-        select
-          ${sqlString(event.id)}, ${sqlString(event.conversationId)}, ${sqlString(event.artifactId)},
-          ${sqlString(event.kind)}, ${sqlString(event.actor)}, ${sqlString(event.content)},
-          ${sqlString(event.createdAt)}, NULL
-        where changes() = 1;
-        select changes();
-      ` : "select changes();"}
-      ${alsoCommitSql ?? ""}
-      commit;
-    `);
-    return Number.parseInt(output.trim(), 10) === 1;
+    const rows = await this.store.artifactDatabase.queryJson<{ marks: string }>(`select marks_json as marks from artifact_revision_marks where version_event_id = ${sqlString(versionEventId)};`);
+    return rows[0] && JSON.parse(rows[0].marks) as VersionMarks;
+  }
+
+  /** What a Draft's edits said of themselves, the first edit first: back from `last`, as far as the version it was started from. */
+  async notesOfDraft(artifactId: string, last: string, from: string | undefined): Promise<string[]> {
+    await this.store.artifactDatabase.init();
+    const rows = await this.store.artifactDatabase.queryJson<{ note: string }>(`
+      with recursive edits(id, base, note, back) as (
+        select version_event_id, base_version_event_id, note, 0 from artifact_revisions
+          where artifact_id = ${sqlString(artifactId)} and version_event_id = ${sqlString(last)} and version_event_id is not ${sqlString(from)}
+        union all
+        select r.version_event_id, r.base_version_event_id, r.note, back + 1 from edits join artifact_revisions r on r.version_event_id = edits.base
+          where r.version_event_id is not ${sqlString(from)}
+      ) select note from edits where note is not null order by back desc;`);
+    return rows.map(({ note }) => note);
   }
 
   /**
@@ -181,7 +157,7 @@ export class ArtifactVersions {
    * that nobody's action made) loses its number.
    */
   async restoreVersion(
-    { artifactId, version: shown, revision: held, locks, decisions }: HubArtifactRestore & Pick<HeadMarks, "decisions">, updatedAt: string, alsoCommitSql?: string
+    { artifactId, version: shown, revision: held, locks, decisions, paper }: HubArtifactRestore & Pick<ArtifactRecord, "decisions" | "paper">, updatedAt: string, alsoCommitSql?: string
   ): Promise<void> {
     await this.store.artifactDatabase.init();
     const revision = artifactRevision({ ...held, artifactId, version: held.originalVersion });
@@ -190,60 +166,14 @@ export class ArtifactVersions {
       begin immediate;
       delete from artifact_version_projection where artifact_id = ${id} and (version >= ${version} or version_event_id = ${eventId});
       delete from artifact_revisions where version_event_id = ${eventId};
+      delete from artifact_revision_marks where version_event_id = ${eventId};
       ${revisionInsertSql(revision)}
       ${revisionProjectionInsertSql({ ...revision, version })}
       update artifacts set head_version = ${version}, updated_at = ${sqlString(updatedAt)}, locks_json = ${sqlString(listText(locks))}
-        ${decisions ? `, decisions_json = ${sqlString(listText(decisions))}` : ""} where id = ${id};
+        ${decisions ? `, decisions_json = ${sqlString(listText(decisions))}` : ""}, paper_json = ${sqlString(paperText(paper))} where id = ${id};
       ${alsoCommitSql ?? ""}
       commit;
     `);
-  }
-
-  // Idempotent: returns true when the signature was newly recorded, false when
-  // this signer had already signed this version.
-  async insertSignature(
-    record: ArtifactSignatureRecord,
-    event?: ArtifactEventRecord,
-    /** Committed with the signature, for the same reason as `appendVersion`. */
-    alsoCommitSql?: string,
-    /** A signed event records a past action, whose authorization was checked
-     * at its origin. Later archive/access changes cannot erase that fact. */
-    historical = false
-  ): Promise<boolean> {
-    await this.store.artifactDatabase.init();
-    const output = await this.store.artifactDatabase.queryText(`
-      begin immediate;
-      create temp table signature_guard(valid integer check(valid = 1));
-      insert into signature_guard select case when exists(
-        select 1 from artifact_revisions r join artifacts a on a.id = r.artifact_id
-        where r.artifact_id = ${sqlString(record.artifactId)} and r.version_event_id = ${sqlString(record.versionEventId)}
-          and r.content_hash = ${sqlString(record.contentHash)}
-          ${historical ? "" : "and a.archived_at is null"}
-          ${historical || record.signer === ARTIFACT_USER_MEMBER ? "" : `and exists(select 1 from json_each(a.required_signers_json) where value = ${sqlString(record.signer)})`}
-      ) then 1 else 0 end;
-      insert or ignore into artifact_bound_signatures (artifact_id, version_event_id, content_hash, signer, signed_at)
-      select artifact_id, version_event_id, content_hash, ${sqlString(record.signer)}, ${sqlString(record.signedAt)}
-      from artifact_revisions where artifact_id = ${sqlString(record.artifactId)}
-        and version_event_id = ${sqlString(record.versionEventId)} and content_hash = ${sqlString(record.contentHash)};
-      ${event ? `
-        insert into artifact_event_outbox (
-          id, conversation_id, artifact_id, kind, actor, content, created_at, delivered_at
-        )
-        select
-          ${sqlString(event.id)}, ${sqlString(event.conversationId)}, ${sqlString(event.artifactId)},
-          ${sqlString(event.kind)}, ${sqlString(event.actor)}, ${sqlString(event.content)},
-          ${sqlString(event.createdAt)}, NULL
-        where changes() = 1;
-        update artifacts set updated_at = ${sqlString(record.signedAt)}
-        where id = ${sqlString(record.artifactId)} and exists (
-          select 1 from artifact_event_outbox where id = ${sqlString(event.id)}
-        );
-        select count(*) from artifact_event_outbox where id = ${sqlString(event.id)};
-      ` : "select changes();"}
-      ${alsoCommitSql ?? ""}
-      commit;
-    `);
-    return Number.parseInt(output.trim(), 10) === 1;
   }
 
   async listVersionSources(artifactId: string, version: number): Promise<ArtifactVersionSourceRecord[]> {

@@ -3,6 +3,8 @@ import { artifactMemberLabel, artifactNameKey, normalizeArtifactMember, normaliz
 import type { ArtifactRecord } from "../artifactStore";
 import { collectingValue, summaryFromRecord } from "./artifactViews";
 import { fail, invalid, ok } from "./results";
+import type { PaperAt } from "./paperMoves";
+import { paperNow } from "./paperNow";
 import type { ArtifactContext } from "./types";
 import type { ArtifactServiceDeps } from "./dependencies";
 
@@ -65,14 +67,20 @@ export class ArtifactLookups {
     return ok(record);
   }
 
-  async staleVersionError(record: ArtifactRecord, baseVersion: number): Promise<ArtifactResult<ArtifactReadResult>> {
+  /** A paper as its next change finds it. */
+  paperNow(record: ArtifactRecord): Promise<PaperAt | undefined> {
+    return paperNow(this.deps.store, record);
+  }
+
+  /** `why`: what the member reads instead of the numbers. */
+  async staleVersionError(record: ArtifactRecord, baseVersion: number, why?: string): Promise<ArtifactResult<ArtifactReadResult>> {
     const head = await this.deps.store.getVersion(record.id, record.headVersion);
     const signatures = head
       ? (await this.deps.store.listSignatures(record.id)).filter((signature) => signature.versionEventId === head.versionEventId && signature.contentHash === head.contentHash)
       : [];
     return fail({
       code: "stale_version",
-      message: `The base revision of your edit (v${baseVersion}) has changed. "${record.name}" is now at v${record.headVersion}. Nothing was saved. Read the current revision and re-apply your change using its version identity and content hash.`,
+      message: why ?? `The base revision of your edit (v${baseVersion}) has changed. "${record.name}" is now at v${record.headVersion}. Nothing was saved. Read the current revision and re-apply your change using its version identity and content hash.`,
       currentVersion: record.headVersion,
       current: head
         ? {
@@ -94,9 +102,7 @@ export class ArtifactLookups {
     if (!record) {
       return fail({ code: "not_found", message: "Paper not found." });
     }
-    const headSignatures = (await this.deps.store.listSignatures(record.id))
-      .filter((signature) => signature.version === record.headVersion);
     const drafts = record.lifecycle === "collecting_drafts" ? await this.deps.store.listDrafts(record.id) : [];
-    return ok(summaryFromRecord(record, headSignatures, drafts));
+    return ok(summaryFromRecord(record, (await this.deps.store.standings({ artifactId })).get(artifactId), drafts));
   }
 }

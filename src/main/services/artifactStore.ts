@@ -1,24 +1,26 @@
-import type { AccordRecord, ArtifactDecision, ArtifactFile, ArtifactLock, OpenDecisions } from "../../shared/types";
+import type { AccordRecord, ArtifactFile, OpenDecisions, OpenSignRequest, VersionMarks } from "../../shared/types";
 import type { ArtifactRevision } from "./artifactRevisions";
 import type { HubArtifactHead, HubArtifactImportRows, HubArtifactRestore, HubArtifactRevision, HubArtifactState } from "../../shared/hubOps";
+import type { PaperStanding } from "../../shared/paperSummary";
 import { deleteByConversationSql, operationCommittedSql } from "./artifactStore/artifactSql";
 import type {
   ArtifactDraftRecord, ArtifactEventRecord, ArtifactOperationRecord, ArtifactRecord, ArtifactSignatureRecord, ArtifactSqlExecutor,
-  ArtifactVersionMetaRecord, ArtifactVersionRecord, ArtifactVersionSourceRecord, HeadMarks
+  ArtifactVersionMetaRecord, ArtifactVersionRecord, ArtifactVersionSourceRecord, HeldRevision, PaperMove, StoredPaper
 } from "./artifactStore/types";
 import { createArtifactStoreModules, type ArtifactStoreModules } from "./artifactStore/modules";
 import { systemSqliteExecutable } from "./sqliteCli";
 
-export type { ArtifactSqlExecutor, ArtifactRecord, ArtifactDraftRecord, ArtifactVersionSourceRecord, ArtifactOperationRecord, ArtifactEventRecord, ArtifactVersionRecord, ArtifactVersionMetaRecord, ArtifactSignatureRecord } from "./artifactStore/types";
-export { marksUpdateSql, nextVersionSql } from "./artifactStore/artifactSql";
-export { serverStateProblem } from "./artifactStore/serverRecords";
+export type { ArtifactSqlExecutor, ArtifactRecord, ArtifactDraftRecord, ArtifactVersionSourceRecord, ArtifactOperationRecord, ArtifactEventRecord, ArtifactVersionRecord, ArtifactVersionMetaRecord, ArtifactSignatureRecord, PaperMove, StoredPaper } from "./artifactStore/types";
+export { paperMovedSql, paperMoveSql } from "./artifactStore/paperMoveSql";
+export { paperState, serverStateProblem } from "./artifactStore/serverRecords";
 
 /** Documents in the database. The work is done by the parts in ./artifactStore. */
 export class ArtifactStore {
   private readonly modules: ArtifactStoreModules;
 
-  constructor(dbPath: string, sqliteExecutable = systemSqliteExecutable(), executor?: ArtifactSqlExecutor) {
-    this.modules = createArtifactStoreModules({ dbPath, sqliteExecutable, executor });
+  /** `isOwn`: the User's server, whose papers these are. Anywhere else they are its copies. */
+  constructor(dbPath: string, sqliteExecutable = systemSqliteExecutable(), executor?: ArtifactSqlExecutor, isOwn = false) {
+    this.modules = createArtifactStoreModules({ dbPath, sqliteExecutable, executor, isOwn });
   }
 
   /** Local edits and incoming events in this runtime share one queue.
@@ -71,6 +73,10 @@ export class ArtifactStore {
     return this.modules.artifactRecords.openDecisions(conversationId);
   }
 
+  signRequests(conversationId?: string): Promise<(OpenSignRequest & { conversationId: string })[]> {
+    return this.modules.artifactRecords.signRequests(conversationId);
+  }
+
   accordRecords(conversationId: string): Promise<AccordRecord[]> {
     return this.modules.artifactRecords.accordRecords(conversationId);
   }
@@ -104,39 +110,35 @@ export class ArtifactStore {
     return this.modules.artifactVersions.multiSignerDocumentStatus(since, plainSince);
   }
 
-  listHeadSignaturesByArtifact(conversationId: string): Promise<Map<string, ArtifactSignatureRecord[]>> {
-    return this.modules.artifactVersions.listHeadSignaturesByArtifact(conversationId);
+  /** Who signed what of a chat's papers (or of one paper), and the version of each that is in force. */
+  standings(of: { conversationId: string } | { artifactId: string }): Promise<Map<string, PaperStanding>> {
+    return this.modules.artifactVersions.standings(of);
   }
 
-  // Append a new head version guarded by the expected current head. Returns
-  // true only when THIS call performed the write. Comparing the resulting head
-  // to the target version is not enough: a competing writer racing to the same
-  // target would make the loser look successful and silently drop its content.
-  // Instead the guarded update runs inside one immediate transaction and
-  // `changes()` reports whether this writer's update took effect.
-  appendVersion(
-    record: ArtifactVersionRecord,
-    expectedHeadVersion: number,
-    event?: ArtifactEventRecord,
-    /** Statements committed with this change, so the two are one transaction.
-     *  A caller uses it for the chat event that makes the change visible to
-     *  other peers: a failure here loses both, never one. */
-    alsoCommitSql?: string,
-    marks?: HeadMarks
-  ): Promise<boolean> {
-    return this.modules.artifactVersions.appendVersion(record, expectedHeadVersion, event, alsoCommitSql, marks);
+  /** What stood with an earlier version, when that is known. */
+  marksOf(versionEventId: string): Promise<VersionMarks | undefined> {
+    return this.modules.artifactVersions.marksOf(versionEventId);
   }
 
-  restoreVersion(restore: HubArtifactRestore & Pick<HeadMarks, "decisions">, updatedAt: string, alsoCommitSql?: string): Promise<void> {
+  notesOfDraft(artifactId: string, last: string, from: string | undefined): Promise<string[]> {
+    return this.modules.artifactVersions.notesOfDraft(artifactId, last, from);
+  }
+
+  /** Carries out one change of a paper (artifacts/paperMoves.ts), or nothing of it when the paper is not as it was decided on any more. */
+  move(move: PaperMove, event?: ArtifactEventRecord, alsoCommitSql?: string): Promise<boolean> {
+    return this.modules.artifactRecords.move(move, event, alsoCommitSql);
+  }
+
+  setRefused(id: string, refused: readonly string[]): Promise<void> {
+    return this.modules.artifactRecords.setRefused(id, refused);
+  }
+
+  withRefused(): Promise<ArtifactRecord[]> {
+    return this.modules.artifactRecords.withRefused();
+  }
+
+  restoreVersion(restore: HubArtifactRestore & Pick<ArtifactRecord, "decisions" | "paper">, updatedAt: string, alsoCommitSql?: string): Promise<void> {
     return this.modules.artifactVersions.restoreVersion(restore, updatedAt, alsoCommitSql);
-  }
-
-  updateLocks(id: string, locks: readonly ArtifactLock[], decisions: readonly ArtifactDecision[], alsoCommitSql?: string): Promise<void> {
-    return this.modules.artifactRecords.updateLocks(id, locks, decisions, alsoCommitSql);
-  }
-
-  updateFiles(id: string, files: readonly ArtifactFile[], updatedAt: string, alsoCommitSql?: string): Promise<void> {
-    return this.modules.artifactRecords.updateFiles(id, files, updatedAt, alsoCommitSql);
   }
 
   files(conversationId?: string): Promise<ArtifactFile[]> {
@@ -156,25 +158,11 @@ export class ArtifactStore {
 
   updateAccess(
     id: string,
-    access: { owner: string; contributors: string[]; requiredSigners: string[]; labels: string[] },
+    access: { owner: string; contributors: string[]; requiredSigners: string[]; labels: string[]; paper?: StoredPaper },
     updatedAt: string,
     alsoCommitSql?: string
   ): Promise<void> {
     return this.modules.artifactRecords.updateAccess(id, access, updatedAt, alsoCommitSql);
-  }
-
-  // Idempotent: returns true when the signature was newly recorded, false when
-  // this signer had already signed this version.
-  insertSignature(
-    record: ArtifactSignatureRecord,
-    event?: ArtifactEventRecord,
-    /** Committed with the signature, for the same reason as `appendVersion`. */
-    alsoCommitSql?: string,
-    /** A signed event records a past action, whose authorization was checked
-     * at its origin. Later archive/access changes cannot erase that fact. */
-    historical = false
-  ): Promise<boolean> {
-    return this.modules.artifactVersions.insertSignature(record, event, alsoCommitSql, historical);
   }
 
   /** The rationale is the document's own field: no version, signatures kept. */
@@ -257,14 +245,14 @@ export class ArtifactStore {
 
   publishFirstVersion(
     artifact: ArtifactRecord,
-    version: ArtifactVersionRecord,
+    written: ArtifactRecord,
+    revision: ArtifactRevision,
     sources: ArtifactVersionSourceRecord[],
-    requiredSigners: string[],
     operation: ArtifactOperationRecord,
     event: ArtifactEventRecord,
     alsoCommitSql?: string
   ): Promise<boolean> {
-    return this.modules.artifactDraftRecords.publishFirstVersion(artifact, version, sources, requiredSigners, operation, event, alsoCommitSql);
+    return this.modules.artifactDraftRecords.publishFirstVersion(artifact, written, revision, sources, operation, event, alsoCommitSql);
   }
 
   listVersionSources(artifactId: string, version: number): Promise<ArtifactVersionSourceRecord[]> {
@@ -316,7 +304,7 @@ export class ArtifactStore {
   }
 
   /** Which of these revisions this copy already holds, with their hashes. */
-  heldRevisions(versionEventIds: string[]): Promise<Map<string, string>> {
+  heldRevisions(versionEventIds: string[]): Promise<Map<string, HeldRevision>> {
     return this.modules.artifactServerCopies.heldRevisions(versionEventIds);
   }
 

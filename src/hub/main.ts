@@ -9,6 +9,7 @@ import { StorageService } from "../main/services/storage";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
 import { HubOps } from "./hubOps";
 import { PaperNotices } from "./paperNotices";
+import { PAPER_VIEW_LASTS_MS } from "../shared/hubOps";
 import { HubMemory } from "./hubMemory";
 import { HubCrossChat } from "./hubCrossChat";
 import { HubTasks } from "./hubTasks";
@@ -17,7 +18,7 @@ import { HubAlerts, type HubAlertsOptions } from "./hubAlerts";
 import { HubPush, loadOrCreateVapidKeys } from "./hubPush";
 import { HubRetention, hubRetentionConfig } from "./hubRetention";
 import { HubChangeFeed, HubPhoneApi } from "./hubPhone";
-import { HubProgress, HubWaker, cardNotice, phoneMessageHomes, replyNotice, turnHomes } from "./hubPhoneState";
+import { HubProgress, HubWaker, cardNotice, phoneMessageHomes, replyNotice, signNotice, turnHomes } from "./hubPhoneState";
 import { isDeviceEventBlobReference } from "../shared/deviceEventBlobs";
 import { isMainSessionChat } from "../shared/mainSession";
 import { isReplyNews } from "../shared/nothingNew";
@@ -95,8 +96,6 @@ function finish(result: unknown): Promise<never> {
 
 /** Who the hub's pushes say they come from. */
 const PUSH_SUBJECT = "mailto:push@accordagents.com";
-/** Changes of a paper that write nothing into its chat (`artifact.import`: the User answered its questions, or it was put back whole). */
-const PAPER_CHANGES_WITHOUT_NOTE = ["artifact.access", "artifact.roster", "artifact.rationale", "artifact.restore", "artifact.lock", "artifact.unlock", "artifact.ask", "artifact.file.add", "artifact.file.remove", "artifact.import"];
 
 export function hubId(dir = userDataPath()): string {
   const file = path.join(dir, "hub-id.json");
@@ -185,7 +184,7 @@ export function composeHub(options: {
     const effect = entry.effect;
     // A document changed: no chat did (its note is a message of its own). What
     // has no note a phone showing the document, or its card in the chat, learns of here.
-    if (effect.kind.startsWith("artifact.") && !PAPER_CHANGES_WITHOUT_NOTE.includes(effect.kind)) return;
+    if (effect.kind.startsWith("artifact.") && "note" in effect && effect.note) return;
     feed.note(entry.conversationId);
     // A card raised for the User rings the phone once: raised again while
     // it waits (what it shows changed), it keeps the moment it was raised.
@@ -264,6 +263,8 @@ export function composeHub(options: {
       .filter((device) => device.role === "machine" && device.machineId)
       .map((device) => [device.machineId as string, device.name])),
     openDecisions: (conversationId) => ops.artifacts.store.openDecisions(conversationId),
+    signRequests: (conversationId) => ops.artifacts.store.signRequests(conversationId),
+    papers: (conversationId) => ops.artifacts.onPage(conversationId),
     accords: (conversationId) => ops.artifacts.store.accordRecords(conversationId),
     paperFiles: (conversationId) => ops.artifacts.store.files(conversationId),
     log
@@ -283,8 +284,23 @@ export function composeHub(options: {
   // The cards that block tasks are the server's own (shared/taskCards.ts).
   tasks.useCards(ops);
   const paperNotices = new PaperNotices(ops, storage.hubOps(), log);
-  ops.onApplied(({ entry }) => void paperNotices.applied(entry));
+  ops.onApplied(({ entry }) => {
+    void paperNotices.applied(entry);
+    if ("did" in entry.effect && entry.effect.did === "artifact.askSign") void ringForSignature(entry.conversationId, entry.effect.artifactId);
+  });
+  // On a task, that task's card rings.
+  const ringForSignature = async (conversationId: string, artifactId: string): Promise<void> => {
+    try {
+      const by = (await ops.artifacts.store.getById(artifactId))?.paper?.signRequest?.by;
+      const chat = by && !await tasks.hasPaper(artifactId) ? await ops.chat(conversationId) : undefined;
+      if (by && chat) await notify(signNotice(chat, by));
+    } catch (error) {
+      log("hub.notice.error", { message: error instanceof Error ? error.message : String(error) });
+    }
+  };
+  ops.onPaperEdited((artifactId) => void paperNotices.edited(artifactId));
   void paperNotices.reconcile();
+  setTimeout(() => void paperNotices.editedBefore(), PAPER_VIEW_LASTS_MS).unref?.();
   // Messages between chats, and chats a main session starts (shared/crossChat.ts).
   const crossChat = new HubCrossChat(storage, ops, log);
   // Urgent alerts: Telegram, then calls (shared/urgentAlerts.ts).

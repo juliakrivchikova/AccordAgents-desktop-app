@@ -14,7 +14,7 @@ import {
 } from "../shared/tasks";
 import { answerText } from "../shared/decisionCards";
 import { chatMessageAddressees } from "../shared/mainSession";
-import type { ChatMessage, ChatUserQuestionAnswers, ChatUserQuestionSet, Conversation, DecisionAnswer, DecisionPlace } from "../shared/types";
+import type { ChatMessage, ChatTaskBlock, ChatUserQuestionAnswers, ChatUserQuestionSet, Conversation, DecisionAnswer, DecisionPlace } from "../shared/types";
 import { answeredInPaper } from "../shared/taskPapers";
 import { chatUserQuestionSet, userQuestionAnswerText, userQuestionAsk } from "../shared/userQuestions";
 import { isWaitingReply } from "../shared/waitingMessages";
@@ -77,6 +77,13 @@ interface GivenAnswer { card: StoredTaskCard; answer: string; whole: string; by:
 
 /** An answer given in a paper. `version`: the change of locked text it let through is in that one. */
 export type PaperAnswerGiven = DecisionAnswer & { version?: number };
+
+/** What a card says of the paper it asks about: a question of it, or her signature. */
+function paperOf({ paper }: StoredTaskCard): Pick<ChatTaskBlock, "paper" | "signs"> {
+  if (!paper?.sign) return paper ? { paper } : {};
+  const { artifactId, name, sign: { requestId, version }, conversationId } = paper;
+  return { signs: { artifactId, name, version, requestId, ...(conversationId ? { conversationId } : {}) } };
+}
 
 /** Why a task's open cards close when the task leaves them (their rows say it). */
 export const CARD_NOT_NEEDED = "No longer needed";
@@ -557,7 +564,7 @@ export class TaskCards {
   private raiseOf(card: StoredTaskCard, task: TaskRow, participantId: string): TaskCardRaise {
     return {
       cardId: card.id, participantId, set: card.set,
-      block: { taskId: task.id, title: task.title, participantId: card.toId, handle: card.to, batchId: card.batchId, ...(card.runId ? { runId: card.runId } : {}), ...(card.kind === "failure" ? { failure: true as const } : {}), ...(card.paper ? { paper: card.paper } : {}) }
+      block: { taskId: task.id, title: task.title, participantId: card.toId, handle: card.to, batchId: card.batchId, ...(card.runId ? { runId: card.runId } : {}), ...(card.kind === "failure" ? { failure: true as const } : {}), ...paperOf(card) }
     };
   }
 

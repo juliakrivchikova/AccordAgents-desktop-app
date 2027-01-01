@@ -1,4 +1,5 @@
-import type { ArtifactDecision, ArtifactFile, ArtifactLock } from "../../../shared/types";
+import type { ArtifactDecision, ArtifactFile, ArtifactLock, PaperPublished, PaperSignRequest, PaperState, VersionMarks } from "../../../shared/types";
+import type { ArtifactRevision } from "../artifactRevisions";
 
 /** Runs this store's SQL through another connection (the server's own
  *  database session) instead of a sqlite3 process per statement. */
@@ -35,12 +36,43 @@ export interface ArtifactRecord {
   locks?: ArtifactLock[];
   /** The questions of the head version, with what the User answered. */
   decisions?: ArtifactDecision[];
-  /** Its files, of every version. */
+  /** The files of the head version. */
   files?: ArtifactFile[];
+  /** Where it stands; none in a copy of a paper on a server of before that. */
+  paper?: StoredPaper;
 }
 
-/** What is kept beside the head version, measured on it; without `files` they stay as they are. */
-export type HeadMarks = Pick<ArtifactRecord, "locks" | "decisions" | "files">;
+/** What the server keeps of where a paper stands, beside what it tells devices of it. */
+export interface StoredPaper extends PaperState {
+  /** Of its last change: the next goes through only over the very state it was decided on. */
+  edit?: string;
+  /** The members, by handle, refused a change while the User was at the Draft: each is told once she is done. */
+  refused?: string[];
+  /** The Draft as she read it (`was`), where her own message has only given it another id since (`now`): what she sends next is still about what she read. */
+  hers?: { was: string[]; now: string };
+  /** The signature asked of her before she began to change an answer: asked again when she leaves the answers as they were. */
+  asked?: PaperSignRequest;
+}
+
+/** One change of a paper: from the state it was decided on to the one it leaves (artifacts/paperMoves.ts). */
+export interface PaperMove {
+  from: { record: ArtifactRecord; head?: string };
+  /** With a new `paper.edit`. */
+  record: ArtifactRecord & { paper: StoredPaper };
+  /** The revision the head version is. */
+  head: string;
+  /** Written by it, in their order. */
+  revisions: ArtifactRevision[];
+  /** What stands with the versions that are not the head any more. */
+  frozen: FrozenMarks[];
+  /** Made with it, on a version that is out. */
+  signature?: Pick<ArtifactSignatureRecord, "versionEventId" | "contentHash" | "signer" | "signedAt">;
+}
+
+/** What a copy has of a revision, by the hashes the server lists (HubArtifactRevisionMeta). */
+export interface HeldRevision { contentHash: string; marksHash?: string }
+
+export interface FrozenMarks { versionEventId: string; marks: VersionMarks }
 
 export interface ArtifactDraftRecord {
   id: string;
@@ -54,6 +86,8 @@ export interface ArtifactDraftRecord {
   createdAt: string;
   updatedAt: string;
   submittedAt?: string;
+  /** The version it is proposed for; absent: the first. */
+  forVersion?: number;
 }
 
 export interface ArtifactVersionSourceRecord {
@@ -109,6 +143,8 @@ export interface ArtifactVersionMetaRecord {
   author: string;
   note?: string;
   createdAt: string;
+  /** Of an earlier version: what stood with it, when that is known. */
+  published?: PaperPublished;
 }
 
 export interface ArtifactSignatureRecord {

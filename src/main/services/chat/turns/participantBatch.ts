@@ -22,7 +22,7 @@ export class ParticipantBatch {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "agentEnvironment" | "appQuit" | "approvalDecisions" | "chatHistory" | "members" | "messageSending"
+      | "activeRuns" | "agentEnvironment" | "appQuit" | "approvalDecisions" | "chatHistory" | "comments" | "members" | "messageSending"
       | "participantRequests" | "pendingReplies" | "promptContext" | "queueEdits" | "remoteTurns" | "serverLink" | "serverPlaceholders"
       | "serverTurns" | "store" | "titles" | "turnQueue" | "workingMembers"
     >
@@ -303,6 +303,7 @@ export class ParticipantBatch {
     // waited (ActiveRuns.takenBackRunIds) nothing says it was stopped.
     const marks = stopReason !== ARCHIVE_STOP && !memberStop && !this.chat.appQuit.endsByQuit(runId);
     const takesBack = marks && this.chat.activeRuns.takenBackRunIds.has(runId);
+    let left: ChatMessage | undefined;
     let droppedWaitingByMemberStop = memberStop && this.chat.activeRuns.memberStoppedWaitingRunIds.has(runId);
     const meta = this.chat.activeRuns.chatRunMeta.get(runId);
     const pendingMessageId = pendingMessageIdOverride ?? meta?.pendingMessageId;
@@ -358,10 +359,11 @@ export class ParticipantBatch {
           ? takenBackLine(participant.handle, takenBack.takenBack, { threadId, chatThreadRootId })
           : createChatMessage("system", memberStoppedText(participant.handle, conversation.metadata.archived === true), undefined, { threadId, chatThreadRootId, ...takenBack }));
       }
-      if (takesBack && sourceMessageId) removeTakenBackMessage(conversation, sourceMessageId);
+      if (takesBack && sourceMessageId) left = removeTakenBackMessage(conversation, sourceMessageId);
       conversation.updatedAt = new Date().toISOString();
       this.chat.store.queueSnapshot(conversation);
     });
+    if (left) await this.chat.comments.giveBack(conversation.id, left);
   }
 
   ensureChatTurnController(

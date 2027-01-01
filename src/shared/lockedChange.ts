@@ -57,10 +57,13 @@ export const lockedChangeAnswer = ({ asked }: ArtifactLock, decisions: readonly 
 /** Whether a request still waits for her. */
 export const isUnanswered = (lock: AskedLock, decisions: readonly ArtifactDecision[] | undefined): boolean => !lockedChangeAnswer(lock, decisions);
 
+/** Whether its member still waits: what she picked and has not sent is no answer yet. */
+export const isUnsettled = (lock: AskedLock, decisions: readonly ArtifactDecision[] | undefined): boolean => lockedChangeAnswer(lock, decisions)?.unsent ?? isUnanswered(lock, decisions);
+
 /** A lock as ⌘Z puts it back. What the User answered to a change of its text
  *  went with it: nothing is allowed in it, and its member has to ask anew. */
 export function lockToPutBack(lock: ArtifactLock, decisions: readonly ArtifactDecision[] | undefined): ArtifactLock {
-  const isOpen = (asked: LockedChangeAsked): boolean => isUnanswered({ ...lock, asked }, decisions);
+  const isOpen = (asked: LockedChangeAsked): boolean => isUnsettled({ ...lock, asked }, decisions);
   const { asked, asks: all = [], ...rest } = lock;
   const asks = all.filter(isOpen);
   return { ...rest, ...(asked && isOpen(asked) ? { asked } : {}), ...(asks.length ? { asks } : {}) };
@@ -68,7 +71,10 @@ export function lockToPutBack(lock: ArtifactLock, decisions: readonly ArtifactDe
 
 /** What each locked text may become now, by its lock: the changes of all of it, which its member makes. */
 export const allowedWordings = (locks: readonly ArtifactLock[] | undefined, decisions: readonly ArtifactDecision[] | undefined): Map<string, string> =>
-  new Map((locks ?? []).flatMap((lock) => (lock.asked && lockedChangeAnswer(lock, decisions)?.option === ALLOW_LOCKED_CHANGE ? [[lock.id, lock.asked.to]] : [])));
+  new Map((locks ?? []).flatMap((lock) => {
+    const answer = lock.asked && lockedChangeAnswer(lock, decisions);
+    return answer?.option === ALLOW_LOCKED_CHANGE && !answer.unsent ? [[lock.id, lock.asked!.to]] : [];
+  }));
 
 /** Whether picking this option opens a field for what is wrong with the change. */
 export const asksWhy = ({ lock }: Pick<DecisionCard, "lock">, option: string | undefined): boolean => lock !== undefined && option === KEEP_LOCKED_TEXT;

@@ -9,6 +9,7 @@ import type { TaskCardsChange } from "./hubOps/serverCards";
 import type { ServerChatStart } from "./hubOps/serverChats";
 import { HubArtifacts } from "./hubArtifacts";
 import type { StorageService } from "../main/services/storage";
+import { PaperViews } from "./paperViews";
 import { createHubOpsModules, type HubOpsModules } from "./hubOps/modules";
 
 export { SERVER_MESSAGE_KEYS, HUB_SERVER_WRITER, HUB_MEMBER_RULES_DOCUMENT } from "./hubOps/constants";
@@ -24,13 +25,17 @@ export class HubOps {
   private readonly modules: HubOpsModules;
 
   readonly artifacts: HubArtifacts;
+  /** What the User has of papers on her screens now. */
+  readonly paperViews: PaperViews;
+  private readonly editedListeners = new Set<(artifactId: string) => void>();
 
   constructor(
     storage: StorageService,
     log: (event: string, payload: Record<string, unknown>) => void = () => undefined,
     now: () => Date = () => new Date()
   ) {
-    this.artifacts = new HubArtifacts(storage, log, now);
+    this.paperViews = new PaperViews((artifactId) => { for (const listener of this.editedListeners) listener(artifactId); });
+    this.artifacts = new HubArtifacts(storage, log, now, { chat: (conversationId) => this.chat(conversationId), viewOf: (artifactId) => this.paperViews.of(artifactId) });
     this.modules = createHubOpsModules({ storage, log, now, artifacts: this.artifacts });
   }
 
@@ -40,6 +45,19 @@ export class HubOps {
 
   onApplied(listener: (applied: HubOpApplied) => void): void {
     this.modules.feed.onApplied(listener);
+  }
+
+  /** The User stopped editing a paper, on every device. */
+  onPaperEdited(listener: (artifactId: string) => void): void {
+    this.editedListeners.add(listener);
+  }
+
+  /** These members were told that she is done with the Draft. */
+  takeRefused(artifactId: string, told: readonly string[]): Promise<void> {
+    return this.modules.operations.betweenOperations(async () => {
+      const refused = (await this.artifacts.store.getById(artifactId))?.paper?.refused ?? [];
+      await this.artifacts.store.setRefused(artifactId, refused.filter((member) => !told.includes(member)));
+    });
   }
 
   head(): Promise<number> {

@@ -47,7 +47,9 @@ const ACTION_BY_PHRASE: Record<string, ArtifactNoteAction> = {
   "restored paper": "restored",
   "restored artifact": "restored",
   "submitted a draft to": "submitted-draft",
+  "submitted a proposal to": "submitted-draft",
   "withdrew a draft from": "withdrew-draft",
+  "withdrew a proposal from": "withdrew-draft",
   published: "published"
 };
 
@@ -62,14 +64,14 @@ const NOTE_PATTERN = new RegExp(
 
 const VERB_BY_ACTION: Record<ArtifactNoteAction, AppText> = {
   created: "created",
-  "created-collection": "created a draft collection",
+  "created-collection": "asked for proposals",
   revised: "revised",
   renamed: "renamed",
   signed: "signed",
   archived: "archived",
   restored: "restored",
-  "submitted-draft": "submitted a draft",
-  "withdrew-draft": "withdrew a draft",
+  "submitted-draft": "submitted a proposal",
+  "withdrew-draft": "withdrew a proposal",
   published: "published"
 };
 
@@ -80,12 +82,12 @@ function noteTail(action: ArtifactNoteAction, tail: string): Pick<ArtifactNoteCa
     // revision does.
     case "published":
     case "revised": {
-      const match = /^ · (v\d+)(?: — (.+))?$/s.exec(tail);
+      const match = /^ · (v\d+|Draft)(?: — (.+))?$/s.exec(tail);
       return match ? { details: [match[1]!], ...(match[2]?.trim() ? { note: match[2].trim() } : {}) } : undefined;
     }
     case "created":
     case "created-collection": {
-      const match = /^ · (v\d+|Drafts \d+\/\d+)$/.exec(tail);
+      const match = /^ · (v\d+|Draft|(?:Drafts|Proposals) \d+\/\d+)$/.exec(tail);
       return match ? { details: [match[1]!] } : undefined;
     }
     case "signed": {
@@ -141,7 +143,7 @@ export function artifactNoteVersion({ action, details }: ArtifactNoteCard): numb
   return version === undefined ? undefined : Number(version);
 }
 
-/** The verb the card shows after who did it: "revised", "submitted a draft". */
+/** The verb the card shows after who did it: "revised", "submitted a proposal". */
 export function artifactNoteVerb(action: ArtifactNoteAction): AppText {
   return VERB_BY_ACTION[action];
 }

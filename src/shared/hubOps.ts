@@ -14,7 +14,7 @@
  */
 
 import type {
-  ArtifactDecision, ArtifactFile, ArtifactLock, ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor, LockedChangeAsked, PaperState, PhoneConfirmation, VersionMarks
+  ArtifactDecision, ArtifactFile, ArtifactLock, ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor, LockedChangeAsked, PaperNews, PaperPublished, PaperState, PhoneConfirmation, VersionMarks
 } from "./types";
 import { MAX_AGENT_TOOL_SURFACE_JSON } from "./agentToolSurface";
 import { isArtifactFile } from "./paperFiles";
@@ -375,10 +375,10 @@ export type HubOpEffect =
    *  `note` is the chat note the device that acted writes into the chat;
    *  `unasked`, the changes of locked text asked no more as their lock went,
    *  of which the server tells their members (hub/paperNotices.ts). */
-  | { kind: HubArtifactOpKind; artifactId: string; note?: HubArtifactNote; unasked?: LockedChangeAsked[]; /** What it was, when it is announced as another kind (paperEffectKind). */ did?: HubPaperOpKind }
+  | { kind: HubArtifactOpKind; artifactId: string; note?: HubArtifactNote; unasked?: LockedChangeAsked[]; /** What members are told of it. */ tell?: PaperNews[]; /** What it was, when it is announced as another kind (paperEffectKind). */ did?: HubPaperOpKind }
   /** Documents moved to the server, or a message of the User answered their
    *  questions (or was taken back): every device reads these again. */
-  | { kind: "artifact.import"; artifactIds: string[] };
+  | { kind: "artifact.import"; artifactIds: string[]; tell?: (PaperNews & { artifactId: string })[] };
 
 /** The brief line a document change shows in the chat ("@gera revised
  *  [Plan](#artifact:…) · v3"). Its id keeps it from being written twice. */
@@ -585,6 +585,8 @@ export interface HubArtifactRevisionMeta {
   createdAt: string;
   /** Of what stood with it when it was published (HubArtifactRevision.marks): a device that holds other marks reads it again. */
   marksHash?: string;
+  /** Of an earlier version: who published it, and what it is in the words of its card. Of the head, the record has it (PaperState.published). */
+  published?: PaperPublished;
 }
 
 export interface HubArtifactRevision extends HubArtifactRevisionMeta {

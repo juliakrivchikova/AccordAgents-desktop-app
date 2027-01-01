@@ -41,7 +41,8 @@ files, types, tables and the links `#artifact:<id>` keep the old name, so old
 chats, servers and machines go on working. Every text a person or an agent
 reads says paper, the agents' tools too (`app_paper_*`, `app_paper_proposal_*`;
 the User, 2027-01-01). Their old names (`app_artifact_*`) still work: see
-`shared/appMcpToolContracts/oldPaperTools.ts`.
+`shared/appMcpToolContracts/oldPaperTools.ts`. Its statuses, the User's answers and the
+signatures: `docs/papers.md`.
 
 Rules:
 

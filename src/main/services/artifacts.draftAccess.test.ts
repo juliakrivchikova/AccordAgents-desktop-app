@@ -255,7 +255,7 @@ test("collecting lifecycle enforces draft ACLs, blocks early publication, and pu
     assert.ok(published.sources?.every((source) => /^[a-f0-9]{64}$/.test(source.contentHash)));
 
     const publicNotes = h.notes.join("\n");
-    assert.ok(publicNotes.includes("submitted a draft"));
+    assert.ok(publicNotes.includes("submitted a proposal"));
     assert.deepEqual(
       [...new Set(h.notes.map((note) => parseArtifactNoteCard(note)?.action ?? `unread: ${note}`))],
       ["created-collection", "submitted-draft", "published"]

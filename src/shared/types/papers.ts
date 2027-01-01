@@ -1,4 +1,4 @@
-import type { ArtifactApproval, ArtifactDecision, ArtifactFile, ArtifactLock, ArtifactReferenceRequest } from "./artifacts";
+import type { ArtifactApproval, ArtifactDecision, ArtifactFile, ArtifactReferenceRequest } from "./artifacts";
 
 // --- Where a paper stands --------------------------------------------------
 // The User, 2027-01-01: a paper is a Draft, which changes freely, has no
@@ -26,6 +26,16 @@ export interface PaperState {
   change?: PaperChange;
   /** The questions she had answered that members took out of this Draft, oldest first. */
   removed?: RemovedQuestion[];
+  /** Of a published head: who made it a version. */
+  published?: PaperPublished;
+}
+
+export interface PaperPublished {
+  /** The member, by handle, or the User. */
+  by: string;
+  at: string;
+  /** What the version is, in the words of its card in the chat. */
+  note?: string;
 }
 
 /** A member asks the User to sign the published version: a card, until she signs, says Not now, or the paper moves on. */
@@ -38,11 +48,30 @@ export interface PaperSignRequest {
   at: string;
 }
 
+/** A paper a task's card asks her to sign (ChatTaskBlock.signs). */
+export interface PaperToSign {
+  artifactId: string;
+  name: string;
+  version: number;
+  /** PaperSignRequest.id: with it in the chat too, the card is one. */
+  requestId: string;
+  /** Of a paper of another chat than the task's. */
+  conversationId?: string;
+}
+
 /** Such a request where the papers themselves are not read: a chat's page on the phone. */
 export interface OpenSignRequest {
   artifactId: string;
   name: string;
   request: PaperSignRequest;
+}
+
+/** A paper of a chat on the phone's page of it, for the lines and cards that name it. */
+export interface PaperOnPage {
+  artifactId: string;
+  headVersion: number;
+  status: PaperStatus;
+  removed?: RemovedQuestion[];
 }
 
 /** A member's change of the Draft the User has open: nothing in the paper changes until she accepts or declines it. */
@@ -72,9 +101,10 @@ export interface RemovedQuestion {
   at: string;
 }
 
-/** What stood with a version's text when it was published, and does not change any more. */
+/** What stood with a version's text when it was published, and does not change any more.
+ *  The locked text is the paper's own, not a version's: it goes on with the Draft. */
 export interface VersionMarks {
-  locks?: ArtifactLock[];
+  published?: PaperPublished;
   decisions?: ArtifactDecision[];
   files?: ArtifactFile[];
 }
@@ -127,6 +157,8 @@ export interface PublishPaperRequest extends ArtifactReferenceRequest {
 
 export interface SetPaperSignableRequest extends ArtifactReferenceRequest {
   signable: boolean;
+  /** Said by a member: she asked for it, so what she set before does not hold it. */
+  askedByUser?: true;
 }
 
 /** A member asks the User to sign the published version, the current one unless `version` names it. */
@@ -168,3 +200,19 @@ export interface PaperSentOutcome {
   version: number;
   signed?: true;
 }
+
+/** What the server tells a member of a paper at once, by handle (`to`), on whatever device it runs (hub/paperNotices.ts). */
+export type PaperNews = { to: string; /** When it asked for what this answers: it goes on with what it was doing then. */ askedAt?: string } & (
+  /** She signed a version, or said Not now to this member's request. */
+  | { kind: "signed" | "not-now"; version: number }
+  /** She published the Draft with a change of her own, or as it was. */
+  | { kind: "published"; version: number }
+  /** What she said to this member's change of the Draft she had open; `version`: it came out with it. */
+  | { kind: "accepted"; version?: number; /** It was to be published and was not: what keeps it. */ kept?: string }
+  | { kind: "declined"; words?: string }
+  /** The Draft went on under that change with a text of hers, before she decided. */
+  | { kind: "overtaken" }
+  /** This member was refused while she was at the Draft, and she is done. */
+  | { kind: "free" }
+  | { kind: "signable"; signable: boolean }
+);

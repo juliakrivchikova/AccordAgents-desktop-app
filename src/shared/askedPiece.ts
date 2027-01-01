@@ -34,6 +34,20 @@ function wordsOfPiece(content: string, { words }: WordedDocument, at: number, fr
   return start < end ? { start, end } : undefined;
 }
 
+/** The locked text, and the requests about it, that stand in a piece of the text, `from` up to `to` of it. */
+export function locksInPart(content: string, locks: readonly ArtifactLock[], { from, to }: { from: number; to: number }): ArtifactLock[] {
+  const document = documentWords(content);
+  const words = wordsOfPiece(content, document, from, content.slice(from, to));
+  const isIn = (passage: Passage): boolean => {
+    const range = words && rangeOf(document, passage);
+    return Boolean(range && words && !isApart(range, words));
+  };
+  return locks.filter(({ passage }) => isIn(passage)).map(({ asks, ...lock }) => {
+    const own = asks?.filter(({ passage }) => isIn(passage));
+    return { ...lock, ...(own?.length ? { asks: own } : {}) };
+  });
+}
+
 /** The questions to the User in a text: no words of it, so no comparison of words tells that one is gone. */
 const questionsIn = (content: string): string => JSON.stringify(decisionCards(content));
 
@@ -147,7 +161,10 @@ export const withoutRequest = (locks: readonly ArtifactLock[], askedId: string):
 });
 
 interface LockedIn { content: string; passage: Passage }
-type Made = Piece & Pick<LockedPieceMade, "start" | "version">;
+type Made = Piece & Pick<LockedPieceMade, "start" | "version" | "base">;
+
+/** The text a change was made in, as `written` names it. */
+export const madeIn = ({ base, version }: Pick<LockedPieceMade, "base" | "version">): string => base ?? `v${version - 1}`;
 
 /** A locked text with one made change of a piece of it; none when the piece is not written there that way. */
 function withMade({ content, passage }: LockedIn, piece: Made): LockedIn | undefined {
@@ -167,13 +184,13 @@ function withMade({ content, passage }: LockedIn, piece: Made): LockedIn | undef
  * A locked text with these changes of its pieces, one version after another;
  * those it has no place for are passed over. The same words may have been
  * written another way by the time of a change (an item before it gives a list
- * other numbers): then it is made in `written`, the text before its version,
- * where these very words are locked too.
+ * other numbers): then it is made in `written`, the text it was made in
+ * (madeIn), where these very words are locked too.
  */
-export function withPiecesMade(content: string, passage: Passage, pieces: readonly Made[], written: ReadonlyMap<number, string> = new Map()): LockedIn {
-  return [...new Set(pieces.map(({ version }) => version))].reduce<LockedIn>((before, version) => {
-    const withAll = (held: LockedIn): LockedIn | undefined => pieces.reduce<LockedIn | undefined>((text, piece) => (text && piece.version === version ? withMade(text, piece) : text), held);
-    const then = written.get(version);
+export function withPiecesMade(content: string, passage: Passage, pieces: readonly Made[], written: ReadonlyMap<string, string> = new Map()): LockedIn {
+  return [...new Set(pieces.map(madeIn))].reduce<LockedIn>((before, text) => {
+    const withAll = (held: LockedIn): LockedIn | undefined => pieces.reduce<LockedIn | undefined>((now, piece) => (now && madeIn(piece) === text ? withMade(now, piece) : now), held);
+    const then = written.get(text);
     const place = then === undefined ? undefined : lockedTextIn(documentWords(before.content), before.passage, documentWords(then));
     return withAll(before) ?? (place && withAll({ content: then!, passage: place })) ?? before;
   }, { content, passage });

@@ -53,6 +53,8 @@ export interface ArtifactCommentPlace {
   /** Its name when the comment was written. */
   name: string;
   version: number;
+  /** That was the Draft then: nobody is told its number. */
+  draft?: true;
   passage: Passage;
   /** On this picture of the artifact: `passage` is where it stands in the text. */
   picture?: CommentedPicture;
@@ -82,6 +84,8 @@ export interface DecisionPlace {
   /** Its name when she answered. */
   name: string;
   version: number;
+  /** As ArtifactCommentPlace.draft. */
+  draft?: true;
   /** The question's card (DecisionCard.id). */
   decisionId: string;
   question: string;

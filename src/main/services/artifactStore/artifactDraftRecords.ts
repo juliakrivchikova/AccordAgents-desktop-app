@@ -1,16 +1,25 @@
-import { artifactRevision, revisionInsertSql, revisionProjectionInsertSql } from "../artifactRevisions";
-import { type ArtifactDraftRow, listText } from "./artifactRows";
+import { type ArtifactRevision, revisionInsertSql, revisionProjectionInsertSql } from "../artifactRevisions";
+import { type ArtifactDraftRow, listText, paperText } from "./artifactRows";
 import {
   deletePendingOperationSql, draftFromRow, insertOperationSql, operationAppliedSql, operationIdentitySql, operationPendingSql
 } from "./artifactSql";
 import { sqlString } from "./sqlText";
 import type {
-  ArtifactDraftRecord, ArtifactEventRecord, ArtifactOperationRecord, ArtifactRecord, ArtifactVersionRecord,
-  ArtifactVersionSourceRecord
+  ArtifactDraftRecord, ArtifactEventRecord, ArtifactOperationRecord, ArtifactRecord, ArtifactVersionSourceRecord
 } from "./types";
 import type { ArtifactStoreModules } from "./modules";
 
-/** Drafts of a document that is not published yet. */
+const versionOf = ({ forVersion = 1 }: Pick<ArtifactDraftRecord, "forVersion">): number => Math.floor(forVersion);
+
+/** The paper still waits for the version this proposal is for, and nobody changed who proposes. */
+const isForNextSql = (draft: ArtifactDraftRecord, rosterRevision: number): string => `exists (
+            select 1 from artifacts
+            where id = ${sqlString(draft.artifactId)}
+              and case when lifecycle = 'collecting_drafts' then 1 else head_version + (coalesce(json_extract(paper_json, '$.head'), 'published') <> 'draft') end = ${versionOf(draft)}
+              and draft_roster_revision = ${Math.floor(rosterRevision)}
+          )`;
+
+/** Proposals: the texts members propose for the next version of a paper. */
 export class ArtifactDraftRecords {
   constructor(private readonly store: Pick<ArtifactStoreModules, "artifactDatabase" | "artifactOperations">) {}
 
@@ -28,7 +37,8 @@ export class ArtifactDraftRecords {
         supersedes_draft_id as supersedesDraftId,
         created_at as createdAt,
         updated_at as updatedAt,
-        submitted_at as submittedAt
+        submitted_at as submittedAt,
+        for_version as forVersion
       from artifact_drafts
       where artifact_id = ${sqlString(artifactId)}
       order by created_at asc, id asc;
@@ -50,7 +60,8 @@ export class ArtifactDraftRecords {
         supersedes_draft_id as supersedesDraftId,
         created_at as createdAt,
         updated_at as updatedAt,
-        submitted_at as submittedAt
+        submitted_at as submittedAt,
+        for_version as forVersion
       from artifact_drafts
       where id = ${sqlString(draftId)}
       limit 1;
@@ -73,20 +84,15 @@ export class ArtifactDraftRecords {
       ${isNew ? `
         insert into artifact_drafts (
           id, artifact_id, author, state, content, readers_json, edit_revision,
-          supersedes_draft_id, created_at, updated_at, submitted_at
+          supersedes_draft_id, created_at, updated_at, submitted_at, for_version
         )
         select
           ${sqlString(record.id)}, ${sqlString(record.artifactId)}, ${sqlString(record.author)},
           'editing', ${sqlString(record.content)}, ${sqlString(JSON.stringify(record.readers))},
           1, ${sqlString(record.supersedesDraftId)}, ${sqlString(record.createdAt)},
-          ${sqlString(record.updatedAt)}, NULL
+          ${sqlString(record.updatedAt)}, NULL, ${versionOf(record)}
         where ${operationPendingSql(operation)}
-          and exists (
-            select 1 from artifacts
-            where id = ${sqlString(record.artifactId)}
-              and lifecycle = 'collecting_drafts'
-              and draft_roster_revision = ${Math.floor(expectedRosterRevision)}
-          )
+          and ${isForNextSql(record, expectedRosterRevision)}
           and not exists (
             select 1 from artifact_drafts
             where artifact_id = ${sqlString(record.artifactId)}
@@ -98,6 +104,7 @@ export class ArtifactDraftRecords {
               where current.artifact_id = ${sqlString(record.artifactId)}
                 and current.author = ${sqlString(record.author)}
                 and current.state = 'submitted'
+                and coalesce(current.for_version, 1) = ${versionOf(record)}
             ))
             or (${sqlString(record.supersedesDraftId)} is not null and exists (
               select 1 from artifact_drafts current
@@ -113,18 +120,15 @@ export class ArtifactDraftRecords {
           content = ${sqlString(record.content)},
           readers_json = ${sqlString(JSON.stringify(record.readers))},
           edit_revision = ${Math.floor(record.editRevision)},
+          supersedes_draft_id = ${sqlString(record.supersedesDraftId)},
+          for_version = ${versionOf(record)},
           updated_at = ${sqlString(record.updatedAt)}
         where id = ${sqlString(record.id)}
           and artifact_id = ${sqlString(record.artifactId)}
           and author = ${sqlString(record.author)}
           and state = 'editing'
           and edit_revision = ${Math.floor(expectedEditRevision)}
-          and exists (
-            select 1 from artifacts
-            where id = ${sqlString(record.artifactId)}
-              and lifecycle = 'collecting_drafts'
-              and draft_roster_revision = ${Math.floor(expectedRosterRevision)}
-          )
+          and ${isForNextSql(record, expectedRosterRevision)}
           and ${operationPendingSql(operation)};
       `}
       update artifact_operations set applied = 1
@@ -157,24 +161,20 @@ export class ArtifactDraftRecords {
       begin immediate;
       ${insertOperationSql(operation)}
       update artifact_drafts
-      set state = 'submitted', submitted_at = ${sqlString(draft.submittedAt)}, updated_at = ${sqlString(draft.updatedAt)}
+      set state = 'submitted', submitted_at = ${sqlString(draft.submittedAt)}, updated_at = ${sqlString(draft.updatedAt)},
+        supersedes_draft_id = ${sqlString(draft.supersedesDraftId)}, for_version = ${versionOf(draft)}
       where id = ${sqlString(draft.id)}
         and artifact_id = ${sqlString(draft.artifactId)}
         and author = ${sqlString(draft.author)}
         and state = 'editing'
         and edit_revision = ${Math.floor(expectedEditRevision)}
-        and exists (
-          select 1 from artifacts
-          where id = ${sqlString(draft.artifactId)}
-            and lifecycle = 'collecting_drafts'
-            and draft_roster_revision = ${Math.floor(expectedRosterRevision)}
-        )
+        and ${isForNextSql(draft, expectedRosterRevision)}
         and ${operationPendingSql(operation)}
         and (
-          supersedes_draft_id is null
+          ${sqlString(draft.supersedesDraftId)} is null
           or exists (
             select 1 from artifact_drafts prior
-            where prior.id = artifact_drafts.supersedes_draft_id
+            where prior.id = ${sqlString(draft.supersedesDraftId)}
               and prior.artifact_id = artifact_drafts.artifact_id
               and prior.author = artifact_drafts.author
               and prior.state = 'submitted'
@@ -185,7 +185,8 @@ export class ArtifactDraftRecords {
           where current.artifact_id = artifact_drafts.artifact_id
             and current.author = artifact_drafts.author
             and current.state = 'submitted'
-            and current.id <> coalesce(artifact_drafts.supersedes_draft_id, '')
+            and coalesce(current.for_version, 1) = ${versionOf(draft)}
+            and current.id <> coalesce(${sqlString(draft.supersedesDraftId)}, '')
         );
       update artifact_operations set applied = 1
       where ${operationIdentitySql(operation)} and applied = 0 and changes() = 1;
@@ -235,12 +236,7 @@ export class ArtifactDraftRecords {
       where id = ${sqlString(draft.id)}
         and artifact_id = ${sqlString(draft.artifactId)}
         and state = 'submitted'
-        and exists (
-          select 1 from artifacts
-          where id = ${sqlString(draft.artifactId)}
-            and lifecycle = 'collecting_drafts'
-            and draft_roster_revision = ${Math.floor(expectedRosterRevision)}
-        )
+        and ${isForNextSql(draft, expectedRosterRevision)}
         and ${operationPendingSql(operation)}
         and not exists (
           select 1 from artifact_drafts replacement
@@ -311,15 +307,15 @@ export class ArtifactDraftRecords {
 
   async publishFirstVersion(
     artifact: ArtifactRecord,
-    version: ArtifactVersionRecord,
+    /** The paper with its first text. */
+    written: ArtifactRecord,
+    revision: ArtifactRevision,
     sources: ArtifactVersionSourceRecord[],
-    requiredSigners: string[],
     operation: ArtifactOperationRecord,
     event: ArtifactEventRecord,
     alsoCommitSql?: string
   ): Promise<boolean> {
     await this.store.artifactDatabase.init();
-    const revision = artifactRevision(version, event.id);
     const requiredChecks = artifact.requiredDraftAuthors.map((author) => {
       const sourceIds = sources
         .filter((candidate) => candidate.author === author && candidate.disposition === "considered")
@@ -368,7 +364,7 @@ export class ArtifactDraftRecords {
     await this.store.artifactDatabase.runSql(`
       begin immediate;
       ${insertOperationSql(operation)}
-      ${revisionInsertSql(revision, `${operationPendingSql(operation)}
+      ${revisionInsertSql({ ...revision, draft: true }, `${operationPendingSql(operation)}
         and exists (
           select 1 from artifacts
           where id = ${sqlString(artifact.id)}
@@ -384,9 +380,10 @@ export class ArtifactDraftRecords {
       set
         lifecycle = 'published',
         head_version = 1,
-        required_signers_json = ${sqlString(JSON.stringify(requiredSigners))},
-        decisions_json = ${sqlString(listText(artifact.decisions))},
-        updated_at = ${sqlString(version.createdAt)}
+        required_signers_json = ${sqlString(JSON.stringify(written.requiredSigners))},
+        decisions_json = ${sqlString(listText(written.decisions))},
+        paper_json = ${sqlString(paperText(written.paper))},
+        updated_at = ${sqlString(written.updatedAt)}
       where id = ${sqlString(artifact.id)}
         and lifecycle = 'collecting_drafts'
         and head_version = 0

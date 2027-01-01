@@ -4,7 +4,7 @@ export function validateArtifactCreateToolRequest(args: Record<string, unknown>)
     return 'initialState must be "published" or "collecting_drafts".';
   }
   const forbidden = initialState === "collecting_drafts"
-    ? ["content", "note", "requiredSigners"]
+    ? ["content", "note", "signable", "publish"]
     : ["allowedDraftAuthors", "requiredDraftAuthors", "audiencePolicyByAuthor", "operationId"];
   const mixedField = forbidden.find((field) => Object.prototype.hasOwnProperty.call(args, field));
   return mixedField

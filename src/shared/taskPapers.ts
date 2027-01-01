@@ -1,7 +1,7 @@
 import { answerText, type AnswerWords } from "./decisionCards";
 import { askedCards, askedWordings, askedLockOf, asksWhy, changeOfPlace, isLockedChange } from "./lockedChange";
 import { TASK_CARD_QUESTION_ID } from "./taskCards";
-import type { ArtifactLock, ChatTaskBlock, ChatUserQuestionAnswer, ChatUserQuestionAnswers, ChatUserQuestionSet, DecisionCard, DecisionComment, DecisionPlace } from "./types";
+import type { ArtifactLock, ChatTaskBlock, ChatUserQuestionAnswer, ChatUserQuestionAnswers, ChatUserQuestionSet, DecisionCard, DecisionComment, DecisionPlace, PaperSignRequest, PaperStatus } from "./types";
 
 /**
  * Papers attached to a task (the User, 2026-12-30: «к таске должно быть можно
@@ -22,6 +22,8 @@ export interface TaskPaper {
   conversationId: string;
   name: string;
   version: number;
+  /** Where it stands; absent from a server of before statuses. */
+  status?: PaperStatus;
   /** Questions of it that wait for the User. */
   openDecisions?: number;
 }
@@ -86,6 +88,18 @@ export function paperAnswer(
   const option = card.options.find((_option, index) => shownLabel(card, index) === picked);
   return option && { ...comment, place: { ...place, option }, text: answerText({ option: option.label, ...(asksWhy(card, option.label) ? { why: given?.note } : {}) }) };
 }
+
+/** A request to sign a paper, as the card of a task asks it (the User, 2026-12-31). */
+export const SIGN_OPTIONS = { sign: "Sign", notNow: "Not now" } as const;
+export const signQuestionSet = (name: string, version: number): ChatUserQuestionSet => ({
+  questions: [{ id: TASK_CARD_QUESTION_ID, question: `Sign “${name}” v${version}?`, options: [{ label: SIGN_OPTIONS.sign }, { label: SIGN_OPTIONS.notNow }], multiSelect: false, allowsOther: false }]
+});
+export const signQuestionPlace = (paper: Pick<TaskPaper, "artifactId" | "name"> & Pick<DecisionPlace, "conversationId">, { id, version }: PaperSignRequest): DecisionPlace => ({
+  kind: "decision", artifactId: paper.artifactId, name: paper.name, version, decisionId: `sign ${id}`, question: `Sign “${paper.name}” v${version}?`, sign: { requestId: id, version },
+  ...(paper.conversationId ? { conversationId: paper.conversationId } : {})
+});
+/** Whether her answer to such a card signs the paper. */
+export const signAnswer = (given: ChatUserQuestionAnswer | undefined): boolean => given?.selected[0] === SIGN_OPTIONS.sign;
 
 /** An answer given in the paper, as the card of the task keeps it. */
 export function answeredInPaper({ questions: [question] }: ChatUserQuestionSet, { option, words, why }: AnswerWords): ChatUserQuestionAnswers {

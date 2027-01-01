@@ -161,7 +161,7 @@ export class ArtifactService {
   }
 
   publishDraft(actorRaw: string, request: PublishPaperRequest): Promise<ArtifactResult<ArtifactReadResult>> {
-    return this.modules.paperActs.publishDraft(actorRaw, request);
+    return this.modules.paperPublishing.publishDraft(actorRaw, request);
   }
 
   setSignable(actorRaw: string, request: SetPaperSignableRequest): Promise<ArtifactResult<ArtifactSummary>> {

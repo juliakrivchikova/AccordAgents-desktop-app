@@ -9,7 +9,7 @@ import type { ArtifactResult, ChatMessage, DecisionPlace, LockedChangeOutcome } 
 import { APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL } from "./appMcp";
 import type { ArtifactServerLink } from "./artifactClient";
 import { phoneConfirmed } from "./artifacts/test/phoneConfirmed";
-import { takeLockedChangeOutcomes } from "./chat/server/lockedChangeOutcomes";
+import { takePaperOutcomes } from "./chat/server/paperOutcomes";
 import { LOCKED_CHAT as chat, lockedDocument, rewrite } from "./chat/test/lockedTextFixtures";
 import { until } from "./chat/test/serverArtifactsFixtures";
 import { askedChangeFromTool } from "./lockedChangeTool";
@@ -175,7 +175,7 @@ test("a member hears of a change also from an answer that came after the one tha
   const kept = { metadata: { comments: [{ id: "c", to: "drew-id", text: KEEP_LOCKED_TEXT, createdAt: "", place: { kind: "decision", artifactId: "p", name: "Plan", version: 1, decisionId: "lock a", question: "", wording: "new", replaces: "old", option: { label: KEEP_LOCKED_TEXT } } }] } };
   const message = { id: "m", ...kept } as unknown as ChatMessage;
   const stored = { ...message, metadata: { ...message.metadata, lockedChanges: { c: { version: 4 } } } } as ChatMessage;
-  await takeLockedChangeOutcomes(chat, message, 7, {}, { conversationMessageById: async () => stored });
+  await takePaperOutcomes(chat, message, 7, {}, { conversationMessageById: async () => stored });
   assert.deepEqual(message.metadata?.lockedChanges, { c: { version: 4 } });
 });
 
