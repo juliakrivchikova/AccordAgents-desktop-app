@@ -79,6 +79,9 @@ export interface UsedCardView {
   /** How it ended, said under the opened card where its line names the
    *  answer picked instead (a plan's "No, keep planning"): "Answered". */
   ended?: AppText;
+  /** Its member's CLI never got the decision (ChatAppToolApproval
+   *  decisionNotReceived): its line says so, and is never cut before it. */
+  notReceived?: true;
 }
 
 /** How much of an answered plan is kept with its card (the User via @main,

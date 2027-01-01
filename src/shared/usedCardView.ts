@@ -29,13 +29,14 @@ const APP_CARD_TOOLS: ReadonlySet<string> = new Set([
  * leaves none (its tool step says it), unless the chat's main session
  * answered it: the User sees what it decided for her member. What a paper
  * asks has no card in the chat, waiting or answered (the User, issue #49):
- * the paper keeps the answers, and her message with them.
+ * the paper keeps the answers, and her message with them. A decision its
+ * CLI never received always leaves its line: nothing else in the chat says so.
  */
 export function usedApprovalInTimeline(approval: ChatAppToolApproval): boolean {
   if (approval.status === "pending" || taskBlockOf(approval)?.paper) return false;
   if (APP_CARD_TOOLS.has(approval.toolName)) return true;
   if (approval.toolName !== APP_TOOL_PERMISSION_TOOL) return false;
-  return Boolean(approval.answeredBy) || chatUserQuestionSet(approval.request) !== undefined || isClaudePlanApprovalRequest(approval.request);
+  return Boolean(approval.answeredBy || approval.decisionNotReceived) || chatUserQuestionSet(approval.request) !== undefined || isClaudePlanApprovalRequest(approval.request);
 }
 
 /** An approval card no longer asking, opened: what it asked, the answer it
@@ -48,7 +49,8 @@ export function usedApprovalView(approval: ChatAppToolApproval, say: (text: AppT
     ...(asked.summary ? { summary: asked.summary } : {}),
     ...(asked.details ? { details: asked.details.split("\n").filter(Boolean) } : {}),
     ...(by ? { by } : {}),
-    at: approval.updatedAt
+    at: approval.updatedAt,
+    ...(approval.decisionNotReceived ? { notReceived: true as const } : {})
   };
   const question = chatUserQuestionSet(approval.request);
   if (question) {
@@ -117,7 +119,7 @@ function answerer(approval: ChatAppToolApproval): "you" | "main" | undefined {
   // A server that did not connect: the line says that, which nobody chose.
   if (approval.status === "approved" && approval.error && isConnectorSignInRequest(approval.request)) return undefined;
   if (approval.status === "approved" || approval.status === "denied") return "you";
-  if (approval.status === "cancelled" && (approval.declinedByMessageId || !approval.error)) return "you";
+  if (approval.status === "cancelled" && (approval.declinedByMessageId || approval.decisionNotReceived || !approval.error)) return "you";
   return undefined;
 }
 
@@ -168,6 +170,7 @@ export function usedApprovalCard(approval: ChatAppToolApproval, messages: readon
   const details = (failed ? [...(view.details ?? []), failed] : view.details)?.slice(0, PHONE_USED_DETAIL_LINES)
     .map((detail) => detail.length > PHONE_USED_DETAIL_CHARS ? `${detail.slice(0, PHONE_USED_DETAIL_CHARS)}…` : detail);
   const line = usedApprovalLine(approval);
+  const missed = approval.decisionNotReceived && approval.error ? approval.error.replace(/\.$/, "") : undefined;
   return {
     id: approval.id,
     kind: "permission",
@@ -179,11 +182,11 @@ export function usedApprovalCard(approval: ChatAppToolApproval, messages: readon
     allowsCustomAnswer: false,
     allowsCancel: false,
     status: "answered",
-    outcome: line.ended,
+    outcome: missed ? `${line.ended} · ${missed}` : line.ended,
     decidedAt: approval.updatedAt,
     createdAt: approval.createdAt,
     sourceMessageId: source.id,
-    used: { ...view, ...(plan ? { plan } : {}), ...(details ? { details } : {}) },
+    used: { ...view, ...(plan ? { plan } : {}), ...(details ? { details } : {}), ...(missed && !view.ended ? { ended: appSentence(line.ended) } : {}) },
     usedIcon: line.icon
   };
 }

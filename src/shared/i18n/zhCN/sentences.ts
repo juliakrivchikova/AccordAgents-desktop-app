@@ -237,6 +237,7 @@ export const zhCNSentences = {
   "Low contrast ({count}:1, recommended 4.5:1 or higher)": "对比度较低（{count}:1，建议达到 4.5:1 或更高）",
   // Errors.
   "Cannot open: {reason}": "无法打开：{reason}",
+  "{cli} did not receive this decision.": "{cli} 未收到此决定。",
   "The page did not open ({reason}).": "页面无法打开（{reason}）。",
   "Runtime update to {version} waits for the machine to be idle; a member started work while the update was being staged.": "运行时更新至 {version} 需等待机器空闲：更新准备期间有成员开始了工作。",
   "Runtime update to {version} pending; it starts when the machine is connected and idle.": "运行时更新至 {version} 待执行，将在机器连接且空闲时开始。",

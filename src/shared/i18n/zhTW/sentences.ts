@@ -237,6 +237,7 @@ export const zhTWSentences = {
   "Low contrast ({count}:1, recommended 4.5:1 or higher)": "對比度偏低（{count}:1，建議達 4.5:1 以上）",
   // Errors.
   "Cannot open: {reason}": "無法開啟：{reason}",
+  "{cli} did not receive this decision.": "{cli} 未收到此決定。",
   "The page did not open ({reason}).": "頁面無法開啟（{reason}）。",
   "Runtime update to {version} waits for the machine to be idle; a member started work while the update was being staged.": "執行環境更新至 {version} 需等待機器閒置：更新準備期間有成員開始了工作。",
   "Runtime update to {version} pending; it starts when the machine is connected and idle.": "執行環境更新至 {version} 待執行，將於機器連線且閒置時開始。",

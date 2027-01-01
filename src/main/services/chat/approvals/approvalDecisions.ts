@@ -609,6 +609,13 @@ export class ApprovalDecisions {
     return false;
   }
 
+  /** The cards a turn that ended was still waiting on, closed on the chat as
+   *  it is saved now: a card is answered on another copy than the turn's, and
+   *  one answered keeps its answer. The turn's caller saves. */
+  async closeApprovalsOfEndedTurn(conversation: Conversation, runId: string, reason: string, failed = false): Promise<void> {
+    await this.chat.store.withChatMutation(conversation, async () => { this.markPendingAppToolApprovalsForRunTerminal(conversation, runId, reason, failed); });
+  }
+
   /** The cards a step cut short by Send now was waiting on: not answered any
    *  more, on the chat as it is saved now (they were saved on another copy). */
   async retireApprovalsCutBySendNow(conversation: Conversation, participant: ChatParticipant, runId: string): Promise<void> {
