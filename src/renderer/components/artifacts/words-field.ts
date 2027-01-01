@@ -7,11 +7,11 @@ export interface Caret { from: number; to: number }
 
 const LINKS: Partial<Record<string, string>> = { externalLink: "message-link external-link", fileLink: "message-link file-link", messageLink: "message-link" };
 
-/** One look of the text around: bold, and code or a link that leads nowhere while its words change. */
-function dressed(text: string, { bold, piece }: Letter): Node {
+/** One look of the text around: bold, emphasis, and code or a link that leads nowhere while its words change. */
+function dressed(text: string, { marks = [], piece }: Letter): Node {
   let node: Node = document.createTextNode(text);
   const link = piece && LINKS[piece.node.type];
-  for (const tag of [piece?.node.type === "code" ? "code" : link ? "span" : undefined, bold ? "strong" : undefined]) {
+  for (const tag of [piece?.node.type === "code" ? "code" : link ? "span" : undefined, ...marks.map(({ stars }) => (stars === "**" ? "strong" : "em")).reverse()]) {
     if (!tag) continue;
     const around = document.createElement(tag);
     if (tag === "span") around.className = link!;
@@ -29,7 +29,7 @@ export function drawWords(field: HTMLElement, runs: readonly WordsRun[], letters
   for (const run of runs) {
     for (let index = 0; index < run.text.length; index += 1) {
       const next = letters[run.typed ? run.at : run.at + index] ?? letters[0]!;
-      if (look && (look.bold !== next.bold || look.piece !== next.piece)) {
+      if (look && (look.marks !== next.marks || look.piece !== next.piece)) {
         flush();
         text = "";
       }

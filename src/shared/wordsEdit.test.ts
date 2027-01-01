@@ -42,7 +42,6 @@ test("marks typed here stay plain signs, and are written so only where they woul
   changes(LIST, [
     ["who", "**who**", "who", "\\*\\*who\\*\\*"], ["who", "2 * 3", "who", "2 * 3"], ["who", "`who`", "who", "\\`who\\`"],
     ["who", "[x](https://a.b)", "who", "\\[x](https://a.b)"], ["who", "\\*who", "who", "\\\\\\*who"], ["who", "#49 a-b", "who", "#49 a-b"],
-    // The phone reads these as emphasis.
     ["who", "*who*", "who", "\\*who\\*"], ["who", "v1\\.git", "who", "v1\\.git"]
   ]);
   for (const [typed, written] of [["- First", "\\- First"], ["1. First", "1\\. First"], ["# First", "\\# First"], ["> First", "\\> First"]]) changes(TEXT, [["First", typed!, "First", written!]]);
@@ -50,6 +49,12 @@ test("marks typed here stay plain signs, and are written so only where they woul
   assert.equal(edited("Note - x and y.", "Note", ""), "\\- x and y.");
   changes("| A | B |\n|---|---|\n| one \\| x | two<br>2 |", [["one | x", "1|2", "one \\| x", "1\\|2"], ["two\n2", "six", "two<br>2", "six"]]);
   changes("```ts\nconst a = 1;\nconst b = 2;\n```", [["1", "**1**", "1", "**1**"]]);
+});
+
+test("words in emphasis stay in it", () => {
+  changes("One *two three* and **four *five***.", [
+    ["two", "2", "two", "2"], ["three and", "3", "three* and", "3*"], ["five", "5", "five", "5"], ["four", "4", "four", "4"], ["five", "", " *five***", "**"], ["two three", "", " *two three*", ""]
+  ]);
 });
 
 test("words taken out take their blank with them, and a whole paragraph or item goes with its mark", () => {

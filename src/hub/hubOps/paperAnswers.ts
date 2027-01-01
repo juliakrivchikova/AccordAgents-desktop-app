@@ -11,7 +11,7 @@ import { answerOf, answerText, decisionsWith, sentAnswer } from "../../shared/de
 import type { HubDevice } from "../../shared/hubProtocol";
 import type { HubCardOutcome } from "../../shared/hubCards";
 import { type HubCard, type HubFeedEntry, type HubOpEffect, type HubOpResult, isHubOpId, isPhoneConfirmation } from "../../shared/hubOps";
-import { askedCards, askedDecisions, askedLockOf } from "../../shared/lockedChange";
+import { ALLOWED_CHANGE_NOTE, askedCards, askedDecisions, askedLockOf } from "../../shared/lockedChange";
 import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "../../shared/lockedChangeWords";
 import { sha256Hex } from "../../main/services/hubAuth";
 import { isConfirmedOnPhone } from "../../main/services/phoneConfirmation";
@@ -21,7 +21,7 @@ import { paperAsked, TASK_CARD_QUESTION_ID, taskBlockOf } from "../../shared/tas
 import { paperNoteMessage } from "../../shared/paperNoteMessage";
 import { paperAnswer, signAnswer } from "../../shared/taskPapers";
 import {
-  ARTIFACT_USER_MEMBER, type ArtifactDecision, type ChatMessage, type ChatParticipant, type Conversation, type DecisionComment, type LockedChangeAsked, type LockedChangeOutcome, type PaperNews,
+  ARTIFACT_USER_MEMBER, type ArtifactDecision, type ChatMessage, type ChatParticipant, type Conversation, type DecisionCard, type DecisionComment, type LockedChangeAsked, type LockedChangeOutcome, type PaperNews,
   type PaperSent, type PaperSentOutcome, type PhoneConfirmation
 } from "../../shared/types";
 import { allowedChanges, changesNotMade } from "./allowedChanges";
@@ -197,7 +197,7 @@ export class PaperAnswers {
       const at = await this.open(artifactId, conversation.id);
       if (!at || at.record.paper.head !== "draft") continue;
       const cards = askedCards(at.head.content, at.record.locks);
-      const decisions = (at.record.decisions ?? []).map((decision): ArtifactDecision => {
+      const unsentAgain = (decision: ArtifactDecision, cards: readonly DecisionCard[]): ArtifactDecision => {
         const { id, question, answer } = decision;
         if (!answer || sentAnswer(decision)?.messageId !== message.id) return decision;
         const before = answeredBefore(conversation.messages, `${artifactId} ${id}`, (earlier, messageId) => decisionsWith(cards, undefined, earlier.place, answerOf(earlier, messageId))?.find((one) => one.id === id)?.answer);
@@ -205,8 +205,17 @@ export class PaperAnswers {
         if (before && answerText(before) === answerText(answer)) return { id, question, answer: before };
         const { confirmation: _confirmed, ...picked } = answer;
         return { id, question, answer: { ...picked, messageId: "", unsent: true }, ...(before ? { sent: before } : {}) };
+      };
+      const { decisions: known = [], paper: { removed } } = at.record;
+      const decisions = known.map((decision) => unsentAgain(decision, cards));
+      // Put back, a question has the answer it had: that one is not sent any more either.
+      const out = removed?.map((question) => {
+        const decision = question.was && unsentAgain(question.was.decision, [question.was.card]);
+        return decision && decision !== question.was!.decision ? { ...question, was: { ...question.was!, decision } } : question;
       });
-      if (decisions.some((decision, index) => decision !== at.record.decisions![index])) papers.push({ at: withAnswers(at, decisions, ARTIFACT_USER_MEMBER, place.at), lines: [], outcomes: {} });
+      if (decisions.some((decision, index) => decision !== known[index]) || out?.some((question, index) => question !== removed![index])) {
+        papers.push({ at: withState(withAnswers(at, decisions, ARTIFACT_USER_MEMBER, place.at), { removed: out }), lines: [], outcomes: {} });
+      }
     }
     return papers.length === 0 ? undefined : this.written(conversation, papers, [], place);
   }
@@ -314,7 +323,7 @@ export class PaperAnswers {
     for (const { by, ids } of allowed?.made ?? []) {
       const version = next.record.headVersion;
       for (const id of ids) done.outcomes[id] = { version, ...(isOut ? {} : { draft: true as const }) };
-      if (!isOut) done.lines.push(`@${by} revised ${artifactReference(record.id, name)} · Draft — Allowed change of locked text`);
+      if (!isOut) done.lines.push(`@${by} revised ${artifactReference(record.id, name)} · Draft — ${ALLOWED_CHANGE_NOTE}`);
     }
     return done;
   }

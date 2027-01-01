@@ -100,11 +100,11 @@ export class ArtifactChanges {
       const isToBePublished = (request.publish === true || request.draft !== true) && !keptFrom(next, actor);
       const change = at.record.paper.change;
       if (actor !== ARTIFACT_USER_MEMBER && paperGate.isReading(record)) {
-        const waits = { id: randomUUID(), by: actor, at: now, ...(note ? { note } : {}), from: at.head.versionEventId, to: next.head.versionEventId, ...(isToBePublished ? { publish: true as const } : {}) };
+        const waits = { id: randomUUID(), by: actor, at: now, ...(note ? { note } : {}), from: at.head.versionEventId, to: next.head.versionEventId, ...(isToBePublished ? { publish: true as const, ...(note ? { versionNote: note } : {}) } : {}) };
         const stored = await artifactMutations.store({ ...withState(at, { change: waits }), revisions: next.revisions });
         return stored ? read() : artifactLookups.staleVersionError(record, baseVersion);
       }
-      const done = isToBePublished ? await paperPublishing.asNext(next, actor, undefined, now) : next;
+      const done = isToBePublished ? await paperPublishing.asNext(next, actor, note, now) : next;
       const isOut = done.record.paper.head === "published";
       const stored = await artifactMutations.store(withState(done, { change: undefined, ...(change ? { refused: undefined } : {}) }), {
         // Her own edits of a Draft are told once she publishes it.

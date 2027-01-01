@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import type { AppSettings, ChatAppToolApproval, ChatMessage, ChatParticipant } from "../../../shared/types";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
+import { PaperSignCard } from "../artifacts/paper-sign-card";
 import { ChatCommentsContext } from "../comments/chat-comments-context";
 import { WaitingRows } from "../comments/waiting-rows";
 import { waitingRows } from "../comments/waiting-rows-model";
@@ -107,6 +108,8 @@ const ChatAwaitingCard = (props: ChatAwaitingDockSlotProps & { item: ChatAwaitin
   switch (item.kind) {
     case "approval":
       return <ChatAwaitingApproval approval={item.approval} {...props} />;
+    case "sign":
+      return <PaperSignCard sign={item.sign} conversationId={props.conversationId} participants={props.participants} />;
     case "alert":
       return (
         <ChatUrgentAlertCard

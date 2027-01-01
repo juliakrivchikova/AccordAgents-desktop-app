@@ -168,7 +168,7 @@ test("SESS-3: the side panel has the Accord, who works now with a Stop, and fold
     assert.equal(panel.agents.length, 2);
     return panel;
   });
-  assert.match(accord, /^Button colour\W+Drafts/);
+  assert.match(accord, /^Button colour\W+Draft, 0 of 3 proposals/);
   assert.deepEqual(agents.map(({ name, status, provider, canStop }) => [name, status, provider, canStop]), [[BUTTON, "running", "claude-code", true], [LOGS, "running", "gemini-cli", true]]);
   assert.ok(agents.every(({ time }) => /^\d/.test(time)), "since when");
   assert.deepEqual(groups, [{ name: "Previous agents", count: "1", open: false }, { name: "Removed", count: "1", open: false }]);
@@ -367,7 +367,7 @@ test("SESS-6: a turn that answers a member shows its words, its steps and its ca
 });
 
 test("SESS-7: the running Accord is one quiet line above the composer and opens a screen of its own", () => onLoginPage(async ({ phone }) => {
-  assert.match((await phone.accord.pinned()).says, /^Button colour\W+Drafts/);
+  assert.match((await phone.accord.pinned()).says, /^Button colour\W+Draft, 0 of 3 proposals/);
   await phone.accord.open();
   assert.equal(await phone.chat.title(), "Accord");
   const says = await phone.accord.read();

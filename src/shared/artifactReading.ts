@@ -30,14 +30,14 @@ export function artifactReading(state: HubArtifactState): ArtifactReading {
   const head = record.lifecycle === "published" ? versionsOfState(state).find(({ version }) => version === record.headVersion) : undefined;
   const approval = computeArtifactApproval(paper?.signable === false ? [] : record.requiredSigners, head?.signatures ?? []);
   const submitted = new Set(state.drafts.filter((draft) => draft.state === "submitted").map((draft) => draft.author));
-  const proposed = record.requiredDraftAuthors.filter((author) => submitted.has(author)).length;
-  const status = paper
-    ? `${paperStatusLabel({ headVersion: record.headVersion, paper })}${head ? "" : ` · ${proposed} of ${record.requiredDraftAuthors.length} proposals`}`
-    : head
-      ? `v${record.headVersion} by ${artifactMemberLabel(head.author)}${approval.state === "none-required" ? "" : ` · ${artifactApprovalShortLabel(approval)}`}`
-      : artifactSummaryStatusLabel({
-        lifecycle: record.lifecycle, headVersion: record.headVersion, approval, requiredDraftCount: record.requiredDraftAuthors.length, submittedDraftCount: proposed
-      });
+  const status = head
+    ? paper ? paperStatusLabel({ headVersion: record.headVersion, paper })
+      : `v${record.headVersion} by ${artifactMemberLabel(head.author)}${approval.state === "none-required" ? "" : ` · ${artifactApprovalShortLabel(approval)}`}`
+    : artifactSummaryStatusLabel({
+      lifecycle: record.lifecycle, headVersion: record.headVersion, approval,
+      requiredDraftCount: record.requiredDraftAuthors.length,
+      submittedDraftCount: record.requiredDraftAuthors.filter((author) => submitted.has(author)).length
+    });
   const signers = versionSigners(approval);
   return {
     name: record.name,

@@ -23,8 +23,8 @@ test("a comment on a paper is for its owner whoever saved the last version, for 
   };
   const show = (version: number, author: string, owner = "@Ann") => act(async () => {
     const view: ChatCommentsView = {
-      conversationId: "paper-chat", members, waiting, sent: [], recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
-      save: async (comment) => { waiting = [...waiting, comment]; }, remove: async () => undefined, send: async (comment) => { sent.push(comment!); }
+      conversationId: "paper-chat", members, waiting, sent: [], signs: [], keepsAnswers: () => false, recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
+      save: async (comment) => { waiting = [...waiting, comment]; }, remove: async () => undefined, send: async ({ comment } = {}) => { sent.push(comment!); }
     };
     root.render(<ChatCommentsContext.Provider value={view}><Paper owner={owner} author={author} version={version} /></ChatCommentsContext.Provider>);
   });

@@ -260,30 +260,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Black in the light theme, white in the dark one, as the primary buttons. */
-.chat-accord-progress-open {
-  flex: none;
-  padding: 7px 14px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--app-text-strong);
-  color: var(--app-surface);
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
-}
-
-.chat-accord-progress-open:hover {
-  opacity: 0.86;
-}
-
-.chat-accord-progress-open:focus-visible {
-  outline: 2px solid var(--app-accent);
-  outline-offset: 2px;
-}
-
 /* Restarting a member with background work asks first, inside its row. */
 .chat-participant-restart-confirm {
   display: flex;

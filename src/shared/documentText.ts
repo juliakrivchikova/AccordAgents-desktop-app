@@ -1,6 +1,6 @@
 import { decisionCardOf } from "./decisionCards";
 import { markdownBlocks, type MarkdownBlock } from "./markdownBlocks";
-import { markdownInlinePlainText, withoutEscapes, type MarkdownInlineOptions } from "./markdownInline";
+import { markdownInlinePlainText, type MarkdownInlineOptions } from "./markdownInline";
 import type { DecisionCard, Passage } from "./types";
 
 /**
@@ -14,7 +14,7 @@ export interface DocumentText {
 }
 
 /** How a line of a paper is read, the same by everyone who counts its words or draws it. */
-export const DOCUMENT_INLINE: MarkdownInlineOptions = { pictures: true, escapes: true };
+export const DOCUMENT_INLINE: MarkdownInlineOptions = { pictures: true, escapes: true, emphasis: true };
 
 /** One block of the content and where its words stand in the text. */
 export interface PlacedBlock {
@@ -124,11 +124,24 @@ const TELLING = 12;
  */
 export function locatePassage(text: string, passage: Passage): { from: number; to: number; found: boolean } {
   const held = placeIn(text, passage);
-  if (held.found || !passage.quote.includes("\\")) return held;
-  // Taken when a paper still showed the backslash that takes a mark's meaning away.
-  const [quote, before, after] = [passage.quote, passage.before, passage.after].map(withoutEscapes) as [string, string, string];
-  const again = placeIn(text, { ...passage, quote, before, after, to: passage.to - passage.quote.length + quote.length });
-  return again.found ? again : held;
+  const isWhole = held.found && (passage.to - passage.from <= passage.quote.length || text.startsWith(passage.after, held.to));
+  return isWhole ? held : placedBefore(text, passage) ?? held;
+}
+
+/** Signs a paper once showed and reads as marks now: the stars of emphasis, and the backslash that takes a mark's meaning away. */
+const ONCE_SHOWN = /[*\\]/g;
+
+/** The place of a passage taken while a paper still showed them: of the same words without any. */
+function placedBefore(text: string, { from, to, ...taken }: Passage): ReturnType<typeof locatePassage> | undefined {
+  const [quote, before, after] = [taken.quote, taken.before, taken.after].map((words) => words.replace(ONCE_SHOWN, "")) as [string, string, string];
+  if (!quote) return undefined;
+  const places = [...text.matchAll(/[^*\\]/g)].map(({ index }) => index);
+  const bare = text.replace(ONCE_SHOWN, "");
+  const place = placeIn(bare, { from, to: to - taken.quote.length + quote.length, quote, before, after });
+  if (!place.found) return undefined;
+  // How many of them the rest of a passage longer than its quote had is not known: it ends where what came after it begins.
+  const ends = to - from > taken.quote.length && after ? bare.lastIndexOf(after, place.to) : -1;
+  return { from: places[place.from]!, to: places[(ends >= place.from + quote.length ? ends : place.to) - 1]! + 1, found: true };
 }
 
 function placeIn(text: string, passage: Passage): { from: number; to: number; found: boolean } {

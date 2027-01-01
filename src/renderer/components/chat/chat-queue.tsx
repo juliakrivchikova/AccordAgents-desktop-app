@@ -3,6 +3,7 @@ import { InfoIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
+import { canTakeBack } from "../../../shared/paperStatus";
 import { queuedBeforeReply } from "../../../shared/timelineBottom";
 import { splitPickedElements, withPickedElements } from "../../../shared/pickedElements";
 import { userQueueOf, waitingMessagesOfAll } from "../../../shared/waitingMessages";
@@ -19,6 +20,8 @@ export interface ChatQueuedRow {
   runIds: readonly string[];
   /** It carries comments: they are not one text to edit. */
   comments?: true;
+  /** It cannot be taken back (canTakeBack): what it published stays published (the User, 2027-01-01). */
+  kept?: true;
   /** On the last one: each queued message here given at once to the member
    *  whose reply it waits behind (its run, then the message's). */
   sendAll?: { count: number; runs: readonly (readonly [string, string])[] };
@@ -35,12 +38,12 @@ export function queuedRowsOf(shown: readonly ChatMessage[], messages: readonly C
   const items = shown.flatMap((message) => {
     const members = queued.has(message.id) ? waiting.get(message.id) ?? [] : [];
     const here = only ? members.filter((member) => member.participantId === only) : members;
-    return here.length > 0 || unreplied.has(message.id) ? [{ id: message.id, members, here, ...(message.metadata?.comments ? { comments: true as const } : {}) }] : [];
+    return here.length > 0 || unreplied.has(message.id) ? [{ id: message.id, members, here, ...(message.metadata?.comments ? { comments: true as const } : {}), ...(canTakeBack(message) ? {} : { kept: true as const }) }] : [];
   });
   const runs = items.flatMap((item) => item.here.flatMap((member) => (member.behind ? [[member.behind.runId, member.runId] as const] : [])));
   // Send now stays under the last while it cannot send (no reply yet, a turn ending): it came and went with them.
   const count = Math.max(1, items.filter((item) => item.here.some((member) => member.behind)).length);
-  return new Map(items.map((item, index) => [item.id, { runIds: item.members.map((member) => member.runId), ...(item.comments ? { comments: true as const } : {}), ...(index === items.length - 1 ? { sendAll: { count, runs } } : {}) }]));
+  return new Map(items.map((item, index) => [item.id, { runIds: item.members.map((member) => member.runId), ...(item.comments ? { comments: true as const } : {}), ...(item.kept ? { kept: true as const } : {}), ...(index === items.length - 1 ? { sendAll: { count, runs } } : {}) }]));
 }
 
 /** The rows keeping their identity while unchanged: a queued message's row is
@@ -95,7 +98,7 @@ export function ChatQueuedActions({ messageId, row, copy, onTakeBack }: {
         <IconButton size="xs" icon={PencilSimpleIcon} label={t("Edit")} tooltip={t("Edit")} disabled={removed || row.runIds.length === 0} data-testid="chat-queued-edit"
           onClick={() => void editor.start(messageId)} />
       )}
-      {onTakeBack && (
+      {onTakeBack && !row.kept && (
         <IconButton size="xs" icon={XIcon} label={t("Remove from queue")} tooltip={t("Remove from queue")} disabled={removed || row.runIds.length === 0} data-testid="chat-queued-remove"
           onClick={() => {
             setRemoved(true);

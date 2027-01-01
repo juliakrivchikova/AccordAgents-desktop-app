@@ -1,11 +1,12 @@
 import type { ReactNode, Ref } from "react";
-import { ArchiveIcon, SealCheckIcon, CheckIcon, CaretDownIcon, GitDiffIcon, FileTextIcon, PencilSimpleIcon, ArrowCounterClockwiseIcon, UsersIcon } from "@phosphor-icons/react";
+import { ArchiveIcon, SealCheckIcon, CheckIcon, CaretDownIcon, GitDiffIcon, FileTextIcon, PencilSimpleIcon, ArrowCounterClockwiseIcon, UploadSimpleIcon, UsersIcon } from "@phosphor-icons/react";
 import { DropdownMenu } from "radix-ui";
 
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { ArtifactApprovedMark } from "./artifact-approval-badge";
+import type { PaperActs } from "./use-paper-acts";
 
-export type ArtifactMenuAction = "sign" | "rename" | "access" | "archive" | "restore";
+export type ArtifactMenuAction = "publish" | "sign" | "rename" | "access" | "archive" | "restore";
 
 export interface ArtifactActionsMenuProps {
   title: string;
@@ -18,6 +19,8 @@ export interface ArtifactActionsMenuProps {
   versionMenu?: ReactNode;
   view?: { showDiff: boolean; fromVersion: number; onChange: (showDiff: boolean) => void };
   signVersion?: number;
+  /** It is a Draft; it cannot be published while there are problems. */
+  publish?: PaperActs["publish"];
   archived: boolean;
   canRename: boolean;
   canManage: boolean;
@@ -29,11 +32,14 @@ export interface ArtifactActionsMenuProps {
   onArchivedChange: (archived: boolean) => void;
 }
 
-// Which actions the title menu offers. Edit and copy stay on the content itself; Sign is
-// deliberately in both places — here for discoverability, and as a shortcut on the content
-// surface — so the two share one gate in the panel (see signVersion).
-export function artifactMenuActions(props: Pick<ArtifactActionsMenuProps, "signVersion" | "canRename" | "canManage" | "archived">): ArtifactMenuAction[] {
+// Which actions the title menu offers. Edit and copy stay on the content itself; Publish
+// and Sign are deliberately in both places — here for discoverability, and as a shortcut on
+// the content surface — so the two share one gate in the panel (see signVersion, usePaperActs).
+export function artifactMenuActions(props: Pick<ArtifactActionsMenuProps, "publish" | "signVersion" | "canRename" | "canManage" | "archived">): ArtifactMenuAction[] {
   const actions: ArtifactMenuAction[] = [];
+  if (props.publish) {
+    actions.push("publish");
+  }
   if (props.signVersion !== undefined) {
     actions.push("sign");
   }
@@ -101,7 +107,11 @@ export function ArtifactActionsMenu(props: ArtifactActionsMenuProps): JSX.Elemen
           )}
           {main.length > 0 && <DropdownMenu.Separator className="artifact-menu-separator" />}
           {main.map((action) => (
-            action === "sign" ? (
+            action === "publish" ? (
+              <DropdownMenu.Item key={action} className="artifact-menu-item" disabled={props.busy || props.publish!.problems.length > 0} onSelect={props.publish!.act}>
+                <UploadSimpleIcon aria-hidden /><span className="artifact-menu-item-label">{t("Publish")}</span>
+              </DropdownMenu.Item>
+            ) : action === "sign" ? (
               <DropdownMenu.Item key={action} className="artifact-menu-item" disabled={props.busy} onSelect={props.onSign}>
                 <SealCheckIcon aria-hidden /><span className="artifact-menu-item-label">{t("Sign v{version}", { version: props.signVersion ?? "" })}</span>
               </DropdownMenu.Item>

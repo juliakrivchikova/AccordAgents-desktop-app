@@ -109,6 +109,17 @@ test("taken out of the queue, a message leaves her answers picked and not sent, 
   assert.equal(await stands(), "v1 published");
 });
 
+test("an answer taken back with its message is not sent in a question that is put back either", async (t) => {
+  const { pick, sendAll, takeBack, write, publish, answers } = await paperStand(t);
+  await pick("day", "Friday");
+  const { message } = await sendAll();
+  await write("box", "Meet.");
+  assert.equal(await takeBack(message), undefined);
+  await write("desk", `Meet.\n\n${DAY}`);
+  assert.deepEqual(await answers(), { day: "Friday?" });
+  assert.match((await publish("desk"))!, /still choosing/);
+});
+
 test("Send and sign: her answers, the version and her signature are one act, or none of it", async (t) => {
   const { pick, sendAll, takeBack, read, answers, stands, publish, sign, write, messages, told, h } = await paperStand(t);
   await pick("day", "Friday");
@@ -154,6 +165,33 @@ test("an answer she picked on another device meanwhile does not get into the ver
   const late = await sendAll({ papers: now, meanwhile: () => pick("place", "Cafe", h.phone) });
   assert.match(late.refused!, /"Which place\?" in "Plan" was changed on another device, so nothing was sent/);
   assert.deepEqual([await stands(), await answers()], ["Draft beside v1", { day: "Saturday?/Friday", place: "Cafe?/Office" }]);
+});
+
+test("a version is what was said as it was published, alone; else what the edits of its Draft said", async (t) => {
+  const { h, artifactId, act, write, publish, read } = await paperStand(t, "Meet.");
+  const note = async () => (await read()).version.note;
+  await write("desk", "Meet at noon.", { note: "Three options to choose from" });
+  await publish("desk", { note: "The plan of the meeting" });
+  assert.equal(await note(), "The plan of the meeting");
+  await write("desk", "Meet at one.", { note: "Waits for a word" });
+  await write("desk", "Meet at two.", { note: "Two o'clock", publish: true });
+  assert.equal(await note(), "Two o'clock");
+  await write("desk", "Meet at three.", { note: "Three o'clock" });
+  await write("box", "Meet at three sharp.", { note: "Sharp!" });
+  await publish("user");
+  assert.equal(await note(), "Three o'clock. Sharp!");
+  await write("desk", "Meet at four.");
+  await publish("user");
+  assert.equal(await note(), undefined);
+  // Said of a change that waits for her: of the version it comes out as.
+  await write("desk", "Meet at five.");
+  h.ops.paperViews.tell("desktop", artifactId, "reading");
+  await write("desk", "Meet at six.", { note: "An hour later" });
+  await publish("desk", { note: "Six it is" });
+  const { change } = (await read()).summary.paper!;
+  assert.deepEqual([change!.note, change!.publish], ["An hour later", true]);
+  await act("decide", "user", { changeId: change!.id, accept: true });
+  assert.deepEqual([(await read()).summary.headVersion, await note()], [5, "Six it is"]);
 });
 
 test("an older phone app sends its answers in the message alone; they are sent answers, and a published paper gets a Draft", async (t) => {

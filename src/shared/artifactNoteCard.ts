@@ -28,7 +28,7 @@ export interface ArtifactNoteCard {
   artifactId: string;
   /** The name when the note was written; a screen that knows the current name shows that instead. */
   label: string;
-  /** Short facts after the verb, in order: "v4", "fully approved", "was \"Old\"", "Drafts 0/2". */
+  /** Short facts after the verb, in order: "v4", "fully approved", "was \"Old\"", "Proposals 0/2". */
   details: string[];
   /** What the member wrote about a revision. */
   note?: string;
@@ -88,7 +88,8 @@ function noteTail(action: ArtifactNoteAction, tail: string): Pick<ArtifactNoteCa
     case "created":
     case "created-collection": {
       const match = /^ · (v\d+|Draft|(?:Drafts|Proposals) \d+\/\d+)$/.exec(tail);
-      return match ? { details: [match[1]!] } : undefined;
+      // Written as "Drafts 0/2", which an app of before that name reads too.
+      return match ? { details: [match[1]!.replace(/^Drafts /, "Proposals ")] } : undefined;
     }
     case "signed": {
       const match = /^ (v\d+)(?: \(([^()]+)\))?$/.exec(tail);
@@ -141,6 +142,19 @@ export function parseArtifactNoteCard(content: unknown): ArtifactNoteCard | unde
 export function artifactNoteVersion({ action, details }: ArtifactNoteCard): number | undefined {
   const [, version] = action === "created" || action === "published" || action === "revised" ? /^v(\d+)$/.exec(details[0] ?? "") ?? [] : [];
   return version === undefined ? undefined : Number(version);
+}
+
+/** Whether a note is of the paper's Draft, which has no number. */
+export const isDraftNote = ({ details }: ArtifactNoteCard): boolean => details[0] === "Draft";
+
+/** The notes that are the newest entry of their paper and of its Draft: those alone tell of the Draft as it is now. `notes`: oldest first. */
+export function newestDraftNotes(notes: readonly { id: string; content: string }[]): ReadonlySet<string> {
+  const newest = new Map<string, string | undefined>();
+  for (const { id, content } of notes) {
+    const card = parseArtifactNoteCard(content);
+    if (card && ["created", "revised", "published"].includes(card.action)) newest.set(card.artifactId, isDraftNote(card) ? id : undefined);
+  }
+  return new Set([...newest.values()].flatMap((id) => id ?? []));
 }
 
 /** The verb the card shows after who did it: "revised", "submitted a proposal". */

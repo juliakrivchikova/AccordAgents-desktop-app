@@ -41,10 +41,10 @@ async function mount(waiting: ChatComment[], editor: { text: string; original?: 
   };
   const render = () => act(async () => {
     const view: ChatCommentsView = {
-      conversationId, members, waiting: batch, sent: [], recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
+      conversationId, members, waiting: batch, sent: [], signs: [], keepsAnswers: () => false, recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
       save: async (item) => { calls.push(["save", item]); batch = [...batch.filter(({ id }) => id !== item.id), item]; },
       remove: async (id) => { calls.push(["remove", id]); batch = batch.filter((item) => item.id !== id); },
-      send: async (item) => { calls.push(["send", item?.id ?? "all"]); }
+      send: async ({ comment } = {}) => { calls.push(["send", comment?.id ?? "all"]); }
     };
     root.render(
       <ChatCommentsContext.Provider value={view}><ArtifactsContext.Provider value={papers}>

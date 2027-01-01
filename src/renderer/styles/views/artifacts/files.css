@@ -63,7 +63,9 @@
   overflow-wrap: anywhere;
 }
 
+/* A line of text: as a row, a name beside the buttons of the corner broke letter by letter. */
 .paper-picture-missing {
+  display: inline-block;
   box-sizing: border-box;
   border: 1px dashed var(--ui-border);
   border-radius: var(--ui-radius-8);
@@ -74,8 +76,13 @@
   flex: none;
 }
 
+.paper-picture-missing > svg {
+  display: inline;
+  margin-right: 2px;
+  vertical-align: -3px;
+}
+
 .paper-picture-missing > small {
-  flex: none;
   font-size: var(--ui-fs-12);
 }
 

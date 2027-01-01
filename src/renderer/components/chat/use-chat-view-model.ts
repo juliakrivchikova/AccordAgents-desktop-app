@@ -10,6 +10,7 @@ import { buildChatTimelineRows, chatAppToolApprovals, chatContinuedMentionReques
 import { chatAwaitingItems, chatPinnedRowIds } from "../../../shared/awaitingItems";
 import { mainTimelineCardHolders } from "../../../shared/memberSessionCards";
 import { useChatCompactionRightOf } from "./chat-compaction-right";
+import { newestDraftNotes } from "../../../shared/artifactNoteCard";
 import { artifactNoteProgressById } from "../../../shared/artifactNoteProgress";
 import { useDockedAccord } from "./use-accord-progress";
 import { ARTIFACT_NOTE_MESSAGE_SOURCE } from "../../../shared/artifacts";
@@ -175,6 +176,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
       return summary ? { signers: summary.approval.requiredSigners.length, drafters: summary.requiredDraftCount || undefined } : undefined;
     });
   }, [artifactNotesKey, artifacts.context.byId]);
+  const newestDrafts = useMemo(() => newestDraftNotes(artifactNotesRef.current), [artifactNotesKey]);
   const { docked: dockedAccord, listed: listedAccords, accordLines } = useDockedAccord(props.conversation.messages, artifactNotesKey, participants, artifacts.loading ? undefined : artifacts.artifacts,
     props.conversation.metadata.accordClosedLaunchIds ?? NO_CLOSED_ACCORDS, sessions?.waitingSince);
   const rightPanel = useChatRightPanel(props.conversation.id);
@@ -277,8 +279,8 @@ export function useChatViewModel(props: ChatConversationViewProps) {
   // Every pending card is pinned above the composer (chatAwaitingItems):
   // none stands in the timeline, under its message or at its end.
   const awaitingItems = useMemo(
-    () => chatAwaitingItems(props.conversation.messages, pendingAppToolApprovals),
-    [pendingAppToolApprovals, props.conversation.messages]
+    () => chatAwaitingItems(props.conversation.messages, pendingAppToolApprovals, artifacts.artifacts),
+    [pendingAppToolApprovals, props.conversation.messages, artifacts.artifacts]
   );
   const pinnedRowIds = useMemo(() => chatPinnedRowIds(awaitingItems, sessions?.cardMessageIds), [awaitingItems, sessions?.cardMessageIds]);
   const timelineMessages = useMemo(
@@ -378,7 +380,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     participantStatusById, participants, promptSuggestions, activeRunSummary, activeRunParticipantRows, waitingStops,
     waitingTaskRows, memberWaitLabels, view, sessions, held, working,
     repo, setRepo, topLevelMessages, threadSummaries, inferredParticipantRequestsByTrigger, continuedMentionRequestIds,
-    contextUsageByParticipant, sessionsByParticipant, compactionRight, mentionDirectory, artifacts, artifactNoteProgress,
+    contextUsageByParticipant, sessionsByParticipant, compactionRight, mentionDirectory, artifacts, artifactNoteProgress, newestDrafts,
     dockedAccord, listedAccords, accordLines, rightPanel, selectedThreadRootId, setSelectedThreadRootId,
     threadTextKey, selectedThreadDraft, setSelectedThreadDraft, approvalSubmission, choiceSubmission, activityDisclosure,
     chatMessageActions, chatRoot, panelBack, sidePanel, pictureViewer, localFileOpen, attachmentPanelContext, latestComposerProgress, hasPendingParticipantMessage,

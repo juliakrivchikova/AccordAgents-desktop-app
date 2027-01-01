@@ -36,7 +36,7 @@ test("the Accord's stages follow its notes: drafts, a version with its note, sig
   assert.deepEqual(drafting.drafts, { authors: ["fable", "argon"], submitted: ["fable"], state: "active" });
   assert.equal(drafting.publishState, "todo");
   assert.equal(drafting.signatures.state, "todo");
-  assert.equal(accordProgressStatus(drafting), "Drafts 1/2");
+  assert.equal(accordProgressStatus(drafting), "Draft · 1 of 2 proposals");
 
   const allIn = accordProgressFromNotes(LAUNCH, card, [created, fableDraft, argonDraft])!;
   assert.equal(allIn.drafts.state, "done");
@@ -135,7 +135,7 @@ test("the chat's folded notes: worked out from the loaded messages once per list
 test("the stages carry the same words on both screens", () => {
   const stages = accordProgressStages(accordProgressFromNotes(LAUNCH, card, [created, fableDraft, argonDraft, v1, fableSignsV1])!);
   assert.deepEqual(stages.map((stage) => [stage.label, stage.state, stage.detail ?? ""]), [
-    ["Drafts", "done", "Each member answered without seeing the others"],
+    ["Proposals", "done", "Each member answered without seeing the others"],
     ["v1 published", "done", "by @fable"],
     ["Signatures", "active", ""],
     ["Accord reached", "todo", ""]
@@ -290,7 +290,7 @@ test("a closed Accord's card is worked out for its own launch, also an older one
   assert.deepEqual(accordOfLaunch([], withPeople, LAUNCH)?.card, { facilitator: "fable", members: ["argon"], subject: "" });
   assert.equal(accordOfLaunch([], notes, LAUNCH), undefined, "nothing says who is in it");
   const early = accordOfLaunch(launches, [], LAUNCH)!.progress;
-  assert.deepEqual([early.artifactId, early.title, accordProgressStatus(early)], [undefined, card.subject, "Drafts 0/2"], "no document yet: what its launch says");
+  assert.deepEqual([early.artifactId, early.title, accordProgressStatus(early)], [undefined, card.subject, "Draft · 0 of 2 proposals"], "no document yet: what its launch says");
   const pointing = { ...card, subject: "Approve [Plan](#artifact:art-7) as it is\nBy Friday" };
   assert.equal(accordOfLaunch([{ ...launches[0]!, card: pointing }], [], LAUNCH)?.progress.title, "Approve Plan as it is", "in words, no markup");
   const reached = accordOfLaunch(launches, [...notes, v2, fableSignsV2, argonSignsV2], LAUNCH)!;
@@ -313,8 +313,8 @@ test("where an Accord stands is what its document's record says, whatever is loa
   const status = (record: AccordRecord) => accordProgressStatus(read(record).progress);
   // The first draft's note is above the loaded messages.
   const second = [{ ...argonDraft, createdAt: at(3), accordLaunch: people }];
-  assert.equal(accordProgressStatus(accordsFrom([], second)[0]!.progress), "Drafts 1/3");
-  assert.equal(accordProgressStatus(read(collecting, second).progress), "Drafts 2/3");
+  assert.equal(accordProgressStatus(accordsFrom([], second)[0]!.progress), "Draft · 1 of 3 proposals");
+  assert.equal(accordProgressStatus(read(collecting, second).progress), "Draft · 2 of 3 proposals");
   assert.deepEqual([status(published), read(published).progress.signatures.signers, read(published).progress.version?.note], ["v2 · 2/3 signed", ["fable", "argon", "user"], "Hold"]);
   // A signer who has not signed was taken off the list: no note tells of it.
   const reached = { ...published, requiredSigners: ["fable", "user"] };

@@ -88,6 +88,8 @@ export interface PaperChange {
   files?: ArtifactFile[];
   /** Accepted, it is published at once. */
   publish?: true;
+  /** What that version is, when it was said with the publishing. */
+  versionNote?: string;
 }
 
 export interface RemovedQuestion {

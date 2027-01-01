@@ -123,7 +123,7 @@ export class PaperActs {
       const accepted: PaperAt = { ...withState(done, { removed: out }), head: text };
       accepted.record = { ...accepted.record, updatedAt: now, locks: locks.value.locks, decisions, ...(record.files ? { files: withPicturesOf(text.content, record.files) } : {}) };
       const kept = change.publish ? keptFrom(accepted, change.by) : undefined;
-      const next = change.publish && !kept ? await paperPublishing.asNext(accepted, change.by, undefined, now) : accepted;
+      const next = change.publish && !kept ? await paperPublishing.asNext(accepted, change.by, change.versionNote, now) : accepted;
       const news: PaperNews = { kind: "accepted", to: change.by, askedAt: change.at, ...(next.record.paper.head === "published" ? { version: next.record.headVersion } : {}), ...(kept ? { kept } : {}) };
       await artifactMutations.store(next, { event: revisedEvent(next.record, change.by, change.note, removed, now), tell: [news, ...freed(record, change.by)] });
       return undefined;

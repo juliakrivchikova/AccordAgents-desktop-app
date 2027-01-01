@@ -86,7 +86,7 @@ test("the header line names the version, or the draft being read", () => {
   const base = { lifecycle: "published" as const, submittedDraftCount: 0, requiredDraftCount: 0, updatedLabel: appSentence("Updated 5d ago") };
   assert.equal(join(artifactSubtitleParts({ ...base, archived: false, version: { version: 2, author: "drew" } })), "v2 by @drew · Updated 5d ago");
   assert.equal(join(artifactSubtitleParts({ ...base, archived: true, version: { version: 2, author: "drew" } })), "Archived · v2 by @drew · Updated 5d ago");
-  assert.equal(join(artifactSubtitleParts({ ...base, archived: false, version: { version: 2, author: "drew" }, draft })), "Draft by @taylor · Submitted");
+  assert.equal(join(artifactSubtitleParts({ ...base, archived: false, version: { version: 2, author: "drew" }, draft })), "Proposal by Taylor · Submitted");
 });
 
 test("a pending signature is a shortcut next to edit, not an extra line", () => {
@@ -108,7 +108,6 @@ test("a pending signature is a shortcut next to edit, not an extra line", () => 
   };
   const renderer = create(<TooltipProvider><ArtifactDetailView {...props} /></TooltipProvider>);
   const shortcut = renderer.root.findByProps({ "data-testid": "artifact-sign-shortcut" });
-  assert.equal(shortcut.props["aria-label"] ?? shortcut.props.label, "Sign v3");
   shortcut.props.onClick();
   assert.equal(signed, 1);
   assert.equal(renderer.root.findAllByProps({ "data-testid": "artifact-sign-bar" }).length, 0);

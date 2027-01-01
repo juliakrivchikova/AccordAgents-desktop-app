@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { documentWords } from "./documentWords";
 import { askedWordings } from "./lockedChange";
-import { lockablePlace, lockedTextChange, lockedTextIn, lockedTextKept, lockedTextOf, locksIn, wordingChange } from "./lockedText";
+import { lockablePlace, locksInPlace, lockedTextChange, lockedTextIn, lockedTextKept, lockedTextOf, locksIn, wordingChange } from "./lockedText";
 
 const DOCUMENT = `# Export
 
@@ -35,6 +35,19 @@ const kept = (words: string, change: (content: string) => string, past = ""): st
 test("a word is locked whole, and blanks are nothing to lock", () => {
   assert.equal(lock("ne actio").quote, "one action");
   assert.equal(lockablePlace(DOCUMENT, documentWords(DOCUMENT).text.indexOf("Export") + 6, documentWords(DOCUMENT).text.indexOf("Saved")), undefined);
+});
+
+test("a lock set while papers showed the stars of emphasis stands on the same words", () => {
+  const content = "An *old idea*, and *one more*.";
+  const quote = "and *one more*";
+  const ask = { id: "q", from: "*one more*", to: "two", by: "main", at: "", passage: { from: 19, to: 29, quote: "*one more*", before: "An *old idea*, and ", after: "." } };
+  const kept = { id: "a", setAt: "", passage: { from: 15, to: 29, quote, before: "An *old idea*, ", after: "." }, asks: [ask] };
+  const document = documentWords(content);
+  const [{ passage, asks }] = locksInPlace(document, [kept]) as [typeof kept];
+  assert.deepEqual([passage, asks[0]!.passage].map(({ from, to, quote: words }) => [document.text.slice(from, to), words]), [["and one more", "and one more"], ["one more", "one more"]]);
+  assert.equal(lockedTextOf(document, kept.passage), "and one more");
+  assert.deepEqual(locksIn(content, [kept], content.replace("old", "new"), undefined).touched, []);
+  assert.deepEqual(locksIn(content, [kept], content.replace("*one more*", "one more"), undefined).touched, ["and one more"], "how it is drawn is locked too");
 });
 
 test("everything around locked text may change", () => {

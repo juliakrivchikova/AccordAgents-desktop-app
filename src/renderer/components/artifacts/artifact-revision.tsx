@@ -23,8 +23,10 @@ export function placedPictures(text: string, start: number, end: number, picture
 }
 
 /** The text of a paper being written into its next version, with its files. */
-export function ArtifactRevisionSurface({ baseVersion, initialContent, selected, files, busy, onCancel, onSubmit }: {
+export function ArtifactRevisionSurface({ baseVersion, isIntoDraft, initialContent, selected, files, busy, onCancel, onSubmit }: {
   baseVersion: number;
+  /** Saved, it is not out yet: it goes into the paper's Draft, which she publishes herself. */
+  isIntoDraft: boolean;
   initialContent: string;
   /** What the User selected where she read it: she goes on there. */
   selected?: { from: number; to: number };
@@ -120,7 +122,8 @@ export function ArtifactRevisionSurface({ baseVersion, initialContent, selected,
         <IconButton floating label={t("Cancel editing")} icon={XIcon} onClick={onCancel} />
         <IconButton
           floating
-          label={t("Save as v{version}", { version: baseVersion + 1 })}
+          label={isIntoDraft ? t("Save to the draft") : t("Save as v{version}", { version: baseVersion + 1 })}
+          tooltip={isIntoDraft ? t("Save to the draft") : undefined}
           icon={CheckIcon}
           disabled={busy || !content || files.adding.length > 0}
           onClick={() => void save()}
@@ -138,7 +141,7 @@ export function ArtifactRevisionSurface({ baseVersion, initialContent, selected,
         ref={field}
         id="artifact-revise-content"
         className="artifact-content-edit-textarea"
-        aria-label={t("Paper content for v{version}", { version: baseVersion + 1 })}
+        aria-label={isIntoDraft ? t("Paper content for the draft") : t("Paper content for v{version}", { version: baseVersion + 1 })}
         hidden={preview}
         data-unsaved={content !== initial || files.isEdited || undefined}
         value={content}
