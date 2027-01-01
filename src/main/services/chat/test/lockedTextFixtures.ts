@@ -52,7 +52,7 @@ export async function lockedDocument(t: test.TestContext, desktopWaitMs?: number
     const { results } = await h.ops.apply({ deviceId: device.originId, publicKeyDerBase64: device.publicKeyDerBase64, role, name: role, addedAt: "" } as never,
       { ops: [{ opId: randomUUID(), kind: "message.create", conversationId: LOCKED_CHAT, message }] });
     assert.deepEqual(results.map((result) => result.status), [status], JSON.stringify(results));
-    return { message, comments };
+    return { message, comments, reason: results[0]?.status === "rejected" ? results[0].reason : undefined };
   };
   return { h, at, lock, file, read, onServer, phone, restart, answer };
 }

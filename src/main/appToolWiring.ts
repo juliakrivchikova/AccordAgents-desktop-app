@@ -23,7 +23,7 @@ import type {
 import type { ArtifactOperations } from "./services/artifactClient";
 import { validateArtifactCreateToolRequest } from "./services/artifactToolRequest";
 import { askedChangeFromTool, changesAsked, questionState } from "./services/lockedChangeTool";
-import { wholeRevision } from "./services/paperRevision";
+import { artifactToolNumber, wholeRevision } from "./services/paperRevision";
 import type { ChatService } from "./services/chat";
 import { paperFileForTool } from "./services/chat/attachments/paperFiles";
 import { callMemoryTool, memoryAccessNow, OtherChatReadError, readOtherChatArtifactsViaServer, type MemoryServerAccess, type OwnCliMemoryPlaces } from "./services/memoryTools";
@@ -492,16 +492,6 @@ function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDis
         throw new Error(`Unknown paper tool: ${toolName}.`);
     }
   };
-}
-
-function artifactToolNumber(value: unknown): number {
-  if (typeof value === "number") {
-    return value;
-  }
-  if (typeof value === "string" && /^\d+$/.test(value.trim())) {
-    return Number(value.trim());
-  }
-  return Number.NaN;
 }
 
 function artifactToolOptionalNumber(value: unknown): number | undefined {

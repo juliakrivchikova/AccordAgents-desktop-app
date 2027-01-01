@@ -6,12 +6,14 @@ import type { HubDevice } from "../../shared/hubProtocol";
 import type { HubCardOutcome } from "../../shared/hubCards";
 import { type HubCard, type HubFeedEntry, type HubOpEffect, type HubOpResult, isPhoneConfirmation } from "../../shared/hubOps";
 import { ALLOW_LOCKED_CHANGE, askedCards, askedLockOf } from "../../shared/lockedChange";
+import { sha256Hex } from "../../main/services/hubAuth";
 import { isConfirmedOnPhone } from "../../main/services/phoneConfirmation";
+import { lockedChangeLine } from "../../shared/confirmedChange";
 import { TASK_CARD_QUESTION_ID, taskBlockOf } from "../../shared/taskCards";
 import { withPicturesOf } from "../../shared/paperFiles";
 import { paperNoteMessage } from "../../shared/paperNoteMessage";
 import { paperAnswer } from "../../shared/taskPapers";
-import type { ArtifactDecision, ChatMessage, Conversation, DecisionComment, LockedChangeOutcome, PhoneConfirmation } from "../../shared/types";
+import type { ArtifactDecision, ChatMessage, Conversation, DecisionComment, LockedChangeAsked, LockedChangeOutcome, PhoneConfirmation } from "../../shared/types";
 import { allowedChanges, changesNotMade, type AllowedChanges } from "./allowedChanges";
 import { storedMessage } from "./chatRecords";
 import { HUB_SERVER_WRITER } from "./constants";
@@ -40,6 +42,10 @@ const linesOf = ({ record, made }: AnsweredPaper): PaperLine[] => (made?.lines ?
 interface AnsweredPaper { record: ArtifactRecord; decisions: ArtifactDecision[] | undefined; made?: AllowedChanges }
 
 const UNCONFIRMED = { refused: "Letting locked text change needs Face ID here. You can allow it on the computer too." };
+/** She confirmed this very request, but in the words of a phone app that knows no requests about a piece. */
+const OLDER_PHONE_APP = { refused: "This phone has an older version of the app. Close it, open it again and allow the change there, or allow it on the computer." };
+const unconfirmed = (confirmation: PhoneConfirmation | undefined, artifactId: string, asked: LockedChangeAsked): { refused: string } =>
+  (asked.from !== undefined && confirmation?.covers.includes(lockedChangeLine(artifactId, { id: asked.id }, sha256Hex(asked.to))) ? OLDER_PHONE_APP : UNCONFIRMED);
 
 /** A message's answers to questions of the chat's papers. It came from a device: nothing in it is taken for right. */
 function answersIn({ role, metadata }: ChatMessage): DecisionComment[] {
@@ -82,7 +88,7 @@ export class PaperAnswers {
     const answer = record && !record.archivedAt && paperAnswer(block.paper, approval?.questionAnswers?.[TASK_CARD_QUESTION_ID], { content: content ?? "", locks: record.locks },
       { id: card.cardId, to: block.participantId, createdAt: place.at, ...(confirmation ? { confirmation } : {}) });
     const answered = answer && await this.answered(record.conversationId, { id: card.cardId }, artifactId, [answer], place);
-    if (answered === "unconfirmed") return UNCONFIRMED;
+    if (answered && "refused" in answered) return answered;
     const loaded = answered && await this.ops.chatCache.load(record!.conversationId);
     if (!loaded || (answered.decisions === undefined && !answered.made)) return { refused: `The paper "${name}" does not ask this any more. Look at the paper: the task gets its new question.` };
     return this.written({ ...loaded, messages: [...loaded.messages], metadata: { ...loaded.metadata } }, [answered], answered.made?.outcomes ?? {}, linesOf(answered), place);
@@ -100,7 +106,7 @@ export class PaperAnswers {
     for (const artifactId of new Set(answers.map((answer) => answer.place.artifactId))) {
       const own = answers.filter((answer) => answer.place.artifactId === artifactId);
       const answered = await this.answered(conversation.id, message, artifactId, own, place, taken ? undefined : conversation.messages);
-      if (answered === "unconfirmed") return UNCONFIRMED;
+      if (answered && "refused" in answered) return answered;
       if (answered?.decisions || answered?.made) papers.push(answered);
       const notMade = !answered && taken ? changesNotMade(own, "the paper takes no changes now") : undefined;
       Object.assign(outcomes, answered?.made?.outcomes, notMade?.outcomes);
@@ -139,7 +145,7 @@ export class PaperAnswers {
    *  the chat it was taken out of; absent when it was just put there. */
   private async answered(
     conversationId: string, message: { id: string }, artifactId: string, answers: readonly DecisionComment[], { at, device }: Place, left?: readonly ChatMessage[]
-  ): Promise<AnsweredPaper | "unconfirmed" | undefined> {
+  ): Promise<AnsweredPaper | { refused: string } | undefined> {
     const papers = this.deps.artifacts.store;
     const record = await papers.getById(artifactId);
     const head = record && await papers.getVersion(artifactId, record.headVersion);
@@ -151,7 +157,7 @@ export class PaperAnswers {
       const known = decisions;
       const asked = askedLockOf(record.locks, place)?.asked;
       if (!left && asked && place.option?.label === ALLOW_LOCKED_CHANGE && device.role !== "owner" &&
-          !(answer.confirmation?.deviceId === device.deviceId && isConfirmedOnPhone(answer.confirmation, device.publicKeyDerBase64, artifactId, asked))) return "unconfirmed";
+          !(answer.confirmation?.deviceId === device.deviceId && isConfirmedOnPhone(answer.confirmation, device.publicKeyDerBase64, artifactId, asked))) return unconfirmed(answer.confirmation, artifactId, asked);
       if (!left) decisions = decisionsWith(cards, known, place, answerOf(answer, message.id)) ?? known;
       else if (known?.find(({ id }) => id === place.decisionId)?.answer?.messageId === message.id) {
         decisions = answeredBefore(left, decisionKey(place), (before, messageId) => decisionsWith(cards, known, before.place, answerOf(before, messageId)))

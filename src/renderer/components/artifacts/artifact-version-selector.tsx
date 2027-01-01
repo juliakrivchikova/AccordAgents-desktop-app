@@ -5,6 +5,7 @@ import { DropdownMenu } from "radix-ui";
 import { t, useLocale, type AppText, appSentence, tOwn } from "@/renderer/lib/i18n";
 import { ARTIFACT_USER_MEMBER, type ArtifactDraftView, type ArtifactVersionMeta } from "../../../shared/types";
 import { artifactMemberLabel, computeArtifactApproval, versionSigners } from "../../../shared/artifacts";
+import { ALLOWED_CHANGE_NOTE } from "../../../shared/lockedChange";
 
 export interface ArtifactPickerEntry {
   value: string;
@@ -71,7 +72,7 @@ export function artifactPickerEntries(props: {
     value: artifactVersionEntryValue(version.version),
     title: version.version === props.headVersion ? t("v{version} · Current", { version: version.version }) : `v${version.version}`,
     meta: artifactVersionMeta(version),
-    note: version.note,
+    note: version.note && tOwn(version.note, ALLOWED_CHANGE_NOTE),
     signed: signedOf(version)
   }));
   const drafts = props.drafts.map((draft) => ({

@@ -1,7 +1,7 @@
 import { APP_ARTIFACT_REVISE_TOOL } from "./appMcpToolContracts/toolNames";
 import { decisionCards, decisionCardsProblem } from "./decisionCards";
 import { documentWords, type WordedDocument } from "./documentWords";
-import { asksMoved, changedPieces, isApart, placeOf, rangeOf, wordingChange, type Range } from "./lockedText";
+import { asksMoved, changedPieces, isApart, lockedTextIn, placeOf, rangeOf, wordingChange, type Range } from "./lockedText";
 import { pieceIn, placesOf, quoted } from "./paperEdits";
 import type { ArtifactLock, ChangedPiece, LockedPieceAsked, LockedPieceMade, PaperEdit, Passage } from "./types";
 
@@ -21,28 +21,34 @@ const replaced = (content: string, at: number, { from, to }: Piece): string => c
 /** The same text in other words: marks of Markdown, numbers of a list and line breaks stay, so the blocks around it do too. */
 const inOtherWords = (text: string): string => text.replace(/[\p{L}\p{N}]/gu, (sign) => (/\p{N}/u.test(sign) ? (sign === "1" ? "2" : "1") : sign === "x" ? "y" : "x"));
 
-/** The words of the document that a piece written at `at` holds; none when it has only marks. */
+/** The words of the document that a piece written at `at` holds, without the blanks at its ends, as a passage keeps them; none when it has only marks. */
 function wordsOfPiece(content: string, { words }: WordedDocument, at: number, from: string): Range | undefined {
   const other = documentWords(replaced(content, at, { from, to: inOtherWords(from) })).words;
   let start = 0;
   while (start < words.length && words[start]!.key === other[start]?.key) start += 1;
   let after = 0;
   while (after < words.length - start && words[words.length - 1 - after]!.key === other[other.length - 1 - after]?.key) after += 1;
-  return start + after < words.length ? { start, end: words.length - after } : undefined;
+  let end = words.length - after;
+  while (start < end && words[start]!.blank) start += 1;
+  while (start < end && words[end - 1]!.blank) end -= 1;
+  return start < end ? { start, end } : undefined;
 }
+
+/** The questions to the User in a text: no words of it, so no comparison of words tells that one is gone. */
+const questionsIn = (content: string): string => JSON.stringify(decisionCards(content));
 
 const isWithin = (inner: Range, outer: Range): boolean => inner.start >= outer.start && inner.end <= outer.end;
 
 /** The text with a piece of a locked text changed, and where that locked text stands then. */
 interface Changed { content: string; document: WordedDocument; locked: Range }
 
-/** None when something outside the locked text would read differently. */
+/** None when something outside the locked text would read differently, or a question would go or change. */
 function changedAt(content: string, { words }: WordedDocument, locked: Range, at: number, piece: Piece): Changed | undefined {
   const next = replaced(content, at, piece);
   const document = documentWords(next);
   const grown = document.words.length - words.length;
   const isSame = words.every(({ key }, index) => (index >= locked.start && index < locked.end) || document.words[index < locked.start ? index : index + grown]?.key === key);
-  return isSame && locked.end + grown >= locked.start ? { content: next, document, locked: { start: locked.start, end: locked.end + grown } } : undefined;
+  return isSame && locked.end + grown >= locked.start && questionsIn(content) === questionsIn(next) ? { content: next, document, locked: { start: locked.start, end: locked.end + grown } } : undefined;
 }
 
 /** Where a request's piece is written now; none once it is written differently there. */
@@ -62,6 +68,7 @@ export function pieceOfLock(content: string, locks: readonly ArtifactLock[], { o
   const found = from ? pieceIn(content, from) : { problem: "oldText is empty. To add text, take the words it goes next to and repeat them in newText." };
   if ("problem" in found) return found;
   if (decisionCardsProblem(to) || decisionCards(to).length > 0) return { problem: "A question to User cannot stand in locked text: leave it out of newText." };
+  if (questionsIn(replaced(content, found.at, { from, to: inOtherWords(from) })) !== questionsIn(content)) return { problem: "A question to User is no part of locked text: leave it out of oldText and ask for the words alone." };
   const document = documentWords(content);
   const words = wordsOfPiece(content, document, found.at, from);
   if (!words) return { problem: `${quoted(from)} has no words, only marks: take the words next to it too.` };
@@ -139,19 +146,36 @@ export const withoutRequest = (locks: readonly ArtifactLock[], askedId: string):
   return asks?.length === lock.asks?.length ? lock : { ...withoutAsks(lock), ...(asks?.length ? { asks } : {}) };
 });
 
-/** A locked text with these changes of its pieces, one after another; one it has no place for is passed over. */
-export function withPiecesMade(content: string, passage: Passage, pieces: readonly (Piece & Pick<LockedPieceMade, "start">)[]): { content: string; passage: Passage } {
-  return pieces.reduce((before, piece) => {
-    const document = documentWords(before.content);
-    const locked = rangeOf(document, before.passage);
-    if (!locked) return before;
-    for (const at of placesOf(before.content, piece.from)) {
-      const words = wordsOfPiece(before.content, document, at, piece.from);
-      const changed = words?.start === locked.start + piece.start ? changedAt(before.content, document, locked, at, piece) : undefined;
-      const place = changed && placeOfWords(changed);
-      if (place) return { content: changed.content, passage: place };
-    }
-    return before;
+interface LockedIn { content: string; passage: Passage }
+type Made = Piece & Pick<LockedPieceMade, "start" | "version">;
+
+/** A locked text with one made change of a piece of it; none when the piece is not written there that way. */
+function withMade({ content, passage }: LockedIn, piece: Made): LockedIn | undefined {
+  const document = documentWords(content);
+  const locked = rangeOf(document, passage);
+  if (!locked) return undefined;
+  for (const at of placesOf(content, piece.from)) {
+    const words = wordsOfPiece(content, document, at, piece.from);
+    const changed = words?.start === locked.start + piece.start ? changedAt(content, document, locked, at, piece) : undefined;
+    const place = changed && placeOfWords(changed);
+    if (place) return { content: changed.content, passage: place };
+  }
+  return undefined;
+}
+
+/**
+ * A locked text with these changes of its pieces, one version after another;
+ * those it has no place for are passed over. The same words may have been
+ * written another way by the time of a change (an item before it gives a list
+ * other numbers): then it is made in `written`, the text before its version,
+ * where these very words are locked too.
+ */
+export function withPiecesMade(content: string, passage: Passage, pieces: readonly Made[], written: ReadonlyMap<number, string> = new Map()): LockedIn {
+  return [...new Set(pieces.map(({ version }) => version))].reduce<LockedIn>((before, version) => {
+    const withAll = (held: LockedIn): LockedIn | undefined => pieces.reduce<LockedIn | undefined>((text, piece) => (text && piece.version === version ? withMade(text, piece) : text), held);
+    const then = written.get(version);
+    const place = then === undefined ? undefined : lockedTextIn(documentWords(before.content), before.passage, documentWords(then));
+    return withAll(before) ?? (place && withAll({ content: then!, passage: place })) ?? before;
   }, { content, passage });
 }
 
@@ -167,5 +191,6 @@ export function pieceChange(content: string, ask: Piece & Pick<LockedPieceAsked,
   let { start, end } = words;
   while (start > 0 && document.words[start - 1]!.key !== "\n") start -= 1;
   while (end < document.words.length && document.words[end]!.key !== "\n") end += 1;
-  return changedPieces(document, { start, end }, after, { start, end: end + after.words.length - document.words.length });
+  // A paragraph that goes takes the edge after it along.
+  return changedPieces(document, { start, end }, after, { start, end: Math.max(start, end + after.words.length - document.words.length) });
 }

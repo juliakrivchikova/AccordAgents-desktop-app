@@ -18,6 +18,8 @@ import type { MobileLockedChange } from "./mobileControlCards";
 export const LOCKED_CHANGE_QUESTION = "Change locked text?";
 export const ALLOW_LOCKED_CHANGE = "Allow this change";
 export const KEEP_LOCKED_TEXT = "Keep as it is";
+/** The note of the version the server makes of it. */
+export const ALLOWED_CHANGE_NOTE = "Allowed change of locked text";
 
 /** One request: `passage` is what it is about, a piece of the locked text or all of it. */
 export type AskedLock = ArtifactLock & { asked: LockedChangeAsked };
@@ -64,8 +66,9 @@ export const allowedWordings = (locks: readonly ArtifactLock[] | undefined, deci
 export const isLockedChange = ({ wording }: DecisionPlace): boolean => wording !== undefined;
 export const allowsLockedChange = (place: DecisionPlace): boolean => isLockedChange(place) && place.option?.label === ALLOW_LOCKED_CHANGE;
 
-/** Whether an answer lets one piece of locked text change: the server makes that change itself. */
-export const letsPieceChange = ({ place }: ChatComment): boolean => place.kind === "decision" && allowsLockedChange(place) && place.replaces !== undefined;
+/** Whether an answer is to a change of one piece of locked text, and lets it through: the server makes that change itself. */
+export const isPieceChange = ({ place }: ChatComment): boolean => place.kind === "decision" && isLockedChange(place) && place.replaces !== undefined;
+export const letsPieceChange = (answer: ChatComment): boolean => isPieceChange(answer) && allowsLockedChange(answer.place as DecisionPlace);
 
 /** What a phone confirms (confirmedChange.ts) when the User gives `option` to such a question; nothing for any other. */
 export const phoneConfirms = ({ artifactId, decisionId, wording, replaces }: DecisionPlace): MobileLockedChange | undefined =>

@@ -4,6 +4,12 @@ import type { ArtifactOperations } from "./artifactClient";
 
 const invalid = (message: string): ArtifactResult<never> => ({ ok: false, error: { code: "invalid_request", message } });
 
+/** A number of a call, which members also send as text; NaN when it is none. */
+export function artifactToolNumber(value: unknown): number {
+  if (typeof value === "number") return value;
+  return typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value.trim()) : Number.NaN;
+}
+
 /** The pieces a call gives, or none when they are not such a list. */
 function editsIn(value: unknown): PaperEdit[] | undefined {
   const isEdit = (edit: unknown): edit is PaperEdit => {
@@ -25,10 +31,10 @@ export async function wholeRevision(artifacts: Pick<ArtifactOperations, "read">,
   if (args.content !== undefined) return invalid("Pass edits (the pieces that change) or content (the complete new text), not both.");
   const edits = editsIn(pieces);
   if (!edits) return invalid("edits is a list of pieces, each with oldText (what stands in the text now) and newText (what comes in its place).");
-  // The rules say what is wrong with it.
-  if (typeof args.baseVersion !== "number") return { ok: true, value: args };
+  const baseVersion = artifactToolNumber(args.baseVersion);
+  if (Number.isNaN(baseVersion)) return invalid("baseVersion must be the version number your edits are based on.");
   const named = (key: string): string | undefined => (typeof args[key] === "string" ? args[key] : undefined);
-  const read = await artifacts.read(member, { conversationId, artifactId: named("artifactId"), name: named("name"), version: args.baseVersion });
+  const read = await artifacts.read(member, { conversationId, artifactId: named("artifactId"), name: named("name"), version: baseVersion });
   if (!read.ok) return read;
   if (read.value.lifecycle !== "published") return invalid("Publish the paper before revising published versions.");
   const { content, version, versionEventId, contentHash } = read.value.version;

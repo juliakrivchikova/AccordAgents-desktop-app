@@ -17,8 +17,8 @@ export const changesAsked = (locks: readonly ArtifactLock[] | undefined, decisio
     return { requestId: id, lockedTextId: lock.id, ...(from === undefined ? {} : { oldText: from }), newText: to, ...(why ? { reason: why } : {}), askedBy: by, ...questionState(lockedChangeAnswer(lock, decisions)) };
   });
 
-/** What a server of before requests about pieces answers to one. */
-const OLDER_SERVER = "Pass newText: the whole locked text";
+/** What a server of before requests about pieces answers to one, with the id of the locked text and without it. */
+const OLDER_SERVER = /^Pass newText: the whole locked text|has no locked text with the id/;
 
 /**
  * A member asks the User to let a piece of locked text change, or takes a
@@ -40,6 +40,6 @@ export async function askedChangeFromTool(
   const [oldText, newText] = [textOf(args.oldText), textOf(args.newText)];
   if (lockId && oldText === undefined) return artifacts.askLockedChange(member, { ...paper, lockId, to: newText, why });
   const asked = await artifacts.askLockedChange(member, { ...paper, lockId: lockId ?? "", piece: { oldText: oldText ?? "", newText: newText as string }, why });
-  if (asked.ok || !asked.error.message.startsWith(OLDER_SERVER)) return asked;
+  if (asked.ok || !OLDER_SERVER.test(asked.error.message)) return asked;
   return { ok: false, error: { ...asked.error, message: "The User's server is older than requests about a piece of locked text. Ask about all of it: pass lockedTextId and, as newText, the whole locked text as it would read after the change, without oldText. Once she allows it, make the change yourself with a new version: with this server the app does not." } };
 }

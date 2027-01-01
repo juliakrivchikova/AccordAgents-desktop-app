@@ -33,6 +33,34 @@ test("a piece of locked text is found by its words; what is not a piece of it is
   assert.match(String(asked("costs 5 euro", "```decision\nid: a\nquestion: b\n```")), /question to User/);
 });
 
+test("a question beside a locked text never goes with a piece of it", () => {
+  const question = "```decision\nid: q\nquestion: Q?\noption: A\noption: B\n```";
+  const content = `Locked words stay here.\n\n${question}\n\nThe end.`;
+  const locks = [lockOf(passageOf(content, "Locked", "here."))];
+  for (const oldText of [`stay here.\n\n${question}`, "stay here.\n\n```decision\nid: q"]) {
+    const found = pieceOfLock(content, locks, { oldText, newText: "remain here." });
+    assert.match("problem" in found ? found.problem : "", /question to User is no part of locked text/);
+  }
+});
+
+test("what she is asked about can be made, also when its piece ends with a line break of a cell", () => {
+  const content = "| a | b |\n|---|---|\n| one<br>two | three |\n";
+  const locks = [lockOf(passageOf(content, "one", "two"))];
+  const found = pieceOfLock(content, locks, { oldText: "one<br>", newText: "uno<br>" });
+  assert.ok("passage" in found);
+  const asks = [{ id: "a", from: "one<br>", to: "uno<br>", by: "gera", at: "t", passage: found.passage }];
+  assert.equal(withPieceMade(content, [{ ...locks[0]!, asks }], "a", { version: 2, at: "now", messageId: "m" })?.content, content.replace("one", "uno"));
+});
+
+test("a change is followed from the agreed text also when the same words were written another way by then", () => {
+  const [agreed, then] = ["# Steps\n\n1. Start\n2. Foo bar\n", "# Steps\n\n1. Start\n2. New one\n3. Foo bar\n"];
+  const made = [{ from: "3. Foo bar", to: "3. Foo baz", start: 0, version: 3 }];
+  const passage = passageOf(agreed, "Foo", "bar");
+  assert.equal(withPiecesMade(agreed, passage, made).content, agreed);
+  assert.equal(withPiecesMade(agreed, passage, made, new Map([[3, then]])).passage.quote, "Foo baz");
+  assert.equal(withPiecesMade(agreed, passage, made, new Map([[3, then.replace("Foo bar", "Foo bat")]])).content, agreed, "other words are no agreed text");
+});
+
 test("an allowed change goes into its place alone; the other requests and locks follow, and the same changes can be followed from the text before", () => {
   const asks = ([["a", "costs 5 euro", "costs 7 whole euro"], ["b", "| one | two |", "| one | three |"]] as const).map(([id, from, to]) => {
     const found = pieceOfLock(CONTENT, [list], { oldText: from, newText: to });
@@ -58,6 +86,9 @@ test("a change is shown with the whole line it is in", () => {
   const passage = passageOf(CONTENT, "costs 5 euro", "costs 5 euro");
   assert.deepEqual(pieceChange(CONTENT, { from: "costs 5 euro", to: "costs 7 euro", passage }),
     [{ text: "first item costs " }, { kind: "removed", text: "5" }, { kind: "added", text: "7" }, { text: " euro" }]);
+  const paragraphs = "The first para of the text\n\nThe second para of the text\n\nThird";
+  assert.deepEqual(pieceChange(paragraphs, { from: "The first para of the text\n\n", to: "", passage: passageOf(paragraphs, "The first", "text") }),
+    [{ kind: "removed", text: "The first para of the text" }], "a paragraph that goes is not compared with the one after it");
 });
 
 test("a refusal says which locked words a version touched, and how", () => {

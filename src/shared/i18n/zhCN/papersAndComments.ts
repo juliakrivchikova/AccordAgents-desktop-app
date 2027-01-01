@@ -57,6 +57,7 @@ export const zhCNPapersAndComments = {
   "Change locked text?": "更改锁定文本？",
   "Allow this change": "允许此次更改",
   "Keep as it is": "保持原样",
+  "Allowed change of locked text": "已允许的锁定文本更改",
   "Touch ID": "触控 ID",
   "Select the text to lock.": "请选中要锁定的文本。",
 

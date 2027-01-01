@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SealCheckIcon, CheckCircleIcon, CopyIcon, InfoIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 
-import { t, useLocale } from "@/renderer/lib/i18n";
+import { t, tOwn, useLocale } from "@/renderer/lib/i18n";
+import { ALLOWED_CHANGE_NOTE } from "../../../shared/lockedChange";
 import { MarkdownText } from "../content/markdown-text";
 import { IconButton } from "../primitives/icon-button";
 import { PaperText } from "./decision-card";
@@ -77,7 +78,7 @@ export function ArtifactContentSurface(props: {
         {props.note ? (
           <div className="artifact-version-note">
             <InfoIcon size={14} aria-hidden />
-            <span><strong>{t("Note")}</strong> — {props.note}</span>
+            <span><strong>{t("Note")}</strong> — {tOwn(props.note, ALLOWED_CHANGE_NOTE)}</span>
           </div>
         ) : null}
         {props.rationale ? (

@@ -3,19 +3,21 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { ALLOW_LOCKED_CHANGE, askedCards, KEEP_LOCKED_TEXT } from "../../shared/lockedChange";
 import { paperQuestionPlace } from "../../shared/taskPapers";
-import type { ArtifactResult, DecisionPlace, LockedChangeOutcome } from "../../shared/types";
+import type { ArtifactResult, ChatMessage, DecisionPlace, LockedChangeOutcome } from "../../shared/types";
 import { APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL } from "./appMcp";
 import { phoneConfirmed } from "./artifacts/test/phoneConfirmed";
+import { takeLockedChangeOutcomes } from "./chat/server/lockedChangeOutcomes";
 import { LOCKED_CHAT as chat, lockedDocument, rewrite } from "./chat/test/lockedTextFixtures";
 import { until } from "./chat/test/serverArtifactsFixtures";
 import { askedChangeFromTool } from "./lockedChangeTool";
+import { isConfirmedOnPhone } from "./phoneConfirmation";
 
 const LOCKED = "Saved in one action: messages and pictures. It takes 5 minutes.";
 const CONTENT = `# Export\n\n${LOCKED}\n\nIt stands in the menu.`;
 
 /** A paper with two sentences locked; @drew asks about pieces of them from a machine. */
-async function asking(t: test.TestContext) {
-  const stand = await lockedDocument(t, undefined, { content: CONTENT, words: LOCKED });
+async function asking(t: test.TestContext, content = CONTENT, words = LOCKED) {
+  const stand = await lockedDocument(t, undefined, { content, words });
   const { h, at, read, onServer, answer, phone } = stand;
   const tool = (name: string, args: object) => h.machineTool("drew", chat, name, { ...at, ...args }) as Promise<ArtifactResult<{ lockedTextRequests?: { requestId: string; oldText: string }[]; version?: { content?: string } }>>;
   const ask = async (oldText: string, newText: string): Promise<DecisionPlace> => {
@@ -63,7 +65,7 @@ test("two places are two requests: the server makes the one she allows, word for
   assert.deepEqual([now.version, now.text, now.author], [2, LOCKED.replace("one action", "two steps"), "drew"]);
   assert.equal(now.lock.passage.quote, now.text, "the lock stays, on the new text");
   assert.deepEqual(now.lock.asks?.map(({ from }) => from), ["5 minutes"]);
-  assert.match(now.lines.at(-1)!, /^@drew revised \[Plan\]\(#artifact:[^)]+\) · v2 — allowed change of locked text$/);
+  assert.match(now.lines.at(-1)!, /^@drew revised \[Plan\]\(#artifact:[^)]+\) · v2 — Allowed change of locked text$/);
   assert.deepEqual(await outcomesOf(given), [{ version: 2 }]);
   assert.deepEqual(await settled(2), [now.text, undefined]);
 
@@ -95,9 +97,12 @@ test("several changes allowed at once are one version; the paper may have moved 
 test("allowed on her phone, a change is made at once and her computer takes the phone's word for these words alone", async (t) => {
   const { h, phone, at, ask, answer, allowOnPhone, server, settled } = await asking(t);
   const first = await ask("one action", "two steps");
-  await answer(phone, "phone", [{ place: first }], "rejected");
-  // Confirmed for other words in the same place.
-  await answer(phone, "phone", [{ place: first, confirmation: phoneConfirmed(phone, at.artifactId, { id: first.decisionId.slice("lock ".length), from: "5 minutes", to: first.wording! }) }], "rejected");
+  const refused = async (...confirmed: ({ from?: string } | undefined)[]) => Promise.all(confirmed.map(async (words) => (await answer(phone, "phone", [{
+    place: first, ...(words ? { confirmation: phoneConfirmed(phone, at.artifactId, { id: first.decisionId.slice("lock ".length), ...words, to: first.wording! }) } : {})
+  }], "rejected")).reason!));
+  // Not confirmed, and confirmed for other words in the same place.
+  for (const reason of await refused(undefined, { from: "5 minutes" })) assert.match(reason, /needs Face ID/);
+  assert.match((await refused({}))[0]!, /older version of the app/, "a phone app that knows no requests about a piece");
   assert.equal((await server()).version, 1);
   await allowOnPhone(first);
   assert.deepEqual(await settled(2), [LOCKED.replace("one action", "two steps"), undefined]);
@@ -105,6 +110,33 @@ test("allowed on her phone, a change is made at once and her computer takes the 
   const [text, restored] = await settled(2);
   assert.equal(text, LOCKED.replace("one action", "two steps"), "written around the app: put back");
   assert.ok(restored);
+});
+
+test("her computer, off meanwhile, follows a change of words that were written another way by then", async (t) => {
+  const { h, at, ask, allowOnPhone, tool, file, restart, phone } = await asking(t, "# Steps\n\n1. Start\n2. Foo bar\n\nThe end.", "Foo bar");
+  const agreed = file.text;
+  assert.ok((await tool(APP_ARTIFACT_REVISE_TOOL, { baseVersion: 1, edits: [{ oldText: "1. Start\n2.", newText: "1. Start\n2. New one\n3." }] })).ok);
+  await until(() => h.desktopArtifacts.read("user", at), (read) => read.ok && read.value.summary.headVersion === 2);
+  const place = await ask("3. Foo bar", "3. Foo baz");
+  await allowOnPhone(place);
+  file.text = agreed;
+  const app = restart();
+  await app.check();
+  const now = await until(app.read, (current) => current.version.version === 3);
+  assert.match(now.version.content, /3\. Foo baz/);
+  assert.equal(now.summary.restored, undefined);
+  // What the phone signed for a piece lets no other text through as all of the locked one.
+  const [asked, whole] = [{ id: "a", from: "old", to: "new" }, { id: "a", to: JSON.stringify(["old", "new"]) }];
+  const signed = phoneConfirmed(phone, at.artifactId, asked);
+  assert.deepEqual([asked, whole].map((change) => isConfirmedOnPhone(signed, phone.publicKeyDerBase64, at.artifactId, change)), [true, false]);
+});
+
+test("a member hears of a change also from an answer that came after the one that let it through", async () => {
+  const kept = { metadata: { comments: [{ id: "c", to: "drew-id", text: KEEP_LOCKED_TEXT, createdAt: "", place: { kind: "decision", artifactId: "p", name: "Plan", version: 1, decisionId: "lock a", question: "", wording: "new", replaces: "old", option: { label: KEEP_LOCKED_TEXT } } }] } };
+  const message = { id: "m", ...kept } as unknown as ChatMessage;
+  const stored = { ...message, metadata: { ...message.metadata, lockedChanges: { c: { version: 4 } } } } as ChatMessage;
+  await takeLockedChangeOutcomes(chat, message, 7, {}, { conversationMessageById: async () => stored });
+  assert.deepEqual(message.metadata?.lockedChanges, { c: { version: 4 } });
 });
 
 test("a change that cannot be made is said to her in the chat and to the member, and leaves the paper as it is", async (t) => {
@@ -128,14 +160,20 @@ test("a server from before requests about pieces is asked about all of the locke
   const asked: object[] = [];
   const older = {
     read: async () => { throw new Error("not read"); },
-    askLockedChange: async (_member: string, request: { to?: string }) => {
+    // As the released one answers: it looks for the locked text by its id first.
+    askLockedChange: async (_member: string, request: { lockId: string; to?: string }) => {
       asked.push(request);
-      return request.to ? { ok: true, value: {} } : { ok: false, error: { code: "invalid_request", message: "Pass newText: the whole locked text as it would read after the change. To ask no more, pass withdraw: true." } };
+      if (request.to) return { ok: true, value: {} };
+      return { ok: false, error: { code: "invalid_request", message: request.lockId
+        ? "Pass newText: the whole locked text as it would read after the change. To ask no more, pass withdraw: true."
+        : '"Plan" has no locked text with the id "". Read it again: lockedText names each with its id.' } };
     }
   } as never;
   const paper = { conversationId: chat, artifactId: randomUUID() };
-  const piece = await askedChangeFromTool(older, "drew", paper, { oldText: "one", newText: "two" });
-  assert.match(piece.ok ? "" : piece.error.message, /server is older[\s\S]*pass lockedTextId[\s\S]*make the change yourself/);
+  for (const named of [{}, { lockedTextId: "L" }]) {
+    const piece = await askedChangeFromTool(older, "drew", paper, { ...named, oldText: "one", newText: "two" });
+    assert.match(piece.ok ? "" : piece.error.message, /server is older[\s\S]*pass lockedTextId[\s\S]*make the change yourself/);
+  }
   assert.ok((await askedChangeFromTool(older, "drew", paper, { lockedTextId: "L", newText: "All of it, with two." })).ok);
   assert.deepEqual(asked.at(-1), { ...paper, lockId: "L", to: "All of it, with two.", why: undefined });
 });

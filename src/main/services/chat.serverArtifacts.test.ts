@@ -97,7 +97,7 @@ test("a member changes pieces of a paper, on the computer and on a machine: the 
   const onMachine = await until(() => h.machineArtifacts.read("drew", { conversationId: "chat-a", artifactId }), (read) => read.ok && read.value.summary.headVersion === 2);
   const { version } = published(onMachine);
   assert.equal(version.content, text.replace("Monday", "Friday").replace("the office", "the garden"));
-  published(await revise(h.machineTool, "drew", { baseVersion: 2, edits: edits("Friday", "Sunday") }));
+  published(await revise(h.machineTool, "drew", { baseVersion: "2", edits: edits("Friday", "Sunday") }));
 
   // The version it names is not the current one any more, or not the text it read.
   await until(() => h.desktopArtifacts.read("taylor", { conversationId: "chat-a", artifactId }), (read) => read.ok && read.value.summary.headVersion === 3);

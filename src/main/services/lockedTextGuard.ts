@@ -19,7 +19,7 @@ export interface AgreedTextFile {
 
 export interface LockedTextGuardDeps {
   file: AgreedTextFile;
-  store: Pick<ArtifactStore, "heldHeads" | "restoreVersion" | "exportConversation">;
+  store: Pick<ArtifactStore, "heldHeads" | "getVersion" | "restoreVersion" | "exportConversation">;
   link(): ArtifactServerLink | undefined;
   hasChat(conversationId: string): Promise<boolean>;
   /** The key of a phone of the User's, as this computer paired it. */
@@ -52,7 +52,12 @@ const isSame = (agreed: HubArtifactHead, now: HubArtifactHead): boolean =>
   agreed.record.headVersion === now.record.headVersion && JSON.stringify(locksOf(agreed)) === JSON.stringify(locksOf(now));
 
 /** What locked texts may read as instead, as the User allowed it: all of a text, by its lock, and pieces of it, by their requests. */
-interface Allowed { whole: ReadonlyMap<string, string>; pieces: ReadonlyMap<string, Pick<LockedChangeAsked, "from" | "to">> }
+interface Allowed {
+  whole: ReadonlyMap<string, string>;
+  pieces: ReadonlyMap<string, Pick<LockedChangeAsked, "from" | "to">>;
+  /** The text before each version that made such pieces. */
+  written?: ReadonlyMap<number, string>;
+}
 
 /** The changes of pieces of a locked text that the server made since, when the User allowed them word for word. */
 const madeSince = (agreed: ArtifactLock, now: HubArtifactHead, { pieces }: Allowed): LockedPieceMade[] =>
@@ -68,7 +73,7 @@ function lostLocks(agreed: HubArtifactHead, now: HubArtifactHead, allowed: Allow
   const held = locksOf(now).map(({ passage }) => passage);
   return locksOf(agreed).filter((lock) => {
     const pieces = madeSince(lock, now, allowed);
-    const changed = pieces.length ? withPiecesMade(content, lock.passage, pieces) : undefined;
+    const changed = pieces.length ? withPiecesMade(content, lock.passage, pieces, allowed.written) : undefined;
     const whole = allowed.whole.get(lock.id);
     return !lockedTextKept(changed ? documentWords(changed.content) : before, changed?.passage ?? lock.passage, after, held) &&
       !(whole !== undefined && wordingKept(whole, now.revision.content, held));
@@ -188,6 +193,17 @@ export class LockedTextGuard {
     return { whole, pieces };
   }
 
+  /** The same, with the texts its pieces were changed in when they are not written that way in the agreed one (withPiecesMade). */
+  private async following(agreed: HubArtifactHead, now: HubArtifactHead | undefined, allowed: Allowed, textOf: (version: number) => Promise<string | undefined>): Promise<Allowed> {
+    if (!now || isKept(agreed, now, allowed)) return allowed;
+    const written = new Map<number, string>();
+    for (const version of new Set(locksOf(agreed).flatMap((lock) => madeSince(lock, now, allowed).map((made) => made.version)))) {
+      const text = await textOf(version - 1);
+      if (text !== undefined) written.set(version, text);
+    }
+    return { ...allowed, written };
+  }
+
   /** A chat deleted here takes its documents with it. */
   forget(conversationId: string): Promise<void> {
     return this.serially(async () => {
@@ -220,8 +236,8 @@ export class LockedTextGuard {
       void this.checkServer();
       return false;
     }
-    const allowed = await this.allowedIn(id, now);
     const agreed = this.standing(held, now);
+    const allowed = await this.following(agreed, now, await this.allowedIn(id, now), async (version) => (await this.deps.store.getVersion(id, version))?.content);
     if (isKept(agreed, now, allowed)) return this.keep(now);
     if (locksOf(agreed).length === 0) return false;
     if (!now && !await this.deps.hasChat(conversationId)) return this.drop(id);
@@ -281,7 +297,10 @@ export class LockedTextGuard {
     const unsure = locksOf(held).filter(({ id }) => this.released.get(id)?.unsure);
     if (unsure.length && await link.isSending("artifact.unlock", conversationId)) return;
     const { state, now } = await this.onServer(link, artifactId);
-    const allowed = await this.allowedIn(artifactId, now);
+    const allowed = await this.following(held, now, await this.allowedIn(artifactId, now), async (version) => {
+      const eventId = state?.projection.find((row) => row.version === version)?.versionEventId;
+      return eventId ? (await link.revision(artifactId, eventId))?.content : undefined;
+    });
     // The agreed text moved on while the server was answering.
     if (this.agreed.get(artifactId) !== held) {
       this.askAgain = true;

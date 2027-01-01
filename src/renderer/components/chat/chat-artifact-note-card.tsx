@@ -5,13 +5,14 @@ import { ARTIFACT_NOTE_MESSAGE_SOURCE, artifactSummaryStatusLabel, decisionsNeed
 import { artifactNoteActorLabel, artifactNoteVerb, artifactNoteVerbAlone, artifactNoteVersion, parseArtifactNoteCard, type ArtifactNoteCard } from "../../../shared/artifactNoteCard";
 import type { ArtifactNoteProgress } from "../../../shared/artifactNoteProgress";
 import { CHAT_REACTION_EMOJIS } from "../../../shared/chatReactions";
+import { ALLOWED_CHANGE_NOTE } from "../../../shared/lockedChange";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
 import { ChatMessageReactionList } from "./chat-message-reactions";
 import { formatChatTime } from "./chat-format";
 import { ChatFullMoment } from "./chat-time";
 import { useSessionsViewLabel } from "./chat-sessions-links";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { t, useLocale, appSentence } from "@/renderer/lib/i18n";
+import { t, useLocale, appSentence, tOwn } from "@/renderer/lib/i18n";
 
 /** The card for a message that is an artifact note; anything else keeps the message row. */
 export function artifactNoteCardForMessage(message: Pick<ChatMessage, "role" | "content" | "metadata">): ArtifactNoteCard | undefined {
@@ -125,7 +126,7 @@ export function ChatArtifactNoteCard(props: {
                 {/* Its full date is in the card's own tooltip: one inside the other would flicker. */}
                 <time className="message-when" dateTime={message.createdAt}>{formatChatTime(message.createdAt)}</time>
               </span>
-              {card.note && <span className="chat-artifact-note-body">{card.note}</span>}
+              {card.note && <span className="chat-artifact-note-body">{tOwn(card.note, ALLOWED_CHANGE_NOTE)}</span>}
             </span>
             {summary?.restored && version === summary.restored.version && <span className="chat-artifact-note-badge is-danger">{t(summary.restored.unverified ? "Check the locked text" : "Locked text restored")}</span>}
             {summary?.openDecisions !== undefined && version === summary.headVersion && <span className="chat-artifact-note-badge is-waiting">{t(decisionsNeeded(summary.openDecisions))}</span>}

@@ -261,7 +261,7 @@ test("the User signs a paper nobody asked her to: it counts for that version, an
     assert.equal(artifactApprovalShortLabel(signed.approval), "1/2 signed");
     assert.match(h.notes.at(-1) ?? "", /signed .* v1$/, "the note counts only those asked");
     expectOk(await h.service.sign("drew", { conversationId: CONVERSATION_ID, artifactId: id }));
-    assert.match(h.notes.at(-1) ?? "", /signed .* v1 \(fully approved\)$/, "the last one asked completes it, as an Accord waits for");
+    assert.match(h.notes.at(-1) ?? "", /signed .* v1 \(fully approved\)$/, "the last one asked completes it");
     const revised = expectOk(await h.service.revise("gera", { conversationId: CONVERSATION_ID, artifactId: id, baseVersion: 1, content: "spec v2" }));
     assert.deepEqual(revised.summary.approval, { state: "unsigned", requiredSigners: ["drew"], signedCurrent: [] });
   } finally {

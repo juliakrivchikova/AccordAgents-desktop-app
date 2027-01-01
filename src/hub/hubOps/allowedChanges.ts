@@ -3,11 +3,8 @@ import type { ArtifactRecord } from "../../main/services/artifactStore";
 import { validateContent } from "../../main/services/artifacts/validation";
 import { artifactMemberLabel, artifactReference } from "../../shared/artifacts";
 import { withoutRequest, withPieceMade } from "../../shared/askedPiece";
-import { allowsLockedChange, askedDecisions, askedLockOf, letsPieceChange, madeChangeAnswer } from "../../shared/lockedChange";
+import { ALLOWED_CHANGE_NOTE, allowsLockedChange, askedDecisions, askedLockOf, letsPieceChange, madeChangeAnswer } from "../../shared/lockedChange";
 import type { ArtifactDecision, ArtifactLock, DecisionComment, LockedChangeOutcome, LockedPieceAsked } from "../../shared/types";
-
-/** The note of a version the server made. */
-const MADE_NOTE = "allowed change of locked text";
 
 /** What came of the changes of locked text that the User's answers let through. */
 export interface AllowedChanges {
@@ -74,11 +71,11 @@ export function allowedChanges(
     }
     if (made.length === 0) continue;
     base = artifactRevision({
-      artifactId: record.id, version, baseVersionEventId: base.versionEventId, content, author: by, note: MADE_NOTE, createdAt: given.at
+      artifactId: record.id, version, baseVersionEventId: base.versionEventId, content, author: by, note: ALLOWED_CHANGE_NOTE, createdAt: given.at
     });
     revisions.push(base);
     for (const { id } of made) outcomes[id] = { version };
-    lines.push(`${artifactMemberLabel(by)} revised ${reference} · v${version} — ${MADE_NOTE}`);
+    lines.push(`${artifactMemberLabel(by)} revised ${reference} · v${version} — ${ALLOWED_CHANGE_NOTE}`);
   }
   if (Object.keys(outcomes).length === 0) return undefined;
   return { revisions, locks, decisions: askedDecisions(base.content, locks, decisions), outcomes, lines };
