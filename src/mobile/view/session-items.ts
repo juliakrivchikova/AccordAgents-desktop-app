@@ -3,7 +3,7 @@ import {
   isMainSessionTaskMessage, isMainTimelineMessage, memberSessionMessages, sessionsAnsweredMemberOf, sessionsCompactionLineWords, sessionsTaskPlacement, withoutLeadingMention
 } from "../../shared/mainSession";
 import { firstTextLine, sessionsReplyEntry, sessionsRequestTitle, SESSIONS_UNTITLED_MEMBER } from "../../shared/mainSessionView";
-import { sessionsTaskEntries, type SessionsTaskEntry } from "../../shared/sessionsTaskEntries";
+import { sessionsMessageText, sessionsTaskEntries, type SessionsTaskEntry } from "../../shared/sessionsTaskEntries";
 import { sessionsMentionText, sessionsViewReplyText, sessionsViewText } from "../../shared/sessionsViewText";
 import type { ChatMessage, ChatParticipantRequestItem, ChatProviderKind } from "../../shared/types";
 import { isWaitingReply } from "../../shared/waitingMessages";
@@ -178,6 +178,8 @@ const tasksOf = (sessions: Sessions, request: ChatMessage): WorkRow[] => {
     appWords(sessions), (text) => sessionsMentionText(text, names), new Set(waiting.keys()));
   return entries.map(({ item, ...entry }, position) => ({
     ...entry,
+    // Its first line named the member alone: the rest is in the request's own text.
+    ...(entry.messageText === "" ? { messageText: sessionsMentionText(sessionsMessageText(partOf(request.content, batch.items, item), item.targetHandle), names) } : {}),
     // Whom it waits for is told by handle.
     line: entry.line && entry.status === "waiting" ? sessionsViewText(entry.line, names) : entry.line,
     id: `${request.id} ${position}`,

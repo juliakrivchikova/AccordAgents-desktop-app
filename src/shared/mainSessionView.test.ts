@@ -47,7 +47,7 @@ import {
   SESSIONS_REPLIED_SUMMARY,
   sessionsReplyEntry
 } from "./mainSessionView";
-import { sessionsDelegationSummary, sessionsTaskEntries } from "./sessionsTaskEntries";
+import { sessionsDelegationSummary, sessionsMessageText, sessionsSaidUnder, sessionsTaskEntries } from "./sessionsTaskEntries";
 import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem } from "./types";
 
@@ -678,9 +678,11 @@ test("a plain message names its member and how it begins, with no state and no t
   const lineOf = (given: Partial<ChatParticipantRequestItem>) => { const entry = entryOf(given); return [entry.line, entry.lineMuted, entry.durationMs]; };
   assert.deepEqual(lineOf({ status: "answered", replyMessageId: "gera-reply" }), ["Done: the token refresh is fixed", undefined, undefined]);
   assert.deepEqual(lineOf({ status: "failed", error: "No quota.\nmore" }), ["No quota.", undefined, undefined]);
-  assert.deepEqual(lineOf({ status: "denied" }), ["Failed", undefined, undefined]);
   assert.deepEqual(lineOf({ status: "interrupted" }), ["Stopped", true, undefined]);
-  assert.deepEqual(lineOf({ status: "pending_approval" }), ["Waiting for you", undefined, undefined]);
+  const said = (given: Partial<ChatParticipantRequestItem>) => { const entry = entryOf(given); return [entry.line, sessionsSaidUnder(entry)]; };
+  assert.deepEqual([said({ status: "denied" }), said({ status: "pending_approval" }), said({})], [[undefined, "Failed"], [undefined, "Waiting for you"], [undefined, undefined]],
+    "only the message's row, which has no dot, says its state: the side panel reads the line beside a state of its own");
+  assert.deepEqual([sessionsMessageText("@drew\nThe colour is settled.", "drew"), sessionsMessageText("@drew", "drew")], ["The colour is settled.", ""]);
   // A task says so by itself, in old chats too; what the app made of a mention is as it was.
   for (const task of [entryOf({}, { delegation: { start: "clean" } }), entryOf({ title: "Fix it" }), entryOf({ taskId: "task-1" }), entryOf({}, { source: "inferred" })]) {
     assert.deepEqual([task.messageText, task.status, task.since === undefined], [undefined, "waiting", true]);

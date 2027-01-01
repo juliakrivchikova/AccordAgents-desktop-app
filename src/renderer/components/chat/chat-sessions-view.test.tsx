@@ -250,6 +250,20 @@ test("a removed member's task row keeps its provider logo; a stopped task's line
   act(() => renderer!.unmount());
 });
 
+test("a message's row says to whom it went and how it begins, with no dot and no time; one that was declined says so in words", () => {
+  const entry = {
+    messageId: "told", title: "Login button", messageText: "The colour is settled.", status: "failed" as const,
+    item: { targetParticipantId: DREW.id, targetHandle: "drew", prompt: "The colour is settled.", status: "denied" as const, createdAt: at(3), updatedAt: at(4) }
+  };
+  let renderer: ReturnType<typeof create> | undefined;
+  act(() => { renderer = create(<TooltipProvider><ChatDelegationRows entries={[entry]} participants={[DREW]} /></TooltipProvider>); });
+  const row = renderer!.root.find((node) => node.type === "button" && node.props["data-testid"] === "chat-delegation-row");
+  assert.deepEqual([textOf(row.find(hasClass("chat-delegation-title"))), ...row.findAll(hasClass("chat-delegation-line")).map(textOf)], ["Message to Login button", "The colour is settled.", "Failed"]);
+  assert.deepEqual([row.findAll(hasClass("chat-delegation-dot")).length, textOf(row.find(hasClass("chat-delegation-time"))), row.props["aria-label"]], [0, "", undefined]);
+  assert.equal(textOf(renderer!.root.find(hasClass("chat-delegations-summary"))), "Sent 1 message");
+  act(() => renderer!.unmount());
+});
+
 test("while the main session's reply is being written, its turn's tasks show under it, open", () => {
   const messages = sessionsMessages().map((message) => message.id === "main-1" ? { ...message, status: "pending" as const, content: "" } : message);
   const sessions = sessionsOf(sessionsConversation({}, messages))!;

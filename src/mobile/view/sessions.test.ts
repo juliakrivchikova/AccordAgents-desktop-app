@@ -122,6 +122,9 @@ test("what the main session only wrote to a member says to whom and how it begin
   };
   assert.deepEqual(rowOf({ titled: false }), ["Restyle", "The colour is settled", false, false]);
   assert.deepEqual(rowOf({}), ["The colour is settled", undefined, true, true]);
+  // The server sends a request's first line beside its whole text.
+  const [named] = mainItems(open([asks(1, MAIN, [task(1, DREW, "Restyle")]), asks(2, MAIN, [task(2, DREW, "@drew", { titled: false })], { content: "@drew @drew\nThe colour is settled." })]), []).slice(1);
+  assert.equal(named && "tasks" in named && named.tasks?.[0]?.messageText, "The colour is settled.");
 });
 
 test("a member's session has its first task and every later request whole and named after its asker, what it asked without the main session's name, and the answer by the main session's mark", () => {

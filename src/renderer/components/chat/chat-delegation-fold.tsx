@@ -4,7 +4,7 @@ import { ArrowBendUpLeftIcon, CaretRightIcon, HammerIcon } from "@phosphor-icons
 import { Fold, FoldCaret } from "@/components/ui/fold";
 import { appSentence, t, tMessage, useLocale } from "@/renderer/lib/i18n";
 import { SESSIONS_REPLIED_SUMMARY, SESSIONS_WORK_STATUS_LABELS, type SessionsReplyEntry, type SessionsWorkStatus } from "../../../shared/mainSessionView";
-import { sessionsDelegationSummary, SESSIONS_FOLLOW_UP_PREFIX, type SessionsTaskEntry } from "../../../shared/sessionsTaskEntries";
+import { sessionsDelegationSummary, sessionsSaidUnder, SESSIONS_FOLLOW_UP_PREFIX, type SessionsTaskEntry } from "../../../shared/sessionsTaskEntries";
 import type { ChatParticipant, ChatProviderKind } from "../../../shared/types";
 import { ChatProviderMark, ChatProviderMarkSlot } from "./chat-member-mark";
 import { ChatElapsed } from "./chat-task-card";
@@ -156,7 +156,8 @@ function ChatWorkRow(props: {
   const { row, participant } = props;
   const isMessage = row.messageText !== undefined;
   // A state is the app's own words; a line of a member's reply stays as it wrote it.
-  const lineText = row.line && (row.lineMuted || row.status === "waiting" ? t(appSentence(row.line)) : row.status === "failed" ? tMessage(row.line) : row.line);
+  const line = isMessage ? sessionsSaidUnder(row) : row.line;
+  const lineText = line && (row.lineMuted || row.status === "waiting" ? t(appSentence(line)) : row.status === "failed" ? tMessage(line) : line);
   const followUpText = row.followUpLine && t("Follow-up: {text}", { text: row.followUpLine.slice(SESSIONS_FOLLOW_UP_PREFIX.length) });
   return (
     <button

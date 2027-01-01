@@ -2,6 +2,7 @@ import { CheckIcon, ProhibitIcon, WarningCircleIcon } from "@phosphor-icons/reac
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { SESSIONS_TASK_TITLE_MAX_CHARS, SESSIONS_WORK_STATUS_LABELS } from "../../shared/mainSessionView";
+import { sessionsSaidUnder } from "../../shared/sessionsTaskEntries";
 import { useNav } from "../app/nav";
 import { Elapsed } from "../chat/message-head";
 import { StopButton } from "../kit/button";
@@ -27,9 +28,6 @@ const StatusMark = ({ status }: Pick<WorkRow, "status">): JSX.Element => {
   }
 };
 
-/** What it came to, or what it waits for: a state is said in words where nothing else says it. */
-const wordsOf = ({ status, line }: WorkRow): string | undefined => line ?? (status === "waiting" || status === "failed" ? SESSIONS_WORK_STATUS_LABELS[status] : undefined);
-
 /** To whom a message went and how it begins: the title first, its text in what is left of two lines; of four after a title that may need them itself. What cuts it looks like the text. */
 const MessageTitle = ({ title, messageText }: Pick<WorkRow, "title" | "messageText">): JSX.Element => (
   <span dir="auto" className={cn("text-note text-ui-text-2", title.length > SESSIONS_TASK_TITLE_MAX_CHARS ? "line-clamp-4" : "line-clamp-2")}>
@@ -42,7 +40,7 @@ const Work = ({ row, chatId }: { row: WorkRow; chatId: string }): JSX.Element =>
   const stop = useStop(row.canStop ? row.memberId : undefined);
   const { status, since, durationMs, followUpLine } = row;
   const isMessage = row.messageText !== undefined;
-  const words = stop?.isPressed ? "Stopping…" : wordsOf(row);
+  const words = stop?.isPressed ? "Stopping…" : sessionsSaidUnder(row);
   return (
     <Row
       start={row.kind && <ProviderMark provider={row.kind} size={16} />}

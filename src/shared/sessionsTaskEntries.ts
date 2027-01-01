@@ -53,6 +53,19 @@ export function isPlainMemberMessage(
   return batch.source !== "inferred" && !batch.delegation && !item.title && !item.taskId;
 }
 
+/** How a message begins, without the mention of its member it may start with;
+ *  empty when nothing else is there (the phone gets the first line alone). */
+export function sessionsMessageText(prompt: string, targetHandle: string): string {
+  const text = withoutLeadingMention(prompt, targetHandle);
+  return /^@\S+$/.test(text.trim()) ? "" : firstTextLine(text);
+}
+
+/** What is said under the title: its line, else its state where nothing else
+ *  on the row says it (a message has no dot; on the phone, a task too). */
+export function sessionsSaidUnder({ line, status }: Pick<SessionsTaskEntry, "line" | "status">): string | undefined {
+  return line ?? (status === "waiting" || status === "failed" ? SESSIONS_WORK_STATUS_LABELS[status] : undefined);
+}
+
 /** The summary over the rows of a reply: its tasks and its messages, counted apart. */
 export function sessionsDelegationSummary(entries: readonly Pick<SessionsTaskEntry, "messageText">[]): AppText {
   const messages = entries.filter((entry) => entry.messageText !== undefined).length;
@@ -103,21 +116,16 @@ export function sessionsTaskEntries(
       messageId: message.id,
       item,
       status,
+      ...(line ? { line } : {}),
       ...(status === "stopped" ? { lineMuted: true as const } : {}),
       ...(followUpText ? { followUpLine: `${SESSIONS_FOLLOW_UP_PREFIX}${wordsText(followUpText)}` } : {})
     };
-    if (isMessage) {
-      // With no dot, a message that did not get through says so in words.
-      const said = line ?? (status === "failed" || status === "waiting" ? SESSIONS_WORK_STATUS_LABELS[status] : undefined);
-      const messageText = wordsText(firstTextLine(withoutLeadingMention(item.prompt, item.targetHandle)));
-      return { ...common, title: memberTitle(memberId), messageText, ...(said ? { line: said } : {}) };
-    }
+    if (isMessage) return { ...common, title: memberTitle(memberId), messageText: wordsText(sessionsMessageText(item.prompt, item.targetHandle)) };
     return {
       ...common,
       title: sessionsMemberTitle(undefined, item),
       ...(status === "running" ? { since: running && running >= item.createdAt ? running : item.createdAt } : {}),
-      ...(status !== "running" && status !== "waiting" && durationMs !== undefined ? { durationMs } : {}),
-      ...(line ? { line } : {})
+      ...(status !== "running" && status !== "waiting" && durationMs !== undefined ? { durationMs } : {})
     };
   });
 }
