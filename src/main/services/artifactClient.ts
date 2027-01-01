@@ -594,9 +594,19 @@ export class ArtifactClient implements ArtifactOperations {
     });
   }
 
-  /** Replaces this copy of a chat's documents with the server's: what the
-   *  server does not have goes. */
-  reloadConversation(conversationId: string): Promise<void> {
+  /** Reads again the chats whose papers this copy holds from before statuses: this program, or the server, was updated
+   *  after the other, and no change of a paper tells of it. Stops at a server that has no statuses yet.
+   *  `mayRead`: not a chat whose papers are still to move to the server. */
+  async readStatuses(mayRead: (conversationId: string) => boolean): Promise<void> {
+    for (const conversationId of (await this.deps.store.chatsWithoutStatuses()).filter(mayRead)) {
+      const states = await this.reloadConversation(conversationId);
+      if (states.length > 0 && !states.some(({ record }) => record.paper)) return;
+    }
+  }
+
+  /** Replaces this copy of a chat's documents with the server's, which it
+   *  answers: what the server does not have goes. */
+  reloadConversation(conversationId: string): Promise<HubArtifactState[]> {
     return this.serially(async () => {
       const link = this.requireLink();
       const all = await link.conversationArtifacts(conversationId);
@@ -611,6 +621,7 @@ export class ArtifactClient implements ArtifactOperations {
       await this.deps.store.applyServerStates(conversationId, held, bodies, { replaceConversation: true, keep: kept });
       void this.settleLocks(conversationId);
       this.notify(conversationId);
+      return all;
     });
   }
 

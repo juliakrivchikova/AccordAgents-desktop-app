@@ -108,13 +108,17 @@ test("papers of before statuses: one with an open question is a Draft, any other
   const { h } = await tools(t, "Nothing.");
   const service = h.service;
   const old = async (name: string, content: string, requiredSigners: string[] = []) => expectOk(await service.create("gera", { conversationId: CONVERSATION_ID, name, content, requiredSigners })).summary.id;
-  const [asks, signed, plain, unasked] = [await old("Asks", `Meet.\n\n${DAY}`, ["user"]), await old("Signed", "Meet.", ["user"]), await old("Plain", "Meet."), await old("Unasked", "Meet.")];
-  for (const artifactId of [signed, unasked]) expectOk(await service.sign("user", { conversationId: CONVERSATION_ID, artifactId }));
+  const [asks, signed, plain, unasked, alone, members] = [await old("Asks", `Meet.\n\n${DAY}`, ["user"]), await old("Signed", "Meet.", ["user"]), await old("Plain", "Meet."), await old("Unasked", "Meet."),
+    await old("Her alone", "Meet.", ["gera", "user"]), await old("The member alone", "Meet.", ["gera", "user"])];
+  expectOk(await service.sign("gera", { conversationId: CONVERSATION_ID, artifactId: members }));
+  for (const artifactId of [signed, unasked, alone]) expectOk(await service.sign("user", { conversationId: CONVERSATION_ID, artifactId }));
   await runCommand(SQLITE_EXECUTABLE, ["-bail", h.dbPath], { input: `update artifacts set paper_json = null; update artifacts set required_signers_json = '[]' where id = '${unasked}';`, primeLoginShellEnv: false });
   // The server's own store; a device's copy takes the server's word instead.
   const store = new ArtifactStore(`${h.dbPath}`, SQLITE_EXECUTABLE, undefined, true);
   await store.init();
   const stands = async (id: string) => { const { paper } = (await store.getById(id))!; return [paper?.head, paper?.signable]; };
   assert.deepEqual([await stands(asks), await stands(signed), await stands(plain)], [["draft", true], ["published", true], ["published", false]]);
-  for (const artifactId of [signed, unasked]) assert.equal(expectOk(await service.read("user", { conversationId: CONVERSATION_ID, artifactId })).summary.paper?.status, "signed");
+  const shown = async (artifactId: string) => { const { paper, approval } = expectOk(await service.read("user", { conversationId: CONVERSATION_ID, artifactId })).summary; return [paper?.status, approval.signedCurrent.length, approval.requiredSigners.length]; };
+  for (const artifactId of [signed, unasked, alone]) assert.deepEqual(await shown(artifactId), ["signed", 1, 1]);
+  assert.deepEqual(await shown(members), ["published", 1, 2]);
 });
