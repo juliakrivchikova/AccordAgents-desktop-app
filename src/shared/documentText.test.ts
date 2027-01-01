@@ -38,3 +38,12 @@ test("a passage whose words are gone stands where they were, and a short word el
 test("a selection keeps no blank ends, and only blanks are no selection", () => {
   assert.deepEqual([passageOf("one  two ", 3, 9)?.quote, passageOf("one  two", 3, 5)], ["two", undefined]);
 });
+
+test("a backslash takes a mark's meaning away, and a place taken before papers read it so is found still", () => {
+  const { text } = documentText("\\*\\*two\\*\\* and **bo\\*\\*ld** \\[a](https://x.y) C:\\new \\\\*\n\n1\\. one\n\n\\- two\n\n`a\\*b`");
+  assert.equal(text, "**two** and bo**ld [a](https://x.y) C:\\new \\*\n\n1. one\n\n- two\n\na\\*b");
+  const passage = { from: 10, to: 25, quote: "all \\*.ts files", before: "Checks of ", after: " stay." };
+  const now = "Checks of all *.ts files stay.";
+  const { from, to, found } = locatePassage(now, passage);
+  assert.deepEqual([now.slice(from, to), found], ["all *.ts files", true]);
+});

@@ -35,14 +35,20 @@ function visualizationPath(line: string): string | undefined {
   }
 }
 
-export function markdownBlocks(content: string, depth = 0, visualizations = false): MarkdownBlock[] {
+/** `firstLines` takes the line each block begins on, those of a quote counted in the quote's own lines. */
+export function markdownBlocks(content: string, depth = 0, visualizations = false, firstLines?: Map<MarkdownBlock, number>): MarkdownBlock[] {
   const quotes = depth < MAX_QUOTE_DEPTH;
   // A lone carriage return ends a line too, as in CommonMark.
   const lines = content.replace(/\r\n?/g, "\n").split("\n");
   const blocks: MarkdownBlock[] = [];
+  const starts: number[] = [];
   let index = 0;
+  const readFrom = (from: number): number => {
+    while (starts.length < blocks.length) starts.push(from);
+    return index;
+  };
 
-  while (index < lines.length) {
+  for (let from = 0; index < lines.length; from = readFrom(from)) {
     const line = lines[index];
     const trimmed = line.trim();
     if (!trimmed) {
@@ -76,7 +82,7 @@ export function markdownBlocks(content: string, depth = 0, visualizations = fals
         else break;
         index += 1;
       }
-      blocks.push({ type: "quote", blocks: markdownBlocks(quoted.join("\n"), depth + 1) });
+      blocks.push({ type: "quote", blocks: markdownBlocks(quoted.join("\n"), depth + 1, false, firstLines) });
       continue;
     }
 
@@ -141,7 +147,9 @@ export function markdownBlocks(content: string, depth = 0, visualizations = fals
     if (start < paragraphLines.length) blocks.push({ type: "paragraph", lines: paragraphLines.slice(start) });
   }
 
-  return normalizeOrderedListStarts(blocks);
+  const read = normalizeOrderedListStarts(blocks);
+  read.forEach((block, position) => firstLines?.set(block, starts[position]!));
+  return read;
 }
 
 function normalizeOrderedListStarts(blocks: MarkdownBlock[]): MarkdownBlock[] {
@@ -212,30 +220,6 @@ function isMarkdownTableRow(line: string): boolean {
   return trimmed.startsWith("|") && trimmed.endsWith("|") && parseMarkdownTableRow(line).length > 1;
 }
 
-function parseMarkdownTableRow(line: string): string[] {
-  const trimmed = line.trim();
-  const content = trimmed.startsWith("|") && trimmed.endsWith("|") ? trimmed.slice(1, -1) : trimmed;
-  const cells: string[] = [];
-  let current = "";
-
-  for (let index = 0; index < content.length; index += 1) {
-    const character = content[index];
-    if (character === "\\" && content[index + 1] === "|") {
-      current += "|";
-      index += 1;
-      continue;
-    }
-    if (character === "|") {
-      cells.push(current.trim());
-      current = "";
-      continue;
-    }
-    current += character;
-  }
-  cells.push(current.trim());
-  return cells;
-}
-
 function normalizeMarkdownTableRow(row: string[], columnCount: number): string[] {
   if (row.length === columnCount) {
     return row;
@@ -245,6 +229,27 @@ function normalizeMarkdownTableRow(row: string[], columnCount: number): string[]
   }
   return [...row, ...Array.from({ length: columnCount - row.length }, () => "")];
 }
+
+/** Where the cells of a table's row are written in its line. */
+export function tableCellSpans(line: string): { from: number; to: number }[] {
+  const trimmed = line.trim();
+  const isFramed = trimmed.startsWith("|") && trimmed.endsWith("|");
+  const last = line.trimEnd().length - (isFramed ? 1 : 0);
+  const cells: { from: number; to: number }[] = [];
+  let from = line.length - line.trimStart().length + (isFramed ? 1 : 0);
+  for (let index = from; index <= last; index += 1) {
+    if (line[index] === "\\" && line[index + 1] === "|" && index + 1 < last) index += 1;
+    else if (line[index] === "|" || index === last) {
+      const cell = line.slice(from, index);
+      const at = from + cell.indexOf(cell.trim());
+      cells.push({ from: at, to: at + cell.trim().length });
+      from = index + 1;
+    }
+  }
+  return cells;
+}
+
+const parseMarkdownTableRow = (line: string): string[] => tableCellSpans(line).map(({ from, to }) => line.slice(from, to).replace(/\\\|/g, "|"));
 
 /** Whether two blocks draw the same: a block of a text parsed again (a
  *  streamed reply on every chunk) is a new object even when it did not change. */

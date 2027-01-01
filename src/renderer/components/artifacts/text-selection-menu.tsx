@@ -63,6 +63,9 @@ export const TextSelectionMenu = ({ selection, children }: { selection: TextSele
     const { current } = menu;
     const area = current?.offsetParent;
     if (!current || !area) return;
+    // Where the names have no room the icons stay, with what each does on hover.
+    current.removeAttribute("data-compact");
+    current.toggleAttribute("data-compact", current.offsetWidth > area.clientWidth);
     const { offsetWidth, offsetHeight } = current;
     const scroller = current.closest(".artifact-detail, .virtual-timeline") ?? area;
     const over = selection.top - GAP - offsetHeight;

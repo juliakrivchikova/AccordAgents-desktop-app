@@ -346,7 +346,7 @@ export type HubOpEffect =
   | { kind: "card.settle"; card: HubCard }
   /** A document changed: every device reads it again (HUB_ARTIFACT_PATH).
    *  `note` is the chat note the device that acted writes into the chat;
-   *  `unasked`, the changes of locked text asked no more as their lock went,
+   *  `unasked`, the changes of locked text asked no more as their lock, or the words they were about, went,
    *  of which the server tells their members (hub/paperNotices.ts). */
   | { kind: HubArtifactOpKind; artifactId: string; note?: HubArtifactNote; unasked?: LockedChangeAsked[] }
   /** Documents moved to the server, or a message of the User answered their

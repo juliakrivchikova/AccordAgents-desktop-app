@@ -170,10 +170,11 @@ export class HubArtifacts {
 
   private async mayAct(device: HubDevice, op: ArtifactOp, home: (conversation: Conversation, participantId: string) => string | undefined): Promise<ArtifactError | undefined> {
     const actor = normalizeArtifactMember(op.actor);
-    if (op.kind === "artifact.unlock" || op.kind === "artifact.restore") {
-      // Asked for there with the User's finger or password (artifact.unlock).
+    const changesLocked = op.kind === "artifact.revise" && op.request.changesLocked !== undefined;
+    if (op.kind === "artifact.unlock" || op.kind === "artifact.restore" || changesLocked) {
+      // Asked for there with the User's finger or password (artifact.unlock, and a version of hers that changes locked text).
       return device.role === "owner" && actor === ARTIFACT_USER_MEMBER ? undefined
-        : { code: "access_denied", message: "Only the User unlocks text, on the computer." };
+        : { code: "access_denied", message: changesLocked ? "Only the User changes locked text, on the computer." : "Only the User unlocks text, on the computer." };
     }
     if (actor === ARTIFACT_USER_MEMBER) {
       return device.role === "machine"

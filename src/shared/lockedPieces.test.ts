@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { documentWords } from "./documentWords";
-import { approvedPercent, lockedWithin, withLock, withoutLockOn } from "./lockedPieces";
+import { passageOf } from "./documentText";
+import { approvedPercent, lockedWithin, locksReworded, withLock, withoutLockOn } from "./lockedPieces";
 import { lockablePlace, locksIn } from "./lockedText";
 import type { ArtifactLock } from "./types";
 
@@ -91,4 +92,30 @@ test("the percent counts the letters of the text, not pictures and questions, an
   const long = `${"word ".repeat(999)}end`;
   assert.equal(approvedPercent(long, [lockOn("end", long)]), 1);
   assert.equal(approvedPercent(long, [lockOn("word ".repeat(999), long)]), 99);
+});
+
+test("text the User changed herself stays locked as it reads now: a lock whose words stayed is as it was, one with nothing left goes, two put into one are one", () => {
+  const content = "# Plan\n\nLeave at nine in the morning, with tea and bread.\n\n- First\n- Second\n\nThe end.";
+  const { text } = documentWords(content);
+  const lock = (id: string, words: string, ...asks: string[]): ArtifactLock => {
+    const passageOfWords = (piece: string) => passageOf(text, text.indexOf(piece), text.indexOf(piece) + piece.length)!;
+    return { id, setAt: "", passage: passageOfWords(words), ...(asks.length ? { asks: asks.map((from) => ({ id: `${id} ${from}`, from, to: "x", by: "ann", at: "", passage: passageOfWords(from) })) } : {}) };
+  };
+  const locks = [lock("day", "at nine in the morning", "nine", "morning"), lock("food", "tea"), lock("bread", "bread"), lock("list", "First")];
+  const after = (...changes: [string, string][]) => locksReworded(content, locks, changes.reduce((changed, [from, to]) => changed.replace(from, to), content))
+    .map(({ id, passage, asks }) => [id, passage.quote, ...(asks ?? []).map(({ from }) => from)]);
+  assert.deepEqual(after(["nine", "half past ten"], ["# Plan", "# Trip"]), [["day", "at half past ten in the morning", "morning"], ["food", "tea"], ["bread", "bread"], ["list", "First"]]);
+  assert.deepEqual(after(["- First\n", ""], ["tea and bread", "a picnic"]), [["day", "at nine in the morning", "nine", "morning"], ["food", "a picnic"]]);
+  // A new paragraph beside it was not locked.
+  assert.deepEqual(after(["Leave at nine", "New words here.\n\nLeave at ten"], ["with tea", "with coffee"]).slice(0, 2), [["day", "at ten in the morning", "morning"], ["food", "coffee"]]);
+  // Nor were the open words beside it that she changed with it, or the sentence after it.
+  assert.deepEqual(after(["nine in the morning, with", "ten in the morning. Bring"])[0], ["day", "at ten in the morning", "morning"]);
+  // She moved it: it is locked where it stands now, with all that is asked about it.
+  assert.deepEqual(after(["Leave at nine in the morning", "Leave"], ["- First\n", "- First\n\nWe go at nine in the morning.\n"])[0], ["day", "at nine in the morning", "nine", "morning"]);
+  // Taken out, it does not go over to words beside it that begin as it did; changed, it stays.
+  const pays = "Pay 5 euro. Pay 6 euro. Pay 6 euro more.";
+  const onPays = (next: string) => locksReworded(pays, [lockOn("Pay 5 euro.", pays), lockOn("Pay 6 euro.", pays)], next).map(({ passage }) => [passage.quote, passage.from]);
+  assert.deepEqual(onPays("Pay 6 euro. Pay 6 euro more."), [["Pay 6 euro.", 0]]);
+  assert.deepEqual(onPays("Pay 5. Pay 6 euro. Pay 6 euro more."), [["Pay 5.", 0], ["Pay 6 euro.", 7]]);
+  assert.deepEqual(onPays("Pay 7 dollars. Pay 6 euro. Pay 6 euro more."), [["Pay 7 dollars.", 0], ["Pay 6 euro.", 15]]);
 });

@@ -34,6 +34,8 @@ export interface MarkdownNotes {
   under: readonly { id: string; at: number }[];
   drawUnder: (id: string) => ReactNode;
   drawIn: (id: string) => ReactNode;
+  /** Words within one text that are being changed: `draw` draws them in their place. */
+  edited?: { from: number; to: number; draw: () => ReactNode };
 }
 
 /** The notes of one block: only its own marks and places, so it is drawn again only when they change. */
@@ -44,7 +46,8 @@ export function notesWithin(notes: MarkdownNotes, from: number, to: number): Mar
     boxes: [],
     removed: notes.removed.filter(({ at }) => at >= from && at <= to),
     // The place between two blocks is the end of the first.
-    under: notes.under.filter(({ at }) => at >= from && at <= to + 1)
+    under: notes.under.filter(({ at }) => at >= from && at <= to + 1),
+    edited: notes.edited && notes.edited.from < to && notes.edited.to > from ? notes.edited : undefined
   };
 }
 
@@ -57,7 +60,8 @@ const sameItems = <Item extends object>(before: readonly Item[], after: readonly
 export function sameNotes(before: MarkdownNotes | undefined, after: MarkdownNotes | undefined): boolean {
   if (before === after) return true;
   return Boolean(before && after) && before!.drawUnder === after!.drawUnder && before!.drawIn === after!.drawIn
-    && sameItems(before!.marks, after!.marks) && sameItems(before!.removed, after!.removed) && sameItems(before!.under, after!.under);
+    && sameItems(before!.marks, after!.marks) && sameItems(before!.removed, after!.removed) && sameItems(before!.under, after!.under)
+    && sameItems(before!.edited ? [before!.edited] : [], after!.edited ? [after!.edited] : []);
 }
 
 /** `from`..`to` inside its marks, each saying where it begins and ends. */
@@ -67,6 +71,10 @@ const inMarks = (drawn: ReactNode, from: number, to: number, { marks, drawIn }: 
       {inside}{mark.ends && mark.to <= to ? drawIn(mark.id) : null}
     </mark>
   ), drawn);
+
+/** The words being changed, in the locks they stand in. */
+export const editedWords = ({ from, to, draw }: NonNullable<MarkdownNotes["edited"]>, notes: MarkdownNotes): ReactNode =>
+  inMarks(draw(), from, to, { ...notes, marks: notes.marks.filter(({ ends }) => ends) });
 
 const Removed = ({ note }: { note: MarkdownRemoved }): JSX.Element => (
   <del className={note.className} data-mark={note.id} data-removed={note.text} data-gap={note.gap ? (note.opens ? "after" : "before") : undefined} />
@@ -118,6 +126,8 @@ export interface SelectedText {
   to: number;
   /** A picture alone is selected: the file it names. */
   picture?: string;
+  /** The letters themselves, when only some of a link's are selected: a link is taken whole. */
+  letters?: { from: number; to: number };
 }
 
 /** What is selected of a document drawn under `root`, as places in its text;
@@ -126,6 +136,7 @@ export function selectedText(root: HTMLElement, selection: Selection | null): Se
   if (!selection || selection.rangeCount === 0 || selection.isCollapsed || !root.contains(selection.anchorNode)) return undefined;
   const range = selection.getRangeAt(0);
   let selected: SelectedText | undefined;
+  let letters: { from: number; to: number } | undefined;
   for (const leaf of root.querySelectorAll<HTMLElement>("[data-at]")) {
     if (!range.intersectsNode(leaf)) continue;
     const at = Number(leaf.dataset.at);
@@ -137,6 +148,9 @@ export function selectedText(root: HTMLElement, selection: Selection | null): Se
     // A picture has no letters to count, and those of the button on it are none of the text.
     if (image ? !range.intersectsNode(image) : to <= from) continue;
     selected = selected ? { from: selected.from, to: at + (whole ?? to) } : { from: at + (whole === undefined ? from : 0), to: at + (whole ?? to), picture };
+    // A link that shows a name of its own has no letters of the text.
+    const isOwn = whole === undefined || (picture === undefined && leaf.textContent?.length === whole);
+    letters = { from: letters?.from ?? at + (isOwn ? from : 0), to: at + (isOwn ? to : whole) };
   }
-  return selected;
+  return selected && letters && (letters.from !== selected.from || letters.to !== selected.to) ? { ...selected, letters } : selected;
 }
