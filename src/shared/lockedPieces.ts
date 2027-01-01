@@ -1,5 +1,6 @@
+import { passageOf } from "./documentText";
 import { documentWords, wordsWithin, type DocumentWord, type WordedDocument } from "./documentWords";
-import { isApart, placeOf, rangeOf, type Range } from "./lockedText";
+import { asksMoved, isApart, locksIn, movedPlace, newPlaceOf, placeOf, rangeOf, rewordedPlace, stayedWords, type Range } from "./lockedText";
 import type { ArtifactLock, Passage } from "./types";
 
 /**
@@ -93,6 +94,45 @@ export function withoutLockOn(content: string, locks: readonly ArtifactLock[], f
       ...(after ? [left(after, openEnds(after.from - opensAt, lock.opened?.after))] : [])
     ];
   });
+}
+
+/** A document's locks in a version in which the User changed text under them herself. Each stays, on what stands there
+ *  now, or on its words where she moved them; one that nothing is left of goes, and those whose words she put into one
+ *  another are one. A request about words she changed goes with them. */
+export function locksReworded(before: string, locks: readonly ArtifactLock[], after: string): ArtifactLock[] {
+  const { kept } = locksIn(before, locks, after);
+  const [old, next] = [documentWords(before), documentWords(after)];
+  const placed = locks.flatMap((lock): ArtifactLock[] => {
+    const held = kept.find(({ id }) => id === lock.id);
+    if (held) return [held];
+    const range = rangeOf(old, lock.passage);
+    if (!range) return [];
+    const same = stayedWords(old, range, next);
+    const moved = movedPlace(old, range, next, same);
+    const there = moved && placeOf(next, moved);
+    if (there) return [{ ...lock, passage: there, ...(lock.asks ? { asks: asksMoved(old, lock.asks, next, moved.start - range.start) } : {}) }];
+    const place = rewordedPlace(old, range, next, same);
+    const passage = place && placeOf(next, place);
+    if (!passage) return [];
+    const { asked: _asked, asks = [], allowed: _allowed, ...rest } = lock;
+    const left = asks.flatMap((ask) => {
+      const words = rangeOf(old, ask.passage);
+      const at = words && newPlaceOf(same, words.start);
+      if (at === undefined || at < place.start) return [];
+      const end = at + words!.end - words!.start;
+      const stays = end <= place.end && old.words.slice(words!.start, words!.end).every((_word, index) => newPlaceOf(same, words!.start + index) === at + index);
+      const moved = stays ? placeOf(next, { start: at, end }) : undefined;
+      return moved ? [{ ...ask, passage: moved }] : [];
+    });
+    return [{ ...rest, passage, ...(left.length ? { asks: left } : {}) }];
+  });
+  return placed.reduce<ArtifactLock[]>((all, lock) => {
+    const met = all.find(({ passage }) => passage.from < lock.passage.to && passage.to > lock.passage.from);
+    if (!met) return [...all, lock];
+    const { asks: _asks, made: _made, ...one } = met;
+    const passage = passageOf(next.text, Math.min(met.passage.from, lock.passage.from), Math.max(met.passage.to, lock.passage.to))!;
+    return all.map((other) => (other === met ? { ...one, passage, ...withPiecesOf([met, lock]) } : other));
+  }, []);
 }
 
 /** What of a selection is locked and what is not: what its buttons can do with it. */

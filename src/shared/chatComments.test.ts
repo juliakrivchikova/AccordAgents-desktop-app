@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { COMMENT_LINES_MAX, commentPlaceLabel, commentPlaceName, commentsText, fileCommentPlace, openComments, quotedLines } from "./chatComments";
+import { COMMENT_LINES_MAX, commentPlaceLabel, commentPlaceName, commentsText, fileCommentPlace, openComments, quotedLines, sentAnswers } from "./chatComments";
 import { documentText, passageOf } from "./documentText";
 import type { ChatComment, ChatMessage, CommentedLine } from "./types";
 
@@ -41,6 +41,16 @@ test("a sent comment is open until its member marks it, leaves, or its message i
     message("m3", { commentsDone: ["done"] }, "participant")
   ];
   assert.deepEqual(openComments(messages, [{ id: "a" }]).map(({ id, messageId }) => [id, messageId]), [["open", "m1"]]);
+});
+
+test("a yes to a change of locked text that the server could not make leaves the question as it was", () => {
+  const answer = (id: string, label: string): ChatComment =>
+    ({ id, to: "a", text: label, createdAt: "", place: { kind: "decision", artifactId: "p", name: "Plan", version: 1, decisionId: "lock r", question: "Change locked text?", option: { label }, wording: "new" } });
+  const sent = (id: string, comments: ChatComment[], lockedChanges?: NonNullable<ChatMessage["metadata"]>["lockedChanges"]): ChatMessage =>
+    ({ id, role: "user", content: "", createdAt: "", status: "done", metadata: { comments, ...(lockedChanges ? { lockedChanges } : {}) } }) as ChatMessage;
+  const before = sent("m1", [answer("no", "Keep as it is")]);
+  const ids = (outcome: { version: number } | { problem: string }): string[] => sentAnswers([before, sent("m2", [answer("yes", "Allow this change")], { yes: outcome })]).map(({ id }) => id);
+  assert.deepEqual([ids({ version: 2 }), ids({ problem: "the paper takes no changes now" })], [["yes"], ["no"]]);
 });
 
 test("a comment on an artifact names its words, and the member gets them with the text around", () => {

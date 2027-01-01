@@ -63,16 +63,18 @@ export interface NextText extends Pick<ArtifactRevision, "content" | "author" | 
   /** What is measured on the new text. */
   locks?: readonly ArtifactLock[];
   decisions?: readonly ArtifactDecision[];
+  /** It stays when the Draft's other edits go: the User changed locked text in it, and her computer looks for it (lockedTextGuard.ts). */
+  isKept?: true;
 }
 
 /** The Draft with another text: a revision of its own, under the same number. */
-export function withText(before: PaperAt, { content, author, note, locks, decisions }: NextText, now: string, versionEventId: string = randomUUID()): PaperAt {
+export function withText(before: PaperAt, { content, author, note, locks, decisions, isKept }: NextText, now: string, versionEventId: string = randomUUID()): PaperAt {
   const at = inDraft(before, author, now);
   const { record, head } = at;
   // A text this very change wrote nobody saw: the next takes its place.
   const isOwn = at.revisions.includes(head);
   const next = artifactRevision({
-    artifactId: record.id, version: record.headVersion, versionEventId, baseVersionEventId: isOwn ? head.baseVersionEventId : head.versionEventId, content, author, note, createdAt: now, draft: true
+    artifactId: record.id, version: record.headVersion, versionEventId, baseVersionEventId: isOwn ? head.baseVersionEventId : head.versionEventId, content, author, note, createdAt: now, draft: !isKept
   });
   return {
     ...at, head: next, revisions: [...at.revisions.filter((revision) => revision !== head || !isOwn), next],

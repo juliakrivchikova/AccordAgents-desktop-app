@@ -39,7 +39,7 @@ export interface ArtifactCommittedChange {
   event?: ArtifactEventRecord;
   /** A draft the change wrote. */
   draftId?: string;
-  /** The changes of locked text that waited and are asked no more, as their locks are gone. */
+  /** The changes of locked text that waited and are asked no more, as their locks or the words they were about are gone. */
   unasked?: LockedChangeAsked[];
   /** What the server tells members of it at once. */
   tell?: PaperNews[];

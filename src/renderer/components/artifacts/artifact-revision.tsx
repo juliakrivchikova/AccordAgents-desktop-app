@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CheckIcon, EyeIcon, ImageIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
 
 import { useTabSlide } from "@/components/ui/use-tab-slide";
@@ -23,9 +23,11 @@ export function placedPictures(text: string, start: number, end: number, picture
 }
 
 /** The text of a paper being written into its next version, with its files. */
-export function ArtifactRevisionSurface({ baseVersion, initialContent, files, busy, onCancel, onSubmit }: {
+export function ArtifactRevisionSurface({ baseVersion, initialContent, selected, files, busy, onCancel, onSubmit }: {
   baseVersion: number;
   initialContent: string;
+  /** What the User selected where she read it: she goes on there. */
+  selected?: { from: number; to: number };
   files: PaperFiles;
   busy: boolean;
   onCancel: () => void;
@@ -42,6 +44,20 @@ export function ArtifactRevisionSurface({ baseVersion, initialContent, files, bu
   const modeTabs = useTabSlide<HTMLDivElement>(preview ? "preview" : "edit");
   const field = useRef<HTMLTextAreaElement>(null);
   const wasInField = useRef(false);
+  useLayoutEffect(() => {
+    const { current } = field;
+    if (!current || !selected) return;
+    // The field counts every line break as one.
+    const placeOf = (place: number): number => initial.slice(0, place).replace(/\r\n?/g, "\n").length;
+    const { value } = current;
+    // How far down it stands: as high as the text before its end is.
+    current.value = value.slice(0, placeOf(selected.to));
+    const ends = current.scrollHeight;
+    current.value = value;
+    current.setSelectionRange(placeOf(selected.from), placeOf(selected.to));
+    current.focus({ preventScroll: true });
+    if (ends > current.clientHeight) current.scrollTop = ends - current.clientHeight / 2;
+  }, []);
 
   // However the edit is left, its files go with it, unless it is saved.
   const isSaved = useRef(false);

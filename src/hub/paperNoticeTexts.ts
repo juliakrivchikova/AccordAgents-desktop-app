@@ -59,15 +59,17 @@ export function paperNewsText({ id, name, before, signs }: NewsPaper, news: Pape
   }
 }
 
-/** She unlocked text the member had asked to change. */
-export function requestGoneText(paper: { id: string; name: string }, asked: readonly LockedChangeAsked[]): string {
+/** She unlocked text the member had asked to change, or changed it herself (`isChanged`). */
+export function requestGoneText(paper: { id: string; name: string }, asked: readonly LockedChangeAsked[], isChanged: boolean): string {
   const what = asked.some(({ from }) => from !== undefined) ? "change" : "wording";
-  const gone = asked.length > 1 ? `Your requests went with the lock and need no answer any more. They asked for these ${what}s:`
-    : `Your request went with the lock and needs no answer any more. It asked for this ${what}:`;
+  const went = `went with ${isChanged ? "the words she changed" : "the lock"}`;
+  const gone = asked.length > 1 ? `Your requests ${went} and need no answer any more. They asked for these ${what}s:`
+    : `Your request ${went} and needs no answer any more. It asked for this ${what}:`;
   return [
-    `User unlocked text in the paper "${paper.name}" (artifactId ${paper.id}) that you had asked her to change with ${APP_ARTIFACT_REQUEST_CHANGE_TOOL}. ${gone}`,
+    `User ${isChanged ? "herself changed locked" : "unlocked"} text in the paper "${paper.name}" (artifactId ${paper.id}) that you had asked her to change with ${APP_ARTIFACT_REQUEST_CHANGE_TOOL}. ${gone}`,
     ...asked.map(({ from, to }) => (from === undefined ? wording(to) : `${wording(from)}\n${to ? `to become\n${wording(to)}` : "to be taken out"}`)),
-    `Read the paper with ${APP_ARTIFACT_READ_TOOL} now: lockedText names what is still locked, and everything else is open. Make the changes you wanted in the open text yourself with ${APP_ARTIFACT_REVISE_TOOL}. ` +
-      `If text that is still locked has to change too, ask for that text again with ${APP_ARTIFACT_REQUEST_CHANGE_TOOL}.`
+    isChanged ? `Read the paper with ${APP_ARTIFACT_READ_TOOL} now: the text reads as she wrote it, and what she locked stays locked. If it still has to change, ask for that with ${APP_ARTIFACT_REQUEST_CHANGE_TOOL}.`
+      : `Read the paper with ${APP_ARTIFACT_READ_TOOL} now: lockedText names what is still locked, and everything else is open. Make the changes you wanted in the open text yourself with ${APP_ARTIFACT_REVISE_TOOL}. ` +
+        `If text that is still locked has to change too, ask for that text again with ${APP_ARTIFACT_REQUEST_CHANGE_TOOL}.`
   ].join("\n\n");
 }

@@ -112,6 +112,7 @@ test("a member asks to change locked text; what the User allowed goes through on
   const asked = await read();
   assert.deepEqual([asked.locks![0].asked?.to, asked.locks![0].asked?.why, asked.locks![0].asked?.by], ["two steps", "It takes two.", "gera"]);
   assert.equal(asked.summary.openDecisions, 1, "the earlier wording is asked no more");
+  assert.deepEqual([asked.version.draft, asked.version.note], [true, "It takes two."], "the Draft says what it is for");
   // As the server writes it with her message (hubOps/paperAnswers.ts).
   const answer = (option: string) => runCommand(SQLITE_EXECUTABLE, ["-bail", h.dbPath], {
     input: answeredSql(at.artifactId, asked.decisions!.map((one) => ({ ...one, answer: { option, at: "2026-12-31T01:00:00.000Z", messageId: "m" } }))), primeLoginShellEnv: false

@@ -95,6 +95,10 @@ export class ArtifactStore {
     return this.modules.artifactVersions.getRevision(artifactId, versionEventId);
   }
 
+  hasWritten(artifactId: string, author: string, contentHash: string): Promise<boolean> {
+    return this.modules.artifactVersions.hasWritten(artifactId, author, contentHash);
+  }
+
   listSignatures(artifactId: string): Promise<ArtifactSignatureRecord[]> {
     return this.modules.artifactVersions.listSignatures(artifactId);
   }

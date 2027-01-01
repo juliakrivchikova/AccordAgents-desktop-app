@@ -16,7 +16,7 @@ import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "../../shared/lockedChange
 import { sha256Hex } from "../../main/services/hubAuth";
 import { isConfirmedOnPhone } from "../../main/services/phoneConfirmation";
 import { lockedChangeLine } from "../../shared/confirmedChange";
-import { canTakeBack, unsentDecisions } from "../../shared/paperStatus";
+import { canTakeBack, unsentDecisions, withQuestion } from "../../shared/paperStatus";
 import { paperAsked, TASK_CARD_QUESTION_ID, taskBlockOf } from "../../shared/taskCards";
 import { paperNoteMessage } from "../../shared/paperNoteMessage";
 import { paperAnswer, signAnswer } from "../../shared/taskPapers";
@@ -272,7 +272,7 @@ export class PaperAnswers {
       const told = before && sentAnswer(before);
       // The same answer sent again changes nothing in a version that is out.
       if (record.paper.head === "published" && told && !before.answer?.unsent && answerText(told) === answerText(given)) continue;
-      if (told && answerText(told) !== answerText(given)) altered.push(`${about.question}: ${answerText(told)} → ${answerText(given)}`);
+      if (told && answerText(told) !== answerText(given)) altered.push(withQuestion(about.question, `${answerText(told)} → ${answerText(given)}`));
       if (asked && about.option?.label === KEEP_LOCKED_TEXT) refused.push(asked.id);
       decisions = taken;
     }

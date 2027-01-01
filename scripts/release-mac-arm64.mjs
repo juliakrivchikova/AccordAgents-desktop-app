@@ -5,7 +5,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { verifyReleaseBuildInfo } from "./packaging-boundary.mjs";
-import { createReleaseAtFreshCommit, preflightReleaseRepo, verifyReleaseListing } from "./release-repo-target.mjs";
+import { createReleaseAtFreshCommit, hideOutrankingBetas, preflightReleaseRepo, verifyReleaseListing } from "./release-repo-target.mjs";
 
 const rootDir = process.cwd();
 const signedDir = path.join(rootDir, "signed");
@@ -632,6 +632,18 @@ pushSource(sourceBranch, tagName);
 
 const assets = releaseAssets(version);
 const targetCommit = createOrUpdateGitHubRelease(options, tagName, releaseRepoBranch, assets);
+if (options.target === "beta") {
+  // The release is out already: a failure here is tried again, and what stays wrong is reported below.
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    try {
+      hideOutrankingBetas({ releaseRepo: options.releaseRepo, tagName });
+      break;
+    } catch (error) {
+      console.warn(`The earlier betas could not be marked: ${error.message.trim()}`);
+      await sleep(5_000);
+    }
+  }
+}
 const listingProblem =
   targetCommit && !options.draft
     ? await verifyReleaseListing({ releaseRepo: options.releaseRepo, tagName, targetCommit, checkOrder: !options.prerelease })

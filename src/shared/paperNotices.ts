@@ -9,7 +9,7 @@ import { URGENT_ALERT_SERVER_WRITER } from "./urgentAlerts";
  * the member, or joins its running turn.
  */
 export interface PaperNotice {
-  /** `request-gone`: she unlocked text it had asked to change, and the request went with the lock. */
+  /** `request-gone`: she unlocked text it had asked to change, or changed it herself, and the request went with that. */
   kind: "request-gone" | PaperNews["kind"];
   /** The member it is for. */
   participantId: string;

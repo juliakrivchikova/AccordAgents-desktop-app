@@ -116,6 +116,15 @@
   color: var(--ui-text-3);
 }
 
+/* Only the icons: a screen reader still has the names. */
+.text-selection-menu[data-compact] .text-action-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 /* A picture a comment can be on: the button stands on it while the pointer does. */
 .commentable-picture {
   position: relative;

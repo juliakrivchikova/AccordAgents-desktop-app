@@ -126,8 +126,26 @@ ul.markdown-list {
   display: inline-flex;
   max-width: 100%;
   vertical-align: bottom;
+  white-space: nowrap;
 }
 
-.chat-chip-line > .phone-way {
+/* In a document it stands inside its place (data-at). */
+.chat-chip-line > :is(.phone-way, :has(.phone-way)) {
   min-width: 0;
+}
+
+/* Two texts compared (components/content/document-comparison.tsx), in the phone's sizes. */
+.comparison {
+  --ui-fs-12: calc(13 * var(--phone-letter));
+  --ui-fs-13: calc(15 * var(--phone-letter));
+  --ui-fs-14: calc(15 * var(--phone-letter));
+}
+
+.comparison-fold,
+.comparison-open {
+  min-height: 44px;
+}
+
+:is(button.comparison-fold, .comparison-open):active {
+  background: var(--ui-row-active);
 }

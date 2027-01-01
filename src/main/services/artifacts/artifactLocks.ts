@@ -8,7 +8,7 @@ import { documentWords } from "../../../shared/documentWords";
 import { type HubArtifactRestore, isArtifactLock, isArtifactRevision } from "../../../shared/hubOps";
 import { allowedWordings, askedDecisions, askedLocks, isUnsettled, lockedChangeAnswer, lockToPutBack } from "../../../shared/lockedChange";
 import { ALLOW_LOCKED_CHANGE } from "../../../shared/lockedChangeWords";
-import { withLock, withoutLockOn } from "../../../shared/lockedPieces";
+import { locksReworded, withLock, withoutLockOn } from "../../../shared/lockedPieces";
 import { lockablePlace, locksIn } from "../../../shared/lockedText";
 import { touchedWords } from "../../../shared/touchedWords";
 import type { ArtifactRecord } from "../artifactStore";
@@ -119,12 +119,18 @@ export class ArtifactLocks {
   }
 
   /** Where the locked text stands in a new version, or why that version is
-   *  not accepted. A change the User allowed is let through once. */
-  carried(record: ArtifactRecord, actor: string, before: string, after: string): ArtifactResult<ArtifactLock[]> {
+   *  not accepted. A change the User allowed is let through once. `isConfirmed`:
+   *  she changes it herself and her computer made sure that it is she; what was
+   *  asked about the words she changed is asked no more (`unasked`). */
+  carried(record: ArtifactRecord, actor: string, before: string, after: string, isConfirmed: boolean): ArtifactResult<{ locks: ArtifactLock[]; unasked?: LockedChangeAsked[] }> {
     const allowed = allowedWordings(record.locks, record.decisions);
     const { kept, changed } = locksIn(before, record.locks ?? [], after, allowed);
     const touched = (record.locks ?? []).filter(({ id }) => !kept.some((lock) => lock.id === id));
-    if (touched.length === 0) return ok(kept.map((lock) => (changed.includes(lock.id) ? changedLock(lock, record) : lock)));
+    if (touched.length === 0) return ok({ locks: kept.map((lock) => (changed.includes(lock.id) ? changedLock(lock, record) : lock)) });
+    if (isConfirmed && actor === ARTIFACT_USER_MEMBER) {
+      const locks = locksReworded(before, record.locks ?? [], after);
+      return ok({ locks, ...unaskedBy(record, locks) });
+    }
     const [old, next] = [documentWords(before), documentWords(after)];
     const words = touched.flatMap(({ passage }) => touchedWords(old, passage, next));
     const what = `Nothing was saved: this version of "${record.name}" changes locked words:\n${words.map((change) => `- ${change}`).join("\n")}\n`;
@@ -172,13 +178,10 @@ export class ArtifactLocks {
       if (!locks.ok) return locks;
       if (locks.value) {
         const { value } = locks;
-        const asking = askedLocks(value);
-        const waiting = new Set(asking.map(({ asked }) => asked.id));
-        const unasked = usersOnly ? askedStill(record.locks, record).filter(({ id }) => !waiting.has(id)) : [];
+        const open = askedLocks(value).find((lock) => isUnsettled(lock, record.decisions));
         // A request stands in a Draft: the version in force goes on without it, signed as it was.
-        const open = asking.find((lock) => isUnsettled(lock, record.decisions));
         const stands = open ? inDraft(at, open.asked.by, this.artifacts.artifactMutations.now()) : at;
-        await this.artifacts.artifactMutations.store(withoutIdleDraft(withLocks(stands, value, askedDecisions(head.content, value, record.decisions))), unasked.length ? { unasked } : {});
+        await this.artifacts.artifactMutations.store(withoutIdleDraft(withLocks(stands, value, askedDecisions(head.content, value, record.decisions))), usersOnly ? unaskedBy(record, value) : {});
       }
       const read = await this.artifacts.artifactReads.read(actorRaw, { conversationId: request.conversationId, artifactId: record.id });
       if (!usersOnly || !read.ok || read.value.lifecycle !== "published") return read;
@@ -197,6 +200,13 @@ const askedStill = (locks: readonly ArtifactLock[] | undefined, { decisions }: A
   const answer = lockedChangeAnswer(lock, decisions);
   return !answer || answer.unsent || answer.option === ALLOW_LOCKED_CHANGE;
 }).map(({ asked }) => asked);
+
+/** The requests that waited and that the User's own change of the locks or their text leaves no place for. */
+function unaskedBy(record: ArtifactRecord, locks: readonly ArtifactLock[]): { unasked?: LockedChangeAsked[] } {
+  const waiting = new Set(askedLocks(locks).map(({ asked }) => asked.id));
+  const unasked = askedStill(record.locks, record).filter(({ id }) => !waiting.has(id));
+  return unasked.length ? { unasked } : {};
+}
 
 /** A lock on the text the User allowed it to become: nothing is asked any more.
  *  What her phone confirmed stays with it, for her computer to check. */

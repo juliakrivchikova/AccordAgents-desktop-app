@@ -42,6 +42,13 @@ export class ArtifactVersions {
     return rows.map(({ published, ...row }) => ({ ...row, note: row.note ?? undefined, ...(published ? { published: JSON.parse(published) as PaperPublished } : {}) }));
   }
 
+  /** Whether this member wrote exactly this text of the paper, as any of its versions or edits that are kept. */
+  async hasWritten(artifactId: string, author: string, contentHash: string): Promise<boolean> {
+    await this.store.artifactDatabase.init();
+    return (await this.store.artifactDatabase.queryJson<{ found: number }>(`
+      select 1 as found from artifact_revisions where artifact_id = ${sqlString(artifactId)} and author = ${sqlString(author)} and content_hash = ${sqlString(contentHash)} limit 1;`)).length > 0;
+  }
+
   /** An immutable revision remains readable even when it loses its displayed
    * number during projection. Its signatures continue to name this identity. */
   async getRevision(artifactId: string, versionEventId: string): Promise<(ArtifactRevision & { superseded: boolean }) | undefined> {

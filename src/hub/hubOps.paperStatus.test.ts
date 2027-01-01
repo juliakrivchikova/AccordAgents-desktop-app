@@ -129,6 +129,7 @@ test("Send and sign: her answers, the version and her signature are one act, or 
   assert.equal(refused, undefined);
   const { summary, version } = await read();
   assert.deepEqual([await stands(), await answers(), version.signatures.map(({ signer }) => signer), summary.paper!.signedByUser?.version], ["v2 published", { day: "Saturday" }, ["user"], 2]);
+  assert.equal(version.note, "Which day? Friday → Saturday");
   const kept = (await messages()).find(({ id }) => id === message.id)!;
   assert.deepEqual(kept.metadata!.paperOutcomes, { [artifactId]: { version: 2, signed: true } });
   const lines = (await messages()).flatMap(({ content, metadata }) => (metadata?.artifactEventId ? [content.replace(/\(#[^)]*\)/, "")] : []));

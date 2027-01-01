@@ -1,6 +1,7 @@
 import { computeArtifactApproval } from "./artifacts";
 import type { HubArtifactRecord, HubArtifactState } from "./hubOps";
-import { unsentDecisions } from "./paperStatus";
+import { askedLocks, isUnsettled } from "./lockedChange";
+import { joinedNotes, unsentDecisions } from "./paperStatus";
 import { ARTIFACT_USER_MEMBER } from "./types";
 import type { ArtifactSignature, ArtifactVersionMeta, PaperPublished, PaperStatus, PaperSummary } from "./types";
 
@@ -36,7 +37,11 @@ export interface ListedVersion {
   published?: PaperPublished;
 }
 
-type PaperRecord = Pick<HubArtifactRecord, "headVersion" | "requiredSigners" | "decisions" | "paper">;
+type PaperRecord = Pick<HubArtifactRecord, "headVersion" | "requiredSigners" | "decisions" | "locks" | "paper">;
+
+/** What the members say of the changes of locked text they ask for. */
+const whyAsked = ({ locks, decisions }: PaperRecord): string | undefined =>
+  joinedNotes(askedLocks(locks).flatMap((lock) => (isUnsettled(lock, decisions) && lock.asked.why ? [lock.asked.why] : []))) || undefined;
 
 export const signaturesOf = (signatures: readonly SignatureOfVersion[], versionEventId: string | undefined): ArtifactSignature[] =>
   signatures.filter((signature) => signature.versionEventId === versionEventId).map(({ signer, signedAt, contentHash }) => ({ signer, signedAt, versionEventId, contentHash }));
@@ -57,14 +62,15 @@ export function paperSummary({ paper, requiredSigners, decisions }: PaperRecord,
   };
 }
 
-/** A version as it is listed. What it is, is what was said as it was published. */
-export function versionMeta({ headVersion, paper }: PaperRecord, version: ListedVersion, signatures: readonly SignatureOfVersion[]): ArtifactVersionMeta {
+/** A version as it is listed. What it is, is what was said as it was published; of a Draft whose text nobody changed yet, what is asked in it. */
+export function versionMeta(record: PaperRecord, version: ListedVersion, signatures: readonly SignatureOfVersion[]): ArtifactVersionMeta {
+  const { headVersion, paper } = record;
   const isHead = version.version === headVersion;
   const isDraft = isHead && paper?.head === "draft";
   const published = isHead ? paper?.published : version.published;
   const { version: number, versionEventId, contentHash, author } = version;
   return {
-    version: number, versionEventId, contentHash, author, note: published?.note ?? version.note, createdAt: published?.at ?? version.createdAt,
+    version: number, versionEventId, contentHash, author, note: published?.note ?? version.note ?? (isDraft ? whyAsked(record) : undefined), createdAt: published?.at ?? version.createdAt,
     // Off, a paper's signatures are kept and shown nowhere; nobody signs a Draft.
     signatures: isDraft || paper?.signable === false ? [] : signaturesOf(signatures.filter((signature) => signature.contentHash === contentHash), versionEventId),
     ...(isDraft ? { draft: true } : {})

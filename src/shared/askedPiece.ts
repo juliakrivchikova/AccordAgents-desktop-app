@@ -74,6 +74,12 @@ const standsAt = (content: string, document: WordedDocument, { from, passage }: 
   });
 };
 
+/** The text with a piece changed the way a request asks; none when the piece is not written there that way now. */
+export function withPieceChanged(content: string, document: WordedDocument, ask: Piece & Pick<LockedPieceAsked, "passage">): string | undefined {
+  const at = standsAt(content, document, ask);
+  return at === undefined ? undefined : replaced(content, at, ask);
+}
+
 /** What a new request is about: the lock, where the piece stands, and the requests of that lock that stay beside it. */
 export interface PieceOfLock { lock: ArtifactLock; passage: Passage; others: LockedPieceAsked[] }
 
