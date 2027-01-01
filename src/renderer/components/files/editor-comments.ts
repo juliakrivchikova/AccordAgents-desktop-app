@@ -36,6 +36,8 @@ interface Standing {
 }
 
 interface CommentsState {
+  /** All of them: one whose lines are not drawn now stands again once they are (the change is drawn anew as the file's language loads). */
+  comments: readonly EditorComment[];
   standing: readonly Standing[];
   drag?: Rows;
   below: DecorationSet;
@@ -115,11 +117,12 @@ function pickedRows(state: EditorState, value: Pick<CommentsState, "standing" | 
   return { lines, removed };
 }
 
-function drawn(state: EditorState, standing: readonly Standing[], drag: Rows | undefined): CommentsState {
+function drawn(state: EditorState, comments: readonly EditorComment[], standing: readonly Standing[], drag: Rows | undefined): CommentsState {
   const lines = [...pickedRows(state, { standing, drag }).lines].filter((line) => line <= state.doc.lines).sort((left, right) => left - right);
   const below = standing.flatMap(({ comment, last }): Range<Decoration>[] => last === undefined ? []
     : [Decoration.widget({ widget: new CommentWidget(comment.host), block: true, side: 1 }).range(state.doc.lineAt(last).to)]);
   return {
+    comments,
     standing,
     drag,
     below: Decoration.set([...lines.map((line) => pickedLine.range(state.doc.line(line).from)), ...below], true),
@@ -128,7 +131,7 @@ function drawn(state: EditorState, standing: readonly Standing[], drag: Rows | u
 }
 
 const commentsField = StateField.define<CommentsState>({
-  create: (state) => drawn(state, [], undefined),
+  create: (state) => drawn(state, [], [], undefined),
   update(value, transaction) {
     const { state, changes } = transaction;
     let { standing, drag } = value;
@@ -146,12 +149,12 @@ const commentsField = StateField.define<CommentsState>({
     }
     if (next || again) {
       const known = new Map(again ? [] : standing.map((item) => [item.comment.id, item]));
-      standing = (next ?? value.standing.map(({ comment }) => comment)).flatMap((comment) => {
+      standing = (next ?? value.comments).flatMap((comment) => {
         const old = known.get(comment.id);
         return old && old.comment.place === comment.place ? [{ ...old, comment }] : standingOf(state, comment) ?? [];
       });
     }
-    return drawn(state, standing, drag);
+    return drawn(state, next ?? value.comments, standing, drag);
   },
   provide: (field) => [
     EditorView.decorations.from(field, (value) => value.below),
@@ -220,6 +223,17 @@ function unfold(view: EditorView, { standing }: CommentsState): void {
     return fold ? [fold.from] : [];
   });
   if (hidden.length > 0) view.dispatch({ effects: [...new Set(hidden)].map((from) => uncollapseUnchanged.of(from)) });
+}
+
+/** Scrolls to the lines a comment stands under, as only what is in view is drawn; false when it stands nowhere in the file as it is shown. */
+export function revealComment(view: EditorView, id: string): boolean {
+  const { state } = view;
+  const at = state.field(commentsField, false)?.standing.find(({ comment }) => comment.id === id);
+  const above = at?.removed === undefined ? undefined : removedLinesOf(state).find(({ number }) => number === at.removed)?.above;
+  const position = above === undefined ? at?.last : state.doc.line(Math.min(above, state.doc.lines)).from;
+  if (position === undefined) return false;
+  view.dispatch({ effects: EditorView.scrollIntoView(position, { y: "center" }) });
+  return true;
 }
 
 /** What the comments change outside the editor's own text, once each update is drawn. */

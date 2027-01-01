@@ -14,6 +14,7 @@ import { appSentence, t, tMessage, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { ChatTime } from "../chat/chat-time";
 import { PictureCommentsContext } from "../comments/commentable-picture";
+import { useDrawnPlace } from "../comments/drawn-places";
 import { useMarkdownParts } from "../content/markdown-text";
 import { STOP_ID } from "./artifact-changes";
 import { ArtifactDecisionsContext, chosenOf } from "./artifact-decisions";
@@ -45,6 +46,8 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
   // To let locked text change the app itself asks: in the User's language. The rest is its author's words.
   const say = (text: string): string => (card.lock ? t(appSentence(text)) : text);
   const field = useRef<HTMLTextAreaElement>(null);
+  const section = useRef<HTMLElement>(null);
+  useDrawnPlace(card.id, { find: () => section.current });
 
   // She may write what is wrong with a change before the press on its option is in the batch.
   const chosen: AnswerWords | undefined = pressed === undefined || (draft && asksWhy(card, pressed.option)) ? answered : pressed;
@@ -93,6 +96,7 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
 
   return (
     <section
+      ref={section}
       className="chat-choice-card decision-card"
       aria-label={say(card.question)}
       data-testid="decision-card"

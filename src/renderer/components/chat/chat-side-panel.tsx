@@ -2,8 +2,9 @@ import { useCallback, useMemo } from "react";
 
 import { Delayed } from "@/components/ui/delayed";
 import { t, useLocale } from "@/renderer/lib/i18n";
-import type { AppSettings, ChatMessage, Conversation, LocalFileOpenAction } from "../../../shared/types";
+import type { AppSettings, ChatMessage, Conversation, FileCommentPlace, LocalFileOpenAction } from "../../../shared/types";
 import { artifactMembersForConversation } from "../../../shared/artifacts";
+import { fileBasename } from "../../../shared/filePreview";
 import { ArtifactsPanel } from "../artifacts/artifacts-panel";
 import type { ArtifactsState } from "../artifacts/use-artifacts";
 import type { CommentedChange } from "../comments/use-file-comments";
@@ -49,7 +50,16 @@ export function useChatSidePanel({ artifacts }: { artifacts: ArtifactsState }): 
   const changesContext = useMemo(() => ({
     openFileChange: (target: { messageId: string; path: string; returnThreadRootId?: string }) =>
       artifacts.openFile({ path: target.path, changesOf: target.messageId, returnThreadRootId: target.returnThreadRootId }),
-    openChangesReview: artifacts.openChanges
+    openChangesReview: artifacts.openChanges,
+    openCommented: ({ path, displayPath, changeOf, lines }: FileCommentPlace) => artifacts.openFile({
+      path,
+      press: Date.now(),
+      ...(changeOf ? { changesOf: changeOf } : {
+        line: lines[0]?.new,
+        // An attached file is stored under another name.
+        ...(fileBasename(path) === fileBasename(displayPath) ? {} : { displayTitle: displayPath })
+      })
+    })
   }), [artifacts.openChanges, artifacts.openFile]);
 
   return { openInPanel, attachmentContext, changesContext };

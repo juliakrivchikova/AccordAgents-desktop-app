@@ -9,7 +9,11 @@ import { refusal } from "../../../shared/lockedChange";
 import type { ChatComment, CommentedLine } from "../../../shared/types";
 import "../files/code-editor.test-helpers";
 import CodeEditor from "../files/code-editor";
+import { ArtifactsContext, type ArtifactsContextValue } from "../artifacts/artifacts-context";
+import { MessageLinkContext } from "../content/markdown-links";
+import { FileChangesPanelContext } from "../files/file-panel-context";
 import { ChatCommentsContext, type ChatCommentsView } from "./chat-comments-context";
+import { goToPlace, useDrawnPlace } from "./drawn-places";
 import { draftedComment } from "./use-comment-drafts";
 import { useFileComments } from "./use-file-comments";
 import { WaitingRows } from "./waiting-rows";
@@ -22,7 +26,7 @@ const comment = (id: string, lines: CommentedLine[], text = id, to = "main"): Ch
 let chats = 0;
 
 /** The file beside the chat's batch, as the app has them. */
-async function mount(waiting: ChatComment[], editor: { text: string; original?: string; changes?: "inline" | "gutter" }) {
+async function mount(waiting: ChatComment[], editor: { text: string; original?: string; changes?: "inline" | "gutter"; filename?: string }) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -30,9 +34,10 @@ async function mount(waiting: ChatComment[], editor: { text: string; original?: 
   const conversationId = `chat-${chats += 1}`;
   let batch = waiting;
   Object.assign(window, { consensus: { chatComments: async () => ({ to: "ann" }) } });
+  const papers: ArtifactsContextValue = { byId: new Map([["plan", {}]]) as unknown as ArtifactsContextValue["byId"], openArtifact: (id, focus) => calls.push(["paper", [id, focus]]) };
   const File = (): JSX.Element => {
     const comments = useFileComments(FILE);
-    return <CodeEditor {...editor} filename="a.txt" readOnly={false} onChange={() => undefined} comments={comments} />;
+    return <CodeEditor filename="a.txt" {...editor} readOnly={false} onChange={() => undefined} comments={comments} />;
   };
   const render = () => act(async () => {
     const view: ChatCommentsView = {
@@ -41,7 +46,15 @@ async function mount(waiting: ChatComment[], editor: { text: string; original?: 
       remove: async (id) => { calls.push(["remove", id]); batch = batch.filter((item) => item.id !== id); },
       send: async (item) => { calls.push(["send", item?.id ?? "all"]); }
     };
-    root.render(<ChatCommentsContext.Provider value={view}><File /><WaitingRows rows={waitingRows([], batch, [], undefined)} arrives={false} onSent={() => calls.push(["sent", ""])} /></ChatCommentsContext.Provider>);
+    root.render(
+      <ChatCommentsContext.Provider value={view}><ArtifactsContext.Provider value={papers}>
+        <MessageLinkContext.Provider value={(id) => { calls.push(["message", id]); return true; }}>
+          <FileChangesPanelContext.Provider value={{ openCommented: (place) => calls.push(["file", place.path]) }}>
+            <File /><WaitingRows rows={waitingRows([], batch, [], undefined)} arrives={false} onSent={() => calls.push(["sent", ""])} />
+          </FileChangesPanelContext.Provider>
+        </MessageLinkContext.Provider>
+      </ArtifactsContext.Provider></ChatCommentsContext.Provider>
+    );
   });
   await render();
   const view = EditorView.findFromDOM(host.querySelector(".cm-editor") as HTMLElement)!;
@@ -76,6 +89,15 @@ test("on a change, a comment on a removed line stands under it, one on an unchan
   await h.unmount();
 });
 
+test("a comment on a removed line stays under it once the file's language has loaded", async () => {
+  const h = await mount([comment("gone", [{ kind: "removed", old: 2, text: "const old = 1;" }])],
+    { text: "one();\nconst now = 1;\n", original: "one();\nconst old = 1;\n", changes: "inline", filename: "a.ts" });
+  await act(async () => { for (let i = 0; i < 100 && !h.host.querySelector(".cm-deletedLine .code-tok-keyword"); i += 1) await new Promise((done) => setTimeout(done, 20)); });
+  assert.ok(h.host.querySelector(".cm-deletedLine .code-tok-keyword"), "the removed line has its language's colors");
+  assert.equal(h.above("gone"), "const old = 1;");
+  await h.unmount();
+});
+
 test("a waiting comment is edited in its place in the focused field, and what is typed goes with Send all", async () => {
   const h = await mount([comment("x", [{ new: 2, text: "two" }], "Why?", "ann")], { text: "one\ntwo\n" });
   await h.press(h.host.querySelector(".comment-card")!, "Edit");
@@ -100,6 +122,51 @@ test("the batch names each member once over its comments", async () => {
   await h.press(list, "Delete");
   assert.deepEqual(h.calls, [["remove", "a"]]);
   await h.unmount();
+});
+
+test("a press on a row of the batch goes to what the comment is about", async () => {
+  const passage = { from: 0, to: 3, quote: "All", before: "", after: "" };
+  const other = (id: string, place: ChatComment["place"]): ChatComment => ({ ...comment(id, []), place });
+  const shown: Element[] = [];
+  const { scrollIntoView } = Element.prototype;
+  Element.prototype.scrollIntoView = function show() { shown.push(this); };
+  const long = Array.from({ length: 400 }, (_, index) => `line ${index + 1}`);
+  const h = await mount([
+    comment("here", [{ new: 300, text: "line 300" }]),
+    other("elsewhere", { ...fileCommentPlace({ path: "/p/b.txt", displayPath: "b.txt" }, [{ new: 1, text: "b" }]) }),
+    other("reply", { kind: "reply", messageId: "r1", author: { id: "ann", handle: "ann" }, passage }),
+    other("words", { kind: "artifact", artifactId: "plan", name: "Plan", version: 2, passage }),
+    other("answer", { kind: "decision", artifactId: "plan", name: "Plan", version: 3, decisionId: "format", question: "Which?" })
+  ], { text: long.join("\n") });
+  try {
+    await h.press(h.host, "Show the comments");
+    for (const row of h.host.querySelectorAll<HTMLElement>(".comment-batch-go")) {
+      await act(async () => {
+        row.click();
+        // The editor scrolls to lines it has not drawn first.
+        await new Promise((done) => setTimeout(done, 100));
+      });
+    }
+    assert.deepEqual(h.calls, [["file", "/p/b.txt"], ["message", "r1"], ["paper", ["plan", { at: "words", version: 2 }]], ["paper", ["plan", { at: "format" }]]]);
+    assert.deepEqual(shown.map((element) => [element.className.split(" ")[0], element.textContent?.startsWith("here")]), [["comment-card", true]], "the comment on the open file, far below what was drawn of it");
+  } finally {
+    Element.prototype.scrollIntoView = scrollIntoView;
+    await h.unmount();
+  }
+});
+
+test("a comment its editor cannot draw is scrolled to once, and the User may scroll on", async () => {
+  let scrolls = 0;
+  const Hidden = (): null => {
+    useDrawnPlace("hidden", { find: () => undefined, reveal: () => { scrolls += 1; return true; } });
+    return null;
+  };
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<Hidden />));
+  assert.equal(goToPlace("hidden"), true, "its file is on screen: nothing else is opened");
+  await new Promise((done) => setTimeout(done, 200));
+  assert.equal(scrolls, 1);
+  await act(async () => root.unmount());
 });
 
 test("of an answer to a change of locked text only what is wrong with it is edited in the batch, and may be taken out", async () => {

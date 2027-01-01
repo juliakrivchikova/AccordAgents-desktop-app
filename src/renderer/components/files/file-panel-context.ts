@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import type { ChatFeedPicture, ChatPictureFeed, RepoFileOpenAction } from "../../../shared/types";
+import type { ChatFeedPicture, ChatPictureFeed, FileCommentPlace, RepoFileOpenAction } from "../../../shared/types";
 
 /** Where a message is drawn: a thread (a file opened from it can come back to it) or a member's session; neither on the main timeline. */
 export const FilePanelOriginContext = createContext<{ threadRootId?: string; memberId?: string }>({});
@@ -44,8 +44,10 @@ export const AttachmentPanelContext = createContext<{
 }>({});
 
 /** Opens the files a member's reply changed in the side panel (its card's
- *  rows and Review); absent where there is no panel. */
+ *  rows and Review), and the file or the change a comment is on; absent where
+ *  there is no panel. */
 export const FileChangesPanelContext = createContext<{
   openFileChange?: (target: { messageId: string; path: string; returnThreadRootId?: string }) => void;
   openChangesReview?: (target: { messageId: string; returnThreadRootId?: string }) => void;
+  openCommented?: (place: FileCommentPlace) => void;
 }>({});

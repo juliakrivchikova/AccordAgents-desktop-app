@@ -3,6 +3,7 @@ import { useState } from "react";
 import { FILE_PREVIEW_MARKDOWN_RENDER_LIMIT } from "../../../shared/filePreview";
 import { textBeforeChange } from "../../../shared/fileChanges";
 import type { ChatFileChange, FilePreview } from "../../../shared/types";
+import type { PanelFileTarget } from "../artifacts/use-artifacts";
 import type { FilePanelMode } from "./file-panel-toolbar";
 import type { FileDocument } from "./use-file-document";
 
@@ -31,7 +32,7 @@ function defaultMode(modes: readonly FilePanelMode[], preview: FilePreview | und
  * edits made here afterwards then show as changes too, and an edit never
  * makes the change disappear.
  */
-export function useFilePanelMode(document: FileDocument, line: number | undefined, change: ChatFileChange | undefined): {
+export function useFilePanelMode(document: FileDocument, { line, press }: Pick<PanelFileTarget, "line" | "press">, change: ChatFileChange | undefined): {
   modes: FilePanelMode[];
   mode: FilePanelMode;
   setMode: (mode: FilePanelMode) => void;
@@ -39,16 +40,16 @@ export function useFilePanelMode(document: FileDocument, line: number | undefine
 } {
   const preview = document.preview;
   const modes = filePanelModes(preview?.kind ?? (change ? undefined : "text"), change);
-  const [chosen, setChosen] = useState<{ line?: number; mode: FilePanelMode } | undefined>();
+  const [chosen, setChosen] = useState<{ line?: number; press?: number; mode: FilePanelMode } | undefined>();
   const [before, setBefore] = useState<{ original?: string } | undefined>();
   if (!before && change?.patch && document.status === "ready" && typeof preview?.text === "string" && !preview.truncated) {
     setBefore({ original: textBeforeChange(preview.text, change.patch) });
   }
-  const mode = chosen && chosen.line === line && modes.includes(chosen.mode) ? chosen.mode : defaultMode(modes, preview, line);
+  const mode = chosen && chosen.line === line && chosen.press === press && modes.includes(chosen.mode) ? chosen.mode : defaultMode(modes, preview, line);
   return {
     modes,
     mode,
-    setMode: (next) => setChosen({ line, mode: next }),
+    setMode: (next) => setChosen({ line, press, mode: next }),
     ...(before?.original !== undefined ? { original: before.original } : {})
   };
 }

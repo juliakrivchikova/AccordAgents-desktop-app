@@ -13,12 +13,15 @@ import { t, tMessage, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { useMinuteNow } from "../../lib/use-minute-now";
 import { ChatProviderMark } from "../chat/chat-member-mark";
+import { useFocusChatMessage } from "../content/markdown-links";
+import { FileChangesPanelContext } from "../files/file-panel-context";
 import { IconButton } from "../primitives";
 import { useOpenPaper } from "../tasks/open-paper";
 import { ChatCommentsContext, type CommentMember } from "./chat-comments-context";
 import { CommentBox } from "./comment-box";
 import { useCommentRemoval } from "./comment-card";
 import { commentWords, placeLabel } from "./comment-words";
+import { goToPlace } from "./drawn-places";
 import { canSend, draftedComment, useCommentDrafts, wordsToEdit } from "./use-comment-drafts";
 import { hasUnsent, type WaitingRow } from "./waiting-rows-model";
 
@@ -157,15 +160,37 @@ function commentsByMember(waiting: readonly ChatComment[], recipient: (to: strin
   return [...groups.values()];
 }
 
+/** Takes the User to what a comment of hers is about: its place in the paper, the file or the changes beside the chat, or the reply in the chat. */
+function useGoToComment(): (comment: ChatComment) => void {
+  const openPaper = useOpenPaper();
+  const { openCommented } = useContext(FileChangesPanelContext);
+  const focusMessage = useFocusChatMessage();
+  return ({ id, place }) => {
+    switch (place.kind) {
+      case "reply": return focusMessage(place.messageId);
+      case "file": return goToPlace(id) ? undefined : openCommented?.(place);
+      case "artifact": return openPaper(place, { at: id, version: place.version });
+      case "decision": return openPaper(place, { at: place.decisionId });
+    }
+  };
+}
+
 const WaitingComment = ({ comment, onEdit }: { comment: ChatComment; /** Absent: nothing of it was written. */ onEdit?: () => void }): JSX.Element => {
   useLocale();
   const { remove, removing, problem } = useCommentRemoval(comment.id);
+  const goTo = useGoToComment();
   const Icon = isDecisionComment(comment) ? QuestionIcon : ChatTextIcon;
   return (
     <div className="comment-batch-item" data-testid="comment-batch-item">
-      <Icon size={14} aria-hidden />
-      <span className="comment-batch-place">{placeLabel(comment.place)}</span>
-      <span className="comment-batch-text">{problem ? tMessage(problem) : commentWords(comment)}</span>
+      <button type="button" className="comment-batch-go" onClick={(event) => {
+        // As with a link to a message: the press leaves the mark on the reply it goes to.
+        if (comment.place.kind === "reply") event.preventDefault();
+        goTo(comment);
+      }}>
+        <Icon size={14} aria-hidden />
+        <span className="comment-batch-place">{placeLabel(comment.place)}</span>
+        <span className="comment-batch-text">{problem ? tMessage(problem) : commentWords(comment)}</span>
+      </button>
       <span className="comment-batch-tools">
         {onEdit && <IconButton size="xs" label={t("Edit")} tooltip={t("Edit")} icon={PencilSimpleIcon} disabled={removing} onClick={onEdit} />}
         <IconButton size="xs" label={t("Delete")} tooltip={t("Delete")} icon={TrashIcon} disabled={removing} onClick={remove} />

@@ -169,7 +169,7 @@ export function FilePanel(props: {
 }): JSX.Element {
   useLocale();
   const document = useFileDocument(props.conversationId, props.target.path);
-  const view = useFilePanelMode(document, props.target.line, props.change?.file);
+  const view = useFilePanelMode(document, props.target, props.change?.file);
   const preview = document.preview;
   const outsideTarget = { path: preview?.absolutePath ?? props.target.path, line: props.target.line, column: props.target.column };
   const title = props.target.displayTitle ?? fileBasename(preview?.realPath ?? props.target.path);
