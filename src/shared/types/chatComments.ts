@@ -81,7 +81,7 @@ export interface DecisionPlace {
   /** The question's card (DecisionCard.id). */
   decisionId: string;
   question: string;
-  /** The option she picked, which is also the comment's text; none, the words are her own. */
+  /** The option she picked, which is also the comment's text, with what she wrote about it after it (answerText, decisionCards.ts); none, the words are her own. */
   option?: DecisionOption;
   /** The question asks to change locked text: what that text would become. */
   wording?: string;

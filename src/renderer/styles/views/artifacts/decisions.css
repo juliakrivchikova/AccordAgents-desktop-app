@@ -143,6 +143,13 @@
   white-space: pre-wrap;
 }
 
+/* What she wrote is wrong with a change of locked text. */
+.decision-card-made > span > span {
+  color: var(--ui-text-2);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .decision-card-made > :is(small, time) {
   flex: none;
   font-size: 12px;

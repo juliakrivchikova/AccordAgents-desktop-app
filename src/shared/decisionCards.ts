@@ -127,9 +127,25 @@ export function decisionsWith(
   });
 }
 
+/** What she said, without when and where. */
+export type AnswerWords = Pick<DecisionAnswer, "option" | "words" | "why">;
+
+/** Between an option and what she wrote about it: it reads in one line of a list too. */
+const WHY = ":\n\n";
+
+/** An answer as one text, which a program that knows no `why` shows whole. */
+export const answerText = ({ option, words = "", why = "" }: AnswerWords): string => (option === undefined ? words : why.trim() ? `${option}${WHY}${why.trim()}` : option);
+
+/** What the User's answer says. */
+export function answerWords({ place: { option }, text }: Pick<DecisionComment, "place" | "text">): AnswerWords {
+  if (!option) return { words: text };
+  const why = text.startsWith(`${option.label}${WHY}`) ? text.slice(option.label.length + WHY.length) : "";
+  return { option: option.label, ...(why ? { why } : {}) };
+}
+
 /** An answer as the paper keeps it. */
-export const answerOf = ({ place, text, createdAt, confirmation }: DecisionComment, messageId: string): DecisionAnswer =>
-  ({ ...(place.option ? { option: place.option.label } : { words: text }), at: createdAt, messageId, ...(confirmation ? { confirmation } : {}) });
+export const answerOf = (comment: DecisionComment, messageId: string): DecisionAnswer =>
+  ({ ...answerWords(comment), at: comment.createdAt, messageId, ...(comment.confirmation ? { confirmation: comment.confirmation } : {}) });
 
 /** Which of two answers to one question stands: what the paper keeps, or what
  *  she sent and the device's copy of the paper may not have yet. */

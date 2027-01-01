@@ -261,8 +261,11 @@ export class ArtifactClient implements ArtifactOperations {
     return this.write("artifact.rationale", actor, request, (answer, member) => this.readBack(member, request, answer));
   }
 
-  lock(actor: string, request: LockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>> {
-    return this.write("artifact.lock", actor, request, (answer, member) => this.readBack(member, request, answer));
+  async lock(actor: string, request: LockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    const answer = await this.write("artifact.lock", actor, request, (kept, member) => this.readBack(member, request, kept));
+    // Put back: should this copy not have been without them yet, what the server holds tells.
+    if (answer.ok && request.back) await this.guard?.unsure(new Map(request.back.locks.map(({ id }) => [id, undefined])));
+    return answer;
   }
 
   async unlock(actor: string, request: UnlockArtifactTextRequest): Promise<ArtifactResult<ArtifactReadResult>> {

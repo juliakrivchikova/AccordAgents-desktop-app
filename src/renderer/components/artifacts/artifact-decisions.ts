@@ -1,13 +1,13 @@
 import { createContext, useContext, useMemo } from "react";
 
 import { normalizeArtifactMember } from "../../../shared/artifacts";
-import { answerOf, isAnswerTo, laterAnswer } from "../../../shared/decisionCards";
-import { askedCards, changeOfPlace } from "../../../shared/lockedChange";
+import { answerOf, answerText, answerWords, isAnswerTo, laterAnswer, type AnswerWords } from "../../../shared/decisionCards";
+import { askedCards, asksWhy, changeOfPlace, offeredAnswer } from "../../../shared/lockedChange";
 import { isDecisionComment } from "../../../shared/chatComments";
 import type { ChatComment, DecisionAnswer, DecisionCard, DecisionComment, DecisionOption, DecisionPlace, PublishedArtifactReadResult } from "../../../shared/types";
 import { ChatCommentsContext } from "../comments/chat-comments-context";
 import { useArtifactAuthor } from "../comments/use-artifact-comments";
-import { draftedComment, useCommentDrafts, type CommentDraft } from "../comments/use-comment-drafts";
+import { asideId, canSend, draftedComment, putAside, typedOf, useCommentDrafts, type CommentDraft } from "../comments/use-comment-drafts";
 
 /** What the User said to one question of an artifact. */
 export interface CardAnswer {
@@ -15,14 +15,30 @@ export interface CardAnswer {
   made?: DecisionAnswer;
   /** In the batch, not sent yet. */
   waiting?: DecisionComment;
-  /** Her own words while she writes them. */
+  /** Her own words while she writes them: on a change of locked text, what is wrong with it. */
   draft?: CommentDraft;
+  /** What she wrote before she picked an option that takes no words, until she answers. */
+  aside?: CommentDraft;
+}
+
+/** What is chosen on the card: what she is writing, else what waits, else what she decided. */
+export function chosenOf(card: DecisionCard, { draft, waiting, made }: CardAnswer): AnswerWords | undefined {
+  const given = draft ? drafted(draft) : waiting ? answerWords(waiting) : made;
+  return given && offeredAnswer(card, given);
+}
+
+/** What she is writing. */
+function drafted({ text, place }: CommentDraft): AnswerWords {
+  const option = place.kind === "decision" ? place.option?.label : undefined;
+  return option !== undefined && option === text.trim() ? { option } : { words: text };
 }
 
 /** What she does with a question; a change that fails is thrown to the card. */
 interface CardAnswering {
+  /** An option as picking it answers: "Keep as it is" with what she has written is wrong with the change. */
+  picked: (card: DecisionCard, option: DecisionOption) => AnswerWords;
   pick: (card: DecisionCard, option: DecisionOption) => Promise<void>;
-  /** Words of her own instead of an option, then each change of them, then into the batch with them. */
+  /** Words of her own instead of an option, then each change of them, or of what is wrong with a change, then into the batch with them. */
   own: (card: DecisionCard) => Promise<void>;
   write: (card: DecisionCard, text: string) => void;
   keep: (card: DecisionCard) => Promise<void>;
@@ -58,12 +74,17 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
         && comment.place.artifactId === artifactId && comment.place.decisionId === card.id
         && isAnswerTo(card, comment.place.question, { option: comment.place.option?.label });
       const sent = chat?.sent.find((comment) => here(comment) && comment.place.version === version);
-      return {
-        // Her message is in the chat a moment before the artifact has its answer.
-        made: laterAnswer(decisions?.find(({ id }) => id === card.id)?.answer, sent && answerOf(sent as DecisionComment, sent.messageId)),
-        waiting: chat?.waiting.find(here),
-        draft: drafts.find(({ place }) => place.kind === "decision" && place.artifactId === artifactId && place.decisionId === card.id)
-      };
+      // Her message is in the chat a moment before the artifact has its answer.
+      const made = laterAnswer(decisions?.find(({ id }) => id === card.id)?.answer, sent && answerOf(sent as DecisionComment, sent.messageId));
+      const waiting = chat?.waiting.find(here);
+      const begun = drafts.filter(({ place }) => place.kind === "decision" && place.artifactId === artifactId && place.decisionId === card.id);
+      const kept = asideId({ artifactId, decisionId: card.id });
+      const draft = begun.find(({ id }) => id !== kept);
+      // Written for the question as it is asked now.
+      const aside = begun.find(({ id, place, createdAt }) => id === kept && place.kind === "decision" && place.question === card.question && !(made && made.at >= createdAt));
+      // An empty field refuses a change only once she has picked that.
+      const isIdle = card.lock && !made && !waiting && !draft?.text.trim();
+      return { made, waiting, draft: isIdle ? undefined : draft, aside };
     };
     const open = isCurrent && !archivedAt ? cards.filter((card) => !answerOfCard(card).made).length : 0;
     if (!isCurrent || archivedAt || !chat) return { answerOf: answerOfCard, open };
@@ -77,10 +98,16 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
       const { waiting } = answerOfCard(card);
       return { id: waiting?.id ?? crypto.randomUUID(), ...(waiting ? { to: waiting.to } : {}), text, createdAt: new Date().toISOString(), place };
     };
+    const recipient = (card: DecisionCard, { to: picked }: CommentDraft): string => chat.recipient(picked ?? askedBy(card))?.id ?? "";
     // On the question as it is asked now: it may have been reworded under what she writes.
     const written = (card: DecisionCard, draft: CommentDraft): ChatComment => {
       const option = draft.place.kind === "decision" ? draft.place.option : undefined;
-      return draftedComment({ ...draft, place: { ...placeOf(card), ...(option ? { option } : {}) } }, chat.recipient(draft.to ?? askedBy(card))?.id ?? "");
+      return draftedComment({ ...draft, place: { ...placeOf(card), ...(option ? { option } : {}) } }, recipient(card, draft));
+    };
+    /** The decision that stands, as one text. */
+    const standing = (card: DecisionCard): string | undefined => {
+      const { made } = answerOfCard(card);
+      return made && answerText(offeredAnswer(card, made));
     };
     const drop = async (card: DecisionCard): Promise<void> => {
       const { waiting } = answerOfCard(card);
@@ -89,31 +116,50 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
     /** What she wrote herself, or what waits. */
     const given = (card: DecisionCard): ChatComment | undefined => {
       const { draft, waiting } = answerOfCard(card);
-      return draft ? (draft.text.trim() ? written(card, draft) : undefined) : waiting;
+      return draft ? (canSend({ ...draft, place: placeOf(card) }) ? written(card, draft) : undefined) : waiting;
+    };
+    /** The words she has written on the card since she last answered it. */
+    const typedOn = (card: DecisionCard): string => {
+      const answer = answerOfCard(card);
+      return typedOf(chosenOf(card, { ...answer, made: undefined })) || (answer.aside?.text ?? "");
+    };
+    const picked: CardAnswering["picked"] = (card, { label: option }) => {
+      const { made } = answerOfCard(card);
+      const why = asksWhy(card, option) && (typedOn(card) || (made && offeredAnswer(card, made).why));
+      return { option, ...(why ? { why } : {}) };
     };
     const answering: CardAnswering = {
+      picked,
       pick: async (card, option) => {
-        const { made, draft } = answerOfCard(card);
+        const { draft, aside } = answerOfCard(card);
+        const typed = typedOn(card);
+        const answer = started(card, answerText(picked(card, option)), { ...placeOf(card), option });
         // Back to the decision that stands: nothing is left to send.
-        if (made?.option === option.label) await drop(card);
-        else await chat.save(written(card, started(card, option.label, { ...placeOf(card), option })));
+        if (standing(card) === answer.text) await drop(card);
+        else await chat.save({ ...answer, to: recipient(card, answer) });
         if (draft) close(draft.id);
+        if (typed && !asksWhy(card, option.label)) openDraft(putAside(placeOf(card), typed, answer.createdAt));
+        else if (aside) close(aside.id);
       },
       own: async (card) => {
-        openDraft(started(card, answerOfCard(card).made?.words ?? ""));
+        const { made, aside } = answerOfCard(card);
+        const draft = started(card, typedOn(card) || (made?.words ?? ""));
+        if (aside) close(aside.id);
+        openDraft(draft);
         await drop(card);
       },
       write: (card, text) => {
-        const { draft } = answerOfCard(card);
+        const { draft, aside } = answerOfCard(card);
         if (draft) change(draft.id, { text });
         else openDraft(started(card, text));
+        if (aside) close(aside.id);
       },
       keep: async (card) => {
-        const { draft, made } = answerOfCard(card);
+        const { draft } = answerOfCard(card);
         if (!draft) return;
         const comment = given(card);
         if (!comment) return drop(card);
-        if (made?.words === comment.text) await drop(card);
+        if (standing(card) === comment.text) await drop(card);
         else await chat.save(comment);
         close(draft.id);
       },

@@ -28,7 +28,7 @@ interface Asked { question: Omit<PaperQuestion, "held">; /** The member that ask
 const questionKey = ({ lock, ...card }: DecisionCard): string => (lock ? card.id : seededId(JSON.stringify([card.id, card.question, card.options, card.recommended])));
 
 /** What changes nothing of what a task shows or asks of its paper. */
-const NO_NEWS = ["artifact.sign", "artifact.access", "artifact.rationale", "artifact.file.add", "artifact.file.remove", "artifact.lock"];
+const NO_NEWS = ["artifact.sign", "artifact.access", "artifact.rationale", "artifact.file.add", "artifact.file.remove"];
 
 /**
  * The papers attached to tasks (shared/taskPapers.ts), as the server keeps

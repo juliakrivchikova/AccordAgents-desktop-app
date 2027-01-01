@@ -12,6 +12,7 @@ import {
   TASK_APP_ACTOR, TASK_BLOCKED_REASON_MAX_CHARS, appMoveColumn, workColumn,
   type HubTasksRequest, type TaskBlocked, type TaskBoard, type TaskCardsAsked, type TaskColumn, type TaskError, type TaskHistoryEntry, type TaskRecord, type TaskResult
 } from "../shared/tasks";
+import { answerText } from "../shared/decisionCards";
 import { chatMessageAddressees } from "../shared/mainSession";
 import type { ChatMessage, ChatUserQuestionAnswers, ChatUserQuestionSet, Conversation, DecisionAnswer, DecisionPlace } from "../shared/types";
 import { answeredInPaper } from "../shared/taskPapers";
@@ -195,7 +196,7 @@ export class TaskCards {
       const message = chat?.messages.find(({ id }) => id === answer.messageId);
       // Sent to this very member, her message brings it the answers itself.
       const told = message && chatMessageAddressees(message).includes(card.toId) ? message.id : undefined;
-      const whole = answer.option ?? answer.words ?? "";
+      const whole = answerText(answer);
       const key = `${card.toId}\n${told ?? ""}`;
       const group = sent.get(key) ?? { ...(told ? { told } : {}), answers: [] };
       group.answers.push({

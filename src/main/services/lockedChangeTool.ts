@@ -7,7 +7,7 @@ const idOf = (value: unknown): string | undefined => textOf(value)?.trim() || un
 
 /** How a question of a paper stands, as a member reads it. */
 export const questionState = (answer: DecisionAnswer | undefined): Record<string, unknown> => ({
-  state: answer ? "decided" : "open", ...(answer ? { answer: answer.option ?? answer.words, inHerOwnWords: answer.option === undefined, decidedAt: answer.at } : {})
+  state: answer ? "decided" : "open", ...(answer ? { answer: answer.option ?? answer.words, ...(answer.why ? { why: answer.why } : {}), inHerOwnWords: answer.option === undefined, decidedAt: answer.at } : {})
 });
 
 /** What members ask to change in locked text, as they read it. */

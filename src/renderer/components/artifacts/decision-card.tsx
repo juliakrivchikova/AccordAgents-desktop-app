@@ -5,24 +5,19 @@ import { Markdown, type MarkdownParts } from "@/components/content/markdown";
 import { Button } from "@/components/ui/button";
 import { Fold } from "@/components/ui/fold";
 import { Textarea } from "@/components/ui/textarea";
+import { answerText, type AnswerWords } from "../../../shared/decisionCards";
 import { DOCUMENT_INLINE } from "../../../shared/documentText";
-import type { DecisionAnswer, DecisionCard } from "../../../shared/types";
+import { asksWhy, offeredAnswer } from "../../../shared/lockedChange";
+import { WHY_KEPT } from "../../../shared/lockedChangeWords";
+import type { DecisionCard } from "../../../shared/types";
 import { appSentence, t, tMessage, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { ChatTime } from "../chat/chat-time";
 import { PictureCommentsContext } from "../comments/commentable-picture";
 import { useMarkdownParts } from "../content/markdown-text";
 import { STOP_ID } from "./artifact-changes";
-import { ArtifactDecisionsContext, type CardAnswer } from "./artifact-decisions";
+import { ArtifactDecisionsContext, chosenOf } from "./artifact-decisions";
 import { PaperPicture } from "./paper-picture";
-
-/** What is chosen on the card: what she is writing, else what waits, else what she decided. */
-function chosenOf({ draft, waiting, made }: CardAnswer): Pick<DecisionAnswer, "option" | "words"> | undefined {
-  const given = draft ?? waiting;
-  if (!given) return made;
-  const option = given.place.kind === "decision" ? given.place.option?.label : undefined;
-  return option !== undefined && option === given.text.trim() ? { option } : { words: given.text };
-}
 
 /**
  * A question to the User under the text it is about: the chat's question
@@ -38,11 +33,12 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
   const answering = decisions?.answering;
   const answer = decisions?.answerOf(card) ?? {};
   const { made, waiting, draft } = answer;
-  const written = draft?.text.trim();
-  const notSent = Boolean(waiting || (written && written !== made?.words));
+  const answered = chosenOf(card, answer);
+  const written = draft && answered && answerText(answered).trim();
+  const notSent = Boolean(waiting || (written && written !== (made && answerText(offeredAnswer(card, made)))));
   const [unfolded, setUnfolded] = useState(notSent);
   // Pressed and on its way to the batch.
-  const [pressed, setPressed] = useState<string>();
+  const [pressed, setPressed] = useState<AnswerWords>();
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string>();
   const name = useId();
@@ -50,11 +46,14 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
   const say = (text: string): string => (card.lock ? t(appSentence(text)) : text);
   const field = useRef<HTMLTextAreaElement>(null);
 
-  const chosen = pressed === undefined ? chosenOf(answer) : { option: pressed };
-  const ownWords = pressed === undefined ? chosen?.words : undefined;
+  // She may write what is wrong with a change before the press on its option is in the batch.
+  const chosen: AnswerWords | undefined = pressed === undefined || (draft && asksWhy(card, pressed.option)) ? answered : pressed;
   const isOpen = Boolean(answering) && !made;
   // On its line: the change while it is not sent, the decision once she took the words of a change out.
-  const said = made && chosen && (chosen.option || chosen.words?.trim() ? chosen : made);
+  const said = (draft || waiting || pressed !== undefined) && chosen && (chosen.option || chosen.words?.trim()) ? chosen : made;
+  // What she writes: an answer of her own, or what is wrong with the change under "Keep as it is".
+  const typed = asksWhy(card, chosen?.option) ? chosen?.why ?? "" : chosen?.words;
+  const typedLabel = t(card.lock ? WHY_KEPT : "Your answer");
 
   // Chosen just now, and only then: a card with words begun earlier takes no focus as the artifact opens.
   const [starts, setStarts] = useState(false);
@@ -75,7 +74,8 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
     }
   };
   const pick = async (option: DecisionCard["options"][number]): Promise<void> => {
-    setPressed(option.label);
+    setPressed(answering!.picked(card, option));
+    setStarts(asksWhy(card, option.label));
     await act(() => answering!.pick(card, option));
     setPressed(undefined);
   };
@@ -105,6 +105,7 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
           <span>
             <small>{say(card.question)}</small>
             <strong>{said.option === undefined ? said.words : say(said.option)}</strong>
+            {said.why && !(unfolded && answering) && <span>{said.why}</span>}
           </span>
           {notSent ? <small>{t("Not sent")}</small> : <ChatTime at={made.at} />}
           <CaretDownIcon size={14} aria-hidden className="decision-card-caret" />
@@ -131,22 +132,22 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
               </span>
             </label>
           ))}
-          {answering && (
-            <label className={`chat-choice-option custom-answer-option ${ownWords !== undefined ? "selected" : ""}`}>
-              <input type="radio" name={name} checked={ownWords !== undefined} disabled={sending} onChange={() => { setStarts(true); void act(() => answering.own(card)); }} />
+          {answering && !card.lock && (
+            <label className={`chat-choice-option custom-answer-option ${typed !== undefined ? "selected" : ""}`}>
+              <input type="radio" name={name} checked={typed !== undefined} disabled={sending} onChange={() => { setStarts(true); void act(() => answering.own(card)); }} />
               <span className="chat-choice-num chat-choice-custom-icon" aria-hidden="true"><PencilLineIcon size={14} /></span>
               <span className="chat-choice-option-body"><span className="chat-choice-option-title"><strong>{t("Write your own answer")}</strong></span></span>
             </label>
           )}
         </div>
-        {answering && ownWords !== undefined && (
+        {answering && typed !== undefined && (
           <Textarea
             ref={field}
             className="min-h-14"
-            aria-label={t("Your answer")}
-            placeholder={t("Your answer")}
+            aria-label={typedLabel}
+            placeholder={typedLabel}
             rows={2}
-            value={ownWords}
+            value={typed}
             readOnly={sending}
             // Kept as every draft is (use-comment-drafts.ts): closing the panel loses nothing.
             data-kept=""

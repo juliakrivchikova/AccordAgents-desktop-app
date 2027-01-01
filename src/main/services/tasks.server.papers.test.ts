@@ -6,7 +6,7 @@ import { PaperNotices } from "../../hub/paperNotices";
 import { openTaskCards } from "../../shared/taskCards";
 import type { HubOp, HubOpResult } from "../../shared/hubOps";
 import type { TaskRecord } from "../../shared/tasks";
-import type { ChatAppToolApproval, ChatParticipant, DecisionPlace } from "../../shared/types";
+import type { ChatAppToolApproval, ChatParticipant, ChatUserQuestionSet, DecisionPlace, LocksBefore } from "../../shared/types";
 import { PAPERS_ASK_NOTE } from "../../shared/taskPapers";
 import { APP_TASKS_CREATE_TOOL, APP_TASKS_READ_TOOL, APP_TASKS_UPDATE_TOOL } from "./appMcp";
 import { mainActor } from "./chat/test/mainSessionFixtures";
@@ -51,7 +51,7 @@ async function stand(t: test.TestContext, turns?: Parameters<typeof led>[1]) {
   return { ...context, apply, write, paper, revise, answers, update, started, open, inPaper };
 }
 
-const setOf = (approval: ChatAppToolApproval) => (approval.request as { userQuestion: { questions: Array<{ id: string; question: string; options: Array<{ label: string; description?: string }> }> } }).userQuestion.questions[0]!;
+const setOf = (approval: ChatAppToolApproval) => (approval.request as { userQuestion: ChatUserQuestionSet }).userQuestion.questions[0]!;
 
 test("a paper's open questions block the task as its ordinary cards; answered on the task or in the paper, both have the answer and the member hears it once", async (t) => {
   const context = await stand(t);
@@ -182,6 +182,12 @@ test("a piece of locked text let change on the task's card is changed by the ser
     assert.ok((await write("artifact.ask", "taylor", { artifactId, lockId: "", piece: { oldText, newText } }, CHAT_A)).ok);
   }
   await until(() => open(taskId), (list) => list.length === 2);
+  // Unlocked, and locked again with ⌘Z: the task asks them again.
+  const [{ id: lockId }] = (await ops.artifacts.store.getById(artifactId))!.locks!;
+  const { value: off } = await write("artifact.unlock", "user", { artifactId, lockId }, CHAT_A) as { value?: { replaced?: LocksBefore } };
+  await until(context.pending, (cards) => cards.length === 0);
+  assert.ok((await write("artifact.lock", "user", { artifactId, versionEventId: created.value!.version!.versionEventId, from: 0, to: 0, back: off!.replaced }, CHAT_A)).ok);
+  await until(() => open(taskId), (list) => list.length === 2);
   const approval = await asked("a folder");
   assert.match(setOf(approval).question, /^Change locked text in “Plan”\?\nNow: The export is a folder\.[^\n]*\nNew: The export is one zip file\./);
   context.desktopChat.comments.confirmLockedChanges = async () => true;
@@ -191,6 +197,13 @@ test("a piece of locked text let change on the task's card is changed by the ser
   assert.equal(record.locks![0]!.passage.quote, "The export is one zip file. It takes 5 minutes.");
   assert.match((await context.told("taylor", 1))[0]!, /The change, word for word: "a folder" becomes "one zip file"\.[\s\S]*made the change itself[\s\S]*"a folder" is in version 2/);
   assert.deepEqual([(await open(taskId)).length, (await answers(artifactId)).length], [1, 1], "the other one still waits");
+  // Kept as it is, with a note of what is wrong: an older app, or a phone without the paper's chat, answers so.
+  const other = await asked("a minute");
+  assert.equal(setOf(other).allowsOther, false);
+  await answer(other, "Keep as it is", undefined, "It takes five.");
+  const kept = (await ops.artifacts.store.getById(artifactId))!.decisions!.at(-1)!.answer;
+  assert.deepEqual([kept?.option, kept?.why], ["Keep as it is", "It takes five."]);
+  assert.match((await context.told("taylor", 2))[1]!, /did not let the locked text change[\s\S]*Keep as it is \(note: It takes five\.\)/);
 });
 
 test("only a published paper of the task's project is attached; a server that stopped midway raises the cards at its start, and a deleted paper leaves the task", async (t) => {

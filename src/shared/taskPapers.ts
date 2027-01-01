@@ -1,6 +1,7 @@
-import { askedCards, askedWordings, askedLockOf, changeOfPlace, isLockedChange } from "./lockedChange";
+import { answerText, type AnswerWords } from "./decisionCards";
+import { askedCards, askedWordings, askedLockOf, asksWhy, changeOfPlace, isLockedChange } from "./lockedChange";
 import { TASK_CARD_QUESTION_ID } from "./taskCards";
-import type { ArtifactLock, ChatTaskBlock, ChatUserQuestionAnswer, ChatUserQuestionAnswers, ChatUserQuestionSet, DecisionAnswer, DecisionCard, DecisionComment, DecisionPlace } from "./types";
+import type { ArtifactLock, ChatTaskBlock, ChatUserQuestionAnswer, ChatUserQuestionAnswers, ChatUserQuestionSet, DecisionCard, DecisionComment, DecisionPlace } from "./types";
 
 /**
  * Papers attached to a task (the User, 2026-12-30: «к таске должно быть можно
@@ -61,7 +62,8 @@ export function paperQuestionSet(card: DecisionCard, name: string, content: stri
       id: TASK_CARD_QUESTION_ID,
       question: change ? lockedChangeQuestion(name, change.now, change.next, card.lock?.asked.why) : card.question,
       options: card.options.map(({ description }, index) => ({ label: shownLabel(card, index), ...(description ? { description } : {}) })),
-      multiSelect: false, allowsOther: true
+      // To a change of locked text she says yes or no; what is wrong with it is the answer's note.
+      multiSelect: false, allowsOther: !card.lock
     }]
   };
 }
@@ -82,13 +84,13 @@ export function paperAnswer(
   const picked = given?.selected[0];
   if (picked === undefined) return given?.other ? { ...comment, place, text: given.other } : undefined;
   const option = card.options.find((_option, index) => shownLabel(card, index) === picked);
-  return option && { ...comment, place: { ...place, option }, text: option.label };
+  return option && { ...comment, place: { ...place, option }, text: answerText({ option: option.label, ...(asksWhy(card, option.label) ? { why: given?.note } : {}) }) };
 }
 
 /** An answer given in the paper, as the card of the task keeps it. */
-export function answeredInPaper({ questions: [question] }: ChatUserQuestionSet, { option, words }: Pick<DecisionAnswer, "option" | "words">): ChatUserQuestionAnswers {
+export function answeredInPaper({ questions: [question] }: ChatUserQuestionSet, { option, words, why }: AnswerWords): ChatUserQuestionAnswers {
   const picked = option === undefined ? undefined : question!.options.find(({ label }) => label === option || label === `${option}${RECOMMENDED}`);
-  return { [question!.id]: picked ? { selected: [picked.label] } : { selected: [], other: words ?? option ?? "" } };
+  return { [question!.id]: picked ? { selected: [picked.label], ...(why ? { note: why } : {}) } : { selected: [], other: words ?? option ?? "" } };
 }
 
 /** The User's answers to a task's card, when it asks to change locked text of a paper: one that allows it is confirmed as it is in the paper. */

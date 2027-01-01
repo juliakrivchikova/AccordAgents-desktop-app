@@ -4,6 +4,7 @@ import test from "node:test";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { DEFAULT_CHAT_PROMPT_CONTEXT } from "../../shared/chatPromptContext";
 import { fileCommentPlace } from "../../shared/chatComments";
+import { refusal } from "../../shared/lockedChange";
 import type { ChatComment, ChatMessage, ChatParticipant, ChatRoleConfig, Conversation, ParticipantConfig } from "../../shared/types";
 import { ChatService } from "./chat";
 import { chatParts } from "./chat/test/chatParts";
@@ -170,8 +171,18 @@ test("a change of a piece that she lets through is the app's to make: its member
   const promptOf = (id: string) => h.runs.find((run) => run.id === id)!.prompt;
   assert.match(promptOf(ann.id), /you asked about:\n\nOne step\.\n\nWhat you asked to put in its place:\n\nTwo steps\.\n[^]+The app makes the change itself/);
   assert.doesNotMatch(promptOf(ann.id), /Make the change now/);
-  assert.match(promptOf(bob.id), /did not let the locked text change/);
+  assert.match(promptOf(bob.id), /<<<END QUOTE \w{8}>>>\nKeep as it is\n\n[^]*did not let the locked text change/);
   assert.match(h.own().find(({ metadata }) => metadata?.comments?.[0]?.id === "d1")!.content, /Now: One step\.\n[^]*New: Two steps\./);
+});
+
+test("what is wrong with a change she keeps out goes to its member with the refusal, in one message", async () => {
+  const h = harness();
+  const asked = { kind: "decision", artifactId: "a1", name: "Plan", version: 2, decisionId: "lock l1", question: "Change locked text?", wording: "Two steps.", replaces: "One step." } as const;
+  const kept = { ...comment("d1", ann.id, ""), ...refusal(asked, " There is one step. ") };
+  await h.change({ action: "send", runId: "run-1", comment: kept });
+  await h.settle(1);
+  assert.match(h.runs[0]!.prompt, /<<<END QUOTE \w{8}>>>\nKeep as it is:\n\nThere is one step\.\n\n[^]*stays exactly as it is\.[^]*ask for another wording with `app_paper_request_change`, not for the same one again/);
+  assert.equal(h.own().length, 1);
 });
 
 test("a comment sent at once that could not be sent waits with the others", async () => {

@@ -13,6 +13,8 @@ const questions: Card = { ...base, id: "q", kind: "permission", options: [], que
   { id: "token", question: "Token?", options: [], multiSelect: false, allowsOther: true, secret: true }
 ] };
 const [many, open, token] = questionsOf(questions);
+const locked: Card = { ...base, id: "l", kind: "permission", options: [], questions: [{ id: "q1", question: "Change locked text?", options: [{ label: "Allow this change" }, { label: "Keep as it is" }], multiSelect: false, allowsOther: true }],
+  blocksTask: { taskId: "t", title: "Export", participantId: "p", handle: "drew", lockedChange: { artifactId: "a", id: "1", to: "Two", option: "Allow this change" } } };
 const long = "x".repeat(20_001);
 
 /** A draft she has made up change by change. */
@@ -30,6 +32,9 @@ const CASES: Array<{ name: string; card: Card; picks: Record<string, Partial<Pic
   { name: "a secret with its note", card: questions, picks: { token: { own: "hunter2", note: "old" } }, given: { questionAnswers: { token: { selected: [], other: "hunter2", note: "old" } } } },
   { name: "a note alone answers nothing", card: questions, picks: { many: { note: "dark" } }, given: undefined },
   { name: "own words without the note of an option left for them", card: choice, picks: { c: { options: [], isOwn: true, own: "Red", note: "dark" } }, given: { custom: "Red" } },
+  { name: "what is wrong with a change of locked text she keeps out", card: locked, picks: { q1: { options: ["Keep as it is"], note: " Too long " } }, given: { questionAnswers: { q1: { selected: ["Keep as it is"], note: "Too long" } } } },
+  { name: "a change of locked text let through, without the words left behind", card: locked, picks: { q1: { options: ["Allow this change"], note: "Too long" } }, given: { questionAnswers: { q1: { selected: ["Allow this change"] } } } },
+  { name: "own words begun on a change of locked text in the app of before, where no field shows them now", card: locked, picks: { q1: { options: [], isOwn: true, own: "Too long" } }, given: undefined },
   { name: "a question left without words does not hold the others", card: questions, picks: { many: { isOwn: true }, open: { own: "Because" } }, given: { questionAnswers: { open: { selected: [], other: "Because" } } } }
 ];
 for (const { name, card, picks, given } of CASES) test(`submitted: ${name}`, () => assert.deepEqual(givenBy(card, picksOf(card, drafted(card, picks))), given));
@@ -54,4 +59,5 @@ test("words for a secret question are never among the picks that are written on 
 test("a note opens only where it goes with an answer", () => {
   const can = [takesNote(many!, { options: [] }), takesNote(many!, { options: ["Blue"] }), takesNote(many!, { options: [], isOwn: true }), takesNote(open!, { options: [] }), takesNote(token!, { options: [], own: "x" })];
   assert.deepEqual(can, [false, true, true, false, true]);
+  assert.equal(questionsOf(locked)[0]!.takesOwn, false, "yes or no, whatever an older server offers");
 });

@@ -146,6 +146,8 @@ export interface DecisionAnswer {
   /** The option's label; none, the words are her own. */
   option?: string;
   words?: string;
+  /** What she wrote about the option, where it asks for that (asksWhy, lockedChange.ts). */
+  why?: string;
   at: string;
   /** Her message that carried it: taken back with that message. */
   messageId: string;
@@ -274,6 +276,8 @@ export interface PublishedArtifactReadResult {
   locks?: ArtifactLock[];
   /** Its questions and what the User answered; only with the current version. */
   decisions?: ArtifactDecision[];
+  /** Only the answer to locking and unlocking has it: the locks that went by that, taken off, split or made one with another. */
+  replaced?: LocksBefore;
   /** Its files, the same with every version. */
   files?: ArtifactFile[];
 }
@@ -431,10 +435,26 @@ export interface LockArtifactTextRequest extends ArtifactReferenceRequest {
   versionEventId: string;
   from: number;
   to: number;
+  /** The id of the lock it becomes. */
+  lockId?: string;
+  /** Not a new lock: these stand again. */
+  back?: LocksBefore;
 }
 
-/** Takes a whole lock off, or unlocks `from`..`to` of a version's text and leaves the rest of what was locked there locked. */
-export type UnlockArtifactTextRequest = ArtifactReferenceRequest & ({ lockId: string } | { versionEventId: string; from: number; to: number });
+/** Takes a whole lock off, or unlocks `from`..`to` of a version's text and leaves the rest of what was locked there locked.
+ *  `back`: the locks the whole one had become one with: they stand again. */
+export type UnlockArtifactTextRequest = ArtifactReferenceRequest & ({ lockId: string; back?: LocksBefore } | { versionEventId: string; from: number; to: number });
+
+/** ⌘Z on a lock: one she set, or one she took off or unlocked a part of. */
+export interface UndoArtifactLockRequest extends ArtifactReferenceRequest {
+  lockId: string;
+}
+
+/** Locks as they stood in an earlier version, for ⌘Z to put back. */
+export interface LocksBefore {
+  version: number;
+  locks: ArtifactLock[];
+}
 
 /** Puts a file whose bytes this device holds into a paper. */
 export interface AddArtifactFileRequest extends ArtifactReferenceRequest {

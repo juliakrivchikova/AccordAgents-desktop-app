@@ -30,6 +30,7 @@ await build({
     "renderer/components/comments/reply-comments.test.tsx",
     "renderer/components/comments/waiting-rows-model.test.ts",
     "renderer/components/artifacts/decision-card.test.tsx",
+    "renderer/components/artifacts/paper-steps.test.ts",
     "components/content/markdown-notes.test.tsx",
     "renderer/components/cloud-provider-auth.test.tsx",
     "renderer/components/avatar/avatar-studio-dialog.test.tsx",

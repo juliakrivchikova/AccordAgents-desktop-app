@@ -41,7 +41,7 @@ export function paperAnswersNote(places: readonly DecisionPlace[]): string[] {
     ...pieceChangesNote(pieces),
     ...(changes.some((place) => allowsLockedChange(place) && place.replaces === undefined) ? [`User lets the locked text change. Make the change now: revise the paper with \`${APP_ARTIFACT_REVISE_TOOL}\`, with exactly the text quoted above in the place of the locked text. This lets that one change through; the lock stays on the new text.`] : []),
     ...(before.length ? [`An earlier answer of User had let it change before this one came: ${before.join("; ")}. Tell her so in your reply.`] : []),
-    ...(changes.some((place) => !allowsLockedChange(place) && !place.outcome) ? ["User did not let the locked text change as you asked: it stays exactly as it is" +
-      (changes.some(({ option }) => !option) ? `. If what she wrote asks for another wording, ask for that one with \`${APP_ARTIFACT_REQUEST_CHANGE_TOOL}\`: only her answer to a request lets locked text change.` : ".")] : [])
+    ...(changes.some((place) => !allowsLockedChange(place) && !place.outcome) ? ["User did not let the locked text change as you asked: it stays exactly as it is. What she wrote with that, if anything, is what is wrong with the change. " +
+      `If the text still has to change, ask for another wording with \`${APP_ARTIFACT_REQUEST_CHANGE_TOOL}\`, not for the same one again: only her answer to a request lets locked text change.`] : [])
   ];
 }

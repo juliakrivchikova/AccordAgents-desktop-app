@@ -1,6 +1,8 @@
 import { CheckIcon } from "@phosphor-icons/react";
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { asksWhy } from "../../shared/lockedChange";
+import { WHY_KEPT } from "../../shared/lockedChangeWords";
 import type { DecisionCard } from "../../shared/types";
 import { Disclosure } from "../kit/disclosure";
 import { Field } from "../kit/field";
@@ -46,6 +48,7 @@ export const DecisionCardView = ({ card, children }: { card: DecisionCard; child
           <span className="min-w-0 flex-1">
             <span dir="auto" className="block text-note font-normal wrap-anywhere">{card.question}</span>
             <span dir="auto" className="block text-row whitespace-pre-wrap text-ui-text wrap-anywhere">{said.option ?? said.words}</span>
+            {said.why && !(isOpen && change) && <span dir="auto" className="block text-note font-normal whitespace-pre-wrap text-ui-text-2 wrap-anywhere">{said.why}</span>}
           </span>
         </>
       }>
@@ -69,10 +72,10 @@ const Picks = ({ decision, change }: { decision: Decision; change: Deciding["cha
         <Option key={label} title={label} note={description} badge={index === card.recommended ? "Recommended" : undefined} checked={pick.options.includes(label)}
           disabled={!change} onSelect={() => change?.(decision, { options: [label], isOwn: false })} />
       ))}
-      {change && <Option title="Write your own answer" checked={pick.isOwn === true} onSelect={() => change(decision, { options: [], isOwn: true })} />}
-      {change && pick.isOwn && (
+      {change && !card.lock && <Option title="Write your own answer" checked={pick.isOwn === true} onSelect={() => change(decision, { options: [], isOwn: true })} />}
+      {change && (pick.isOwn || asksWhy(card, pick.options[0])) && (
         <div ref={reveal} className="px-2 pb-2">
-          <Field kind="lines" label="Your answer" value={pick.own ?? ""} onChange={(own) => change(decision, { own })} />
+          <Field kind="lines" label={card.lock ? WHY_KEPT : "Your answer"} value={pick.own ?? ""} onChange={(own) => change(decision, { own })} />
         </div>
       )}
     </Options>

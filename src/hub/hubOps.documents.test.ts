@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { HubFeedResponse, HubOp } from "../shared/hubOps";
-import type { ArtifactDecision } from "../shared/types";
+import type { ArtifactDecision, LocksBefore } from "../shared/types";
 import { phoneConfirmed } from "../main/services/artifacts/test/phoneConfirmed";
 import { PaperNotices } from "./paperNotices";
 import { answerOf, artifactOp, createChat, hub, id, type Identity, userMessage } from "./hubOps/test/hubOpsFixtures";
@@ -247,9 +247,16 @@ test("documents: a member whose request goes with the lock is told at once, once
   await h.write(h.owner, artifactOp("artifact.lock", chat, "user", { ...at, from: 0, to: 22 }));
   await ask();
   stopped = true;
-  await h.write(h.owner, artifactOp("artifact.unlock", chat, "user", { artifactId, lockId: (await head()).locks![0].id }));
+  const off = async () => answerOf(await h.write(h.owner, artifactOp("artifact.unlock", chat, "user", { artifactId, lockId: (await head()).locks![0].id }))).value!;
+  const { replaced: back } = await off() as { replaced?: LocksBefore };
   assert.equal((await written()).length, 2);
   await notices.reconcile();
   await notices.reconcile();
   assert.equal((await written()).length, 3);
+  // Locked again with ⌘Z, the same request goes once more: that is told too, once.
+  await h.write(h.owner, artifactOp("artifact.lock", chat, "user", { ...at, from: 0, to: 0, back }));
+  await off();
+  await notices.reconcile();
+  await notices.reconcile();
+  assert.equal((await written()).length, 4);
 });

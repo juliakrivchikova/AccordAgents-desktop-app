@@ -20,8 +20,9 @@ export interface ChatCommentsView {
   recipient: (to: string | undefined) => CommentMember | undefined;
   waiting: readonly ChatComment[];
   sent: readonly SentComment[];
-  save: (comment: ChatComment) => Promise<void>;
-  remove: (id: string) => Promise<void>;
+  /** `takesBack`: it is ⌘Z itself, which is not taken back. */
+  save: (comment: ChatComment, takesBack?: boolean) => Promise<void>;
+  remove: (id: string, takesBack?: boolean) => Promise<void>;
   /** One comment at once, or the whole batch. */
   send: (comment?: ChatComment) => Promise<void>;
 }

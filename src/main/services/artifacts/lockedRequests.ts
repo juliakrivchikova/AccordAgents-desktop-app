@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ArtifactLock, ArtifactResult, AskLockedChangeRequest } from "../../../shared/types";
+import type { ArtifactLock, ArtifactResult, AskLockedChangeRequest, Passage } from "../../../shared/types";
 import { pieceOfLock, withoutAsks } from "../../../shared/askedPiece";
 import { decisionCards, decisionCardsProblem } from "../../../shared/decisionCards";
 import { askedLocks, askedWording, isUnanswered } from "../../../shared/lockedChange";
@@ -69,3 +69,20 @@ function withdrawn(record: ArtifactRecord, { lockId, askedId }: AskLockedChangeR
 
 const unknownLock = (record: ArtifactRecord, lockId: unknown): ArtifactResult<never> =>
   invalid(`"${record.name}" has no locked text with the id "${String(lockId)}". Read it again: lockedText names each with its id.`);
+
+export const meets = (one: Pick<Passage, "from" | "to">, other: Pick<Passage, "from" | "to">): boolean => one.from < other.to && one.to > other.from;
+
+/**
+ * A lock as it stands again (⌘Z) in the place of `there`, the locks on its
+ * text now. The requests about its pieces that they still hold are its own
+ * again. One that went with the words she unlocked stands again too, with the
+ * answer she has not sent yet (that names it by its id), unless other words
+ * were asked for in the same place since.
+ */
+export function standingAgain(lock: ArtifactLock, there: readonly ArtifactLock[]): ArtifactLock {
+  const isIn = (inner: Passage, outer: Passage): boolean => inner.from >= outer.from && inner.to <= outer.to;
+  const kept = there.flatMap(({ asks }) => asks ?? []).filter(({ passage }) => isIn(passage, lock.passage));
+  const gone = (lock.asks ?? []).filter(({ passage }) => !there.some((one) => isIn(passage, one.passage)) && !kept.some((ask) => meets(passage, ask.passage)));
+  const asks = [...kept, ...gone];
+  return asks.length ? withAsks(withoutAsked(lock), asks) : withoutAsks(lock);
+}
