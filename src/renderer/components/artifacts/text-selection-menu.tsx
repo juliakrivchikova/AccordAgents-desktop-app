@@ -1,12 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
-import { selectedText } from "@/components/content/markdown-notes";
+import { selectedText, type SelectedText } from "@/components/content/markdown-notes";
 import { t, useLocale } from "../../lib/i18n";
 
 /** A selected piece of a document's text, and where it is drawn in `area`. */
-export interface TextSelection {
-  from: number;
-  to: number;
+export interface TextSelection extends SelectedText {
   /** Its first line's left edge and top, its last line's bottom. */
   left: number;
   top: number;

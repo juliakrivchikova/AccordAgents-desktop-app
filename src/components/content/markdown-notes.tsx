@@ -97,9 +97,9 @@ export const markedText = (text: string, at: number, notes: MarkdownNotes): JSX.
   );
 };
 
-/** Something drawn in place of `length` words of the document (a link, a member): marked and selected whole. */
-export const markedPiece = (piece: ReactNode, at: number, length: number, notes: MarkdownNotes): JSX.Element => (
-  <span data-at={at} data-length={length}>
+/** Something drawn in place of `length` words of the document (a link, a member): marked and selected whole. `picture`: the file a picture names. */
+export const markedPiece = (piece: ReactNode, at: number, length: number, notes: MarkdownNotes, picture?: string): JSX.Element => (
+  <span data-at={at} data-length={length} data-picture={picture}>
     {removedAt(at, at, at + length, notes)}{inMarks(piece, at, at + length, notes)}{removedAt(at + length, at, at + length, notes)}
   </span>
 );
@@ -113,21 +113,30 @@ function edgeIn(leaf: HTMLElement, node: Node, offset: number, outside: number):
   return before.toString().length;
 }
 
+export interface SelectedText {
+  from: number;
+  to: number;
+  /** A picture alone is selected: the file it names. */
+  picture?: string;
+}
+
 /** What is selected of a document drawn under `root`, as places in its text;
  *  nothing when the selection began elsewhere. */
-export function selectedText(root: HTMLElement, selection: Selection | null): { from: number; to: number } | undefined {
+export function selectedText(root: HTMLElement, selection: Selection | null): SelectedText | undefined {
   if (!selection || selection.rangeCount === 0 || selection.isCollapsed || !root.contains(selection.anchorNode)) return undefined;
   const range = selection.getRangeAt(0);
-  let selected: { from: number; to: number } | undefined;
+  let selected: SelectedText | undefined;
   for (const leaf of root.querySelectorAll<HTMLElement>("[data-at]")) {
     if (!range.intersectsNode(leaf)) continue;
     const at = Number(leaf.dataset.at);
     const whole = leaf.dataset.length === undefined ? undefined : Number(leaf.dataset.length);
-    const length = leaf.textContent?.length ?? 0;
+    const { picture } = leaf.dataset;
+    const image = picture === undefined ? null : leaf.querySelector("img");
     const from = edgeIn(leaf, range.startContainer, range.startOffset, 0);
-    const to = edgeIn(leaf, range.endContainer, range.endOffset, length);
-    if (to <= from) continue;
-    selected = { from: selected?.from ?? at + (whole === undefined ? from : 0), to: at + (whole ?? to) };
+    const to = edgeIn(leaf, range.endContainer, range.endOffset, leaf.textContent?.length ?? 0);
+    // A picture has no letters to count, and those of the button on it are none of the text.
+    if (image ? !range.intersectsNode(image) : to <= from) continue;
+    selected = selected ? { from: selected.from, to: at + (whole ?? to) } : { from: at + (whole === undefined ? from : 0), to: at + (whole ?? to), picture };
   }
   return selected;
 }

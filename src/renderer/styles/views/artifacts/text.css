@@ -35,6 +35,8 @@
   border-radius: var(--ui-radius-8);
   background: color-mix(in srgb, var(--ui-text) 6%, transparent);
   content: "";
+  /* A drag that starts beside a picture selects it, in a lock too. */
+  pointer-events: none;
 }
 
 .locked-box + .locked-box::before {

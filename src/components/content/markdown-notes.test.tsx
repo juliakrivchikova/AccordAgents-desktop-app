@@ -3,7 +3,7 @@ import test from "node:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
-import { documentText } from "../../shared/documentText";
+import { DOCUMENT_INLINE, documentText } from "../../shared/documentText";
 import { sessionsMentionPieces } from "../../shared/mainSessionView";
 import { NotedMarkdown, type MarkdownParts } from "./markdown";
 import { selectedText, type MarkdownNotes } from "./markdown-notes";
@@ -19,11 +19,11 @@ const PARTS: MarkdownParts = {
   mentions: (text) => sessionsMentionPieces(text, (handle) => handle === "ann", (handle) => handle === "main")
 };
 
-async function draw(notes: Partial<MarkdownNotes> = {}, content = CONTENT) {
+async function draw(notes: Partial<MarkdownNotes> = {}, content = CONTENT, parts = PARTS) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () => root.render(<NotedMarkdown content={content} parts={PARTS} notes={{ marks: [], boxes: [], removed: [], under: [], drawUnder: (id) => <aside>{id}</aside>, drawIn: (id) => <i>{id}</i>, ...notes }} />));
+  await act(async () => root.render(<NotedMarkdown content={content} parts={parts} notes={{ marks: [], boxes: [], removed: [], under: [], drawUnder: (id) => <aside>{id}</aside>, drawIn: (id) => <i>{id}</i>, ...notes }} />));
   return { host, unmount: () => act(async () => { root.unmount(); host.remove(); }) };
 }
 
@@ -55,6 +55,37 @@ test("a selection reads back as places in the text: part of a word, a member who
   assert.equal(select([leaf("Ask "), 0], [host.querySelector("button")!.firstChild!, 2]), "Ask @main and (@ann");
   assert.equal(select([leaf("one"), 1], [leaf("two"), 3]), "ne\ntwo");
   assert.equal(select([leaf("const"), 6], [leaf("const"), 7]), "a");
+  await unmount();
+});
+
+test("a picture is selected when the selection holds the picture itself, wherever Chrome puts its edges", async () => {
+  // As PaperPicture draws it: the picture in a button, and the Comment button that shows under the pointer.
+  const parts: MarkdownParts = { ...PARTS, inline: DOCUMENT_INLINE, piece: (piece) => piece.type === "picture" ? <span><button><img alt="" /></button><span><button>Comment</button></span></span> : PARTS.piece(piece) };
+  const content = "![First](a.png)\n\nAs you turned it on:\n\n![Search](b.png)\n![Undo](c.png)\n\nNext part\n\n![](d.png)";
+  const { text } = documentText(content);
+  const { host, unmount } = await draw({}, content, parts);
+  const words = (start: string): [Node, number][] => {
+    const node = [...host.querySelectorAll("[data-at]")].find((item) => item.textContent!.startsWith(start))!.firstChild!;
+    return [[node, 0], [node, node.textContent!.length]];
+  };
+  const [first, search, undo, last] = [...host.querySelectorAll("img")].map((image) => image.parentElement!);
+  const [[line, lineEnd], [next]] = [words("As you"), words("Next")];
+  const nextLine: [Node, number] = [(next[0] as Text).parentElement!.parentElement!, 0];
+  const select = (start: [Node, number], end: [Node, number]) => {
+    window.getSelection()!.setBaseAndExtent(...start, ...end);
+    const piece = selectedText(host, window.getSelection());
+    return piece && [text.slice(piece.from, piece.to), piece.picture];
+  };
+  assert.deepEqual(select([search, 0], [search, 1]), ["Search", "b.png"], "the picture alone");
+  assert.deepEqual(select(lineEnd, [search, 1]), ["Search", "b.png"], "from the end of the line over it");
+  assert.deepEqual(select(line, [search, 1]), ["As you turned it on:\n\nSearch", undefined]);
+  assert.deepEqual(select(line, [search, 0]), ["As you turned it on:", undefined], "its edge is touched, it is not selected");
+  assert.deepEqual(select([undo, 0], nextLine), ["Undo", "c.png"]);
+  assert.equal(select([undo, 1], nextLine), undefined, "from behind the picture, nothing but its hidden button is there");
+  assert.deepEqual(select([undo, 0], [next[0], 4]), ["Undo\n\nNext", undefined]);
+  assert.deepEqual(select([search, 0], [undo, 1]), ["Search\nUndo", undefined], "two in a row");
+  assert.deepEqual([select([first, 0], [first, 1]), select([last, 0], [last, 1])], [["First", "a.png"], ["d.png", "d.png"]], "the first and the last of the document");
+  assert.equal(select([first, 0], [last, 1])![0], text);
   await unmount();
 });
 

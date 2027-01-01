@@ -1,10 +1,9 @@
 import { createContext, useRef, type ReactNode } from "react";
 
-import type { CommentedPicture } from "../../../shared/types";
 import { COMMENT_ON_PICTURE, TextActionButton } from "../artifacts/text-actions";
 
 /** Writes a comment on a picture of the paper drawn here, by where it is `drawn`; absent, its pictures take none. */
-export const PictureCommentsContext = createContext<((picture: CommentedPicture, drawn: Element) => void) | undefined>(undefined);
+export const PictureCommentsContext = createContext<((drawn: Element) => void) | undefined>(undefined);
 
 interface CommentablePictureProps {
   /** None, the picture takes no comment. */

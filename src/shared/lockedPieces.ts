@@ -102,7 +102,8 @@ export function lockedWithin(content: string, locks: readonly ArtifactLock[], fr
   if (!range) return { locked: false, unlocked: false };
   const held = placedIn(document, locks);
   const isLocked = (index: number): boolean => held.some((one) => index >= one.range.start && index < one.range.end);
-  const read = document.words.slice(range.start, range.end).flatMap((word, index) => (isRead(word, document) ? [range.start + index] : []));
+  // A picture is locked whatever its caption, one of signs alone too.
+  const read = document.words.slice(range.start, range.end).flatMap((word, index) => ((word.picture && !word.blank) || isRead(word, document) ? [range.start + index] : []));
   return { locked: read.some(isLocked), unlocked: read.some((index) => !isLocked(index)) };
 }
 
