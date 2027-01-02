@@ -8,7 +8,7 @@ import type { HubOpsDependencies } from "./dependencies";
 /** Documents as devices read them. */
 export class ArtifactViews {
   constructor(
-    private readonly ops: Pick<HubOpsModules, "feed" | "operations">,
+    private readonly ops: Pick<HubOpsModules, "feed" | "operations" | "paperUpdates">,
     private readonly deps: Pick<HubOpsDependencies, "artifacts">
   ) {}
 
@@ -25,6 +25,7 @@ export class ArtifactViews {
     return this.ops.operations.betweenOperations(async () => {
       const head = await this.ops.feed.head();
       const artifact = await this.deps.artifacts.state(artifactId);
+      if (artifact) this.ops.paperUpdates.read(artifact);
       return artifact ? { artifact, head } : { head };
     });
   }

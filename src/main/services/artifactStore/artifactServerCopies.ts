@@ -1,6 +1,7 @@
 import { artifactContentHash, artifactRevision, revisionInsertSql, type ArtifactRevision } from "../artifactRevisions";
 import { artifactNameKey } from "../../../shared/artifacts";
 import type { HubArtifactHead, HubArtifactImportRows, HubArtifactRevision, HubArtifactState } from "../../../shared/hubOps";
+import { jsonColumn } from "../sqliteSession";
 import { ARTIFACT_SELECT, type ArtifactDraftRow, type ArtifactRow, DRAFT_SELECT, listText, paperText } from "./artifactRows";
 import { deleteByConversationSql, draftFromRow, recordFromRow } from "./artifactSql";
 import {
@@ -72,10 +73,10 @@ export class ArtifactServerCopies {
     const rows = await this.store.artifactDatabase.queryJson<ArtifactRow & RevisionMetaRow & { revisionAuthor: string; revisionCreatedAt: string; content: string }>(`
       select d.*, r.version_event_id as versionEventId, r.original_version as originalVersion, r.base_version_event_id as baseVersionEventId,
         r.content_hash as contentHash, r.author as revisionAuthor, r.note, r.created_at as revisionCreatedAt, r.content
-      from (${ARTIFACT_SELECT}) d
+      from (${ARTIFACT_SELECT} where id in (${ids.map(sqlString).join(", ")})
+          or (locks_json is not null${conversationId ? ` and conversation_id = ${sqlString(conversationId)}` : ""})) d
         join artifact_version_projection p on p.artifact_id = d.id and p.version = d.headVersion
-        join artifact_revisions r on r.version_event_id = p.version_event_id and r.artifact_id = d.id
-      where d.id in (${ids.map(sqlString).join(", ")}) or (d.locksJson is not null${conversationId ? ` and d.conversationId = ${sqlString(conversationId)}` : ""});`);
+        join artifact_revisions r on r.version_event_id = p.version_event_id and r.artifact_id = d.id;`);
     return rows.map((row) => ({
       record: hubRecord(recordFromRow(row)),
       revision: { ...revisionMeta({ ...row, artifactId: row.id, author: row.revisionAuthor, createdAt: row.revisionCreatedAt }), content: row.content }
@@ -259,7 +260,7 @@ export class ArtifactServerCopies {
     }
     const operations = await this.store.artifactDatabase.queryJson<{ artifactId: string | null; actor: string; operationKind: string; operationId: string; requestHash: string;
       resultJson: string; createdAt: string }>(`select artifact_id as artifactId, actor, operation_kind as operationKind, operation_id as operationId,
-      request_hash as requestHash, result_json as resultJson, created_at as createdAt from artifact_operations
+      request_hash as requestHash, ${jsonColumn("result_json", "resultJson")}, created_at as createdAt from artifact_operations
       where conversation_id = ${sqlString(conversationId)} and applied = 1 order by created_at, operation_id;`);
     rows.operations.push(...operations.map(({ artifactId, ...row }) => ({ ...row, ...(artifactId ? { artifactId } : {}) })));
     return rows;

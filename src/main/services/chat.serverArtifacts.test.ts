@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import test from "node:test";
-import type { ArtifactReadResult, ArtifactResult, ArtifactSummary, PublishedArtifactReadResult } from "../../shared/types";
+import type { ArtifactReadResult, ArtifactResult, ArtifactSummary, ChatMessage, PublishedArtifactReadResult } from "../../shared/types";
 import { PAPER_NEXT_STEP } from "../../shared/taskPapers";
 import { wireArtifactToolHandler } from "../appToolWiring";
 import {
@@ -12,7 +12,9 @@ import { ArtifactStore } from "./artifactStore";
 import { runCommand } from "./command";
 import { signHubRequest } from "./hubAuth";
 import { HubTransientError } from "./hubClient";
+import { PapersFirst } from "./chat/server/paperOutcomes";
 import { desk, remote, localChat, save, until, value, published, setup } from "./chat/test/serverArtifactsFixtures";
+import { UserLocks } from "./userLocks";
 
 const ASK = "```decision\nid: day\nquestion: Which day?\noption: Friday | Friday it is\noption: Saturday | Saturday it is\n```";
 
@@ -317,6 +319,39 @@ test("with the server unreachable a document change is not made and is said so; 
   assert.deepEqual(await h.ops.artifacts.store.listByConversation("chat-e"), []);
   // And the next change goes through.
   published(await h.desktopArtifacts.create("user", { conversationId: "chat-e", name: "Online", content: "Now" }));
+});
+
+test("a lock she set just now goes without her finger, and a change this copy could not take is not told as made or refused", async (t) => {
+  const h = await setup(t, localChat("chat-l"));
+  const { summary: { id: artifactId }, version: { versionEventId } } = published(await h.desktopArtifacts.create("user", { conversationId: "chat-l", name: "Plan", content: "Ship it on Friday." }));
+  const at = { conversationId: "chat-l", artifactId };
+  let asked = 0;
+  const locks = new UserLocks({ artifacts: () => h.desktopArtifacts, confirm: async () => { asked += 1; return { confirmed: true }; } });
+  const [lock] = published(await locks.lock({ ...at, versionEventId, from: 0, to: 4 })).locks ?? [];
+  assert.equal(published(await locks.undo({ ...at, lockId: lock!.id })).locks, undefined);
+  assert.equal(asked, 0);
+
+  const { store } = (h.desktopArtifacts as unknown as { deps: { store: ArtifactStore } }).deps;
+  const write = store.applyServerStates.bind(store);
+  store.applyServerStates = async () => { throw new Error("The disk is full."); };
+  const renamed = await h.desktopArtifacts.rename("user", { ...at, newName: "The plan" });
+  assert.equal(!renamed.ok && renamed.error.code, "server_unavailable");
+  store.applyServerStates = write;
+  assert.equal(value<ArtifactSummary>(await h.desktopArtifacts.rename("user", { ...at, newName: "Our plan" })).name, "Our plan");
+});
+
+test("a Stop ends the wait for the paper her message changes, and what she sent after it waits no longer", async () => {
+  const papers = new PapersFirst(), stop = new AbortController();
+  const message = { id: "m", role: "user", metadata: { papersSent: [{}] } } as unknown as ChatMessage;
+  const link = { messageAccepted: () => new Promise<never>(() => undefined) };
+  const plain = { ...message, metadata: {} };
+  const started = Date.now();
+  const waits = [papers.wait("chat", message, link, stop.signal), papers.wait("chat", plain, link, new AbortController().signal)];
+  assert.ok(waits.every(Boolean));
+  stop.abort();
+  await Promise.all(waits);
+  assert.ok(Date.now() - started < 1_000);
+  assert.equal(papers.wait("chat", plain, link, stop.signal), undefined);
 });
 
 test("a deleted chat's documents go from the server and from every device", async (t) => {

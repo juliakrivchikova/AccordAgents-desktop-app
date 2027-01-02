@@ -1,5 +1,6 @@
 import { HUB_MACHINE_JOIN_SCHEMA_SQL } from "./hubMachineJoinStore";
 import { MACHINE_DISK_KEY_SCHEMA_SQL, machineDiskKeyRosterSql } from "./hubMachineDiskKeyStore";
+import { jsonColumn } from "./sqliteSession";
 import { HUB_PHONE_INVITE_MAX_LIFETIME_MS, isHubPhoneScope, type HubDevice, type HubDeviceRole, type HubPhoneEnrollment, type HubPhoneEnrollmentRecord, type HubPhoneInvite, type HubPhoneScope } from "../../shared/hubProtocol";
 
 /** The hub's own tables, beside the chat tables StorageService keeps (the
@@ -346,7 +347,7 @@ export class HubStorage {
 
   async document(key: string): Promise<{ value: unknown; updatedAt: string } | undefined> {
     await this.init();
-    const rows = await this.database.query<{ valueJson: string; updatedAt: string }>(`select value_json as valueJson, updated_at as updatedAt from hub_documents where key = ${quote(key)};`);
+    const rows = await this.database.query<{ valueJson: string; updatedAt: string }>(`select ${jsonColumn("value_json", "valueJson")}, updated_at as updatedAt from hub_documents where key = ${quote(key)};`);
     return rows[0] ? { value: JSON.parse(rows[0].valueJson) as unknown, updatedAt: rows[0].updatedAt } : undefined;
   }
 

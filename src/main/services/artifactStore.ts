@@ -145,8 +145,12 @@ export class ArtifactStore {
     return this.modules.artifactVersions.restoreVersion(restore, updatedAt, alsoCommitSql);
   }
 
-  files(conversationId?: string): Promise<ArtifactFile[]> {
-    return this.modules.artifactRecords.files(conversationId);
+  chat(conversationId: string): Promise<{ kind: string; participants: unknown } | undefined> {
+    return this.modules.artifactRecords.chat(conversationId);
+  }
+
+  files(conversationId?: string, fileId?: string): Promise<ArtifactFile[]> {
+    return this.modules.artifactRecords.files(conversationId, fileId);
   }
 
   updateName(

@@ -2,6 +2,7 @@ import type { ConversationSummary } from "../../../../shared/types";
 import { conversationSummaryMainSession, normalizeConversationSummaryChatParticipants } from "../../../../shared/conversationSummary";
 import { LAST_MESSAGE_WINDOW } from "../../../../shared/chatLastMessage";
 import { isOpenUrgentAlertMessage } from "../../../../shared/urgentAlerts";
+import { jsonColumn } from "../../sqliteSession";
 import { pendingReplyRowHintSql, urgentAlertRowHintSql } from "../constants";
 import { sqlString } from "../database/sqlText";
 import { chatsWorkWaitingForUser } from "./chatsWaitingForUser";
@@ -144,7 +145,7 @@ export class ConversationLists {
     let rows: Array<{ conversationId: string; payload: string }>;
     try {
       rows = await this.storage.sqlite.queryJson<{ conversationId: string; payload: string }>(
-        `select conversation_id as conversationId, payload_json as payload
+        `select conversation_id as conversationId, ${jsonColumn("payload_json", "payload")}
            from conversation_messages
           where ${urgentAlertRowHintSql("payload_json")};`
       );

@@ -90,6 +90,8 @@ export interface HubHealth {
   head: number;
   /** This hub pins and serves generic file attachments (`metadata.fileAttachments`). */
   fileAttachmentsSupported?: boolean;
+  /** Operations may come to this hub packed (gzip, as content-encoding says). */
+  packedOpsSupported?: boolean;
   /** Asked with `?proof=<challenge>`: the server's own key and its signature
    *  over hubProofSigningText, so a device that knows the key knows it is
    *  talking to this server and not to whoever answers at its address now. */

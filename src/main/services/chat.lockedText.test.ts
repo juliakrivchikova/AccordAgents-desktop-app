@@ -120,6 +120,15 @@ test("the file with the agreed text taken away or replaced around the app: the s
   assert.ok(file.text!.includes(lock.id));
 });
 
+test("without the file, a paper the server has not got yet stays here", async (t) => {
+  const { h, file, restart } = await lockedDocument(t);
+  file.text = undefined;
+  await sql(h.hubDb, "delete from artifact_version_projection; delete from artifact_revisions; delete from artifacts;");
+  const app = restart();
+  await app.check();
+  assert.equal((await app.read()).version.content, CONTENT);
+});
+
 test("an older file put back in its place does not make another program's text the agreed one", async (t) => {
   const { h, at, file, lock, onServer, restart } = await lockedDocument(t);
   file.text = JSON.stringify({ agreed: [], undone: [], allowed: [], released: [], lost: [] });
@@ -260,6 +269,19 @@ test("text unlocked in two goes before this copy shows the first, and while the 
   await after.check();
   const last = await after.read();
   assert.deepEqual([quotes(last.locks), last.summary.restored, quotes((await onServer()).record.locks)], [["one"], undefined, ["one"]]);
+});
+
+test("unlocked in two goes at once, the copy shows the first before the second: nothing is put back", async (t) => {
+  const { h, at, read, onServer } = await lockedDocument(t);
+  const { text } = documentWords(CONTENT);
+  const { versionEventId } = (await read()).version;
+  const on = (words: string) => ({ ...at, versionEventId, from: text.indexOf(words), to: text.indexOf(words) + words.length });
+  assert.ok((await h.desktopArtifacts.lock("user", on("Saved in one action"))).ok);
+  const answers = await Promise.all([h.desktopArtifacts.unlock("user", on("Saved")), h.desktopArtifacts.unlock("user", on("in one action"))]);
+  assert.deepEqual(answers.map(({ ok }) => ok), [true, true]);
+  await h.desktopArtifacts.checkLockedText();
+  const now = await until(read, ({ locks }) => !locks);
+  assert.deepEqual([now.summary.restored, (await onServer()).record.locks], [undefined, undefined]);
 });
 
 test("the file with the agreed text counts only as this app sealed it", () => {

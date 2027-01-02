@@ -1,4 +1,5 @@
 import type { ArtifactEventRow } from "./artifactRows";
+import { jsonColumn } from "../sqliteSession";
 import { sqlString } from "./sqlText";
 import type { ArtifactEventRecord, ArtifactOperationRecord } from "./types";
 import type { ArtifactStoreModules } from "./modules";
@@ -37,7 +38,7 @@ export class ArtifactOperations {
         operation_kind as operationKind,
         operation_id as operationId,
         request_hash as requestHash,
-        result_json as resultJson,
+        ${jsonColumn("result_json", "resultJson")},
         created_at as createdAt,
         applied
       from artifact_operations

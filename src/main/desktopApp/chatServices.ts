@@ -135,8 +135,8 @@ export function createChatServices(desktopApp: DesktopApp): void {
     agreedText: agreedTextFile(systemSealer()),
     phoneKey: (deviceId) => pairedPhoneKey(desktopApp, deviceId),
     getMembers: async (conversationId) => {
-      const opened = await desktopApp.storageService.openConversation(conversationId, 1);
-      return opened?.conversation.kind === "chat" ? artifactMembersForConversation(opened.conversation) : undefined;
+      const chat = await desktopApp.artifactStore.chat(conversationId);
+      return chat?.kind === "chat" ? artifactMembersForConversation({ metadata: { participants: chat.participants } }) : undefined;
     },
     postNote: (conversationId, eventId, content, links) => desktopApp.chatService.postArtifactChatNote(conversationId, eventId, content, links),
     hasChat: async (conversationId) => (await desktopApp.storageService.openConversation(conversationId, 1))?.conversation.kind === "chat",
