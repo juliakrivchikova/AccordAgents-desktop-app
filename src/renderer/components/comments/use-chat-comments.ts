@@ -5,6 +5,8 @@ import type { ArtifactSummary, ChatComment, ChatCommentsRequest, ChatParticipant
 import { sessionsViewLabel, type SessionsViewNames } from "../../../shared/sessionsViewText";
 import { t, useLocale } from "../../lib/i18n";
 import { doing, endPaperSteps, recordComments } from "../artifacts/paper-steps";
+import { endSpeaking } from "../chat/speaking-field";
+import { NOT_RECOGNIZED } from "../chat/use-dictation";
 import { imageInputsOf } from "../chat/use-chat-composer-images";
 import type { ChatCommentsView } from "./chat-comments-context";
 import { answerId, usePaperAnswers } from "./use-paper-answers";
@@ -122,6 +124,8 @@ export function useChatComments(props: {
         let picks: Promise<void>[] = [];
         setSending((others) => [...others, ...ids]);
         try {
+          // What she is saying into one of these goes with it.
+          if (!comment && !(await endSpeaking(batch))) throw new Error(NOT_RECOGNIZED);
           if (!comment) await keepEdits(conversationId, going, save);
           // One that failed is told on its card and here: nothing goes without it.
           picks = [...picking.current].filter(([, { place }]) => place.artifactId === batch).map(([pick]) => pick);

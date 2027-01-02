@@ -50,7 +50,7 @@ export function insertDictation(target: DictationTarget, text: string): boolean 
   const { element } = target;
   if (!element.isConnected || dictationSessionOf(element) !== target.session) return false;
   const active = document.activeElement;
-  const typingElsewhere = active !== element && active instanceof HTMLElement && isEditable(active);
+  const typingElsewhere = active !== element && isEditable(active);
   if (!typingElsewhere && active !== element) element.focus();
   const hasFocus = document.activeElement === element;
   if (target.kind === "field") {
@@ -70,6 +70,6 @@ export function insertDictation(target: DictationTarget, text: string): boolean 
   return typeText(text.trim());
 }
 
-function isEditable(element: HTMLElement): boolean {
-  return element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement || element.isContentEditable;
+export function isEditable(element: Element | null): boolean {
+  return element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement || (element instanceof HTMLElement && element.isContentEditable);
 }

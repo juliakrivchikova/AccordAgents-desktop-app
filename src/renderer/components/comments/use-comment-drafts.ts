@@ -4,6 +4,8 @@ import { draftKey, isEmptyDraftList, setStoredDraft, storedDraft, useStoredDraft
 import { answerWords, type AnswerWords } from "../../../shared/decisionCards";
 import { allowsLockedChange, isLockedChange, refusal } from "../../../shared/lockedChange";
 import type { ChatComment, ChatImageAttachment, DecisionPlace } from "../../../shared/types";
+import { spokenInto } from "../chat/microphone-lock";
+import { isSpeakingInto } from "../chat/speaking-field";
 import { revokePendingImageUrls, storedDraftImages, type PendingChatImage } from "../chat/use-chat-composer-images";
 
 /** A comment being written: a new one, or (`editing`) the new text of one
@@ -97,13 +99,24 @@ function closeDraft(conversationId: string, id: string): void {
   keepPictures(conversationId, id, NO_PICTURES);
 }
 
+/** A comment being written as it stands now, whoever draws it; none once it is closed. */
+export const draftNow = (conversationId: string, id: string): CommentDraft | undefined =>
+  storedDraft(draftsKey(conversationId), NONE).find((draft) => draft.id === id);
+
+/** Adds words she said to a comment whose field is gone by now. One closed meanwhile stays closed, or begins again as `closed`. */
+export function addWords(conversationId: string, id: string, add: (text: string) => string, closed?: CommentDraft): CommentDraft | undefined {
+  setStoredDraft(draftsKey(conversationId), (current) => (
+    (closed && !current.some((item) => item.id === id) ? [...current, closed] : current).map((item) => (item.id === id ? { ...item, text: add(item.text) } : item))
+  ), NONE, isEmptyDraftList);
+  return draftNow(conversationId, id);
+}
+
 /** Before these are sent: one she is still changing goes as it reads now, with what she writes until it is saved, and its box closes. Throws where one cannot go. */
 export async function keepEdits(conversationId: string, waiting: readonly ChatComment[], save: (comment: ChatComment) => Promise<void>): Promise<void> {
-  const editOf = (id: string): CommentDraft | undefined => storedDraft(draftsKey(conversationId), NONE).find((draft) => draft.id === id);
   for (const { id, to } of waiting) {
     await readKeptPictures(conversationId, id);
     for (let isKept = false; !isKept;) {
-      const [edit, pictures] = [editOf(id), draftPictures(conversationId, id)];
+      const [edit, pictures] = [draftNow(conversationId, id), draftPictures(conversationId, id)];
       // One that cannot go holds them all until she takes it off, as in the composer.
       const held = pictures.find(({ status }) => status !== "ready");
       if (held) throw new Error(held.error ?? "Could not read this image.");
@@ -112,7 +125,7 @@ export async function keepEdits(conversationId: string, waiting: readonly ChatCo
       // She took all of it out: the old one is not what she means to send.
       if (!isWhole && edit.place.kind !== "decision") throw new Error("A comment is empty. Write it or delete it.");
       if (isWhole) await save(draftedComment(edit, edit.to ?? to));
-      isKept = editOf(id) === edit && draftPictures(conversationId, id) === pictures;
+      isKept = draftNow(conversationId, id) === edit && draftPictures(conversationId, id) === pictures;
       if (isKept) closeDraft(conversationId, id);
     }
   }
@@ -132,12 +145,18 @@ export function useCommentDrafts(conversationId: string | undefined) {
   useEffect(() => {
     for (const [id, chat] of openedHere) if (chat === conversationId && !drafts.some((draft) => draft.id === id)) openedHere.delete(id);
   }, [drafts, conversationId]);
-  /** Opens a box; a new one nobody has written in closes, as it holds nothing. `pictures`: those of `draft`, where they are read already. */
+  /** Opens a box; a new one nobody has written in, or is dictating into, closes, as it holds nothing: one opened elsewhere
+   *  once the other windows have said so. `pictures`: those of `draft`, where they are read already. */
   const open = useCallback(({ images = [], ...draft }: CommentDraft, pictures = images.map(unreadPicture)) => {
     if (conversationId === undefined) return;
     openedHere.set(draft.id, conversationId);
     keepPictures(conversationId, draft.id, pictures);
-    setDrafts((current) => [...current.filter((item) => item.id !== draft.id && (item.editing || item.text.trim() || draftPictures(conversationId, item.id).length > 0)), draft]);
+    const isBlank = (item: CommentDraft): boolean => item.id !== draft.id && !item.editing && !item.text.trim()
+      && !isSpeakingInto(item.id) && draftPictures(conversationId, item.id).length === 0;
+    const ofOthers = storedDraft(draftsKey(conversationId), NONE).filter((item) => isBlank(item) && !isOpenedHere(item.id)).map(({ id }) => id);
+    setDrafts((current) => [...current.filter((item) => item.id !== draft.id && !(isOpenedHere(item.id) && isBlank(item))), draft]);
+    if (ofOthers.length === 0) return;
+    void spokenInto().then((isSpoken) => setDrafts((current) => current.filter((item) => !ofOthers.includes(item.id) || isSpoken(item.id) || !isBlank(item))));
   }, [conversationId, setDrafts]);
   const change = useCallback((id: string, next: Pick<CommentDraft, "text"> | Pick<CommentDraft, "to">) => {
     setDrafts((current) => current.map((item) => (item.id === id ? { ...item, ...next } : item)));

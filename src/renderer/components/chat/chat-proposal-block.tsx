@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { PencilLineIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import type { ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../shared/types";
 import { USER_QUESTION_ANSWER_MAX_CHARS, proposalParts } from "../../../shared/userQuestions";
+import { DictatedField } from "./dictated-field";
+import { useSendSpoken } from "./speaking-field";
 
 interface ChatProposalBlockProps {
   set: ChatUserQuestionSet;
@@ -27,22 +28,24 @@ export const ChatProposalBlock = ({ set, shown, submitting, onAnswer }: ChatProp
   const [words, setWords] = useState<string>();
   const question = set.questions[0];
   const read = shown.questions[0];
+  const name = useId();
+  const own = words?.trim().slice(0, USER_QUESTION_ANSWER_MAX_CHARS);
+  const submit = useSendSpoken(name, () => { if (question && own && !submitting) onAnswer({ [question.id]: { selected: [], other: own } }); });
   if (!question || !read) return null;
   const { about, ask } = proposalParts(read.question);
-  const own = words?.trim().slice(0, USER_QUESTION_ANSWER_MAX_CHARS);
   return (
     <div className="chat-proposal" data-testid="chat-proposal">
       {about && <p className="chat-proposal-about">{about}</p>}
       <p className="chat-proposal-ask">{ask}</p>
       {words !== undefined && (
-        <Textarea className="chat-question-field" aria-label={t("Your answer")} placeholder={t("Your answer")} rows={2} autoFocus value={words} disabled={submitting}
-          onChange={(event) => setWords(event.target.value)} />
+        <DictatedField className="chat-question-field" aria-label={t("Your answer")} placeholder={t("Your answer")} rows={2} autoFocus value={words} disabled={submitting}
+          names={[name]} onValueChange={setWords} />
       )}
       <div className="chat-proposal-actions">
         {words !== undefined ? (
           <>
             <Button type="button" size="sm" variant="ghost" disabled={submitting} onClick={() => setWords(undefined)}>{t("Back")}</Button>
-            <Button type="button" size="sm" disabled={!own || submitting} onClick={() => own && onAnswer({ [question.id]: { selected: [], other: own } })}>{t("Submit")}</Button>
+            <Button type="button" size="sm" disabled={!(own || submit.isSpeaking) || submitting} onClick={submit.send}>{t("Submit")}</Button>
           </>
         ) : (
           <>

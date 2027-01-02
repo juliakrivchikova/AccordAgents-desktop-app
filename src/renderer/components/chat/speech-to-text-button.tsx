@@ -3,9 +3,11 @@ import { MicrophoneIcon, SquareIcon } from "@phosphor-icons/react";
 
 import { IconButton } from "@/renderer/components/primitives";
 import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
 import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { formatSpeechElapsed, insertDictatedText } from "../../../shared/speechToText";
 import { useSpeechToTextState } from "../../app/use-speech-to-text";
+import { isEditable } from "./dictation-target";
 import {
   useDictation,
   type DictationNotice,
@@ -24,6 +26,8 @@ export interface UseComposerDictationOptions {
   getTextarea: () => HTMLTextAreaElement | null;
   draft: string;
   onDraftChange: (value: string) => void;
+  /** Takes words recognized once the field is gone: `add` puts them after the text it is kept with. Without it they are dropped with the field. */
+  onLate?: (add: (text: string) => string) => void;
 }
 
 export interface ComposerDictation {
@@ -73,14 +77,17 @@ export function useComposerDictation(options: UseComposerDictationOptions): Comp
   latestDraftRef.current = options.draft;
   const onDraftChangeRef = useRef(options.onDraftChange);
   onDraftChangeRef.current = options.onDraftChange;
+  const onLateRef = useRef(options.onLate);
+  onLateRef.current = options.onLate;
 
   const insertAndFocus = useCallback((text: string): { value: string; caret: number } => {
     const next = mergeDictatedText(getTextareaRef.current(), latestDraftRef.current, text);
     onDraftChangeRef.current(next.value);
     window.requestAnimationFrame?.(() => {
       const field = getTextareaRef.current();
-      if (!field) return;
-      field.focus();
+      // She may be typing in another one by now.
+      if (!field || (document.activeElement !== field && isEditable(document.activeElement))) return;
+      field.focus({ preventScroll: true });
       const caret = Math.min(next.caret, field.value.length);
       field.setSelectionRange(caret, caret);
     });
@@ -89,15 +96,17 @@ export function useComposerDictation(options: UseComposerDictationOptions): Comp
 
   const dictation = useDictation({
     session: options.session,
+    outlives: options.onLate !== undefined,
     onText: (text) => {
-      insertAndFocus(text);
+      if (onLateRef.current && !getTextareaRef.current()) onLateRef.current((kept) => mergeDictatedText(null, kept, text).value);
+      else insertAndFocus(text);
     }
   });
 
   const focusField = useCallback(() => {
     const field = getTextareaRef.current();
     if (field && document.activeElement !== field) {
-      field.focus();
+      field.focus({ preventScroll: true });
     }
   }, []);
 
@@ -145,15 +154,48 @@ export function useComposerDictation(options: UseComposerDictationOptions): Comp
   };
 }
 
+/** Whether a field has its microphone: speech to text is on and its model is ready. */
+export function useHasMicrophone({ phase }: Pick<ComposerDictation, "phase">): boolean {
+  return useSpeechToTextState()?.status === "ready" || phase !== "idle";
+}
+
+/** Why a dictation gave no text, or a hint; a press takes it off. */
+export function DictationNoticeText({ dictation: { notice, dismissNotice }, className }: { dictation: Pick<ComposerDictation, "notice" | "dismissNotice">; className?: string }): JSX.Element | null {
+  useLocale();
+  if (!notice) return null;
+  return (
+    <button
+      type="button"
+      className={cn("composer-dictation-notice", notice.kind === "error" && "is-error", className)}
+      role="status"
+      title={t("Dismiss")}
+      data-testid="composer-dictation-notice"
+      onClick={dismissNotice}
+    >
+      {tMessage(notice.text)}
+    </button>
+  );
+}
+
+interface DictationButtonProps {
+  dictation: ComposerDictation;
+  disabled?: boolean;
+}
+
+/** The microphone of a composer, its notices beside it. */
+export const SpeechToTextButton = (props: DictationButtonProps): JSX.Element | null => (
+  useHasMicrophone(props.dictation) ? <><DictationNoticeText dictation={props.dictation} /><DictationButton {...props} /></> : null
+);
+
 /**
- * The microphone in a message field, shown once speech to text is on and its
+ * The microphone in a text field, shown once speech to text is on and its
  * model is ready. Press to record, press again to put the recognized text
  * where the caret is; nothing is sent.
  */
-export function SpeechToTextButton(props: { dictation: ComposerDictation }): JSX.Element | null {
+export function DictationButton(props: DictationButtonProps): JSX.Element | null {
   useLocale();
   const { dictation } = props;
-  const state = useSpeechToTextState();
+  const isShown = useHasMicrophone(dictation);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const keepFocusRef = useRef(false);
   const prevPhaseRef = useRef(dictation.phase);
@@ -175,70 +217,51 @@ export function SpeechToTextButton(props: { dictation: ComposerDictation }): JSX
     }
   }, [dictation.phase]);
 
-  if (state?.status !== "ready" && dictation.phase === "idle") {
-    return null;
-  }
+  if (!isShown) return null;
   const rememberKeyboardFocus = (event: MouseEvent<HTMLButtonElement>): void => {
     keepFocusRef.current = event.detail === 0 && document.activeElement === buttonRef.current;
   };
-  const notice = dictation.notice ? (
-    <button
-      type="button"
-      className={`composer-dictation-notice${dictation.notice.kind === "error" ? " is-error" : ""}`}
-      role="status"
-      title={t("Dismiss")}
-      data-testid="composer-dictation-notice"
-      onClick={dictation.dismissNotice}
-    >
-      {tMessage(dictation.notice.text)}
-    </button>
-  ) : null;
   if (dictation.phase === "recording") {
     const stopDictationLabel = t("Stop dictation and insert text");
     return (
-      <>
-        {notice}
-        <button
-          ref={buttonRef}
-          type="button"
-          className="composer-dictation-recording"
-          aria-label={stopDictationLabel}
-          title={stopDictationLabel}
-          data-testid="composer-dictation-stop"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={(event) => {
-            rememberKeyboardFocus(event);
-            void dictation.stop();
-          }}
-        >
-          <span className="composer-dictation-dot" aria-hidden />
-          <span className="composer-dictation-time">{formatSpeechElapsed(dictation.seconds)}</span>
-          <SquareIcon size={11} aria-hidden />
-        </button>
-      </>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="composer-dictation-recording"
+        aria-label={stopDictationLabel}
+        title={stopDictationLabel}
+        data-testid="composer-dictation-stop"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={(event) => {
+          rememberKeyboardFocus(event);
+          void dictation.stop();
+        }}
+      >
+        <span className="composer-dictation-dot" aria-hidden />
+        <span className="composer-dictation-time">{formatSpeechElapsed(dictation.seconds)}</span>
+        <SquareIcon size={11} aria-hidden />
+      </button>
     );
   }
   const busy = dictation.phase === "starting" || dictation.phase === "recognizing" || dictation.sending;
   return (
-    <>
-      {notice}
-      <IconButton
-        ref={buttonRef}
-        label={t(dictation.phase === "recognizing" || dictation.sending ? "Recognizing speech…" : "Dictate")}
-        icon={busy ? Spinner : MicrophoneIcon}
-        aria-disabled={busy || undefined}
-        data-testid="composer-dictation-start"
-        data-busy={busy || undefined}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={(event) => {
-          if (busy) return;
-          rememberKeyboardFocus(event);
-          // Mouse clicks keep or move focus into the textarea so Enter can send
-          // right after speaking; keyboard activation keeps focus on the toggle.
-          if (event.detail > 0) dictation.focusField();
-          void dictation.start();
-        }}
-      />
-    </>
+    <IconButton
+      ref={buttonRef}
+      label={t(dictation.phase === "recognizing" || dictation.sending ? "Recognizing speech…" : "Dictate")}
+      icon={busy ? Spinner : MicrophoneIcon}
+      disabled={props.disabled && !busy}
+      aria-disabled={busy || undefined}
+      data-testid="composer-dictation-start"
+      data-busy={busy || undefined}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => {
+        if (busy) return;
+        rememberKeyboardFocus(event);
+        // Mouse clicks keep or move focus into the textarea so Enter can send
+        // right after speaking; keyboard activation keeps focus on the toggle.
+        if (event.detail > 0) dictation.focusField();
+        void dictation.start();
+      }}
+    />
   );
 }

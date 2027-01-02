@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowDownIcon, ArrowUpIcon, ArrowElbowDownLeftIcon, ClipboardTextIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,7 @@ import { MarkdownText } from "../content/markdown-text";
 import { avatarForChatParticipant } from "./chat-avatars";
 import { chatApprovalKeyboardAction, participantProviderLabel } from "./chat-conversation-data";
 import { ChatCardField } from "./chat-card-field";
+import { useSendSpoken } from "./speaking-field";
 import { ChatMemberMark } from "./chat-member-mark";
 import { ChatTime } from "./chat-time";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
@@ -70,6 +71,8 @@ export function ChatClaudePlanApprovalCard(props: {
   const isPlan = shown === request.planApproval.plan;
   const selected = options[Math.min(selectedIndex, options.length - 1)];
   const queuedDecision = approval.machineDecisionPending;
+  const name = useId();
+  const spoken = useSendSpoken(name, submit);
 
   if (queuedDecision) {
     return (
@@ -102,7 +105,7 @@ export function ChatClaudePlanApprovalCard(props: {
     const action = chatApprovalKeyboardAction(event.key, selectedIndex, options.length);
     if (!action) return;
     event.preventDefault();
-    if (action.type === "submit") submit();
+    if (action.type === "submit") spoken.send();
     else setSelectedIndex(action.index);
   }
 
@@ -156,6 +159,7 @@ export function ChatClaudePlanApprovalCard(props: {
           </div>
           {selected?.placeholder && (
             <ChatCardField
+              name={name}
               value={feedback}
               onChange={setFeedback}
               label={t(selected.label)}
