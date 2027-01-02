@@ -174,7 +174,7 @@ export function asMemberWrote(answer: unknown, member: string): unknown {
 
 const ASK_USER = `User signs this version too and has not yet: put up the card that asks her for it now, with ${APP_ARTIFACT_REQUEST_SIGNATURE_TOOL}. She agrees by that card, so do not ask her in the chat instead. If she answered Not now to this version, do not ask again.`;
 /** She signed an earlier version, so its work can be under way: then the card comes at the end of it. */
-const ASK_USER_LATER = ` One exception: you already work by the version she signed before, and she has not answered that she approves every change first. Then go on with the work, and ask for her signature once, when it is done.`;
+const ASK_USER_LATER = ` One exception: you already work by the version she signed before, and it does not say that every change needs her approval first (her answer to its question later-changes). Then go on with the work, and ask for her signature once, when it is done.`;
 
 /** What a member gets once it signed, or changed who signs. The paper's author asks the User next: the cheaper models stopped there, after she had accepted a change of theirs, and told her in the chat that her signature is missing. */
 export function asMemberSigned(answer: unknown, member: string): unknown {

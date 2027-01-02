@@ -205,10 +205,17 @@ export interface PaperSentOutcome {
   signed?: true;
 }
 
+/** Her answer to a paper's question about its later changes (shared/laterChanges.ts): its words, and the option by its number in the skill, when it is one of those. */
+export interface LaterChanges {
+  option?: number;
+  words: string;
+}
+
 /** What the server tells a member of a paper at once, by handle (`to`), on whatever device it runs (hub/paperNotices.ts). */
 export type PaperNews = { to: string; /** When it asked for what this answers: it goes on with what it was doing then. */ askedAt?: string } & (
   /** She signed a version, or said Not now to this member's request. */
-  | { kind: "signed" | "not-now"; version: number }
+  | { kind: "signed"; version: number; /** What she answered in it about later changes. */ later?: LaterChanges }
+  | { kind: "not-now"; version: number }
   /** She published the Draft with a change of her own, or as it was. */
   | { kind: "published"; version: number }
   /** What she said to this member's change of the Draft she had open; `version`: it came out with it. */

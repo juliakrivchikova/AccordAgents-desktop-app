@@ -408,6 +408,20 @@ test("a paper with many questions asks them all, and leaves its member's own car
   assert.equal((await context.open(taskId)).length, 21);
 });
 
+const ASKS_LATER = "```decision\nid: later-changes\nquestion: Which changes need you first?\noption: Only what is locked\noption: Every one\noption: None\n```";
+
+test("her answer on a task's card about later changes of a paper she has signed comes with what it means", async (t) => {
+  const context = await stand(t);
+  const { write } = context;
+  const taskId = await context.started();
+  const artifactId = (await write("artifact.create", "taylor", { name: "Plan", content: "Text.", signable: true })).value!.summary!.id;
+  for (const by of ["taylor", "user"]) assert.ok((await write("artifact.sign", by, { artifactId, version: 1 })).ok);
+  ok(await context.update(taskId, { addPapers: [artifactId] }));
+  await context.revise(artifactId, `Text.\n\n${ASKS_LATER}`);
+  await context.answer(await context.asked("Which changes need you first?"), "Every one");
+  assert.match((await context.told("taylor", 1))[0]!, /later changes of the paper "Plan"[\s\S]*"Every one"[\s\S]*Do that step only after she has signed/);
+});
+
 test("a paper a task waits to have signed is signed by the User alone; who asked and who works on the task both hear it, and signed in the paper it lets the task go on", async (t) => {
   const context = await stand(t);
   const { answer, asked, ops, write, update } = context;
@@ -415,8 +429,10 @@ test("a paper a task waits to have signed is signed by the User alone; who asked
   ops.onApplied(({ entry }) => void notices.applied(entry));
   const taskId = await context.started();
   // Main's own plan, on a task @taylor works on.
-  const created = await write("artifact.create", "main", { name: "Plan", content: "Text.", signable: true });
+  const created = await write("artifact.create", "main", { name: "Plan", content: `Text.\n\n${ASKS_LATER}`, signable: true });
   const artifactId = created.value!.summary!.id;
+  await context.inPaper(artifactId, "later-changes", "Which changes need you first?", "Every one", main);
+  assert.ok((await write("artifact.publishDraft", "main", { artifactId, versionEventId: (await ops.artifacts.store.getVersion(artifactId, 1))!.versionEventId })).ok);
   const news = async () => (await context.page(CHAT_E)).messages.flatMap(({ metadata }) => (metadata?.paperNotice ? [`${metadata.paperNotice.kind} ${metadata.paperNotice.participantId}`] : []));
   const ask = async (version: number) => {
     for (const kind of ["artifact.sign", "artifact.askSign"]) assert.ok((await write(kind, "main", { artifactId, version })).ok);
@@ -439,7 +455,7 @@ test("a paper a task waits to have signed is signed by the User alone; who asked
   await context.inColumn(taskId, "blocked");
   assert.ok((await write("artifact.sign", "user", { artifactId, version: 1 })).ok);
   await until(() => context.open(taskId), (list) => list.length === 0);
-  assert.match((await context.told("taylor", 2))[1]!, /Sign “Plan” v1\?[\s\S]*Sign/);
+  assert.match((await context.told("taylor", 2))[1]!, /Sign “Plan” v1\?[\s\S]*work by the paper "Plan"[\s\S]*has answered: "Every one"\.[\s\S]*Do that step only after she has signed/);
   await context.inColumn(taskId, "working");
   assert.deepEqual([await signedBy(), (await until(news, (all) => all.length > 1)).at(-1), (await context.cards()).find(({ id }) => id === second.id)?.status], [1, `signed ${main.id}`, "approved"]);
 });

@@ -160,7 +160,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
           },
           "subject": {
             "type": "string",
-            "description": "What this paper answers or is about, shown above its text to everyone who reads or signs it. Set only here, never changed later, not part of what is signed. For example a review: the PR link and commit hash; a plan: what it plans. Omit when it would repeat the name."
+            "description": "What this paper is about or what question it answers, shown above its text to everyone who reads or signs it. When it answers a question of the User: that question, in her own words. Set only here, never changed later, not part of what is signed: so the matter itself, such as the feature or the PR link, not its state. Omit when it would repeat the name."
           },
           "initialState": {
             "type": "string",
@@ -183,7 +183,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
           },
           "signable": {
             "type": "boolean",
-            "description": "Whether it is there to be signed, by the User and by you (name other signers with requiredSigners). true for everything she asks you to agree with her, whatever it is about (a meeting, a name, a plan), and for what work will follow: a plan, an HLD, acceptance criteria; an Accord's paper too. false when the paper itself is the result: a report, a selection, notes."
+            "description": "Whether it is there to be signed, by the User and by you (name other signers with requiredSigners). true for everything she asks you to agree with her, whatever it is about (a meeting, a name, a plan), and for what work will follow: a plan, an HLD, acceptance criteria; an Accord's paper too. One you will work by yourself ends with the question later-changes, in the language of the paper, whatever else it asks: the papers skill has its words, and when to leave it out. false when the paper itself is the result: a report, a selection, notes."
           },
           "contributors": {
             "type": "array",
@@ -339,6 +339,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     desktop: {
       "title": "Revise Paper",
       "description": "Change the text of a paper. The change goes into its Draft: a published paper gets one beside the version in force, which holds until you publish the Draft with app_paper_publish, or here with publish: true. Change only what has to change, with edits: each replaces one piece of the text, several in one call, and everything else stays as it is. Pass content, the complete new text, only when most of it changes. " +
+        "Before you write, look at each detail that has gone out of date: does the text need it there? Where a button stands or its colour, in a description of what happens, it does not: take such a detail out (\"presses Send\"), do not write the new one in its place, also when the User has just told you what it is now. " +
         "Name the text you read with baseVersionEventId (its versionEventId in app_paper_read, or in the answer to your last change). If the paper was changed since, by another member or by an answer of User, you get stale_version and nothing is saved: read it again and make your change on what it says now. Only the owner and contributors can change it. " +
         "Make everything you have to change now in one call: while the User has the Draft open, your change waits for her word and the answer says so. She accepts or declines it as a whole, the app writes to you, and until then nobody else's change is taken. " +
         "Text the User locked (lockedText in a read) stays exactly as it is and in its place: a change that touches it is refused with text_locked, which names the exact words. If its words really have to change, make the rest and ask her for those words with app_paper_request_change. " +
@@ -736,8 +737,8 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
     policyOrder: 20.5,
     effect: "app-managed",
     desktop: {
-      "title": "Set Paper Rationale",
-      "description": "Set the rationale of a published paper: what its content rests on (evidence, links, how each concern was handled). It is the paper's own field, shown under the content as its Details: nobody signs it, it is not part of any version, and changing it keeps every signature. Replaces the whole rationale; an empty one clears it. Owner and contributors only.",
+      "title": "Set Paper Details",
+      "description": "Set the Details of a paper: what its text rests on, such as sources, links, measurements, options you rejected and why, how each concern was handled. The User sees them under the text, as Details. Nobody signs them and they belong to no version: change them at any time, beside a Draft too, no new Draft appears and every signature stays. What the User has to agree with or decide never stands only there: it goes into the text. Each call replaces all of them; an empty one clears them. Owner and contributors only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -745,7 +746,7 @@ export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [
           ...artifactRef(),
           "rationale": {
             "type": "string",
-            "description": "The whole rationale, in Markdown; empty clears it."
+            "description": "The whole Details, in Markdown; empty clears them."
           }
         },
         "required": [

@@ -76,6 +76,16 @@ member begins the work: that is between her and the member (the User,
 2027-01-01). The texts about a signed paper only keep work that is under way
 from stopping (`WORK_AS_AGREED`, `shared/paperAnswerNote.ts`).
 
+## Which later changes need her approval first
+
+The member asks it in the paper it will work by, as the question
+`later-changes`; she answers before she signs and signs the answer with the
+text (the User, 2027-01-02; before, the app raised a card after she signed).
+The server reads her answer as she signs, or changes it later, and the member
+is told what it has to do then (`shared/laterChanges.ts`). The options are in
+the paper's language, so they are known by their number. Without the question,
+and with nothing else that answers it, the first option holds.
+
 ## Proposals
 
 Signers propose whole texts for the next version, one a member a version. They

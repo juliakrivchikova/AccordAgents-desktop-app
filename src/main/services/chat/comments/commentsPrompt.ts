@@ -4,7 +4,7 @@ import {
   APP_ARTIFACT_PUBLISH_TOOL, APP_ARTIFACT_READ_FILE_TOOL, APP_ARTIFACT_REQUEST_SIGNATURE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL, APP_CHAT_READ_MESSAGES_TOOL, APP_COMMENT_DONE_TOOL
 } from "../../../../shared/appMcpToolContracts";
 import { isLockedChange } from "../../../../shared/lockedChange";
-import { paperAnswersNote, paperOf, paperSentNote, requestedChange } from "../../../../shared/paperAnswerNote";
+import { laterChanged, paperAnswersNote, paperOf, paperSentNote, requestedChange } from "../../../../shared/paperAnswerNote";
 
 /** What a comment is on, as its member `to` can find it. */
 function placeSentence(place: Exclude<CommentPlace, DecisionPlace>, to: string): string {
@@ -33,7 +33,7 @@ function quoted({ id, place, to }: ChatComment): string {
 }
 
 /** What her server says came of her message, and whether it was all she had. */
-type CameOfIt = Pick<ChatMessageMetadata, "lockedChanges" | "paperOutcomes" | "sentAll" | "signCardsGone">;
+type CameOfIt = Pick<ChatMessageMetadata, "lockedChanges" | "paperOutcomes" | "sentAll" | "signCardsGone" | "laterChanges">;
 
 /** Which of the message's pictures User attached to this comment: they come beside the text, those of the comments above (`before`) first. */
 function attachedPictures({ id, text, images = [] }: ChatComment, before: number, all: number): string {
@@ -57,7 +57,7 @@ const PAPER_ROUND_DONE = ` Make every change this calls for in one call of \`${A
 const PAPER_COMMENT_ALONE = "If it asks for a change, make it in the Draft and do not publish yet. While the paper has a Draft, also one from before: once you have dealt with everything she sent and no question of the paper is open, ask her in the chat whether that is all, and publish when she says so.";
 
 /** The app's note on what to do with the comments and answers above it. */
-function whatNext(comments: readonly ChatComment[], { lockedChanges, paperOutcomes = {}, sentAll, signCardsGone = {} }: CameOfIt): string {
+function whatNext(comments: readonly ChatComment[], { lockedChanges, paperOutcomes = {}, sentAll, signCardsGone = {}, laterChanges = {} }: CameOfIt): string {
   const [decided, asked] = [comments.filter(isDecisionComment), comments.filter((comment) => !isDecisionComment(comment))];
   const nameOf = (artifactId: string): string | undefined => comments.flatMap(({ place }) => ("artifactId" in place && place.artifactId === artifactId ? [place.name] : []))[0];
   // One her message published already has a note of its own (paperSentNote).
@@ -72,7 +72,8 @@ function whatNext(comments: readonly ChatComment[], { lockedChanges, paperOutcom
       `Once ${one ? "it is" : "each is"} done, or its question answered in your reply, take ${one ? "it" : "them"} off with \`${APP_COMMENT_DONE_TOOL}\` (${one ? "id" : "ids"} ${many}): until then User sees ${one ? "it" : "them"} on its place as waiting for you.`);
   }
   lines.push(...paperAnswersNote(decided.map(({ id, place }) => ({ ...place, ...(lockedChanges?.[id] ? { outcome: lockedChanges[id] } : {}) }))));
-  lines.push(...Object.entries(paperOutcomes).map(([artifactId, outcome]) => paperSentNote({ artifactId, name: nameOf(artifactId) }, outcome)));
+  lines.push(...Object.entries(paperOutcomes).map(([artifactId, outcome]) => paperSentNote({ artifactId, name: nameOf(artifactId) }, outcome, laterChanges[artifactId])));
+  lines.push(...Object.entries(laterChanges).filter(([artifactId]) => !paperOutcomes[artifactId]?.signed).map(([artifactId, later]) => laterChanged({ artifactId, name: nameOf(artifactId) }, later)));
   if (sentAll === "goes-on") lines.push("This is the first part of what User sent you at once (Send all): the rest comes in her next message. Publish nothing until you have read it; if it does not come, ask her in the chat whether that is all." +
     (gone ? `${cardGone(gone)} Once the rest is done too, and nothing in the text had to change, put it up again for the same version with \`${APP_ARTIFACT_REQUEST_SIGNATURE_TOOL}\`.` : ""));
   else if (sentAll) lines.push(`User sent you all she had at once (Send all): she is done with this round.${onPaper ? `${cardGone(gone)}${PAPER_ROUND_DONE}${asked.length > 0 ? ` ${unchangedText(gone)}` : ""}` : isPublished ? "" : " Go on with your work."}`);

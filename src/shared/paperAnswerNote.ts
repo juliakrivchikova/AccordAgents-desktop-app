@@ -1,7 +1,8 @@
-import { APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SIGN_TOOL, APP_CHAT_ASK_USER_TOOL } from "./appMcpToolContracts/toolNames";
+import { APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SIGN_TOOL } from "./appMcpToolContracts/toolNames";
+import { laterChangesNote } from "./laterChanges";
 import { allowsLockedChange, isLockedChange } from "./lockedChange";
 import { versionName } from "./paperStatus";
-import type { DecisionPlace, LockedChangeOutcome, PaperSentOutcome } from "./types";
+import type { DecisionPlace, LaterChanges, LockedChangeOutcome, PaperSentOutcome } from "./types";
 
 /** What a member is told of the User's answers to a paper's questions, sent
  *  as a message of hers or given on a task's card. */
@@ -18,14 +19,18 @@ export const yourSignature = (version: number): string =>
 /** When to begin is between User and her member, never the app's to say (the User, 2027-01-01). The work under way is named first: told only that the card holds nothing, the cheaper models ended their turn on it. */
 export const WORK_AS_AGREED = "If you are at work by the paper already, go on with that work now, in this turn. If that work has not begun: her signature means one thing, that the paper is agreed, and it does not ask you to begin. Whether you begin comes from elsewhere: from what she asked you to do, or from your instructions, skills and notes.";
 
-/** Once she signed: the one question the papers skill has its author ask then. */
-export const firstSigned = (artifactId: string): string => "If you will work by this paper, have not asked this about it before, and neither your instructions, skills and notes nor an earlier answer of hers say which changes of a signed paper need her approval first, ask her that now: " +
-  `\`${APP_CHAT_ASK_USER_TOOL}\` with \`signedPaperChanges: true\` and \`artifactId: ${JSON.stringify(artifactId)}\`. The card holds nothing: until she answers, its first option applies, and "A signed paper has to change" in the \`papers\` skill says what each answer has you do. ${WORK_AS_AGREED} ` +
-  `When a step cannot be done as the paper says, change the paper before you do it another way, and read it again for that with \`${APP_ARTIFACT_READ_TOOL}\`: lockedText names what she has locked, often after you wrote it, and that changes only with her permission.`;
+/** Once she signed: what her answer about later changes has the member do, where it works by the paper. */
+export const onceSigned = (later: LaterChanges | undefined): string => `${WORK_AS_AGREED}\n\nFor as long as you work by this paper: ${laterChangesNote(later)}`;
+/** The same on a task's card, which itself says to go on with the task. */
+export const signedForTask = (paper: { artifactId: string; name?: string }, later: LaterChanges | undefined): string => `For as long as you work by ${named(paper)}: ${laterChangesNote(later)}`;
+
+/** She has changed that answer since she signed. */
+export const laterChanged = (paper: { artifactId: string; name?: string }, later: LaterChanges): string =>
+  `Her answer about later changes of ${named(paper)} holds from now on, also for what you have begun another way. ${laterChangesNote(later)}`;
 
 /** What a message of hers published, and signed, as her server says it. */
-export const paperSentNote = (paper: { artifactId: string; name?: string }, { version, signed }: PaperSentOutcome): string =>
-  `With this message User published ${versionName(version, false)} of ${named(paper)}${signed ? " and signed it" : ""}. Read it with \`${APP_ARTIFACT_READ_TOOL}\`. If you are among its signers: ${yourSignature(version)}${signed ? ` ${firstSigned(paper.artifactId)}` : ""}`;
+export const paperSentNote = (paper: { artifactId: string; name?: string }, { version, signed }: PaperSentOutcome, later?: LaterChanges): string =>
+  `With this message User published ${versionName(version, false)} of ${named(paper)}${signed ? " and signed it" : ""}. Read it with \`${APP_ARTIFACT_READ_TOOL}\`. If you are among its signers: ${yourSignature(version)}${signed ? ` ${onceSigned(later)}` : ""}`;
 
 /** What a member asked to change in locked text, whole. */
 export const requestedChange = ({ replaces, wording = "" }: DecisionPlace): string => (replaces === undefined ? `The new text you asked for:\n\n${wording}`

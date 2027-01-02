@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
-  ArtifactSummary, ChatAppToolApproval, ChatMessage, ChatParticipant, ChatUserQuestionAnswers, ChatUserQuestionRequest, ChatUserQuestionSet, Conversation,
+  ChatAppToolApproval, ChatMessage, ChatParticipant, ChatUserQuestionAnswers, ChatUserQuestionRequest, ChatUserQuestionSet, Conversation,
   RespondToChatAppToolApprovalRequest
 } from "../../../../shared/types";
 import { APP_CHAT_ASK_USER_TOOL, APP_TOOL_PERMISSION_TOOL } from "../../../../shared/appMcpToolContracts";
@@ -9,11 +9,11 @@ import {
   appUserQuestionFromToolInput, chatUserQuestionSet, keepsWorking, keptUserQuestionAnswers, normalizeUserQuestionAnswers, questionAnsweredAsMessage,
   userQuestionAnswersSummary, userQuestionAnswerText, userQuestionSummary
 } from "../../../../shared/userQuestions";
+import { laterChangesNote, laterChangesSaid } from "../../../../shared/laterChanges";
 import { asRecord } from "../../../../shared/stableJson";
 import { proposalFromInput, taskBlockOf } from "../../../../shared/taskCards";
 import { CODEX_APPROVAL_TOOL_NAME } from "../../codexApprovals";
 import { QUESTION_CLOSED_ON_ARCHIVE, chatAppToolApprovals, newAppToolApproval, upsertAppToolApproval } from "./approvalRecords";
-import { signedPaperAnswered, signedPaperQuestion, SIGNED_PAPER_ASKED, SIGNED_PAPER_ASKS_ALREADY } from "./signedPaperQuestion";
 import { asksWithPictures } from "../attachments/optionPictures";
 import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
@@ -43,7 +43,7 @@ export class QuestionMessages {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "accord" | "activeRuns" | "approvalDecisions" | "choiceAnswers" | "codexApprovals" | "deletion" | "host" | "members" | "optionPictures" | "paperFiles"
+      | "accord" | "activeRuns" | "approvalDecisions" | "choiceAnswers" | "codexApprovals" | "deletion" | "host" | "members" | "optionPictures"
       | "promptSuggestions" | "serverCards" | "serverLink" | "store" | "toolPermissions"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress" | "storage">
@@ -78,24 +78,21 @@ export class QuestionMessages {
   }
 
   private async ask(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
+    // A session from before 2027-01-02 may still ask it with a card.
+    if (asRecord(rawRequest)?.signedPaperChanges === true) return { ok: false, status: "rejected", error: LATER_CHANGES_IN_PAPER };
     const proposes = asRecord(rawRequest)?.proposal !== undefined;
-    // A CLI's own question holds its turn: this one its member works on without, whatever its CLI.
-    const aboutSignedPaper = !proposes && asRecord(rawRequest)?.signedPaperChanges === true;
     // Nor does a CLI's own tool take a picture (the User signed the card with pictures on 2027-01-01).
     const byPictures = !proposes && asksWithPictures(asRecord(rawRequest)?.questions);
-    if (!proposes && !aboutSignedPaper && !byPictures && !hasChatAppToolCapability(actor.capabilities, "questions.ask")) {
-      return { ok: false, status: "rejected", error: "Your CLI asks User with its own question tool here; use it instead. This tool takes from you a question whose options she has to see to choose, each with its picture (picture of an option), a proposal with buttons (proposal), and the one question about changes of a paper she signed (signedPaperChanges)." };
+    if (!proposes && !byPictures && !hasChatAppToolCapability(actor.capabilities, "questions.ask")) {
+      return { ok: false, status: "rejected", error: "Your CLI asks User with its own question tool here; use it instead. This tool takes from you a question whose options she has to see to choose, each with its picture (picture of an option), and a proposal with buttons (proposal)." };
     }
     let set: ChatUserQuestionSet;
     try {
-      set = asRecord(rawRequest)?.signedPaperChanges === true ? await this.signedPaperSet(actor, rawRequest) : askedSet(rawRequest);
+      set = askedSet(rawRequest);
     } catch (error) {
       return { ok: false, status: "invalid_request", error: error instanceof Error ? error.message : String(error) };
     }
     const conversation = await this.chat.store.requireChat(actor.conversationId);
-    if (aboutSignedPaper && chatAppToolApprovals(conversation).some((one) => one.status === "pending" && one.requesterParticipantId === actor.participantId && keepsWorking(one))) {
-      return { ok: false, status: "rejected", error: SIGNED_PAPER_ASKS_ALREADY };
-    }
     const approval = await this.raise(conversation, actor.participantId, set, "app", {
       runId: actor.runId, triggerMessageId: actor.triggerMessageId, participantRequestBatchId: actor.participantRequestBatchId
     });
@@ -106,28 +103,8 @@ export class QuestionMessages {
       approvalId: approval.id,
       next: proposes
         ? "User has your proposal on a card. End your turn now: her answer comes as your next message, and if she writes to you instead, the card closes: do not propose the same again."
-        : aboutSignedPaper
-          ? SIGNED_PAPER_ASKED
-          : "User has your questions on a card. End your turn now: her answers come as your next message."
+        : "User has your questions on a card. End your turn now: her answers come as your next message."
     };
-  }
-
-  /** The question about a signed paper, which it names: this device's copy of the chat's papers says which ones she signed. */
-  private async signedPaperSet(actor: ChatAppMcpActor, rawRequest: unknown): Promise<ChatUserQuestionSet> {
-    const { conversationId } = actor;
-    const member = await this.chat.accord.artifactActorMember(actor);
-    const { papers } = this.chat.paperFiles;
-    const inChat = async (): Promise<ArtifactSummary[]> => {
-      const listed = await papers?.list(member, conversationId);
-      return listed?.ok ? listed.value : [];
-    };
-    const held = await inChat();
-    const given = asRecord(rawRequest)?.artifactId;
-    // Signed a moment ago on another device: its member is told at once, and this copy may not have the signature yet.
-    const unsigned = held.find(({ id, paper }) => id === given && !paper?.signedByUser);
-    if (!unsigned) return signedPaperQuestion(rawRequest, held, member);
-    await papers?.refresh(conversationId, unsigned.id).catch(() => undefined);
-    return signedPaperQuestion(rawRequest, await inChat(), member);
   }
 
   /** A turn that ended on Antigravity's ask_question, left pending when agy
@@ -495,9 +472,11 @@ export class QuestionMessages {
   }
 }
 
-/** What an app_chat_ask_user call asks, but for the question about a signed
- *  paper (signedPaperSet): a proposal with buttons, or one to four questions.
- *  Throws with what is wrong with it. */
+const LATER_CHANGES_IN_PAPER = "No card asks this any more: which later changes need User's approval first is a question of the paper itself, `later-changes` (the `papers` skill, \"A signed paper has to change\"), which she answers before she signs. " +
+  `Do not ask her about it in the chat either. ${laterChangesNote(undefined)}`;
+
+/** What an app_chat_ask_user call asks: a proposal with buttons, or one to
+ *  four questions. Throws with what is wrong with it. */
 function askedSet(raw: unknown): ChatUserQuestionSet {
   const proposal = asRecord(raw)?.proposal;
   if (proposal !== undefined) return proposalFromInput(asRecord(proposal) ?? {}, "The proposal", false);
@@ -540,7 +519,7 @@ export function userQuestionAnswerMessage(set: ChatUserQuestionSet, answers: Cha
     `${who} your ${set.proposal ? "proposal" : "questions"}:`,
     ...lines,
     ...(unanswered.length > 0 ? ["Not answered:", ...unanswered] : []),
-    ...(set.keepsWorking ? [signedPaperAnswered(answers)] : []),
+    ...(set.keepsWorking ? [`Follow this from now on, also where you have asked her or done something else meanwhile. ${laterChangesNote(laterChangesSaid(Object.values(answers)[0]?.selected[0], userQuestionAnswerText(Object.values(answers)[0])))}`] : []),
     ...(hidden ? ["A secret answer was given but is not passed on in a message: if you need it, ask User for it again with your own question tool."] : [])
   ].join("\n");
 }

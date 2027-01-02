@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { type ArtifactRecord, paperMoveSql } from "../../main/services/artifactStore";
 import { concerned, freed, keptFrom, notNow } from "../../main/services/artifacts/paperGate";
 import { moveOf, type PaperAt, renewed, withAnswers, withCardBack, withLocks, withoutIdleDraft, withSignature, withState } from "../../main/services/artifacts/paperMoves";
-import { paperNow } from "../../main/services/artifacts/paperNow";
+import { hasSigned, paperNow, signedNews, toSign } from "../../main/services/artifacts/paperNow";
 import { asNextVersion } from "../../main/services/artifacts/paperPublishing";
 import { artifactApprovalShortLabel, artifactReference, computeArtifactApproval, normalizeArtifactMember } from "../../shared/artifacts";
 import { withoutRequest } from "../../shared/askedPiece";
@@ -12,6 +12,7 @@ import type { HubDevice } from "../../shared/hubProtocol";
 import type { HubCardOutcome } from "../../shared/hubCards";
 import { type HubCard, type HubFeedEntry, type HubOpEffect, type HubOpResult, isHubOpId, isPhoneConfirmation } from "../../shared/hubOps";
 import { ALLOWED_CHANGE_NOTE, askedCards, askedDecisions, askedLockOf } from "../../shared/lockedChange";
+import { asksLaterChanges, laterChangesOf } from "../../shared/laterChanges";
 import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "../../shared/lockedChangeWords";
 import { sha256Hex } from "../../main/services/hubAuth";
 import { isConfirmedOnPhone } from "../../main/services/phoneConfirmation";
@@ -21,7 +22,7 @@ import { paperAsked, TASK_CARD_QUESTION_ID, taskBlockOf } from "../../shared/tas
 import { paperNoteMessage } from "../../shared/paperNoteMessage";
 import { paperAnswer, signAnswer } from "../../shared/taskPapers";
 import {
-  ARTIFACT_USER_MEMBER, type ArtifactDecision, type ChatMessage, type ChatParticipant, type Conversation, type DecisionCard, type DecisionComment, type LockedChangeAsked, type LockedChangeOutcome, type PaperNews,
+  ARTIFACT_USER_MEMBER, type ArtifactDecision, type ChatMessage, type ChatParticipant, type Conversation, type DecisionCard, type DecisionComment, type LaterChanges, type LockedChangeAsked, type LockedChangeOutcome, type PaperNews,
   type PaperSent, type PaperSentOutcome, type PhoneConfirmation
 } from "../../shared/types";
 import { allowedChanges, changesNotMade } from "./allowedChanges";
@@ -42,6 +43,8 @@ export interface PaperAnswersChange {
   papers: Record<string, PaperSentOutcome>;
   /** The papers whose card that asks her to sign went, their text as it was, with the version it asked about. */
   signCardsGone?: Record<string, number>;
+  /** Her answers about later changes, of the papers it signed or whose answer it changed. */
+  laterChanges?: Record<string, LaterChanges>;
   /** The chat of the papers, when the server wrote lines about those changes into it: saved with them. */
   chat?: Conversation;
   /** Written in the message's own commit. */
@@ -59,6 +62,7 @@ interface PaperDone {
   tell?: PaperNews[];
   sent?: PaperSentOutcome;
   signCardGone?: number;
+  later?: LaterChanges;
 }
 const linesOf = ({ at: { record }, lines }: PaperDone): PaperLine[] => lines.map((content) => ({ content, ...(record.originMessageId ? { launchId: record.originMessageId } : {}) }));
 
@@ -259,11 +263,12 @@ export class PaperAnswers {
       entries.push(placed(HUB_SERVER_WRITER, { kind: "message.create", message }));
     }
     const moves = papers.map((paper) => moveOf(paper.at));
+    const later = papers.flatMap((paper) => (paper.later ? [[paper.at.record.id, paper.later] as const] : []));
     const gone = papers.flatMap(({ at: { record }, signCardGone }) => (signCardGone === undefined ? [] : [[record.id, signCardGone] as const]));
     return {
       applied: entries.map(({ entry }) => ({ deviceId: entry.deviceId, entry, ...(entry.effect.kind === "message.create" ? { conversation } : {}) })),
       outcomes: Object.assign({}, ...papers.map((paper) => paper.outcomes)) as PaperAnswersChange["outcomes"],
-      papers: Object.fromEntries(papers.flatMap((paper) => (paper.sent ? [[paper.at.record.id, paper.sent]] : []))), ...(gone.length > 0 ? { signCardsGone: Object.fromEntries(gone) } : {}), ...(lines.length > 0 ? { chat: conversation } : {}),
+      papers: Object.fromEntries(papers.flatMap((paper) => (paper.sent ? [[paper.at.record.id, paper.sent]] : []))), ...(gone.length > 0 ? { signCardsGone: Object.fromEntries(gone) } : {}), ...(later.length > 0 ? { laterChanges: Object.fromEntries(later) } : {}), ...(lines.length > 0 ? { chat: conversation } : {}),
       sql: (condition) => [...moves.map((move) => paperMoveSql(move, condition)), ...entries.map(({ entry, result }) => store.insertSql({ ...entry, kind: entry.effect.kind, result }, condition))].join("\n")
     };
   }
@@ -288,6 +293,7 @@ export class PaperAnswers {
     // A member that wrote under her former answer writes again under this one.
     const altered: string[] = [];
     const refused: string[] = [];
+    let isLaterNew = false;
     for (const answer of answers) {
       const { place: about } = answer;
       const asked = askedLockOf(record.locks, about)?.asked;
@@ -300,6 +306,7 @@ export class PaperAnswers {
       const told = before && sentAnswer(before);
       // The same answer sent again changes nothing in a version that is out.
       if (record.paper.head === "published" && told && !before.answer?.unsent && answerText(told) === answerText(given)) continue;
+      if (asksLaterChanges(about.decisionId) && !(told && answerText(told) === answerText(given))) isLaterNew = true;
       if (told && answerText(told) !== answerText(given)) altered.push(withQuestion(about.question, `${answerText(told)} → ${answerText(given)}`));
       if (asked && about.option?.label === KEEP_LOCKED_TEXT) refused.push(asked.id);
       decisions = taken;
@@ -329,6 +336,7 @@ export class PaperAnswers {
     }
     const done: PaperDone = { at: next, lines: [...allowed?.lines ?? []], outcomes: { ...allowed?.earlier, ...allowed?.problems }, ...(overtaken.length ? { tell: overtaken } : {}) };
     const isOut = sent !== undefined;
+    if (isLaterNew && await hasSigned(this.deps.artifacts.store, record.id)) done.later = laterChangesOf(next.head.content, next.record.decisions);
     if (!sent && record.paper.signRequest && !next.record.paper.signRequest && next.record.paper.head === "published") done.signCardGone = record.paper.signRequest.version;
     if (sent) {
       const kept = keptFrom(next, ARTIFACT_USER_MEMBER);
@@ -342,6 +350,7 @@ export class PaperAnswers {
       const note = out.record.paper.published?.note;
       done.lines.push(`User published ${artifactReference(record.id, name)} · v${version}${note ? ` — ${note}` : ""}`, ...(ends?.lines ?? []));
       done.sent = { version, ...(sent.sign ? { signed: true as const } : {}) };
+      if (sent.sign) done.later = toSign(out).later;
       const news = sent.sign ? ends?.tell ?? [] : concerned(record).filter((to) => !told.includes(to)).map((to) => ({ kind: "published" as const, to, version }));
       done.tell = [...done.tell ?? [], ...news];
     }
@@ -355,14 +364,14 @@ export class PaperAnswers {
 
   /** The version in force with her signature. `told`: who hears of it with this very act. */
   private async signed(at: PaperAt, { at: now }: Place, told: readonly string[]): Promise<PaperDone> {
-    const { record, head, inForce } = at;
-    const signed = record.paper.head === "draft" ? inForce?.revision ?? head : head;
+    const { record } = at;
+    const { signed } = toSign(at);
     const version = signed.version;
     const before = (await this.deps.artifacts.store.listSignatures(record.id)).filter(({ versionEventId, contentHash }) => versionEventId === signed.versionEventId && contentHash === signed.contentHash && at.from.head === versionEventId && at.from.record.headVersion === version && at.from.record.paper?.head === "published");
     const approval = computeArtifactApproval(record.requiredSigners, [...before.map(({ signer, signedAt }) => ({ signer, signedAt })), { signer: ARTIFACT_USER_MEMBER, signedAt: now }]);
     return {
       at: withSignature(at, signed, ARTIFACT_USER_MEMBER, now), outcomes: {}, lines: [`User signed ${artifactReference(record.id, record.name)} v${version} (${artifactApprovalShortLabel(approval)})`],
-      tell: concerned(record, record.paper.signRequest?.by).filter((to) => !told.includes(to)).map((to) => ({ kind: "signed" as const, to, version }))
+      tell: signedNews(at, concerned(record, record.paper.signRequest?.by).filter((to) => !told.includes(to)))
     };
   }
 }

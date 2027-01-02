@@ -349,6 +349,52 @@ test("while she looks at another answer the card that asks to sign is gone, and 
   assert.equal(await asked(), undefined, "her comment is answered first");
 });
 
+test("once she signed, and when she changes it after, her member hears what she answered about later changes: by the option's number, in any language", async (t) => {
+  const { artifactId, act, publish, sign, pick, sendAll, messages, told, read } = await paperStand(t, `Meet.\n\n${question("later-changes", "Какие правки ждут меня?", "Только запертое", "Каждая", "Никакие")}`);
+  const last = async () => { await told(); return (await messages()).filter(({ metadata }) => metadata?.paperNotice?.kind === "signed").at(-1)!.content; };
+  await pick("later-changes", "Каждая");
+  const { message: first } = await sendAll();
+  const laterOf = async (id: string) => (await messages()).find((message) => message.id === id)!.metadata!.laterChanges;
+  assert.equal(await laterOf(first.id), undefined, "nothing is signed yet");
+  await pick("later-changes", "Никакие");
+  assert.equal(await laterOf((await sendAll()).message.id), undefined, "another answer before she signs starts nothing either");
+  await pick("later-changes", "Каждая");
+  await sendAll();
+  await publish("desk");
+  await sign("user", 1);
+  assert.match(await last(), /she has answered: "Каждая"\.[^]+Do that step only after she has signed/);
+
+  await pick("later-changes", "Никакие");
+  const { version: { versionEventId } } = await read();
+  const { message: signs } = await sendAll({ papers: [{ artifactId, versionEventId, sign: true }] });
+  assert.deepEqual(await laterOf(signs.id), { [artifactId]: { option: 3, words: "Никакие" } });
+  await act("answer", "user", { decisionId: "later-changes", question: "Какие правки ждут меня?", answer: { words: "Только цены" } });
+  const { message: own } = await sendAll();
+  assert.deepEqual(await laterOf(own.id), { [artifactId]: { words: "Только цены" } });
+
+  const reordered = await paperStand(t, `Meet.\n\n${question("later-changes", "Which ones?", "Every change", "Only locked text and new decisions", "None")}`);
+  await reordered.pick("later-changes", "Every change");
+  await reordered.sendAll();
+  await reordered.publish("desk");
+  await reordered.sign("user", 1);
+  await reordered.told();
+  assert.match((await reordered.messages()).at(-1)!.content, /"Every change"\.[^]+Do that step only after she has signed/, "its own words say it, in any order");
+
+  const renamed = await paperStand(t, `Meet.\n\n${question("later-changes-ru", "Какие правки ждут меня?", "Только запертое", "Каждая", "Никакие")}`);
+  await renamed.pick("later-changes-ru", "Каждая");
+  await renamed.sendAll();
+  await renamed.publish("desk");
+  await renamed.sign("user", 1);
+  await renamed.told();
+  assert.match((await renamed.messages()).at(-1)!.content, /she has answered: "Каждая"/, "a member added the language to the id");
+
+  const silent = await paperStand(t, "Meet.");
+  await silent.publish("desk");
+  await silent.sign("user", 1);
+  await silent.told();
+  assert.match((await silent.messages()).at(-1)!.content, /its question `later-changes` or your instructions, skills and notes may say; where nothing does, this holds[^]+Then do the step that way/);
+});
+
 test("her comment or answer taken out of the queue gives back the card it took down, while it still makes sense", async (t) => {
   const { act, publish, sign, pick, sendAll, post, takeBack, comment, read, stands, write } = await paperStand(t);
   const asked = async () => (await read()).summary.paper!.signRequest;

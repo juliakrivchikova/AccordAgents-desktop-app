@@ -3,8 +3,8 @@ import test from "node:test";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { memberApprovalChoices } from "../../shared/memberApprovalChoices";
 import { controlCardFromHubCard } from "../../shared/mobileControlCards";
-import type { ArtifactSummary, ChatAppToolApproval, ChatParticipant, ChatParticipantSession } from "../../shared/types";
-import { signedPaperQuestion } from "./chat/approvals/signedPaperQuestion";
+import { EVERY_CHANGE, NO_CHANGES, ONLY_LOCKED_CHANGES, signedPaperAsks } from "../../shared/signedPaperWords";
+import type { ChatAppToolApproval, ChatParticipant, ChatParticipantSession, ChatUserQuestionSet } from "../../shared/types";
 import { chatParts } from "./chat/test/chatParts";
 import { approvalOf, at, chat, desk, linkedDesktop, until } from "./chat/test/cardFixtures";
 import { toolPermissionActor } from "./chat/test/permissionFixtures";
@@ -99,56 +99,43 @@ test("app_chat_ask_user: the card returns at once, her answers go to the member 
   assert.equal(h.turns.length, turnsBefore, "a Cancel runs no turn");
 });
 
-test("app_chat_ask_user about a signed paper: any member asks it, it holds no turn, and her message to the member leaves it open", async (t) => {
+/** The card the app wrote itself before the question stood in the paper (2027-01-02). */
+const OF_BEFORE: ChatUserQuestionSet = {
+  questions: [{
+    id: "q1", question: signedPaperAsks("Plan"), paper: { artifactId: "plan", name: "Plan" }, multiSelect: false, allowsOther: true,
+    options: [{ label: `${ONLY_LOCKED_CHANGES} (Recommended)` }, { label: EVERY_CHANGE }, { label: NO_CHANGES }]
+  }],
+  keepsWorking: true
+};
+
+test("a card about a signed paper from before stays open beside her messages and takes her answer; no new one is raised", async (t) => {
   const conversationId = "cards-keep-working";
   const h = await linkedDesktop(t, chat(conversationId, { participants: [desk, CODEX] } as never));
-  // No questions.ask: as for a CLI with a question tool of its own, which would hold its turn.
-  const asked = await h.desktopChat.memberControlFromTool("ask", askActor(desk, conversationId, "run-1", []), { signedPaperChanges: true });
-  assert.equal(asked.status, "asked", JSON.stringify(asked));
-  assert.doesNotMatch(String(asked.next), /End your turn/);
-  assert.match(String(asked.next), /at work by the paper already, go on with that work now[^]+does not ask you to begin/, "the app keeps work from stopping, and does not start it");
-  const approval = await card(h, conversationId, String(asked.approvalId));
-  assert.equal(controlCardFromHubCard((await h.card(approval.id))!)!.holdsTurn, undefined, "its member is not waiting for her");
-
-  const again = await h.desktopChat.memberControlFromTool("ask", askActor(desk, conversationId, "run-1", []), { signedPaperChanges: true });
-  assert.equal(again.status, "rejected", "one such card at a time");
-  const other = await h.desktopChat.memberControlFromTool("ask", askActor(desk, conversationId, "run-1", []), { ...QUESTIONS, signedPaperChanges: true });
-  assert.equal(other.status, "invalid_request", "no question of another kind goes this way");
+  const old = await h.desktopChat.memberControlFromTool("ask", askActor(CODEX, conversationId, "run-1"), { signedPaperChanges: true, artifactId: "plan" });
+  assert.equal(old.status, "rejected");
+  assert.match(String(old.error), /a question of the paper itself, `later-changes`/);
 
   const { approvalDecisions, questionMessages } = chatParts(h.desktopChat);
+  const raise = async (set: ChatUserQuestionSet) => {
+    const conversation = (await h.desktopStorage.getConversation(conversationId))!;
+    const { id } = (await (questionMessages as unknown as { raise(...args: unknown[]): Promise<ChatAppToolApproval> }).raise(conversation, CODEX.id, set, "app", { runId: "run-1", triggerMessageId: `${conversationId}-start` }));
+    return card(h, conversationId, id);
+  };
+  const approval = await raise(OF_BEFORE);
+  const shown = controlCardFromHubCard((await h.card(approval.id))!)!;
+  assert.deepEqual([shown.holdsTurn, shown.questions![0]!.paper], [undefined, { artifactId: "plan", name: "Plan" }], "its member is not waiting for her, and the phone links the paper");
   const running = (await h.desktopStorage.getConversation(conversationId))!;
   assert.equal(approvalDecisions.markPendingAppToolApprovalsForRunTerminal(running, "run-1", "Stopped by user."), false, "the end of its turn is not the card's");
-  assert.equal(await questionMessages.declineForMessage(conversationId, desk, "her-message", "run-2"), 0);
+  assert.equal(await questionMessages.declineForMessage(conversationId, CODEX, "her-message", "run-2"), 0);
   assert.equal((await approvalOf(h.desktopStorage, conversationId, approval.id))?.status, "pending");
   assert.deepEqual(memberApprovalChoices(approval), [], "only she answers it");
   assert.equal((await chatsWorkWaitingForUser({ sqlite: storageParts(h.desktopStorage).sqlite }, [conversationId])).size, 0);
-});
 
-const paper = (id: string, name: string, signedAt?: string, more: Partial<ArtifactSummary> = {}): ArtifactSummary => ({
-  id, name, owner: "codex", contributors: [], approval: { state: "approved", requiredSigners: [], signedCurrent: [] },
-  paper: { status: "signed", signable: true, ...(signedAt ? { signedByUser: { version: 1, versionEventId: `${id}-v1`, at: signedAt } } : {}) }, ...more
-}) as ArtifactSummary;
-
-test("the card about a signed paper names it: the one its member gave, else the last signed of those it writes or signs", async (t) => {
-  const papers = [
-    paper("plan", "Release [1.2] *plan*", "2027-01-01T10:00:00.000Z"), paper("report", "Report", "2027-01-01T12:00:00.000Z"),
-    paper("old", "Old plan", "2027-01-01T13:00:00.000Z", { archivedAt: "2027-01-01T14:00:00.000Z" }), paper("other", "Somebody's", "2027-01-01T15:00:00.000Z", { owner: "drew" }), paper("draft", "Unsigned")
-  ];
-  const named = (artifactId?: string, member = "codex", of = papers) => signedPaperQuestion({ signedPaperChanges: true, ...(artifactId ? { artifactId } : {}) }, of, member).questions[0]!.paper?.artifactId;
-  assert.deepEqual([named("plan"), named("release [1.2] *plan* "), named("old"), named("other")], ["plan", "plan", "old", "other"], "the one given, by its id or its name");
-  assert.deepEqual([named(), named(undefined, "drew"), named("draft", "codex", [papers[4]!])], ["report", "other", undefined]);
-  assert.throws(() => named("draft"), /has not signed "draft"\. She signed: .*"Report" \(artifactId report\)/);
-  assert.throws(() => named(undefined, "nora"), /^Error: Pass artifactId, .*work by\. She signed: /);
-
-  const conversationId = "cards-signed-paper";
-  const h = await linkedDesktop(t, chat(conversationId, { participants: [desk, CODEX] } as never));
-  // She signed it on her phone a moment ago: this copy has the paper, and the signature once it is read again.
-  let held = [paper("plan", papers[0]!.name), papers[1]!];
-  chatParts(h.desktopChat).paperFiles.papers = { list: async () => ({ ok: true, value: held }), refresh: async (_chat: string, id: string) => { if (id === "plan") held = papers; } } as never;
-  const asked = await h.desktopChat.memberControlFromTool("ask", askActor(CODEX, conversationId, "run-1", []), { signedPaperChanges: true, artifactId: "plan" });
-  const approval = await card(h, conversationId, String(asked.approvalId));
-  assert.match(approval.summary, /^You signed Release \[1\.2\] \*plan\*\. If it has to change while I work, which/);
-  assert.deepEqual(controlCardFromHubCard((await h.card(approval.id))!)!.questions![0]!.paper, { artifactId: "plan", name: "Release [1.2] *plan*" }, "the phone links it");
+  const before = h.turns.length;
+  await h.phoneAnswers(conversationId, approval.id, { approve: true, questionAnswers: { q1: { selected: [EVERY_CHANGE] } } });
+  const turn = await until(async () => h.turns.slice(before).find((item) => item.participantId === CODEX.id), Boolean);
+  const message = (await h.desktopStorage.getConversation(conversationId))!.messages.find((item) => item.id === turn!.triggerId)!;
+  assert.match(message.content, /has answered: "Every change"\.[^]+Do that step only after she has signed/);
 });
 
 test("Antigravity's own ask_question at the end of its turn is the same card; her answer is its next message", async (t) => {

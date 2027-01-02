@@ -15,9 +15,10 @@ import {
 import { answerText } from "../shared/decisionCards";
 import { chatMessageAddressees } from "../shared/mainSession";
 import type { ChatMessage, ChatTaskBlock, ChatUserQuestionAnswers, ChatUserQuestionSet, Conversation, DecisionAnswer, DecisionPlace } from "../shared/types";
-import { answeredInPaper } from "../shared/taskPapers";
+import { answeredInPaper, SIGN_OPTIONS } from "../shared/taskPapers";
 import { chatUserQuestionSet, optionPicturesNote, userQuestionAnswerText, userQuestionAsk } from "../shared/userQuestions";
 import { isWaitingReply } from "../shared/waitingMessages";
+import { startedOnCard } from "../main/services/artifacts/paperNow";
 import type { TaskCommentActor, TaskNoticeWriter } from "./hubTaskComments";
 import { quote } from "./memoryRows";
 import { seededId } from "./seededId";
@@ -234,7 +235,7 @@ export class TaskCards {
     const failure = last.kind === "failure";
     // Continue after a failure says again what was answered and maybe not read.
     const untaken = failure ? cards.filter((item) => item.id !== last.id && item.toId === last.toId && item.state === "answered") : [];
-    const earlier = [...(last.earlier ?? []), ...untaken.map(answeredOf)];
+    const earlier = [...(last.earlier ?? []), ...await Promise.all(untaken.map((card) => this.toldOf(card)))];
     const noticeId = told ?? answerNoticeId(last.id);
     const settled = given.map(({ card, answer, whole, by, at, option, outcome }): StoredTaskCard => ({
       ...card, state: "answered", answer, ...(whole !== answer ? { answerWhole: whole } : {}), answeredBy: by, answeredAt: at, noticeId,
@@ -303,14 +304,21 @@ export class TaskCards {
     }
   }
 
+  /** An answer as its member hears it, with what it starts in the paper it is about. */
+  private async toldOf(card: StoredTaskCard): Promise<TaskCardAnswered> {
+    const { paper } = card;
+    return { ...answeredOf(card), ...(paper && this.chats ? await startedOnCard(this.chats.artifacts.store, paper, Boolean(paper.sign) && card.answer === SIGN_OPTIONS.sign) : {}) };
+  }
+
   /** The message that brings answers given together to their member, which
    *  starts it. One that cannot reach it becomes a card saying why, with Continue. */
   private async tellAnswers(row: TaskRow, board: TaskBoard, answered: readonly StoredTaskCard[], open: readonly StoredTaskCard[]): Promise<void> {
     const last = answered.at(-1)!;
-    const earlier = [...(last.earlier ?? []), ...answered.slice(0, -1).map(answeredOf)];
+    const told = await Promise.all(answered.map((card) => this.toldOf(card)));
+    const earlier = [...(last.earlier ?? []), ...told.slice(0, -1)];
     const notice: TaskAnswerNotice = {
       kind: "answer", ...taskFields(row, board), participantId: last.toId, cardId: last.id, ...(answered.length > 1 ? { cardIds: answered.map((card) => card.id) } : {}),
-      ...(last.runId ? { runId: last.runId } : {}), cardKind: last.kind, answered: answeredOf(last), ...(earlier.length ? { earlier } : {}), waiting: open.map((item) => item.question)
+      ...(last.runId ? { runId: last.runId } : {}), cardKind: last.kind, answered: told.at(-1)!, ...(earlier.length ? { earlier } : {}), waiting: open.map((item) => item.question)
     };
     const refused = await this.tell(row.conversationId!, last.noticeId!, notice);
     if (!refused) return;

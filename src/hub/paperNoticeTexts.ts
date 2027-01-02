@@ -1,5 +1,5 @@
 import { APP_ARTIFACT_DIFF_TOOL, APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL } from "../shared/appMcpToolContracts/toolNames";
-import { firstSigned, yourSignature } from "../shared/paperAnswerNote";
+import { onceSigned, yourSignature } from "../shared/paperAnswerNote";
 import type { LockedChangeAsked, PaperNews } from "../shared/types";
 
 /**
@@ -29,7 +29,7 @@ export function paperNewsText({ id, name, before, signs }: NewsPaper, news: Pape
   const paper = `the paper "${name}" (artifactId ${id})`;
   switch (news.kind) {
     case "signed":
-      return [`User signed v${news.version} of ${paper}.`, ...(signs ? [`${READ} ${yourSignature(news.version)}`] : []), firstSigned(id)].join("\n\n");
+      return [`User signed v${news.version} of ${paper}.`, ...(signs ? [`${READ} ${yourSignature(news.version)}`] : []), onceSigned(news.later)].join("\n\n");
     case "not-now":
       return `User answered your request to sign v${news.version} of ${paper}: Not now. If the work cannot go on without her signature, ask her with a card on the task (app_tasks_block) what to do with it: pause it, or change something in the paper. If it can, go on with it. Do not ask her to sign this version again, and do not remind her of it.`;
     case "published":

@@ -17,7 +17,7 @@ import { normalizeHandle } from "./taskMembers";
 import { TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SEQ_SQL, oneLine, papersJson, rowCards, rowMembers, rowPapers, type StoredTaskCard, type StoredTaskPaper, type TaskRow } from "./taskRows";
 
 /** The server's papers, as tasks read them. */
-export type TaskPaperStore = Pick<ArtifactStore, "getById" | "getVersion" | "standings">;
+export type TaskPaperStore = Pick<ArtifactStore, "getById" | "getVersion" | "listSignatures" | "marksOf" | "standings">;
 
 interface TaskPapersDependencies {
   store: TaskCardsStore;

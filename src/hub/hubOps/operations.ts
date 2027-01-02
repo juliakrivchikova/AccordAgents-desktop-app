@@ -399,6 +399,7 @@ export class Operations {
         if (answers && "refused" in answers) return reject(opId, answers.refused);
         if (answers && Object.keys(answers.outcomes).length) message.metadata = { ...message.metadata, lockedChanges: answers.outcomes };
         if (answers && Object.keys(answers.papers).length) message.metadata = { ...message.metadata, paperOutcomes: answers.papers };
+        if (answers?.laterChanges) message.metadata = { ...message.metadata, laterChanges: answers.laterChanges };
         if (answers?.signCardsGone) message.metadata = { ...message.metadata, signCardsGone: answers.signCardsGone };
         const done = accepted({ kind: "message.create", message, ...(turns.length ? { turns } : {}) });
         await this.ops.chatCache.save(conversation, done, (condition) => [...turns.map((turn) => store.turnSql(turn, condition)), answers?.sql(condition) ?? ""].join("\n"));
@@ -426,7 +427,8 @@ export class Operations {
           queueEdit: current.metadata?.queueEdit,
           lockedChanges: current.metadata?.lockedChanges,
           paperOutcomes: current.metadata?.paperOutcomes,
-          signCardsGone: current.metadata?.signCardsGone
+          signCardsGone: current.metadata?.signCardsGone,
+          laterChanges: current.metadata?.laterChanges
         });
         conversation.messages[index] = message;
         conversation.updatedAt = acceptedAt;

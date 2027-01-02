@@ -10,8 +10,8 @@
  * a short line of each card (TaskCard) for the board. Shared by the devices
  * and the server; nothing here imports Node.
  */
-import type { ChatAppToolApproval, ChatTaskBlock, ChatUserQuestionAnswers, ChatUserQuestionOption, ChatUserQuestionSet, DecisionPlace, LockedChangeOutcome } from "./types";
-import { paperAnswersNote, paperOf } from "./paperAnswerNote";
+import type { ChatAppToolApproval, ChatTaskBlock, ChatUserQuestionAnswers, ChatUserQuestionOption, ChatUserQuestionSet, DecisionPlace, LaterChanges, LockedChangeOutcome } from "./types";
+import { laterChanged, paperAnswersNote, paperOf, signedForTask } from "./paperAnswerNote";
 import { isStoredChatImage } from "./chatAttachments";
 import { asRecord } from "./stableJson";
 import type { TaskColumnKind } from "./tasks";
@@ -183,6 +183,10 @@ export interface TaskCardAnswered {
   by: string;
   /** The question stands in a paper, which keeps the answer too. */
   paper?: DecisionPlace;
+  /** She signed that paper: what she answered in it about later changes. */
+  signed?: { later?: LaterChanges };
+  /** She answered that on this card, and had signed the paper before. */
+  laterChanged?: LaterChanges;
 }
 
 /**
@@ -258,7 +262,8 @@ export function taskAnswerNote(notice: Extract<TaskCardNotice, { kind: "answer" 
   const before = earlier.length
     ? ` ${together ? "The others, answered with it" : "Answers given before, in case you did not read them"}: ${earlier.map((item) => `"${item.question}" ${item.by} answered: ${item.answer}${newText(item)}`).join("; ")}.` : "";
   const places = [answered, ...earlier].flatMap(({ paper }) => (paper && !paper.sign ? [paper] : []));
-  const papers = places.length ? ` ${paperQuestionsNote(places)}` : "";
+  const signed = [answered, ...earlier].flatMap(({ paper, signed: by, laterChanged: later }) => (!paper ? [] : by ? [` ${signedForTask(paper, by.later)}`] : later ? [` ${laterChanged(paper, later)}`] : [])).join("");
+  const papers = `${places.length ? ` ${paperQuestionsNote(places)}` : ""}${signed}`;
   const left = waiting.length
     ? ` Still unanswered: ${waiting.map((question) => `"${question}"`).join("; ")}. Do now only what this answer unblocks: do not guess the other answers, do nothing that depends on them, and do not ask them again. If it unblocks nothing, end your turn at once without a message. If a question is no longer needed, withdraw its card with app_tasks_block (withdraw). When you have done all you can, write where it stands in the task's notes and end your turn: the task stays blocked, and each answer starts you again.`
     : " No card of the task waits any more: go on with it.";

@@ -346,6 +346,8 @@ export interface ChatMessageMetadata {
   /** The papers it publishes and signs, as she sent it, and what came of each: that, only the server writes. */
   papersSent?: import("./papers").PaperSent[];
   paperOutcomes?: Record<string, import("./papers").PaperSentOutcome>;
+  /** What she answered to the question of these papers about their later changes, where this message signs them or changes that answer; only the server writes it. */
+  laterChanges?: Record<string, import("./papers").LaterChanges>;
   /** The papers whose card that asks her to sign its comments took down, with the version it asked about; only the server writes it. */
   signCardsGone?: Record<string, number>;
   /** A member's reply: the comments that turn took off as done, by id. */

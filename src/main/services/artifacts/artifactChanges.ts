@@ -14,6 +14,7 @@ import type { ArtifactRecord } from "../artifactStore";
 import { carriedDecisions, sayRemoved } from "./artifactDecisions";
 import { archivedMutationError, artifactEvent, canManageAccess, requireContributor } from "./artifactRules";
 import { concerned, freed, keptFrom } from "./paperGate";
+import { signedNews } from "./paperNow";
 import { isAsRead, isDraftNow, standOf, versionInForce, withSignature, withState, withText } from "./paperMoves";
 import { fail, invalid } from "./results";
 import {
@@ -202,7 +203,7 @@ export class ArtifactChanges {
       }
       const record = resolved.value;
       if (record.lifecycle !== "published") {
-        return invalid<ArtifactReadResult>("Publish the paper before giving it a rationale.");
+        return invalid<ArtifactReadResult>("Its proposals are still being collected: write its text first, then its Details.");
       }
       const accessError = requireContributor(record, context.value.actor, "change the rationale of") ?? archivedMutationError(record, "changing its rationale");
       if (accessError) {
@@ -290,7 +291,7 @@ export class ArtifactChanges {
       // One commit: a signature the User saw accepted is never left without what records it.
       await artifactMutations.store(next, {
         event: artifactEvent(record, actor, "signed", `${artifactMemberLabel(actor)} signed ${artifactReference(record.id, record.name)} v${version}${approvalSuffix}`, now),
-        ...(isUser ? { tell: concerned(record, signRequest?.by).map((to) => ({ kind: "signed" as const, to, version })) } : {})
+        ...(isUser ? { tell: signedNews(at, concerned(record, signRequest?.by)) } : {})
       });
       return artifactLookups.summaryResult(record.id);
     });
