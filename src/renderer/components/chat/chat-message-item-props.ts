@@ -1,5 +1,5 @@
 import { type ReactNode } from "react";
-import type { AgentContextUsage, AgentRunProgress, ChatAppToolApproval, ChatParticipant, ChatParticipantConfig, CliProviderHost, ChatParticipantRequestBatch, ChatRoleConfig, Conversation } from "../../../shared/types";
+import type { AgentContextUsage, AgentRunProgress, ChatAppToolApproval, ChatParticipant, ChatParticipantConfig, CliProviderHost, ChatParticipantRequestBatch, ChatRoleConfig, Conversation, RespondToChatChoiceRequest } from "../../../shared/types";
 import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
 import { type ParticipantCompactHandler } from "../content/participant-hover-card";
 import type { ChatParticipantRosterStatus } from "./chat-participant-menu";
@@ -9,12 +9,8 @@ import type { ChatActivityDisclosureState } from "./use-chat-activity-disclosure
 import type { ChatWaitingLine } from "./chat-waiting-message";
 import type { ChatQueuedRow } from "./chat-queue";
 
-export type ChatChoiceResponse = {
-  cancel?: boolean;
-  selectedOptionId?: string;
-  customAnswer?: string;
-  note?: string;
-};
+/** Her answer to a choice, with what she attached to it. */
+export type ChatChoiceResponse = Pick<RespondToChatChoiceRequest, "cancel" | "selectedOptionId" | "customAnswer" | "note" | "inputs">;
 
 export interface ChatMessageItemProps {
   activityDisclosure: ChatActivityDisclosureState;

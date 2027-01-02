@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SealCheckIcon, EyeIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 
 import { t, useLocale } from "@/renderer/lib/i18n";
@@ -7,8 +7,9 @@ import { isDraft } from "../../../shared/paperStatus";
 import { artifactMemberText } from "./artifact-detail";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import type { ArtifactDraftView, ArtifactSummary } from "../../../shared/types";
-import { ResizableTextarea } from "../primitives";
-import { AppSelect } from "../primitives";
+import { endSpeaking, useFieldDictation, useSendSpoken } from "../chat/speaking-field";
+import { SpeechToTextButton } from "../chat/speech-to-text-button";
+import { AppSelect, ResizableTextarea } from "../primitives";
 import { PaperText } from "./decision-card";
 
 export interface ArtifactCreateValues {
@@ -41,12 +42,15 @@ function ArtifactMarkdownEditor(props: {
   useLocale();
   const [preview, setPreview] = useState(false);
   const trimmedValue = props.value.trim();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const dictation = useFieldDictation({ names: [props.id], field, value: props.value, onChange: props.onChange });
   return (
     <div className="artifact-content-editor">
       <div className="artifact-content-editor-head">
         <label className="artifact-content-editor-label" htmlFor={props.id}>{props.label}</label>
+        {!preview && <SpeechToTextButton dictation={dictation} />}
         <span className="artifact-content-preview-toggle" aria-label={t("Paper content editor mode")}>
-          <button type="button" className={preview ? "is-selected" : ""} onClick={() => setPreview(true)}>
+          <button type="button" className={preview ? "is-selected" : ""} onClick={() => { void endSpeaking(props.id); setPreview(true); }}>
             <EyeIcon size={14} aria-hidden /> {t("Preview")}
           </button>
           <button type="button" className={!preview ? "is-selected" : ""} onClick={() => setPreview(false)}>
@@ -60,6 +64,7 @@ function ArtifactMarkdownEditor(props: {
         </div>
       )}
       <ResizableTextarea
+        ref={field}
         id={props.id}
         className="artifact-content-editor-textarea"
         hidden={preview}
@@ -73,6 +78,8 @@ function ArtifactMarkdownEditor(props: {
   );
 }
 
+const CREATE_CONTENT = "artifact-create-content";
+
 export function CreateArtifactForm(props: {
   busy: boolean;
   onCancel: () => void;
@@ -84,11 +91,15 @@ export function CreateArtifactForm(props: {
   const [contributors, setContributors] = useState("");
   const [signers, setSigners] = useState("");
   const [labels, setLabels] = useState("");
+  const create = useSendSpoken(CREATE_CONTENT, () => {
+    if (!content) return;
+    props.onSubmit({ name, content, contributors: splitMemberList(contributors), requiredSigners: splitMemberList(signers), labels: splitMemberList(labels) });
+  });
   return (
     <div className="artifacts-panel-body artifact-form">
       <label>{t("Name")}<input value={name} onChange={(event) => setName(event.target.value)} placeholder={t("Release plan, QA cases, Todo list — any name")} /></label>
       <ArtifactMarkdownEditor
-        id="artifact-create-content"
+        id={CREATE_CONTENT}
         label={t("Content")}
         value={content}
         rows={12}
@@ -109,14 +120,8 @@ export function CreateArtifactForm(props: {
         <button
           type="button"
           className="artifact-primary-action"
-          disabled={props.busy || !name.trim() || !content}
-          onClick={() => props.onSubmit({
-            name,
-            content,
-            contributors: splitMemberList(contributors),
-            requiredSigners: splitMemberList(signers),
-            labels: splitMemberList(labels)
-          })}
+          disabled={props.busy || !name.trim() || !(content || create.isSpeaking)}
+          onClick={create.send}
         >
           {t("Create")}
         </button>

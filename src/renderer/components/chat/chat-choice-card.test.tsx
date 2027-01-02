@@ -105,7 +105,7 @@ test("her own answer and a note are written in one field with the composer's rou
   act(() => round().props.onClick());
   assert.deepEqual(sent.splice(0), [{ selectedOptionId: "o1", note: "And old cards too." }]);
 
-  act(() => root.findAll((node) => node.type === "input").at(-1)!.props.onChange());
+  act(() => root.findAll((node) => node.type === "input" && node.props.type === "radio").at(-1)!.props.onChange());
   assert.equal(field().props["aria-label"], "Your answer");
   assert.equal(round().props.disabled, true, "nothing written yet");
   enter();

@@ -40,7 +40,6 @@ test("anything that is not exactly a launch prompt keeps its row", () => {
   assert.ok(accordLaunchCardForMessage(userMessage));
   assert.equal(accordLaunchCardForMessage({ ...userMessage, role: "participant" }), undefined, "a member quoting the prompt");
   // The card would hide what the message carries; a launch never carries any.
-  assert.equal(accordLaunchCardForMessage({ ...userMessage, metadata: { imageAttachments: [{ id: "img-1" }] } } as unknown as ChatMessage), undefined, "a lookalike with a picture");
   assert.equal(accordLaunchCardForMessage({ ...userMessage, metadata: { repoFileMentions: [{ path: "a.ts" }] } } as unknown as ChatMessage), undefined, "a lookalike with a file reference");
   // A long text that does not open like a launch is turned away at once.
   assert.equal(parseAccordLaunchCard("x".repeat(500_000)), undefined);

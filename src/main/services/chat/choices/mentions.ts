@@ -2,7 +2,7 @@ import { withoutFencedCode } from "../../../../shared/codeFence";
 import { lstat, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import type {
-  ChatAppToolApprovalPolicy, ChatMessage, ChatParticipant, ChatParticipantRequestPermission, ChatProviderKind, ChatSkillMention, Conversation,
+  Attached, ChatAppToolApprovalPolicy, ChatMessage, ChatParticipant, ChatParticipantRequestPermission, ChatProviderKind, ChatSkillMention, Conversation,
   RepoFileMention
 } from "../../../../shared/types";
 import {
@@ -291,8 +291,13 @@ export function accordStartMessageContent(
   subject: string,
   /** The facilitator's leave to ask members once it starts (the member that
    *  starts it gives no more than its own): what the last line tells it. */
-  leave: ChatParticipantRequestPermission = "allow"
+  leave: ChatParticipantRequestPermission = "allow",
+  /** What the User attached to the subject: its message has it, and only the facilitator gets that. */
+  { imageAttachments = [], fileAttachments = [] }: Attached = {}
 ): string {
+  const attached = [...imageAttachments, ...fileAttachments].map(({ id, filename }) => `${filename.replace(/\s+/g, " ")} (attachment ID ${id})`);
+  // In the same line: the card is read from these lines (accordLaunchCard.ts).
+  const attachedLine = attached.length > 0 ? ` The user attached to the subject: ${attached.join(", ")}. Name them, with their IDs, in each request to a member, which opens them with app_chat_read_attachment.` : "";
   const targetNames = targets.map((target) => target.handle).join(", ");
   const leaveLine = leave === "allow"
     ? "The app has enabled request-members permission for you in this chat; the user can revoke it from your member controls."
@@ -306,7 +311,7 @@ export function accordStartMessageContent(
     subject,
     "",
     `Selected accord members: ${targetNames}.`,
-    `Run the accord skill for exactly those selected members and this subject. Use app_chat_request_participants for those members only. ${leaveLine}`
+    `Run the accord skill for exactly those selected members and this subject. Use app_chat_request_participants for those members only. ${leaveLine}${attachedLine}`
   ].join("\n");
 }
 

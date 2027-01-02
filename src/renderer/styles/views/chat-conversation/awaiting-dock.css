@@ -50,7 +50,7 @@
 @media (height >= 340px) and ((width < 1080px) or (height < 720px)) {
   .chat-awaiting-dock :is(
     .chat-choice-actions,
-    .chat-choice-card > .chat-card-field,
+    .chat-choice-card > .writing-field,
     .chat-app-tool-review-footer,
     .paper-sign-actions,
     .chat-compaction-card-foot

@@ -77,6 +77,7 @@ export class MachineChoiceExecutor {
       ...(typeof answer.selectedOptionId === "string" ? { selectedOptionId: answer.selectedOptionId } : {}),
       ...(typeof answer.customAnswer === "string" ? { customAnswer: answer.customAnswer } : {}),
       ...(typeof answer.note === "string" ? { note: answer.note } : {}),
+      ...(answer.attached ? { attached: answer.attached } : {}),
       ...(answer.cancel === true ? { cancel: true } : {})
     };
     let claimFailure: unknown;

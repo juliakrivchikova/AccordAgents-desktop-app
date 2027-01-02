@@ -1,11 +1,13 @@
 import type { HubOp, HubTurn } from "../../../../shared/hubOps";
 import type { ChatMessage, Conversation, EditQueuedMessageRequest, EditQueuedMessageResult } from "../../../../shared/types";
+import { attachedFiles, attachedTogether, storedAttached, tooMuchAttached } from "../../../../shared/attached";
 import { nativeGoalOfEdit } from "../../../../shared/nativeGoalCommand";
 import { userQueueOf, waitingMessages } from "../../../../shared/waitingMessages";
 import { newOpId } from "../../chatServerOps";
 import { CLAUDE_WARM_WITHDRAWN_MESSAGE } from "../../cliAgents/claude/constants";
 import { deferredPromise } from "../../cliAgents/runs/records";
 import type { ParticipantRunResult } from "../../providers";
+import { takeAttached, type TakenAttachments } from "../attachments/attached";
 import { chatParticipants } from "../members/identity";
 import type { ChatModules } from "../modules";
 
@@ -73,15 +75,46 @@ export class QueueEdits {
   private readonly withdrawing = new Map<string, Promise<boolean>>();
   private watchingRuns = false;
 
-  constructor(private readonly chat: Pick<ChatModules, "activeRuns" | "host" | "serverLink" | "serverTurns" | "store" | "turnQueue">) {}
+  constructor(private readonly chat: Pick<ChatModules, "activeRuns" | "attachments" | "host" | "machineSupport" | "serverLink" | "serverTurns" | "store" | "turnQueue">) {}
 
   /** Her edit asked on another device of hers (turn.edit: the phone's pencil), done here as one asked here while still
    *  in time; a refusal is answered on her server, as a saved text is (edit). */
   async editFromServer(turn: HubTurn): Promise<void> {
     const asked = turn.editRequest!;
     if (!(Date.now() - Date.parse(asked.requestedAt) < EDIT_HOLD_MS)) return;
-    const result = await this.edit({ conversationId: turn.conversationId, messageId: turn.messageId, action: asked.action, content: asked.content, editId: asked.editId }, true);
+    const result = await this.edit({ conversationId: turn.conversationId, messageId: turn.messageId, action: asked.action, content: asked.content, attached: asked.attached, editId: asked.editId }, true);
     if (!result.ok) this.answer(turn.conversationId, turn.messageId, [turn], asked.editId, { action: "refused", reason: result.reason });
+  }
+
+  /** Her edit here: what she added to the message is among the chat's files first, and goes again when it was not saved. */
+  async editHere({ inputs, ...request }: EditQueuedMessageRequest): Promise<EditQueuedMessageResult> {
+    if (request.action !== "save" || !(inputs?.imageAttachments?.length || inputs?.fileAttachments?.length)) return this.edit(request);
+    let taken: TakenAttachments | undefined;
+    let result: EditQueuedMessageResult;
+    try {
+      const conversation = await this.chat.store.requireChat(request.conversationId);
+      await this.assertFilesReach(conversation, request.messageId);
+      taken = await takeAttached(this.chat, conversation.id, inputs);
+      result = await this.edit({ ...request, attached: taken.attached });
+    } catch (error) {
+      await this.edit({ ...request, action: "cancel", content: undefined });
+      result = { ok: false, reason: `${error instanceof Error ? error.message : String(error)} ${GOES_AS_IT_WAS}` };
+    }
+    // Refused by a member elsewhere, its members here may have saved it all the same.
+    const named = result.ok || !taken ? undefined : (await this.chat.store.requireChat(request.conversationId)).messages.find(({ id }) => id === request.messageId)?.metadata;
+    const ours = new Set(attachedFiles(taken?.attached).map(({ id }) => id));
+    if (!result.ok && !attachedFiles(named).some(({ id }) => ours.has(id))) await taken?.drop("EditNotSaved", result.reason);
+    return result;
+  }
+
+  /** A program from before would save her words and lose the files without one. */
+  private async assertFilesReach(conversation: Conversation, messageId: string): Promise<void> {
+    if (await this.chat.serverLink.current?.writtenFilesSupported?.() === false) throw new Error("Your server runs an older program that cannot add files to a queued message yet. Update your server in Settings and try again.");
+    const waiting = new Set(this.turnsOf(conversation, messageId, false).map(({ participantId }) => participantId));
+    for (const member of chatParticipants(conversation)) {
+      const refusal = waiting.has(member.id) && this.chat.machineSupport.machineAnswerFilesRefusal(member);
+      if (refusal) throw new Error(refusal);
+    }
   }
 
   /** `fromServer`: asked by her other device, which asks every member's device itself. */
@@ -113,23 +146,30 @@ export class QueueEdits {
       }
       if (!this.holds.has(key)) return;
       const content = request.content?.trim();
+      const attached = storedAttached(request.attached);
       // Only for her members waiting here: a device elsewhere writes what it saved itself, on her server.
       const here = this.turnsOf(conversation, message.id, true);
-      if (content === message.content) {
+      if (content === message.content && !attached) {
         // Saved as it was: the editor on her other device waits for the answer all the same.
         if (fromServer) this.answer(conversation.id, message.id, here, editId, { action: "saved", content });
       } else if (content && here.length) {
+        const together = attachedTogether([message.metadata, attached]);
+        const tooMuch = attached && tooMuchAttached(attachedFiles(together));
+        if (tooMuch) {
+          result = { ok: false, reason: `${tooMuch} ${GOES_AS_IT_WAS}` };
+          return;
+        }
         const goal = nativeGoalOfEdit(content, message, chatParticipants(conversation));
         if (goal.refusal) {
           result = { ok: false, reason: `${goal.refusal} ${GOES_AS_IT_WAS}` };
           return;
         }
         message.content = content;
-        message.metadata = { ...message.metadata, editedAt: new Date().toISOString(), nativeCommand: goal.nativeCommand };
+        message.metadata = { ...message.metadata, ...together, editedAt: new Date().toISOString(), nativeCommand: goal.nativeCommand };
         this.chat.turnQueue.takeEdit(conversation.id, message);
         conversation.updatedAt = new Date().toISOString();
         this.chat.store.queueSnapshot(conversation);
-        this.answer(conversation.id, message.id, here, editId, { action: "saved", content });
+        this.answer(conversation.id, message.id, here, editId, { action: "saved", content, ...(attached ? { attached } : {}) });
       }
       result = { ok: true };
     });
@@ -156,7 +196,7 @@ export class QueueEdits {
     const link = this.chat.serverLink.current;
     const content = request.content?.trim();
     const ops = this.turnsOf(conversation, request.messageId, false).map(({ runId, participantId }) => ({ opId: newOpId(), kind: "turn.edit" as const,
-      conversationId: conversation.id, runId, messageId: request.messageId, participantId, editId, action: request.action, ...(content ? { content } : {}) }));
+      conversationId: conversation.id, runId, messageId: request.messageId, participantId, editId, action: request.action, ...(content ? { content } : {}), ...(request.attached ? { attached: request.attached } : {}) }));
     if (!ops.length) return undefined;
     if (!link) return UNREACHABLE;
     try {
@@ -171,7 +211,7 @@ export class QueueEdits {
 
   /** Said on her server for her message's turns here: a refusal, for the device she edits on; a saved text, which her
    *  server writes into her message even when another device of hers wrote it (only that device may change it). */
-  private answer(conversationId: string, messageId: string, turns: Array<Pick<HubTurn, "runId" | "participantId">>, editId: string, answer: Pick<Extract<HubOp, { kind: "turn.edit" }>, "action" | "content" | "reason">): void {
+  private answer(conversationId: string, messageId: string, turns: Array<Pick<HubTurn, "runId" | "participantId">>, editId: string, answer: Pick<Extract<HubOp, { kind: "turn.edit" }>, "action" | "attached" | "content" | "reason">): void {
     void this.chat.serverLink.current?.enqueue(turns.map(({ runId, participantId }) => ({ opId: newOpId(), kind: "turn.edit", conversationId, runId, messageId, participantId, editId, ...answer }))).catch(() => undefined);
   }
 

@@ -67,7 +67,7 @@ test("Start's first message is the task as written, with its id", () => {
     "- [ ] Close the Jira ticket\n- [x] Write the notes\n\nThis is task t-2 on the board.");
 });
 
-test("the board shows a project's columns; Start makes a chat, gives it the task and its first message, and shows it", async () => {
+test("the board shows a project's columns; Start makes a chat, gives it the task and its first message with its files, and shows it", async () => {
   const tasks: TaskSummary[] = [
     summary("backlog-1", { title: "Board on the phone", type: "feature", priority: "minor", fields: { size: "M", points: "8" }, labels: { column: "Backlog", columnKind: "backlog", type: "Feature", priority: "Minor", fields: { Size: "M", "Story points": "8" } } }),
     summary("waiting-1", { column: "blocked", conversationId: "chat-1", assignee: { participantId: "p-nora", handle: "nora" },
@@ -77,8 +77,14 @@ test("the board shows a project's columns; Start makes a chat, gives it the task
   ];
   const calls: string[] = [];
   const limits: number[] = [];
-  const record = (id: string): TaskRecord => ({ ...tasks.find((task) => task.id === id)!, notes: "", history: [] });
+  const log = { id: "log", filename: "log.txt", mimeType: "text/plain", sizeBytes: 1, storageKey: "attachments/log.txt", createdAt: "2027-01-02T12:00:00.000Z" };
+  const record = (id: string): TaskRecord => ({ ...tasks.find((task) => task.id === id)!, notes: "", history: [], attached: { fileAttachments: [log] } });
+  let isFileThere = false;
   (window as unknown as { consensus: unknown }).consensus = {
+    readChatAttachment: async () => {
+      if (!isFileThere) throw new Error("No such file");
+      return { dataBase64: "AA==" };
+    },
     tasksRequest: async (request: HubTasksRequest) => {
       calls.push(request.action === "update" ? `update ${String((request as { chat?: string }).chat)} ${String((request as { startOpen?: boolean }).startOpen)}` : request.action);
       if (request.action === "projects") return { ok: true, value: { projects: [{ project: "/work/app", open: 2, waiting: 1 }] } };
@@ -95,7 +101,7 @@ test("the board shows a project's columns; Start makes a chat, gives it the task
       calls.push(`create ${request.title} ${request.repoPath} ${String(request.skipDefaultParticipants)}`);
       return { conversation: { id: "chat-new", metadata: { mainSessionParticipantId: "p-main", participants: [{ id: "p-main", handle: "main" }] } } };
     },
-    sendChatMessage: async (request: { conversationId: string; content: string }) => { calls.push(`send ${request.conversationId} ${request.content.split("\n")[0]}`); },
+    sendChatMessage: async (request: { conversationId: string; content: string; fileAttachments?: { filename: string }[] }) => { calls.push(`send ${request.conversationId} ${request.content.split("\n")[0]} ${request.fileAttachments?.[0]?.filename}`); },
     openTaskChat: async (target: { conversationId: string }) => calls.push(`open ${target.conversationId}`) > 0,
     openConversation: async () => undefined,
     getSettings: async () => undefined,
@@ -138,13 +144,16 @@ test("the board shows a project's columns; Start makes a chat, gives it the task
     const start = host.querySelector("[data-testid=tasks-board-start]")!;
     const assignee = host.querySelector("[data-testid=tasks-board-drawer] [data-testid=task-assignee]")!;
     assert.ok(start.compareDocumentPosition(assignee) & Node.DOCUMENT_POSITION_FOLLOWING, "nobody on it yet: its assignee under Start (mockup v5, 06)");
-    await act(async () => {
+    const press = () => act(async () => {
       host.querySelector<HTMLButtonElement>("[data-testid=tasks-board-start]")!.click();
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
-    assert.deepEqual(calls.filter((call) => /^(create|update|send|open)/.test(call)), [
-      "create Board on the phone /work/app true", "update chat-new true", "send chat-new Board on the phone", "open chat-new"
-    ]);
+    const made = (): string[] => calls.filter((call) => /^(create|update|send|open)/.test(call));
+    await press();
+    assert.deepEqual(made(), [], "a file that cannot be read stops it while the task is as it was");
+    isFileThere = true;
+    await press();
+    assert.deepEqual(made(), ["create Board on the phone /work/app true", "update chat-new true", "send chat-new Board on the phone log.txt", "open chat-new"]);
   } finally {
     await act(async () => { root.unmount(); });
     host.remove();

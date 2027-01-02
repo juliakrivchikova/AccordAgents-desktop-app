@@ -50,7 +50,6 @@ test("a paper that became a Draft without a word in the chat says so on its newe
   assert.deepEqual([drafts, open], [{ r7: true }, { r7: 1 }]);
 });
 
-test("an Accord started with a picture is a message, which shows it", () => {
-  assert.deepEqual(launchOf(launch)?.members, ["drew", "gera"]);
-  assert.equal(launchOf({ ...launch, attachments: [{ id: "i", filename: "a.png", mimeType: "image/png" }] as Row["attachments"] }), undefined);
+test("an Accord started with a picture is its start all the same", () => {
+  assert.deepEqual(launchOf({ ...launch, attachments: [{ id: "i", filename: "a.png", mimeType: "image/png" }] as Row["attachments"] })?.members, ["drew", "gera"]);
 });

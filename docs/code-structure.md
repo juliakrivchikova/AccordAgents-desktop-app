@@ -159,6 +159,10 @@ In `src/main/services`, most of them a facade and a folder of parts:
   (`components/chat/use-dictation.ts`); one window records at a time
   (`microphone-lock.ts`). What sends a field (a comment, an answer on a card)
   waits for the words still being said into it: `speaking-field.ts`.
+  Wherever the User writes to an agent outside the composer, the field is
+  `components/chat/writing-field.tsx`: text, the microphone, and files where the
+  place takes them (on the phone `src/mobile/composer/answer-field.tsx`). Do not
+  make another one (the User, 2027-01-02).
 - `settings.ts`: JSON settings under Electron `userData`. Saved CLI provider
   keys use the OS secret store when available and local base64 obfuscation
   otherwise; public settings expose only `hasApiKey` for the key. It owns

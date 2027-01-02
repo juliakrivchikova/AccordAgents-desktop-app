@@ -10,6 +10,9 @@ import type { MachineMemberRestartSupport, MemberProcessFeature } from "../../..
 import { participantForRun } from "../members/identity";
 import type { ChatModules } from "../modules";
 
+/** What a machine's program takes of files, by its last hello. */
+export type FilesSupport = (machineId: string) => "supported" | "outdated" | "unknown";
+
 /** What each machine's runtime can do for its members, as the desktop last heard from it. */
 export class MachineSupport {
   machineMemberRestartSupport?: (machineId: string, feature?: MemberProcessFeature) => MachineMemberRestartSupport;
@@ -24,7 +27,9 @@ export class MachineSupport {
   /** Desktop side: the CLIs whose never-asking mode a machine's program runs
    *  (its last hello); undefined while it has never greeted. */
   machineNeverAskingModes?: (machineId: string) => readonly ChatProviderKind[] | undefined;
-  machineFileAttachmentsSupport?: (machineId: string) => "supported" | "outdated" | "unknown";
+  machineFileAttachmentsSupport?: FilesSupport;
+  /** The same of files that go with an answer on a card. */
+  private machineAnswerFilesSupport?: FilesSupport;
   private machineCliStartDefaults?: (machineId: string) => CliStartDefaultsByKind | undefined;
 
   constructor(private readonly chat: Pick<ChatModules, "serverLink">) {}
@@ -62,8 +67,9 @@ export class MachineSupport {
     this.machineNeverAskingModes = neverAsking;
   }
 
-  setMachineFileAttachmentsSupport(lookup: ((machineId: string) => "supported" | "outdated" | "unknown") | undefined): void {
+  setMachineFileAttachmentsSupport(lookup: FilesSupport | undefined, answers?: FilesSupport): void {
     this.machineFileAttachmentsSupport = lookup;
+    this.machineAnswerFilesSupport = answers;
   }
 
   machineFileAttachmentsRefusal(participant: ChatParticipant): string | undefined {
@@ -72,6 +78,13 @@ export class MachineSupport {
     if (this.machineFileAttachmentsSupport(machineId) !== "outdated") return undefined;
     const name = this.chat.serverLink.current?.machineName(machineId) ?? "This remote machine";
     return `${name} runs an older program that cannot receive attached files yet. Update that machine in Settings and send again.`;
+  }
+
+  /** The same of files that go with an answer on a card. */
+  machineAnswerFilesRefusal({ homeMachineId }: ChatParticipant): string | undefined {
+    if (!homeMachineId || this.machineAnswerFilesSupport?.(homeMachineId) !== "outdated") return undefined;
+    const name = this.chat.serverLink.current?.machineName(homeMachineId) ?? "This remote machine";
+    return `${name} runs an older program that cannot take files with an answer yet. Update that machine in Settings and answer again.`;
   }
 
   /** Desktop side: why a member's turn is not asked of its machine, whose

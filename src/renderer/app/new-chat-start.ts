@@ -4,7 +4,7 @@ import { NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID, newChatDesktopStartFor, newChatMa
 import { cliStartDefaultsFor, startAccessKey } from "../components/chat/use-cli-start-defaults";
 import { mainSessionParticipantId, newChatViewFor } from "../../shared/mainSession";
 import { startAccessOnProvider } from "../../shared/cliStartDefaults";
-import type { AccordProviderChoice, ChatProviderKind, Conversation, StartChatAccordRequest } from "../../shared/types";
+import type { AccordProviderChoice, AttachedInputs, ChatProviderKind, Conversation, StartChatAccordRequest } from "../../shared/types";
 import { mergeProgressIntoConversation } from "./conversation-helpers";
 import {
   type MainSessionProviderOption,
@@ -144,6 +144,7 @@ export interface StartChatAccordOptions {
   /** The model and effort chosen for some of them. */
   targetProviderChoices?: AccordProviderChoice[];
   subject: string;
+  attached?: AttachedInputs;
 }
 
 export function startChatAccordRequest(conversationId: string, options: StartChatAccordOptions): StartChatAccordRequest {
@@ -153,7 +154,8 @@ export function startChatAccordRequest(conversationId: string, options: StartCha
     targetParticipantIds: options.targetParticipantIds,
     ...(options.targetProviderKinds?.length ? { targetProviderKinds: options.targetProviderKinds } : {}),
     ...(options.targetProviderChoices?.length ? { targetProviderChoices: options.targetProviderChoices } : {}),
-    subject: options.subject
+    subject: options.subject,
+    ...(options.attached ? { attached: options.attached } : {})
   };
 }
 

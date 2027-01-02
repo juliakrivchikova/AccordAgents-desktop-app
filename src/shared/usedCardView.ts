@@ -70,6 +70,7 @@ export function usedApprovalView(approval: ChatAppToolApproval, say: (text: AppT
       },
       options: asked.options.map((option) => ({ id: option.id, label: say(appSentence(option.label)), ...(option.id === decision?.optionId ? { picked: true as const } : {}) })),
       words: feedback ? [{ label: "What to change", text: feedback }] : [],
+      ...(decision?.attached ? { attached: decision.attached } : {}),
       ...(decision && (approval.status === "approved" || approval.status === "denied") ? { ended: "Answered" } : {})
     };
   }

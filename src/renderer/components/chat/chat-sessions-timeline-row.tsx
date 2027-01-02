@@ -68,6 +68,7 @@ export function ChatSessionsTimelineRow(props: {
     return (
       <ChatSessionsChoiceRow
         message={message}
+        conversationId={itemProps.conversationId}
         title={title}
         participant={itemProps.participants?.find((participant) => participant.id === message.participantId)}
         submittingChoiceIds={itemProps.submittingChoiceIds}
@@ -96,6 +97,7 @@ export function ChatSessionsTimelineRow(props: {
  *  them (ChatSessionsChangesRow). */
 export function ChatSessionsChoiceRow(props: {
   message: ChatMessage;
+  conversationId: string;
   title: string;
   participant?: ChatParticipant;
   submittingChoiceIds?: ReadonlySet<string>;
@@ -123,6 +125,7 @@ export function ChatSessionsChoiceRow(props: {
       </button>
       <ChatChoiceCard
         choice={choice}
+        conversationId={props.conversationId}
         requesterLabel={props.title}
         submitting={props.submittingChoiceIds?.has(choice.id) === true}
         onConfirm={(response) => props.onRespondToChoice(message.id, choice.id, response)}

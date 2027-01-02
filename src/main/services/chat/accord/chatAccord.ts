@@ -15,6 +15,7 @@ import {
 } from "../../../../shared/agentPermissions";
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import { accordFromAnySessionOn } from "../../../../shared/newChatDefaults";
+import { assertFilesReach, takeAttached, type TakenAttachments } from "../attachments/attached";
 import { advanceAutoWatchCursorForDirectTargets } from "../autoWatch/watchers";
 import { accordStartMessageContent, participantForMentionHandle, userSkillRunContext } from "../choices/mentions";
 import { CHAT_ADMINISTRATOR_ROLE_ID } from "../constants";
@@ -32,7 +33,7 @@ export class ChatAccord {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "delegation" | "host" | "participantBatch" | "promptSuggestions" | "requestGrants" | "store"
+      | "activeRuns" | "attachments" | "delegation" | "host" | "machineSupport" | "participantBatch" | "promptSuggestions" | "requestGrants" | "serverLink" | "store"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress" | "settings" | "storage" | "userSkills">
   ) {}
@@ -298,6 +299,7 @@ export class ChatAccord {
     const newAgents = providerKinds.length > 0
       ? await this.chat.delegation.prepareAccordMembers(await this.chat.store.requireChat(request.conversationId), providerKinds, providerChoices)
       : undefined;
+    let taken: TakenAttachments | undefined;
     const ingest = await this.chat.activeRuns.withChatRunLock(request.conversationId, async () => {
       const conversation = await this.chat.store.requireChat(request.conversationId);
       let prepared!: {
@@ -355,7 +357,9 @@ export class ChatAccord {
         const facilitatorLeave = normalizeChatParticipantRequestPermission(normalizeChatAgentPermissions(facilitator.permissions).requestParticipants);
         // A right the facilitator already has is not taken away.
         const keepsOwn = Boolean(author) && chatParticipantRequestPermissionRank(facilitatorLeave) >= chatParticipantRequestPermissionRank(leave);
-        const content = accordStartMessageContent(facilitator, selectedTargets, subject, keepsOwn ? facilitatorLeave : leave);
+        taken = await takeAttached(this.chat, conversation.id, request.attached ?? {});
+        await assertFilesReach(this.chat, taken.attached, [facilitator, ...selectedTargets]);
+        const content = accordStartMessageContent(facilitator, selectedTargets, subject, keepsOwn ? facilitatorLeave : leave, taken.attached);
         const accordSkill = await this.resolveAccordSkillMention(conversation, facilitator, content);
         const updatedFacilitator = keepsOwn
           ? facilitator
@@ -365,7 +369,8 @@ export class ChatAccord {
           skillMentions: [accordSkill],
           // The facilitator is asked by this device, not by the server.
           askedParticipantIds: [facilitator.id],
-          ...(author ? { accordLaunchByMainSession: true } : {})
+          ...(author ? { accordLaunchByMainSession: true } : {}),
+          ...taken.attached
         };
         const userMessage = author
           ? createChatMessage("participant", content, { id: author.id, kind: author.kind, label: `@${author.handle}`, model: author.model }, metadata)
@@ -383,6 +388,9 @@ export class ChatAccord {
         prepared = { conversation, facilitator: updatedFacilitator, userMessage };
       });
       return prepared;
+    }).catch(async (error) => {
+      await taken?.drop("AccordNotStarted", error);
+      throw error;
     });
 
     emitProgress(runId, progress, "initial", `Starting accord with @${ingest.facilitator.handle}.`, {

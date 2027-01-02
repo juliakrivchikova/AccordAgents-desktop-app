@@ -9,13 +9,17 @@ import { useCardSettleClass } from "./chat-answered-cards";
 import { ChatUsedCardBody } from "./chat-used-card-body";
 import { ChatCardRow } from "./chat-card-row";
 import { ChatCardField } from "./chat-card-field";
+import type { ChatChoiceResponse } from "./chat-message-item-props";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
+import { useAttachedFiles } from "./use-attached-files";
 
 export function ChatChoiceCard(props: {
   choice: ChatPendingChoice;
   requesterLabel: string;
   submitting: boolean;
-  onConfirm: (response: { cancel?: boolean; selectedOptionId?: string; customAnswer?: string; note?: string }) => void;
+  /** Its chat, which keeps what is attached to the answer. */
+  conversationId?: string;
+  onConfirm: (response: ChatChoiceResponse) => void;
 }): JSX.Element {
   useLocale();
   const { choice, submitting, onConfirm } = props;
@@ -39,7 +43,8 @@ export function ChatChoiceCard(props: {
       ? t("User")
       : props.requesterLabel;
   const canCancel = !submitting;
-  const canConfirm = !submitting && (isCustomSelected ? Boolean(customAnswer.trim()) : Boolean(selectedOption));
+  const { files, attached, isReady } = useAttachedFiles();
+  const canConfirm = !submitting && isReady && (isCustomSelected ? Boolean(customAnswer.trim() || attached) : Boolean(selectedOption));
 
   useEffect(() => {
     setDraftSelection(choice.selectedOptionId ?? choice.recommendedOptionId ?? "");
@@ -57,7 +62,7 @@ export function ChatChoiceCard(props: {
       <section className={`chat-choice-card is-folded${open ? " is-open" : ""}${settleClass}`} aria-label={t("{title}: {outcome}", { title: choice.title, outcome: outcomeText })}>
         <ChatCardRow icon={ListChecksIcon} preview={choice.title} open={open} onToggle={() => setOpen((current) => !current)}
           outcome={`${requesterLabel ? `${requesterLabel} · ` : ""}${outcomeText}`} at={outcome.at} />
-        <Fold open={open} motion="fade">{() => <ChatUsedCardBody view={usedChoiceView(choice)} ended={choice.status === "selected" ? t("Answered") : outcomeText} />}</Fold>
+        <Fold open={open} motion="fade">{() => <ChatUsedCardBody view={usedChoiceView(choice)} conversationId={props.conversationId} ended={choice.status === "selected" ? t("Answered") : outcomeText} />}</Fold>
       </section>
     );
   }
@@ -76,14 +81,16 @@ export function ChatChoiceCard(props: {
     if (isCustomSelected) {
       onConfirm({
         selectedOptionId: CHAT_CUSTOM_CHOICE_OPTION_ID,
-        customAnswer: customAnswer.trim()
+        customAnswer: customAnswer.trim(),
+        ...(attached ? { inputs: attached } : {})
       });
       return;
     }
     if (selectedOption) {
       onConfirm({
         selectedOptionId: selectedOption.id,
-        note: note.trim() || undefined
+        note: note.trim() || undefined,
+        ...(attached ? { inputs: attached } : {})
       });
     }
   }
@@ -153,6 +160,7 @@ export function ChatChoiceCard(props: {
           placeholder={t(isCustomSelected ? "Your answer" : "Add a note (optional)")}
           submitting={submitting}
           canSend={canConfirm}
+          files={files}
           onSend={confirmChoice}
         >
           {cancelButton}

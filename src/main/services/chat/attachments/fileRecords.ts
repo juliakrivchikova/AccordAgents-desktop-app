@@ -6,10 +6,9 @@ import type {
   Conversation
 } from "../../../../shared/types";
 import {
-  CHAT_ATTACHMENT_STORAGE_KEY_RE,
   CHAT_FILE_MAX_BYTES,
   isKnownBinaryChatAttachment,
-  isSafeChatAttachmentId,
+  isStoredChatFile,
   isTextChatAttachment
 } from "../../../../shared/chatAttachments";
 import type { ChatAppMcpActor } from "../types";
@@ -38,7 +37,7 @@ export function fileAttachments(message: ChatMessage): ChatFileAttachment[] {
   const seen = new Set<string>();
   const attachments: ChatFileAttachment[] = [];
   for (const attachment of raw) {
-    if (!isStoredChatFileAttachment(attachment) || seen.has(attachment.id)) {
+    if (!isStoredChatFile(attachment) || seen.has(attachment.id)) {
       continue;
     }
     seen.add(attachment.id);
@@ -155,22 +154,4 @@ export function decodeUtf8Prefix(bytes: Buffer, maxBytes: number): { text: strin
     back += 1;
   }
   return { text: bytes.subarray(0, end).toString("utf8"), truncated: true };
-}
-
-function isStoredChatFileAttachment(value: unknown): value is ChatFileAttachment {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return false;
-  }
-  const record = value as Partial<ChatFileAttachment>;
-  return (
-    isSafeChatAttachmentId(record.id) &&
-    typeof record.filename === "string" &&
-    typeof record.mimeType === "string" &&
-    typeof record.sizeBytes === "number" &&
-    Number.isFinite(record.sizeBytes) &&
-    record.sizeBytes >= 0 &&
-    typeof record.storageKey === "string" &&
-    CHAT_ATTACHMENT_STORAGE_KEY_RE.test(record.storageKey) &&
-    typeof record.createdAt === "string"
-  );
 }

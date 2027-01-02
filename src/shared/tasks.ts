@@ -11,12 +11,16 @@ import type { TaskChecklistChange, TaskChecklistItem, TaskChecklistProgress } fr
 import type { TaskCopyRow } from "./serverMove";
 import type { TaskCard } from "./taskCards";
 import type { TaskPaper } from "./taskPapers";
-import type { ChatUserQuestionSet } from "./types";
+import type { Attached, ChatAttachment, ChatUserQuestionSet } from "./types";
 import { URGENT_ALERT_SERVER_WRITER } from "./urgentAlerts";
 import { type AppText, appSentence } from "./i18n/appText";
 
 /** Where the server keeps tasks (protocol v3, signed requests). */
 export const HUB_TASKS_PATH = "/v3/tasks";
+
+/** Names what the User attached to tasks where a chat's id names the chat's own files:
+ *  a device reads, shows and keeps them under it. */
+export const TASK_FILES_CHAT = "task-files";
 
 export const TASK_TITLE_MAX_CHARS = 200;
 export const TASK_NOTES_MAX_CHARS = 20_000;
@@ -370,6 +374,8 @@ export interface TaskLabels {
 
 export interface TaskRecord extends TaskSummary {
   notes: string;
+  /** What the User attached to its description (`notes`). */
+  attached?: Attached;
   /** Its checklist (taskChecklist); a server from before checklists gives none. */
   checklist?: TaskChecklistItem[];
   /** The papers attached to it (taskPapers); a server from before them gives none. */
@@ -444,7 +450,9 @@ export interface TaskComment {
   by: string;
   /** The member's chat, for a member's comment. */
   chat?: { id: string; title?: string };
+  /** Empty where files are all there is. */
   body: string;
+  attached?: Attached;
   /** The comment it answers. */
   replyTo?: string;
   /** Replies in a row before it (TASK_COMMENT_CHAIN_WAKES). */
@@ -586,6 +594,9 @@ export interface TaskFieldsChange {
   /** Papers attached to it and taken off it, by artifactId (taskPapers). */
   addPapers?: string[];
   removePapers?: string[];
+  /** The User's only: files added to its description, and those taken off it, by id. */
+  attached?: Attached;
+  detached?: string[];
 }
 
 export interface TaskCreateRequest extends TaskFieldsChange {
@@ -756,7 +767,9 @@ export type HubTasksRequest =
   /** A comment under a task; its assignee, members and the subscribers that
    *  asked for it are woken (not its author). A member that comments is told
    *  of the answers to it from then on. */
-  | ({ action: "comment"; taskId: string; body: string; replyTo?: string; requestId: string } & TaskMemberRef)
+  | ({ action: "comment"; taskId: string; body: string; attached?: Attached; replyTo?: string; requestId: string } & TaskMemberRef)
+  /** What one file attached to a task or to a comment is (ChatAttachment); its bytes are read as any file's. */
+  | ({ action: "file"; fileId: string } & TaskMemberRef)
   /** A task's comments before `before` (its seq), newest last. */
   | ({ action: "comments"; taskId: string; before?: number; limit?: number } & TaskMemberRef)
   /** A member writes its plan of steps (app_tasks_plan): its task's as its
@@ -790,6 +803,12 @@ export type HubTasksRequest =
    *  order of changes, and put on a server it links to for the first time. */
   | { action: "export"; after?: number }
   | { action: "import"; tasks?: TaskCopyRow[]; comments?: TaskCopyRow[]; subscriptions?: TaskCopyRow[]; boards?: TaskCopyRow[] };
+
+/** What a deletion took with the task: its device lets its own copies go. */
+export interface TaskDeleted {
+  deleted: boolean;
+  files?: ChatAttachment[];
+}
 
 /** The task actions that change something (sent as POST); the rest only read. */
 export const TASK_CHANGE_ACTIONS = ["create", "update", "block", "cards-ready", "board-update", "sync", "delete", "comment", "subscribe", "plan", "import"] as const;

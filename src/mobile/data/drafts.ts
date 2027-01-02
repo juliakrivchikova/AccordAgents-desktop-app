@@ -5,7 +5,7 @@ import { createWrites } from "../storage/writes";
 import { createStore, type ReadableStore } from "./store";
 
 /** Where something is being typed. */
-export type DraftPlace = "new-chat" | `chat:${string}` | `thread:${string}` | `session:${string}` | `card:${string}` | `document:${string}`;
+export type DraftPlace = "new-chat" | `chat:${string}` | `thread:${string}` | `session:${string}` | `card:${string}` | `document:${string}` | `edit:${string}`;
 
 /** Her answer to one question of a card, as she makes it up. */
 export interface Pick {
@@ -40,11 +40,13 @@ export interface Draft {
   files?: PendingFile[];
   /** More of them are being read, and come here wherever she is by then. */
   isReading?: boolean;
+  /** Of a card with several questions, the one she attached something to last. */
+  attachingTo?: string;
   /** Why something she did here did not go, until she takes it away or tries again. */
   problem?: string;
 }
 
-export type StoredDraft = Omit<Draft, "files" | "isReading" | "problem" | "secrets" | "signInUrl"> & { key: DraftPlace };
+export type StoredDraft = Omit<Draft, "attachingTo" | "files" | "isReading" | "problem" | "secrets" | "signInUrl"> & { key: DraftPlace };
 
 export interface Drafts {
   all: ReadableStore<Partial<Record<DraftPlace, Draft>>>;
@@ -57,7 +59,7 @@ export const createDrafts = (database: Database): Drafts & { load(): Promise<voi
   const all = createStore<Partial<Record<DraftPlace, Draft>>>({});
   const write = createWrites<DraftPlace>((places) => database.write(["drafts"], (transaction) => {
     for (const place of places) {
-      const { files: _files, isReading: _isReading, problem: _problem, secrets: _secrets, signInUrl: _signInUrl, ...draft } = all.get()[place] ?? {};
+      const { attachingTo: _attachingTo, files: _files, isReading: _isReading, problem: _problem, secrets: _secrets, signInUrl: _signInUrl, ...draft } = all.get()[place] ?? {};
       if (Object.keys(draft).length > 0) transaction.put("drafts", { ...draft, key: place });
       else transaction.remove("drafts", place);
     }

@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { pickedElementLabel, splitPickedElements, withPickedElements } from "../../shared/pickedElements";
 import { usePhone } from "../app/nav";
+import { AnswerField } from "../composer/answer-field";
 import { useStore } from "../data/store";
 import { Button } from "../kit/button";
 import { CopyButton } from "../kit/copy";
-import { Field } from "../kit/field";
 import type { Chat } from "../protocol/chats";
 import { editQueued, sendNow, stopTurn } from "../queue/operations";
 import { editState, releaseOf, type QueueEdit } from "../view/queue-edit";
@@ -29,7 +29,7 @@ interface QueuedMessageProps {
 
 /** A message of hers that waits for a member to be done: subdued, with what she can do about it one tap away. */
 export const QueuedMessage = ({ row, chat, queued: { turns, asked, isRemoving, sendAll }, unknown, isOpen, onToggle }: QueuedMessageProps): JSX.Element => {
-  const { queueEdit } = usePhone();
+  const { drafts, queueEdit } = usePhone();
   const { busy, act } = useAct();
   const isLate = useIsLate(row);
   const isLocked = busy || isRemoving;
@@ -37,6 +37,7 @@ export const QueuedMessage = ({ row, chat, queued: { turns, asked, isRemoving, s
   const startEdit = async (): Promise<void> => {
     const edit: QueueEdit = { editId: crypto.randomUUID(), chatId: chat.id, messageId: row.id, turns, asked, content: row.content };
     const release = releaseOf(queueEdit.get());
+    drafts.clear(`edit:${row.id}`);
     // Before it is kept: iOS brings the keyboard only for what appears with the tap.
     queueEdit.set(edit);
     const isKept = await act([...release, ...editQueued(chat.id, turns, { editId: edit.editId, action: "hold" })]);
@@ -67,7 +68,9 @@ export const QueuedMessage = ({ row, chat, queued: { turns, asked, isRemoving, s
 
 /** The same message while she rewrites it, in its place. What she typed stays, also when the member has taken it meanwhile. */
 export const QueueEditor = ({ edit, chat }: { edit: QueueEdit; chat: Chat }): JSX.Element => {
-  const { queueEdit, rows, queue } = usePhone();
+  const { drafts, queueEdit, rows, queue } = usePhone();
+  const place = `edit:${edit.messageId}` as const;
+  const { files = [], isReading = false } = useStore(drafts.all)[place] ?? {};
   const { busy, act } = useAct();
   const field = useRef<HTMLTextAreaElement>(null);
   const { text: words, elements } = splitPickedElements(edit.content);
@@ -92,7 +95,7 @@ export const QueueEditor = ({ edit, chat }: { edit: QueueEdit; chat: Chat }): JS
   const save = async (): Promise<void> => {
     const content = withPickedElements(text.trim(), elements);
     if (!content) setEmpty(true);
-    else if (await act(editQueued(chat.id, edit.turns, { editId: edit.editId, action: "save", content })) && queueEdit.get() === edit) queueEdit.set({ ...edit, saved: content });
+    else if (await act(editQueued(chat.id, edit.turns, { editId: edit.editId, action: "save", content, attachments: files })) && queueEdit.get() === edit) queueEdit.set({ ...edit, saved: content, withFiles: files.length > 0 });
   };
   /** Let go of first: a stopped turn takes no word about its edit any more, and would hold back what she sent after it. */
   const end = (next: ReturnType<typeof stopTurn> = []): void => {
@@ -101,7 +104,7 @@ export const QueueEditor = ({ edit, chat }: { edit: QueueEdit; chat: Chat }): JS
   };
   return (
     <div className="flex flex-col gap-2">
-      <Field ref={field} label="Edit your message" hideLabel kind="lines" autoFocus value={text} disabled={isSaving}
+      <AnswerField ref={field} place={place} label="Edit your message" hideLabel autoFocus value={text} disabled={isSaving} isLeft={isRefused}
         onChange={(next) => { setText(next); setEmpty(false); }}
         error={isRefused ? stands.refused : isEmpty ? "There is nothing to send: write something, or remove it from the queue." : undefined} />
       {elements.length > 0 && (
@@ -122,7 +125,7 @@ export const QueueEditor = ({ edit, chat }: { edit: QueueEdit; chat: Chat }): JS
           <>
             {isEmpty && <Button variant="danger" onClick={() => end(edit.asked.flatMap((turn) => stopTurn(chat.id, turn)))}>Remove from queue</Button>}
             <Button variant="text" disabled={isSaving} onClick={() => end()}>Cancel</Button>
-            <Button variant="primary" disabled={isSaving} onClick={save}>{isSaving ? "Saving…" : "Save"}</Button>
+            <Button variant="primary" disabled={isSaving || isReading} onClick={save}>{isSaving ? "Saving…" : "Save"}</Button>
           </>
         )}
       </div>

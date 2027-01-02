@@ -1,6 +1,7 @@
 import { CHAT_CUSTOM_CHOICE_OPTION_ID, type ChatPendingChoice, type ChatUserQuestion } from "../../../shared/types";
 import type { ChatChoiceResponse } from "../chat/chat-message-item";
-import { EMPTY_QUESTION_DRAFT, type QuestionDraft } from "../chat/chat-user-question-card";
+import { areRead, EMPTY_QUESTION_DRAFT, type QuestionDraft } from "../chat/question-draft";
+import { attachedInputsOf } from "../chat/use-attached-files";
 
 /** A member's choice as one question, so the task's box draws it as it
  *  draws a CLI's question: its options, one at a time, and her own answer. */
@@ -41,11 +42,13 @@ export function choiceDraft(choice: ChatPendingChoice): QuestionDraft {
 /** The answer the draft makes, or nothing while there is none to send. */
 export function choiceResponse(choice: ChatPendingChoice, draft: QuestionDraft): ChatChoiceResponse | undefined {
   const note = draft.note.trim();
-  const withNote = note ? { note } : {};
+  const inputs = attachedInputsOf(draft.files);
+  if (!areRead(draft.files)) return undefined;
+  const more = { ...(note ? { note } : {}), ...(inputs ? { inputs } : {}) };
   if (draft.otherOn) {
     const answer = draft.other.trim();
-    return answer ? { selectedOptionId: CHAT_CUSTOM_CHOICE_OPTION_ID, customAnswer: answer, ...withNote } : undefined;
+    return answer || inputs ? { selectedOptionId: CHAT_CUSTOM_CHOICE_OPTION_ID, customAnswer: answer, ...more } : undefined;
   }
   const index = choiceLabels(choice).findIndex((label) => draft.selected.includes(label));
-  return index >= 0 ? { selectedOptionId: choice.options[index]!.id, ...withNote } : undefined;
+  return index >= 0 ? { selectedOptionId: choice.options[index]!.id, ...more } : undefined;
 }

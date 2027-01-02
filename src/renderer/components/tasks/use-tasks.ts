@@ -5,6 +5,7 @@ import { checklistOrderNotKept } from "../../../shared/taskChecklist";
 import type {
   HubTasksRequest, TaskBoard, TaskListQuery, TaskListValue, TaskRecord, TaskResult, TaskUpdateRequest, TasksUpdatedEvent
 } from "../../../shared/tasks";
+import type { Given } from "../../../shared/types";
 
 /** Windows of this app showing tasks: the computer asks the server for
  *  changes more often while there is one (DesktopTasks.watch). One count per
@@ -39,7 +40,8 @@ function useTasksUpdates(on: boolean, reload: () => void): void {
   }, [on]);
 }
 
-export function tasksRequest<T>(request: HubTasksRequest): Promise<TaskResult<T>> {
+/** `inputs`: what the User attaches to the task or the comment it sends. */
+export function tasksRequest<T>(request: Given<HubTasksRequest>): Promise<TaskResult<T>> {
   const ask = window.consensus?.tasksRequest;
   if (!ask) return Promise.resolve({ ok: false, error: { code: "server_unavailable", message: t("This window cannot reach tasks.") } });
   return ask<T>(request).catch((error: unknown) => ({
@@ -107,7 +109,10 @@ export function useTaskList(query: (TaskListQuery & { project: string }) | undef
 }
 
 /** What a change of the User's to a task sets (TaskUpdateRequest less its ids). */
-export type TaskChange = Omit<TaskUpdateRequest, "requestId" | "taskId">;
+export type TaskChange = Given<Omit<TaskUpdateRequest, "requestId" | "taskId">>;
+
+/** What a form changes of the files of a task's description. */
+export type TaskFilesChange = Pick<TaskChange, "inputs" | "detached">;
 
 /** A text of a task the User writes over: refused with why, or with the text
  *  as it is by now when someone else changed that very text. */
@@ -122,8 +127,9 @@ export interface TaskRecordState extends Loaded<TaskRecord> {
    *  change says why (a conflict shows the task as it is now). */
   update: (change: TaskChange) => Promise<string | undefined>;
   /** Writes `text` over the text the User saw. Another change of the task
-   *  does not stop it; one of this text does, and is not written over. */
-  rewrite: (field: "title" | "notes", seen: string, text: string) => Promise<TaskTextRefusal | undefined>;
+   *  does not stop it; one of this text does, and is not written over.
+   *  `files`: those of the description that go with it. */
+  rewrite: (field: "title" | "notes", seen: string, text: string, files?: TaskFilesChange) => Promise<TaskTextRefusal | undefined>;
 }
 
 /** One task in full (notes, plan, history), as the User reads and changes it. */
@@ -154,12 +160,12 @@ export function useTaskRecord(taskId: string | undefined): TaskRecordState {
       ? t("Your server is older than moving checklist items; it keeps them once it updates.")
       : undefined;
   }, [send, taskId]);
-  const rewrite: TaskRecordState["rewrite"] = async (field, seen, text) => {
+  const rewrite: TaskRecordState["rewrite"] = async (field, seen, text, files) => {
     if (!loaded.value) return { why: t("No task is open.") };
     const last = taskOf(loaded.value.id, answered.current);
     let task: TaskRecord = last && last.version > loaded.value.version ? last : loaded.value;
     while (task[field] === seen) {
-      const result: TaskResult<TaskRecord> = await send(task.id, { [field]: text, baseVersion: task.version });
+      const result: TaskResult<TaskRecord> = await send(task.id, { [field]: text, baseVersion: task.version, ...files });
       if (result.ok) return undefined;
       const now: TaskRecord | undefined = result.error.code === "conflict" ? taskOf(task.id, result.error.current) : undefined;
       if (!now || now.version <= task.version) return { why: result.error.message };

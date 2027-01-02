@@ -1,3 +1,4 @@
+import { storedAttached, withAttachedNamed } from "../../../../shared/attached";
 import {
   CLAUDE_EXIT_PLAN_MODE_TOOL, CLAUDE_PLAN_APPROVAL_TITLE, CLAUDE_PLAN_KEEP_PLANNING_ID, CLAUDE_REJECT_STOP, claudePlanApprovalFromToolInput,
   claudePlanApprovalOption, claudePlanRejectionMessage, isClaudePlanApprovalRequest
@@ -446,6 +447,7 @@ export class ToolPermissions {
         }
         await execution?.beforeApply(approval);
         const feedback = option.mode ? undefined : request.planDecision?.feedback?.trim().slice(0, CLAUDE_PLAN_FEEDBACK_MAX_CHARS) || undefined;
+        const attached = option.mode ? undefined : storedAttached(request.planDecision?.attached);
         // The answered card keeps its plan up to CLAUDE_PLAN_KEPT_CHARS for
         // the opened card (the save caps it: withAnsweredPlansCapped), and
         // what she picked.
@@ -453,13 +455,13 @@ export class ToolPermissions {
           ...approval,
           status: option.mode ? "approved" : "denied",
           ...(option.mode ? { approvalScope: "once" as const } : {}),
-          planDecision: { optionId: option.id, ...(feedback ? { feedback } : {}) },
+          planDecision: { optionId: option.id, ...(feedback ? { feedback } : {}), ...(attached ? { attached } : {}) },
           ...(by ? { answeredBy: by } : {}),
           updatedAt: now
         };
         decision = option.mode
           ? { approve: true, scope: "once", source: "user", planMode: option.mode }
-          : { approve: false, source: "user", reason: claudePlanRejectionMessage(feedback) };
+          : { approve: false, source: "user", reason: claudePlanRejectionMessage(withAttachedNamed(feedback, attached)) };
         conversation.messages.push(createChatMessage("system", `${byPrefix}@${approval.requesterHandle}: ${option.label}.`, undefined, { threadId: "system" }));
       } else if (!request.approve) {
         await execution?.beforeApply(approval);

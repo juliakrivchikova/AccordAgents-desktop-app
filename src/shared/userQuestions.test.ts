@@ -43,6 +43,22 @@ test("Claude Code's AskUserQuestion: its questions by place, her answers back in
   assert.equal(userQuestionAnswersSummary(set, answers), "Color: Blue (note: navy if possible); Fruits: Apple, Banana, \"Mango\"");
 });
 
+test("what is attached to an answer is named to a CLI that takes words alone, and is an answer by itself only where she may write her own", () => {
+  const file = { id: "f1", filename: "log.txt", mimeType: "text/plain", sizeBytes: 4, storageKey: "attachments/f1.txt", createdAt: "2027-01-02T12:00:00.000Z" };
+  const attached = { fileAttachments: [file, { id: "../x" }] };
+  const set = claudeUserQuestionFromToolInput(CLAUDE_INPUT);
+  const answers = normalizeUserQuestionAnswers(set, { q1: { selected: [], attached }, q2: { selected: ["Apple"], attached } });
+  assert.deepEqual(answers.q1, { selected: [], attached: { fileAttachments: [file] } }, "one from another device is read, never trusted");
+  const named = /^User attached: log\.txt \(attachment ID f1\)\. Open each with app_chat_read_attachment/;
+  const claude = claudeAnsweredToolInput(CLAUDE_INPUT, set, answers) as { answers: Record<string, string>; annotations: Record<string, { notes: string }> };
+  assert.match(claude.answers["Which color do you prefer?"]!, named);
+  assert.equal(claude.answers["Which fruits do you like?"], "Apple");
+  assert.match(claude.annotations["Which fruits do you like?"]!.notes, named);
+  const codex = codexUserQuestionFromParams({ questions: [{ id: "db", question: "Which?", options: [{ label: "A" }], isOther: false }] });
+  assert.match(codexUserInputResponse(codex, normalizeUserQuestionAnswers(codex, { db: { selected: ["A"], attached } })).answers.db!.answers[1]!, /^user_note: User attached: log\.txt/);
+  assert.throws(() => normalizeUserQuestionAnswers(codex, { db: { selected: [], attached } }), /one of its options only/);
+});
+
 test("Claude Code's extended questions: a text question takes her words only", () => {
   const set = claudeUserQuestionFromToolInput({ title: "Before I build your deck", questions: [{ question: "What is it about?", header: "Topic", kind: "text" }] });
   assert.equal(set.title, "Before I build your deck");
