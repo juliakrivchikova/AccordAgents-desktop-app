@@ -163,6 +163,7 @@ await build({
     "renderer/components/chat/dictation-send.test.tsx",
     "renderer/components/chat/dictation-hold-key.test.tsx",
     "renderer/components/chat/dictation-pieces.test.tsx",
+    "renderer/components/comments/comment-dictation.test.tsx",
     "renderer/components/settings/aws-settings-page.test.tsx",
     "renderer/components/settings/aws-settings-actions.test.tsx",
     "renderer/components/settings/aws-projects-section.test.tsx",

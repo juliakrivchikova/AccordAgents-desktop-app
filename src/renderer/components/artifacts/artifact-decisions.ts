@@ -10,7 +10,7 @@ import { ChatCommentsContext } from "../comments/chat-comments-context";
 import type { ArtifactChanges } from "./artifact-changes";
 import { useArtifactAddressee } from "../comments/use-artifact-comments";
 import { answerId } from "../comments/use-paper-answers";
-import { asideId, canSend, draftedComment, putAside, typedOf, useCommentDrafts, type CommentDraft } from "../comments/use-comment-drafts";
+import { addWords, asideId, canSend, draftedComment, draftNow, putAside, typedOf, useCommentDrafts, type CommentDraft } from "../comments/use-comment-drafts";
 
 /** What the User said to one question of an artifact. */
 export interface CardAnswer {
@@ -42,6 +42,8 @@ function drafted({ text, place }: CommentDraft): AnswerWords {
 
 /** What she does with a question; a change that fails is thrown to the card. */
 interface CardAnswering {
+  /** The paper: what goes with one Send all. */
+  batch: string;
   /** An option as picking it answers: "Keep as it is" with what she has written is wrong with the change. */
   picked: (card: DecisionCard, option: DecisionOption) => AnswerWords;
   pick: (card: DecisionCard, option: DecisionOption) => Promise<void>;
@@ -49,6 +51,8 @@ interface CardAnswering {
   own: (card: DecisionCard) => Promise<void>;
   write: (card: DecisionCard, text: string) => void;
   keep: (card: DecisionCard) => Promise<void>;
+  /** Adds what she said and keeps it, once its field is gone; `typed`: what stood there. */
+  late: (card: DecisionCard, typed: string, add: (text: string) => string) => Promise<void>;
   /** This answer at once, without the rest of the batch; absent where the paper keeps her answers itself: they go with Send all alone. */
   send?: (card: DecisionCard) => Promise<void>;
 }
@@ -134,6 +138,14 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
       const { draft, waiting } = answerOfCard(card);
       return draft ? (canSend({ ...draft, place: placeOf(card) }) ? written(card, draft) : undefined) : waiting;
     };
+    const keepDraft = async (card: DecisionCard, draft: CommentDraft): Promise<void> => {
+      if (!canSend({ ...draft, place: placeOf(card) })) return drop(card);
+      const comment = written(card, draft);
+      if (standing(card) === comment.text) await drop(card);
+      else await chat.save(comment);
+      // What she has written since stays in the field.
+      if (draftNow(chat.conversationId, draft.id) === draft) close(draft.id);
+    };
     /** The words she has written on the card since she last answered it. */
     const typedOn = (card: DecisionCard): string => {
       const answer = answerOfCard(card);
@@ -145,6 +157,7 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
       return { option, ...(why ? { why } : {}) };
     };
     const answering: CardAnswering = {
+      batch: artifactId,
       picked,
       pick: async (card, option) => {
         const { draft, aside } = answerOfCard(card);
@@ -172,12 +185,12 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
       },
       keep: async (card) => {
         const { draft } = answerOfCard(card);
-        if (!draft) return;
-        const comment = given(card);
-        if (!comment) return drop(card);
-        if (standing(card) === comment.text) await drop(card);
-        else await chat.save(comment);
-        close(draft.id);
+        if (draft) await keepDraft(card, draft);
+      },
+      late: async (card, typed, add) => {
+        const draft = answerOfCard(card).draft ?? started(card, typed);
+        const now = addWords(chat.conversationId, draft.id, add, draft);
+        if (now) await keepDraft(card, now);
       },
       ...(paper ? {} : { send: async (card) => {
         const { draft } = answerOfCard(card);

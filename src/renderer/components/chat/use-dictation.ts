@@ -9,6 +9,7 @@ import {
   speechPromptFrom
 } from "../../../shared/speechToText";
 import { cleanIpcError } from "../../lib/ipc-error";
+import { takeMicrophone } from "./microphone-lock";
 import { startSpeechRecorder, type SpeechRecorder } from "./speech-recorder";
 
 export type DictationPhase = "idle" | "starting" | "recording" | "recognizing";
@@ -27,8 +28,10 @@ export interface DictationNotice {
 
 const MICROPHONE_OFF =
   "Microphone access is off for AccordAgents. Turn it on in System Settings › Privacy & Security › Microphone.";
+export const ANOTHER_DICTATION = "Another dictation is in progress.";
+export const PARTLY_RECOGNIZED = "Part of the recording could not be recognized.";
 const NOTHING_HEARD = "No speech was recognized.";
-const NOT_RECOGNIZED = "Speech could not be recognized.";
+export const NOT_RECOGNIZED = "Speech could not be recognized.";
 /** After this many failed pieces in a row the engine is not waited on for
  *  the rest: each failure restarts it, and each wait can take minutes. */
 const FAILURES_IN_A_ROW_LIMIT = 2;
@@ -54,17 +57,18 @@ interface Recording {
   cancelled?: boolean;
 }
 
-/** One microphone, one dictation: the main field and a thread field never
- *  record the same speech twice. */
+/** One microphone, one dictation: two fields of a window never record the
+ *  same speech twice, nor do two windows (microphone-lock.ts). */
 let dictationOwner: symbol | undefined;
 
 /**
  * One dictation at a time in one message field: start records from the
  * microphone, stop recognizes what was said and hands the text over. A new
  * session (another chat or thread, the field going away) drops what is in
- * flight, so text never lands in a message it was not spoken for.
+ * flight, so text never lands in a message it was not spoken for; one that
+ * `outlives` its field (its text is kept apart from it) is recognized then.
  */
-export function useDictation(options: { session?: string; onText: (text: string) => void }): {
+export function useDictation(options: { session?: string; outlives?: boolean; onText: (text: string) => void }): {
   phase: DictationPhase;
   seconds: number;
   notice?: DictationNotice;
@@ -88,11 +92,15 @@ export function useDictation(options: { session?: string; onText: (text: string)
   const suppressOnTextRef = useRef(false);
   const generationRef = useRef(0);
   const ownerRef = useRef(Symbol("dictation"));
+  /** Lets another window of the app dictate. */
+  const giveBackRef = useRef<() => void>();
   const onTextRef = useRef(options.onText);
   onTextRef.current = options.onText;
 
   const release = useCallback(() => {
     if (dictationOwner === ownerRef.current) dictationOwner = undefined;
+    giveBackRef.current?.();
+    giveBackRef.current = undefined;
   }, []);
 
   const discard = useCallback(() => {
@@ -112,8 +120,6 @@ export function useDictation(options: { session?: string; onText: (text: string)
     setPhase("idle");
     setSeconds(0);
   }, [release]);
-
-  useEffect(() => discard, [discard, options.session]);
 
   useEffect(() => {
     if (notice?.kind !== "hint") return undefined;
@@ -176,7 +182,7 @@ export function useDictation(options: { session?: string; onText: (text: string)
         const failed = Boolean(recording.failure);
         if (text && !suppressOnTextRef.current) onTextRef.current(text);
         if (recording.failure) {
-          setNotice({ text: text ? "Part of the recording could not be recognized." : recording.failure, kind: "error" });
+          setNotice({ text: text ? PARTLY_RECOGNIZED : recording.failure, kind: "error" });
         } else if (!text) {
           setNotice({ text: NOTHING_HEARD, kind: "hint" });
         }
@@ -207,6 +213,12 @@ export function useDictation(options: { session?: string; onText: (text: string)
     return promise;
   }, [release]);
 
+  const { outlives = false } = options;
+  useEffect(() => () => {
+    if (outlives && (recordingRef.current || stoppingRef.current)) void stop();
+    else discard();
+  }, [discard, stop, outlives, options.session]);
+
   // The time shown while recording; at the limit the recording stops and is
   // recognized, so nothing past it is lost.
   useEffect(() => {
@@ -234,7 +246,7 @@ export function useDictation(options: { session?: string; onText: (text: string)
       return;
     }
     if (dictationOwner && dictationOwner !== ownerRef.current) {
-      setNotice({ text: "Another dictation is in progress.", kind: "hint" });
+      setNotice({ text: ANOTHER_DICTATION, kind: "hint" });
       return;
     }
     dictationOwner = ownerRef.current;
@@ -244,6 +256,15 @@ export function useDictation(options: { session?: string; onText: (text: string)
     setPhase("starting");
     let stream: MediaStream | undefined;
     try {
+      const giveBack = await takeMicrophone();
+      if (generation !== generationRef.current) return giveBack?.();
+      if (!giveBack) {
+        setNotice({ text: ANOTHER_DICTATION, kind: "hint" });
+        release();
+        setPhase("idle");
+        return;
+      }
+      giveBackRef.current = giveBack;
       const allowed = await window.consensus.requestMicrophoneAccess();
       if (generation !== generationRef.current) return;
       if (!allowed) {

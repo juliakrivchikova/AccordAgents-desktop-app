@@ -22,6 +22,10 @@ export function unsavedField(root: ParentNode): HTMLElement | undefined {
   return root.querySelector<HTMLElement>("[data-unsaved]") ?? [...typed].find((field) => field.value.trim() && !field.closest("[data-kept]"));
 }
 
+/** A card's field the User dictates into: its words are on their way. */
+export const spokenField = (root: ParentNode): HTMLElement | undefined =>
+  root.querySelector<HTMLElement>(":is(.dictated-field, .chat-card-field)[data-in-use] textarea:not([data-kept])") ?? undefined;
+
 /** Whether another panel in the place of the chat's side panel would cost the
  *  User something: text or an answer not sent, or the words being typed or
  *  spoken now (what is no text in a field says so itself: data-in-use). The
