@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { HubHttpError, type HubClient } from "./hubClient";
 import type { BackgroundFailures } from "./backgroundFailures";
-import { HUB_FEED_WAIT_MAX_MS, HUB_OP_MAX_BYTES, HUB_OPS_MAX_PER_REQUEST, HUB_UNKNOWN_OP_KIND, type HubArtifactAnswer, type HubCard, type HubClaimOutcome, type HubFeedEntry, type HubOp, type HubTurn } from "../../shared/hubOps";
+import { jsonColumn } from "./sqliteSession";
+import { HUB_FEED_WAIT_MAX_MS, HUB_OP_MAX_BYTES, HUB_OPS_MAX_PER_REQUEST, HUB_UNKNOWN_OP_KIND, type HubArtifactAnswer, type HubCard, type HubClaimOutcome, type HubFeedEntry, type HubOp, type HubPaperUpdate, type HubTurn } from "../../shared/hubOps";
 
 /**
  * A device's side of the chats the User's server owns (agreements Д1, Д3):
@@ -282,8 +283,8 @@ interface RawRow {
   createdAt: string;
 }
 
-const COLUMNS = `op_id as opId, conversation_id as conversationId, kind, message_id as messageId, op_json as opJson, status, attempts,
-  last_error as lastError, seq, result_json as resultJson, created_at as createdAt`;
+const COLUMNS = `op_id as opId, conversation_id as conversationId, kind, message_id as messageId, ${jsonColumn("op_json", "opJson")}, status, attempts,
+  last_error as lastError, seq, ${jsonColumn("result_json", "resultJson")}, created_at as createdAt`;
 
 function fromRow(row: RawRow): HubClientOpRow {
   return {
@@ -363,8 +364,8 @@ export class HubOpsClient {
     /** The current link to the server (absent while there is none). */
     client: () => HubClient | undefined;
     /** Applies what the server accepted to this device's copy, durably,
-     *  before the place is moved past it. */
-    apply(entries: HubFeedEntry[]): Promise<void>;
+     *  before the place is moved past it. `papers`: what the papers they name are now. */
+    apply(entries: HubFeedEntry[], papers?: HubPaperUpdate[]): Promise<void>;
     /** Reads the chats again (the feed forgot this device's place); returns
      *  the place to continue from. */
     resync(): Promise<number>;
@@ -804,7 +805,7 @@ export class HubOpsClient {
         // Paused just as the page came: it stays unread and is read again.
         if (this.options.readPaused?.()) continue;
         if (page.entries.length > 0) {
-          const applying = this.options.apply(page.entries);
+          const applying = this.options.apply(page.entries, page.papers);
           this.applying = applying;
           try {
             await applying;

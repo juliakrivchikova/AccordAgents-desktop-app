@@ -8,6 +8,7 @@ import { Imports } from "./imports";
 import { MemberRules } from "./memberRules";
 import { Operations } from "./operations";
 import { PaperAnswers } from "./paperAnswers";
+import { PaperUpdates } from "./paperUpdates";
 import { ServerCards } from "./serverCards";
 import { ServerChats } from "./serverChats";
 import { Turns } from "./turns";
@@ -24,6 +25,7 @@ export interface HubOpsModules {
   readonly feed: Feed;
   readonly artifactViews: ArtifactViews;
   readonly paperAnswers: PaperAnswers;
+  readonly paperUpdates: PaperUpdates;
   readonly chatPages: ChatPages;
   readonly chatCache: ChatCache;
 }
@@ -41,6 +43,7 @@ export function createHubOpsModules(deps: HubOpsDependencies): HubOpsModules {
   modules.feed = new Feed(deps);
   modules.artifactViews = new ArtifactViews(modules, deps);
   modules.paperAnswers = new PaperAnswers(modules, deps);
+  modules.paperUpdates = new PaperUpdates(modules, deps);
   modules.chatPages = new ChatPages(modules, deps);
   modules.chatCache = new ChatCache(deps);
   return modules;

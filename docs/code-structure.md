@@ -168,7 +168,9 @@ In `src/main/services`, most of them a facade and a folder of parts:
   through the `sqlite3` CLI. A reusable `SqliteSession`
   (`src/main/services/sqliteSession.ts`) runs commands with a default timeout
   of 45 s (`storage/database/sqlite.ts`), counted only while the app can run:
-  time the computer sleeps is left out (`runningTimeLimit.ts`). Summaries and payloads are in
+  time the computer sleeps is left out (`runningTimeLimit.ts`). A column of
+  JSON text is selected with `jsonColumn`, never as it is: the sqlite shell
+  takes seconds to print 100 KB of it. Summaries and payloads are in
   `conversations`, paginated message rows in `conversation_messages`. At
   startup, `clearInterruptedRuns` preserves nonterminal remote runs.
   `RunOwners.recoverStaleChatRun` reconciles stale local state and adds an

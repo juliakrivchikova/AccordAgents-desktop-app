@@ -2,6 +2,7 @@ import { artifactRevision, revisionInsertSql, revisionProjectionInsertSql, type 
 import type { HubArtifactRestore } from "../../../shared/hubOps";
 import type { PaperStanding, SignatureOfVersion } from "../../../shared/paperSummary";
 import type { PaperPublished, VersionMarks } from "../../../shared/types";
+import { jsonColumn } from "../sqliteSession";
 import { type ArtifactVersionSourceRow, IN_FORCE_SQL, listText, paperText } from "./artifactRows";
 import { sqlString } from "./sqlText";
 import type {
@@ -140,7 +141,7 @@ export class ArtifactVersions {
   /** What stood with an earlier version; nothing of one published before that was kept, nor of the head, whose marks are the paper's own. */
   async marksOf(versionEventId: string): Promise<VersionMarks | undefined> {
     await this.store.artifactDatabase.init();
-    const rows = await this.store.artifactDatabase.queryJson<{ marks: string }>(`select marks_json as marks from artifact_revision_marks where version_event_id = ${sqlString(versionEventId)};`);
+    const rows = await this.store.artifactDatabase.queryJson<{ marks: string }>(`select ${jsonColumn("marks_json", "marks")} from artifact_revision_marks where version_event_id = ${sqlString(versionEventId)};`);
     return rows[0] && JSON.parse(rows[0].marks) as VersionMarks;
   }
 

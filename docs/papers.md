@@ -83,6 +83,16 @@ and who reads, and nobody reads the others' before proposing.
 - A feed entry announces a new kind of act under an old one
   (`paperEffectKind`), so an older device reads the paper again; `did` has what
   it was.
+- The word of a change brings the change: a device that asks the feed for
+  `papers=1` gets what each paper it names is now, as the difference from the
+  paper it was last told (`HubPaperUpdate`, `hub/hubOps/paperUpdates.ts`,
+  `shared/jsonDelta.ts`). A device that holds another copy, or has an older
+  server, reads the paper whole, as all did before (`ArtifactClient.refresh`).
+  Her own action is answered `brief`, without the paper: her windows read it in
+  this computer's copy.
+- Her press that changes a paper goes before everything else this computer does
+  for the same message (`PapersFirst`): getting a member's turn ready copies the
+  whole chat, which holds the app for half a second in a long one.
 - A program of before Drafts (no `draft: true` in its request) publishes with
   each change, unless the paper asks something.
 - Papers of before statuses got one once (`ADOPT_STATUSES_SQL`): one with an

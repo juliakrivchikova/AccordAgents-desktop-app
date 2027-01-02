@@ -36,7 +36,7 @@ export function registerArtifactsIpc(desktopApp: DesktopApp): void {
   // Nor does the window say that it is she who changes locked text: that is asked here.
   const versions = new UserVersions({
     artifacts: () => desktopApp.artifactService,
-    confirm: (name) => confirmUserPresence(t("change locked text in “{name}”", { name }))
+    confirm: (name) => desktopApp.artifactService.confirmed(() => confirmUserPresence(t("change locked text in “{name}”", { name })))
   });
 
   ipcMain.handle("artifacts:revise", (_event, request: ReviseArtifactRequest) => versions.revise(request));
@@ -58,7 +58,7 @@ export function registerArtifactsIpc(desktopApp: DesktopApp): void {
   // Taking a lock off is hers alone: whoever is at the keyboard proves it, but for one she has just set.
   const locks = new UserLocks({
     artifacts: () => desktopApp.artifactService,
-    confirm: (name, isPart) => confirmUserPresence(t(isPart ? "unlock text in “{name}”" : "remove a lock in “{name}”", { name }))
+    confirm: (name, isPart) => desktopApp.artifactService.confirmed(() => confirmUserPresence(t(isPart ? "unlock text in “{name}”" : "remove a lock in “{name}”", { name })))
   });
 
   ipcMain.handle("artifacts:lock", (_event, request: LockArtifactTextRequest) => locks.lock(request));

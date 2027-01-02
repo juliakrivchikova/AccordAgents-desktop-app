@@ -5,7 +5,7 @@ import path from "node:path";
 import { once } from "node:events";
 import test from "node:test";
 import { scrubCrashReportEvent } from "../../shared/crashReportPrivacy";
-import { JsonRowsReader, SqliteSession, sqliteOperationFacts, withSqliteOperationFacts } from "./sqliteSession";
+import { JsonRowsReader, jsonColumn, SqliteSession, sqliteOperationFacts, withSqliteOperationFacts } from "./sqliteSession";
 
 test("a large history response and the next queued query keep separate exact results", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-sqlite-large-history-"));
@@ -130,6 +130,20 @@ test("a failed operation names the code that asked for it and what its process h
 test("missing SQLite executable fails promptly instead of leaving an unresolved query", async () => {
   const db = new SqliteSession(path.join(tmpdir(), "no-such-accord-sqlite-runtime"), ":memory:", 1000);
   await assert.rejects(db.rows("select 1;", 5000), /ENOENT/);
+});
+
+test("a long JSON text is read in no time, each row's as it is stored", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-sqlite-json-column-"));
+  const db = new SqliteSession("sqlite3", path.join(dir, "state.db"), 1000);
+  try {
+    // The shell's own json output takes about half a minute for the first.
+    const texts = [JSON.stringify(Array.from({ length: 60_000 }, () => "")), JSON.stringify({ quote: "\"Ж\" \\ 🙂\n" }), "", null];
+    const values = texts.map((text, id) => `(${id}, ${text === null ? "null" : `'${text}'`})`).join(", ");
+    const read = await db.rows(`with kept(id, rows_json) as (values ${values}) select id, ${jsonColumn("rows_json", "rows")} from kept order by id;`, 10_000);
+    assert.deepEqual(read, texts.map((rows, id) => ({ id, rows })));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("rows longer together than the longest string are all read", async () => {

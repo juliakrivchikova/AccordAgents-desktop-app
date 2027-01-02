@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { jsonColumn } from "../main/services/sqliteSession";
 import {
   TASK_BOARD_COLUMNS_MAX, TASK_BOARD_FIELDS_MAX, TASK_BOARD_NAME_MAX_CHARS, TASK_BOARD_PRIORITIES_MAX, TASK_BOARD_TYPES_MAX,
   TASK_BOARD_VALUES_MAX, TASK_COLUMN_KINDS, TASK_FIELD_KINDS, TASK_FIELD_TEXT_MAX_CHARS, TASK_HISTORY_MAX, TASK_LINKS_MAX,
@@ -191,12 +192,12 @@ const CHECKLIST_ITEMS_SQL = `json_each(case when json_valid(t.checklist_json) th
 /** A task's columns without its notes, history and checklist's items (lists). */
 export const TASK_SUMMARY_COLUMNS = `t.id, t.project, t.title, t.type, t.priority, t.column_id as columnId, t.column_at as columnAt,
   t.column_seq as columnSeq, t.moved_by as movedBy, t.moved_in as movedIn, t.column_note as columnNote, t.fields_json as fieldsJson, t.conversation_id as conversationId, c.title as chatTitle, t.assignee_id as assigneeId,
-  t.assignee_handle as assigneeHandle, t.links_json as linksJson, t.plan_json as planJson, t.live_json as liveJson, t.members_json as membersJson, t.cards_json as cardsJson, t.version,
+  t.assignee_handle as assigneeHandle, ${jsonColumn("t.links_json", "linksJson")}, ${jsonColumn("t.plan_json", "planJson")}, ${jsonColumn("t.live_json", "liveJson")}, ${jsonColumn("t.members_json", "membersJson")}, ${jsonColumn("t.cards_json", "cardsJson")}, t.version,
   t.created_at as createdAt, t.updated_at as updatedAt, t.created_by as createdBy, t.updated_by as updatedBy, t.change_seq as changeSeq,
   (select count(*) from hub_task_comments k where k.task_id = t.id) as commentCount,
   (select count(*) from ${CHECKLIST_ITEMS_SQL}) as checklistTotal,
   (select count(*) from ${CHECKLIST_ITEMS_SQL} and json_extract(i.value, '$.done') = 1) as checklistDone`;
-export const TASK_FULL_COLUMNS = `${TASK_SUMMARY_COLUMNS}, t.history_json as historyJson, t.notes, t.last_request as lastRequest, t.checklist_json as checklistJson, t.papers_json as papersJson`;
+export const TASK_FULL_COLUMNS = `${TASK_SUMMARY_COLUMNS}, ${jsonColumn("t.history_json", "historyJson")}, t.notes, t.last_request as lastRequest, ${jsonColumn("t.checklist_json", "checklistJson")}, ${jsonColumn("t.papers_json", "papersJson")}`;
 /** The chat's title, as the server's copy of it has it. */
 export const TASK_FROM = "hub_tasks t left join conversations c on c.id = t.conversation_id";
 

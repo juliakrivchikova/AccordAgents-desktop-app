@@ -4,6 +4,7 @@ import { formatHandleList } from "../members/identity";
 import { handledMembers } from "./nothingNewTurns";
 import { ARCHIVE_STOP, isRequestWithdrawal, MEMBER_STOP } from "../requests/requestAnswers";
 import { turnShown } from "../runs/runOwnerRecords";
+import { PapersFirst } from "../server/paperOutcomes";
 import { RemoteTurnNotStartedError } from "../server/remoteTurnErrors";
 import { recordLastMessageByParticipant } from "../store/lastMessages";
 import { removePendingBubble } from "../store/mergeStoredChat";
@@ -19,6 +20,8 @@ import type { ChatModules } from "../modules";
 
 /** Runs the turns of one message's members together. */
 export class ParticipantBatch {
+  private readonly papersFirst = new PapersFirst();
+
   constructor(
     private readonly chat: Pick<
       ChatModules,
@@ -64,13 +67,21 @@ export class ParticipantBatch {
       if (!memberClaims.has(participant.id)) memberClaims.set(participant.id, this.chat.members.claimMemberWork(conversation.id, [participant.id]));
     }
     let completed = 0;
-    let workspacePath: string;
-    const turnSnapshot = clone(conversation);
-    try {
-      workspacePath = await this.chat.chatHistory.ensureHistoryFiles(turnSnapshot);
-    } catch (error) {
-      for (const release of memberClaims.values()) release();
-      throw error;
+    const asSent = { ...conversation, metadata: { ...conversation.metadata }, messages: conversation.messages.map((message) => ({ ...message, ...(message.metadata ? { metadata: { ...message.metadata } } : {}) })) };
+    const prepare = async (): Promise<{ promptConversation: Conversation; workspacePath: string }> => {
+      const promptConversation = clone(asSent);
+      return { promptConversation, workspacePath: await this.chat.chatHistory.ensureHistoryFiles(promptConversation) };
+    };
+    // The members' runs are known meanwhile, and a Stop of any ends the wait.
+    const stopped = new AbortController();
+    const papers = this.papersFirst.wait(conversation.id, triggerMessage, this.chat.serverLink.current, stopped.signal);
+    const prepared = papers ? papers.then(prepare) : prepare();
+    if (papers) prepared.catch(() => undefined);
+    else {
+      await prepared.catch((error: unknown) => {
+        for (const release of memberClaims.values()) release();
+        throw error;
+      });
     }
     const labels = participants.map((participant) => `@${participant.handle}`);
     emitProgress(runId, progress, "debate", `${formatHandleList(labels)} ${participants.length === 1 ? "is" : "are"} responding in parallel.`, {
@@ -91,6 +102,7 @@ export class ParticipantBatch {
       participants.map(async (participant) => {
         const targetRunId = options.targetRunIds?.get(participant.id) ?? randomUUID();
         const targetController = new AbortController();
+        targetController.signal.addEventListener("abort", () => stopped.abort(), { once: true });
         // Why it stops goes with it (a request withdrawn before the member
         // took it leaves no "stopped" line, discardStoppedTargetRun).
         const onParentAbort = (): void => {
@@ -110,6 +122,7 @@ export class ParticipantBatch {
           message: triggerMessage
         });
         memberClaims.get(participant.id)?.();
+        if (papers) await papers;
         const skillBlock = await this.chat.messageSending.skillRunBlockForParticipant(conversation, participant, triggerMessage);
         if (skillBlock) {
           await this.chat.store.withChatMutation(conversation, async () => {
@@ -228,10 +241,11 @@ export class ParticipantBatch {
             conversation.updatedAt = new Date().toISOString();
             this.chat.store.queueSnapshot(conversation);
           });
+          const { promptConversation, workspacePath } = await prepared;
           reservationHandedOff = true;
           const messages = await this.chat.turnQueue.runParticipantTurnSerialized(conversation, participant, triggerMessage, targetRunId, targetController.signal, progress, {
             warnings,
-            promptConversation: turnSnapshot,
+            promptConversation,
             workspacePath,
             promptContextScope: promptContextScopeForTrigger(triggerMessage),
             existingPendingMessage: pendingMessage,

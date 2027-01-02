@@ -131,9 +131,12 @@ export class HubOps {
   // --- reading -------------------------------------------------------------
 
   /** What was accepted after `after`, waiting up to `waitMs` for something
-   *  new. `gone` when the feed no longer holds what comes right after it. */
-  feed(after: number, waitMs: number, closed?: Promise<void>, deviceId?: string): Promise<HubFeedResponse | { gone: true; head: number }> {
-    return this.modules.feed.feed(after, waitMs, closed, deviceId);
+   *  new. `gone` when the feed no longer holds what comes right after it.
+   *  `withPapers`: the device takes what the papers it names are now with it. */
+  async feed(after: number, waitMs: number, closed?: Promise<void>, deviceId?: string, withPapers = false): Promise<HubFeedResponse | { gone: true; head: number }> {
+    const page = await this.modules.feed.feed(after, waitMs, closed, deviceId);
+    const papers = withPapers && !("gone" in page) && !page.more ? await this.modules.paperUpdates.of(page.entries) : [];
+    return papers.length ? { ...page, papers } : page;
   }
 
   /** A chat's documents, as one consistent reading (between operations). */

@@ -1,5 +1,6 @@
 import { SERVER_COPY_PAGE_BYTES, type TaskCopyRow, type TaskExportValue, type TaskImportValue } from "../../../shared/serverMove";
 import type { HubTasksRequest, TaskResult } from "../../../shared/tasks";
+import { jsonColumn } from "../sqliteSession";
 import type { CopyLink, CopyOutcome, ServerCopy } from "./serverCopies";
 
 /** Where this computer read the server's tasks to, per server. */
@@ -146,7 +147,7 @@ export class TaskCopy implements ServerCopy {
         // The first page from the start: a board's key may be "" (chats without a project).
         let after: string | undefined;
         for (;;) {
-          const rows = await this.database().queryJson<{ place: string; rowJson: string }>(`select ${key} as place, row_json as rowJson from ${table}
+          const rows = await this.database().queryJson<{ place: string; rowJson: string }>(`select ${key} as place, ${jsonColumn("row_json", "rowJson")} from ${table}
             where ${after === undefined ? "1" : `${key} > ${quote(after)}`} order by ${key} limit ${READ_PAGE};`);
           if (!rows.length) break;
           after = rows[rows.length - 1].place;

@@ -8,7 +8,7 @@ import type { HubSigningIdentity } from "./hubAuth";
 import type { StorageService } from "./storage";
 import type { ChatService } from "./chat";
 import type { ArtifactClient, ArtifactServerLink, ArtifactWriteOutcome } from "./artifactClient";
-import { HUB_OP_MAX_BYTES, type HubArtifactImportRows, type HubFeedEntry, type HubOp, type HubTurn } from "../../shared/hubOps";
+import { HUB_OP_MAX_BYTES, type HubArtifactImportRows, type HubFeedEntry, type HubOp, type HubPaperUpdate, type HubTurn } from "../../shared/hubOps";
 import type { ChatMessage, Conversation } from "../../shared/types";
 import { isMemoryChangeAction, type HubMemoryRequest, type MemoryResult } from "../../shared/memory";
 import type { CrossChatDelivered, CrossChatResult, HubCrossChatRequest } from "../../shared/crossChat";
@@ -131,7 +131,8 @@ export class ServerChatLink {
       // error, tried again, and never taken to mean the document is gone.
       artifact: async (artifactId) => (await this.requireClient().artifact(artifactId)).artifact,
       revision: async (artifactId, versionEventId) => (await this.requireClient().artifactRevision(artifactId, versionEventId)).revision,
-      view: (request) => this.requireClient().paperView(request)
+      view: (request) => this.requireClient().paperView(request),
+      prepareWrite: () => this.client?.prepareWrite()
     };
   }
 
@@ -421,7 +422,7 @@ export class ServerChatLink {
       store: this.options.storage.hubClientOps(),
       cursor: { get: () => hub.clientState(HUB_FEED_CURSOR_KEY), set: (value) => hub.setClientState(HUB_FEED_CURSOR_KEY, value) },
       client: () => this.ready ? this.client : undefined,
-      apply: (entries: HubFeedEntry[]) => this.applyEntries(entries),
+      apply: (entries, papers) => this.applyEntries(entries, papers),
       resync: () => this.resync(),
       onBack: () => this.readStatuses(),
       readPaused: () => this.feedPauses > 0 || this.options.readPaused?.() === true,
@@ -708,15 +709,15 @@ export class ServerChatLink {
   }
 
   /** What the server accepted: documents to their copy, the rest to the chats. */
-  private async applyEntries(entries: HubFeedEntry[]): Promise<void> {
+  private async applyEntries(entries: HubFeedEntry[], papers?: HubPaperUpdate[]): Promise<void> {
     const documents = entries.filter((entry) => entry.effect.kind.startsWith("artifact."));
     const chats = documents.length ? entries.filter((entry) => !entry.effect.kind.startsWith("artifact.")) : entries;
     // Her answers are in the papers here before her message reads as taken: they never look unsent in between.
     for (const { conversationId, effect } of chats) {
-      if (effect.kind === "message.create" && this.papersMoved(conversationId)) await this.options.artifacts?.readAnswered(conversationId, papersAnsweredIn(effect.message));
+      if (effect.kind === "message.create" && this.papersMoved(conversationId)) await this.options.artifacts?.readAnswered(conversationId, papersAnsweredIn(effect.message), papers);
     }
     if (chats.length) await this.options.chat.applyServerEntries(chats);
-    if (documents.length) await this.options.artifacts?.applyServerEntries(documents);
+    if (documents.length) await this.options.artifacts?.applyServerEntries(documents, papers);
   }
 
   /** Whether the server has this chat's documents: one whose documents this

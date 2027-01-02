@@ -7,6 +7,7 @@ import {
   recordFromRow
 } from "./artifactSql";
 import { eventIfSql, paperMovedSql, paperMoveSql } from "./paperMoveSql";
+import { jsonColumn } from "../sqliteSession";
 import { sqlString } from "./sqlText";
 import type { ArtifactEventRecord, ArtifactOperationRecord, ArtifactRecord, ArtifactVersionRecord, PaperMove, StoredPaper } from "./types";
 import type { ArtifactStoreModules } from "./modules";
@@ -174,7 +175,7 @@ export class ArtifactRecords {
   async openDecisions(conversationId: string): Promise<OpenDecisions[]> {
     await this.store.artifactDatabase.init();
     const rows = await this.store.artifactDatabase.queryJson<Pick<ArtifactRow, "id" | "headVersion" | "decisionsJson">>(
-      `select id, head_version as headVersion, decisions_json as decisionsJson from artifacts
+      `select id, head_version as headVersion, ${jsonColumn("decisions_json", "decisionsJson")} from artifacts
         where conversation_id = ${sqlString(conversationId)} and lifecycle = 'published' and archived_at is null and decisions_json is not null;`
     );
     return rows.map(({ id, headVersion, decisionsJson }) => ({ artifactId: id, version: Number(headVersion), open: openDecisionCount(parseDecisions(decisionsJson)) }))
@@ -185,7 +186,7 @@ export class ArtifactRecords {
   async signRequests(conversationId?: string): Promise<(OpenSignRequest & { conversationId: string })[]> {
     await this.store.artifactDatabase.init();
     const rows = await this.store.artifactDatabase.queryJson<Pick<ArtifactRow, "id" | "conversationId" | "name" | "paperJson">>(`
-      select id, conversation_id as conversationId, name, paper_json as paperJson from artifacts
+      select id, conversation_id as conversationId, name, ${jsonColumn("paper_json", "paperJson")} from artifacts
       where ${conversationId === undefined ? "" : `conversation_id = ${sqlString(conversationId)} and `}archived_at is null and json_extract(paper_json, '$.signRequest') is not null order by updated_at;`);
     return rows.flatMap(({ id, name, paperJson, ...chat }) => {
       const request = parsePaper(paperJson)?.signRequest;
@@ -301,14 +302,25 @@ export class ArtifactRecords {
     return (await this.store.artifactDatabase.queryJson<ArtifactRow>(`${ARTIFACT_SELECT} where json_array_length(paper_json, '$.refused') > 0;`)).map(recordFromRow);
   }
 
-  /** The files of every document, or of one chat's, of all their versions: each once. */
-  async files(conversationId?: string): Promise<ArtifactFile[]> {
+  /** The chat of these papers, as a device's own database has it beside them. Read here: that database's other queue may be
+   *  busy with a whole long chat, and a paper on screen asks who is in its chat each time it is read. */
+  async chat(conversationId: string): Promise<{ kind: string; participants: unknown } | undefined> {
     await this.store.artifactDatabase.init();
+    const [chat] = await this.store.artifactDatabase.queryJson<{ kind: string; participants: string | null }>(`
+      select kind, ${jsonColumn("json_extract(coalesce(nullif(body_json, ''), payload_json), '$.metadata.participants')", "participants")}
+      from conversations where id = ${sqlString(conversationId)};`);
+    return chat && { kind: chat.kind, participants: JSON.parse(chat.participants ?? "[]") as unknown };
+  }
+
+  /** The files of every document, or of one chat's, of all their versions: each once. `fileId`: of those that have this file, the paper's own first. */
+  async files(conversationId?: string, fileId?: string): Promise<ArtifactFile[]> {
+    await this.store.artifactDatabase.init();
+    const having = (files: string): string => (fileId === undefined ? "" : ` and instr(${files}, ${sqlString(`"id":${JSON.stringify(fileId)}`)}) > 0`);
     const inChat = conversationId === undefined ? "" : ` and a.conversation_id = ${sqlString(conversationId)}`;
     const rows = await this.store.artifactDatabase.queryJson<Pick<ArtifactRow, "filesJson">>(`
-      select a.files_json as filesJson from artifacts a where a.files_json is not null${inChat}
-      union all select json_extract(m.marks_json, '$.files') from artifact_revision_marks m join artifacts a on a.id = m.artifact_id
-        where json_extract(m.marks_json, '$.files') is not null${inChat};`);
+      select ${jsonColumn("a.files_json", "filesJson")} from artifacts a where a.files_json is not null${inChat}${having("a.files_json")}
+      union all select ${jsonColumn("json_extract(m.marks_json, '$.files')", "filesJson")} from artifact_revision_marks m join artifacts a on a.id = m.artifact_id
+        where json_extract(m.marks_json, '$.files') is not null${inChat}${having("m.marks_json")}${fileId === undefined ? "" : " limit 1"};`);
     // A file as its paper holds it now, before how an earlier version froze it; then in the order they were added.
     const all = new Map<string, ArtifactFile>();
     for (const file of rows.flatMap(({ filesJson }) => parseFiles(filesJson))) if (!all.has(file.id)) all.set(file.id, file);

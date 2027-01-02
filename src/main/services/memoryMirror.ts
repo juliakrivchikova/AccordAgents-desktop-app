@@ -8,6 +8,7 @@ import {
   type MemoryNote
 } from "../../shared/memory";
 import type { MemoryServerAccess } from "./memoryTools";
+import { jsonColumn } from "./sqliteSession";
 
 /** Where this computer read the server's notes to, per server. */
 const CURSOR_KEY = (hubId: string) => `memory-mirror-cursor:${hubId}`;
@@ -158,7 +159,7 @@ export class MemoryMirror {
     let after = "";
     let imported = 0;
     for (;;) {
-      const rows = await this.database().queryJson<{ id: string; noteJson: string }>(`select id, note_json as noteJson from member_memory_mirror
+      const rows = await this.database().queryJson<{ id: string; noteJson: string }>(`select id, ${jsonColumn("note_json", "noteJson")} from member_memory_mirror
         where id > ${quote(after)} and id not in (select id from member_memory_mirror_deleted) order by id limit ${READ_PAGE};`);
       if (!rows.length) break;
       after = rows[rows.length - 1].id;
@@ -199,7 +200,7 @@ export class MemoryMirror {
       let skipped = 0;
       const deferredNotes = new Set<DeferredNotes>();
       for (;;) {
-        const rows = await this.database().queryJson<{ id: string; noteJson: string }>(`select id, note_json as noteJson from member_memory_mirror
+        const rows = await this.database().queryJson<{ id: string; noteJson: string }>(`select id, ${jsonColumn("note_json", "noteJson")} from member_memory_mirror
           where id > ${quote(after)} and id not in (select id from member_memory_mirror_deleted) order by id limit ${READ_PAGE};`);
         if (!rows.length) break;
         after = rows[rows.length - 1].id;

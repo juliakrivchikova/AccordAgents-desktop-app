@@ -10,6 +10,7 @@ import {
   type HubArtifactRestore,
   type HubArtifactRevision,
   type HubArtifactState,
+  type HubPaperUpdate,
   type HubFeedEntry,
   type HubOp,
   type HubOpEffect
@@ -65,6 +66,7 @@ import { lockedWithin } from "../../shared/lockedPieces";
 import { CHAT_NOT_HERE } from "../../shared/tasks";
 import { ArtifactService, artifactCreateMixedFieldError } from "./artifacts";
 import { serverStateProblem, type ArtifactStore } from "./artifactStore";
+import { updatedPaper } from "./paperUpdates";
 import type { AnsweredPaper } from "./chat/comments/batch";
 import { newOpId } from "./chatServerOps";
 import { HubTransientError } from "./hubClient";
@@ -76,6 +78,7 @@ import type { HubOpOutcome } from "./hubOpsClient";
  *  command line gives a tool call. */
 export const ARTIFACT_SERVER_WAIT_MS = 45_000;
 const OLDER_SERVER = "Your server runs an older program that does not know this paper action yet: update your server, then try again.";
+const COPY_BEHIND = "Your server took the change, but this computer could not read the paper again yet. It will be here once the connection is back: do not make the change again.";
 /** The User waits for a large file to go up a slow line; a tool call cannot. */
 const USER_FILE_WAIT_MS = 5 * 60_000;
 /** How long an accepted action waits for this device's copy to show it, so
@@ -106,6 +109,8 @@ export interface ArtifactServerLink {
   revision(artifactId: string, versionEventId: string): Promise<HubArtifactRevision | undefined>;
   /** Tells the server what the User has open. */
   view(request: PaperViewRequest): Promise<void>;
+  /** The User is confirming what is written next. */
+  prepareWrite?(): void;
 }
 
 /** The document actions the tools and the window call. The same on the
@@ -162,6 +167,8 @@ export class ArtifactClient implements ArtifactOperations {
    *  document never holds back the chats' feed. */
   private readonly uncopied = new Map<string, string>();
   private readonly guard?: LockedTextGuard;
+  /** Actions of this device that wait for the copy to have them, by their place in the server's order. */
+  private readonly copyWaits = new Set<{ seq: number; done: (copied: boolean) => void }>();
 
   constructor(private readonly deps: ArtifactClientDeps) {
     this.reader = new ArtifactService({
@@ -347,7 +354,13 @@ export class ArtifactClient implements ArtifactOperations {
 
   /** A file of any of a chat's papers. */
   async file(conversationId: string, fileId: string): Promise<ArtifactFile | undefined> {
-    return (await this.deps.store.files(conversationId)).find(({ id }) => id === fileId);
+    return (await this.deps.store.files(conversationId, fileId)).find(({ id }) => id === fileId);
+  }
+
+  /** Asks the User to confirm a change of hers; what is sent once she did is got ready meanwhile. */
+  confirmed<T>(ask: () => Promise<T>): Promise<T> {
+    this.link?.prepareWrite?.();
+    return ask();
   }
 
   /** The papers of a chat she answered questions of and has not sent, for her Send all. */
@@ -372,7 +385,7 @@ export class ArtifactClient implements ArtifactOperations {
       return record && lock ? [{ record, lock, asked: { id: lock.asked.id, to: answer.wording ?? "", ...(answer.replaces === undefined ? {} : { from: answer.replaces }) }, allows: allowsLockedChange(answer) }] : [];
     }))).flat();
     const allowing = known.filter(({ allows }) => allows);
-    if (allowing.length > 0 && !await confirm(allowing.map(({ record }) => record.name))) return false;
+    if (allowing.length > 0 && !await this.confirmed(() => confirm(allowing.map(({ record }) => record.name)))) return false;
     for (const one of known) await this.guard?.answered(one.record.id, one.lock.id, one.asked, one.allows);
     return true;
   }
@@ -476,7 +489,10 @@ export class ArtifactClient implements ArtifactOperations {
     if (!link) {
       return unavailable("This device is not linked to your server, so nothing was changed. Try again once it is.");
     }
-    const op = { opId: newOpId(), kind, conversationId, actor, request: wireRequest(request) } as HubOp;
+    // Her window reads the paper in this copy, but for what a lock took the place of: only the answer tells that (`replaced`).
+    // A member's tool gets what the server answered.
+    const isBrief = actor === ARTIFACT_USER_MEMBER && kind !== "artifact.lock" && kind !== "artifact.unlock";
+    const op = { opId: newOpId(), kind, conversationId, actor, request: wireRequest(request), ...(isBrief ? { brief: true } : {}) } as HubOp;
     const started = Date.now();
     const outcome = await link.write(op, this.deps.serverWaitMs ?? waitMs);
     this.log("artifact.server.answer", { kind, conversationId, opId: op.opId, status: outcome.status, ms: Date.now() - started,
@@ -490,11 +506,25 @@ export class ArtifactClient implements ArtifactOperations {
       return (outcome.artifact?.result as ArtifactResult<T> | undefined) ?? invalid(outcome.reason);
     }
     // Accepted: the caller's next read on this device sees its own change.
-    if (!await link.applied(outcome.seq, ARTIFACT_COPY_WAIT_MS)) {
-      this.log("artifact.server.copy-behind", { kind, conversationId, opId: op.opId, seq: outcome.seq });
-    }
     const result = outcome.artifact?.result as ArtifactResult<T> | undefined;
-    return result ?? readBack(outcome.artifact, actor);
+    const artifactId = outcome.artifact?.artifactId ?? (request as { artifactId?: string }).artifactId;
+    let isHere = await this.copied(link, outcome.seq);
+    if (!isHere) {
+      this.log("artifact.server.copy-behind", { kind, conversationId, opId: op.opId, seq: outcome.seq });
+      if (isBrief && !result && artifactId) isHere = await this.refresh(conversationId, artifactId).then(() => true, () => false);
+    }
+    if (result) return result;
+    if (isBrief && (!isHere || this.uncopied.has(artifactId ?? ""))) return unavailable(COPY_BEHIND);
+    return readBack(outcome.artifact, actor);
+  }
+
+  /** True once this copy has the change at `seq`; the chat's line about it may still be on its way then. */
+  private copied(link: ArtifactServerLink, seq: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      const wait = { seq, done: (copied: boolean) => { if (this.copyWaits.delete(wait)) resolve(copied); } };
+      this.copyWaits.add(wait);
+      void link.applied(seq, ARTIFACT_COPY_WAIT_MS).then(wait.done, () => wait.done(false));
+    });
   }
 
   private async readBack(
@@ -548,8 +578,9 @@ export class ArtifactClient implements ArtifactOperations {
    * names is read again whole and replaces this copy's; then the notes of the
    * changes this device made are written into their chats. Throws (the feed
    * is read again from the same place) when the server could not be read.
+   * `papers`: what they are now, as far as the server said it with the entries.
    */
-  async applyServerEntries(entries: HubFeedEntry[]): Promise<void> {
+  async applyServerEntries(entries: HubFeedEntry[], papers?: readonly HubPaperUpdate[]): Promise<void> {
     const me = this.link?.deviceId();
     const changed = new Map<string, string>(this.uncopied);
     const notes: Array<{ conversationId: string; artifactId: string; note: HubArtifactNote }> = [];
@@ -564,7 +595,9 @@ export class ArtifactClient implements ArtifactOperations {
       changed.set(change.artifactId, entry.conversationId);
       if (change.note && me && entry.deviceId === me) notes.push({ conversationId: entry.conversationId, artifactId: change.artifactId, note: change.note });
     }
-    for (const [artifactId, conversationId] of changed) await this.refresh(conversationId, artifactId);
+    for (const [artifactId, conversationId] of changed) await this.refresh(conversationId, artifactId, papers);
+    const through = entries.at(-1)?.seq ?? 0;
+    for (const wait of [...this.copyWaits]) if (wait.seq <= through) wait.done(true);
     for (const { conversationId, artifactId, note } of notes) {
       if (!await this.deps.hasChat(conversationId)) continue;
       // The copy was just replaced with the server's, so it knows the message
@@ -578,11 +611,18 @@ export class ArtifactClient implements ArtifactOperations {
    *  server is what may fail and be tried again (it throws); this device's
    *  own database refusing the copy is logged and tried with the next
    *  entries instead. */
-  refresh(conversationId: string, artifactId: string): Promise<void> {
+  refresh(conversationId: string, artifactId: string, papers?: readonly HubPaperUpdate[]): Promise<void> {
     return this.serially(async () => {
       const link = this.requireLink();
-      const state = await link.artifact(artifactId);
-      const bodies = state ? await this.bodiesFor(link, [state]) : new Map<string, HubArtifactRevision>();
+      const update = papers?.find((paper) => paper.artifactId === artifactId);
+      const updated = update && await updatedPaper(this.deps.store, update).catch(() => undefined);
+      if (update) this.log("artifact.server.updated", { conversationId, artifactId, from: updated === "held" ? "held" : updated ? "update" : "whole" });
+      if (updated === "held") {
+        this.uncopied.delete(artifactId);
+        return;
+      }
+      const state = updated ? updated.state : await link.artifact(artifactId);
+      const bodies = state ? await this.bodiesFor(link, [state], updated?.bodies) : new Map<string, HubArtifactRevision>();
       this.assertLinked(link);
       try {
         if (state) await this.deps.store.applyServerStates(state.record.conversationId, [state], bodies);
@@ -600,9 +640,9 @@ export class ArtifactClient implements ArtifactOperations {
 
   /** Her message that answers these papers is about to read as taken: they are read first. One that cannot be read
    *  never holds the message back; a server that is gone does, and both are read again together. */
-  async readAnswered(conversationId: string, artifactIds: readonly string[]): Promise<void> {
+  async readAnswered(conversationId: string, artifactIds: readonly string[], papers?: readonly HubPaperUpdate[]): Promise<void> {
     for (const artifactId of artifactIds) {
-      await this.refresh(conversationId, artifactId).catch((error: unknown) => this.unread("artifact.server.answered-unread", { conversationId, artifactId }, error));
+      await this.refresh(conversationId, artifactId, papers).catch((error: unknown) => this.unread("artifact.server.answered-unread", { conversationId, artifactId }, error));
     }
   }
 
@@ -659,15 +699,15 @@ export class ArtifactClient implements ArtifactOperations {
   }
 
   /** The bodies of the revisions this copy does not hold yet, or holds without what
-   *  stood with them when they stopped being the current version. */
-  private async bodiesFor(link: ArtifactServerLink, states: HubArtifactState[]): Promise<Map<string, HubArtifactRevision>> {
+   *  stood with them when they stopped being the current version; `told`: those the server sent already. */
+  private async bodiesFor(link: ArtifactServerLink, states: HubArtifactState[], told?: ReadonlyMap<string, HubArtifactRevision>): Promise<Map<string, HubArtifactRevision>> {
     const metas = states.flatMap((state) => state.revisions);
     const held = await this.deps.store.heldRevisions(metas.map((meta) => meta.versionEventId));
     const bodies = new Map<string, HubArtifactRevision>();
     for (const meta of metas) {
       const own = held.get(meta.versionEventId);
       if (own?.contentHash === meta.contentHash && own.marksHash === meta.marksHash) continue;
-      const revision = await link.revision(meta.artifactId, meta.versionEventId);
+      const revision = told?.get(meta.versionEventId) ?? await link.revision(meta.artifactId, meta.versionEventId);
       if (!revision || revision.contentHash !== meta.contentHash) {
         throw new Error(`The server could not give revision ${meta.versionEventId} of paper ${meta.artifactId}.`);
       }

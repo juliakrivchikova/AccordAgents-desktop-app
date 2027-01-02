@@ -6,6 +6,7 @@ import {
   TASK_BOARD_COPY_COLUMNS, TASK_COMMENT_COPY_COLUMNS, TASK_COPY_COLUMNS, TASK_SUBSCRIPTION_COPY_COLUMNS,
   type TaskCopyRow, type TaskExportValue, type TaskImportValue
 } from "../shared/serverMove";
+import { jsonColumn } from "../main/services/sqliteSession";
 import { quote } from "./memoryRows";
 import { TASK_BUMP_SQL, TASK_FROM, TASK_SEQ_SQL, TASK_SUMMARY_COLUMNS, summaryOfTask, type TaskRow } from "./taskRows";
 
@@ -19,6 +20,9 @@ type Import = Extract<HubTasksRequest, { action: "import" }>;
 /** Tasks a page of the export holds at most, and about how much it says. */
 const EXPORT_PAGE = 50;
 const EXPORT_PAGE_BYTES = 2 * 1024 * 1024;
+/** Columns as a select names them, read back under their own names. */
+const read = (columns: readonly string[]): string => columns.map((column) => (column.endsWith("_json") ? jsonColumn(column, column) : column)).join(", ");
+
 /** Rows one import takes at most (its body is small anyway). */
 const IMPORT_ROWS_MAX = 2_000;
 const VALUE_MAX_CHARS = 200_000;
@@ -80,13 +84,13 @@ export class TaskCopies {
     const from = after ?? 0;
     if (typeof from !== "number" || !Number.isSafeInteger(from) || from < 0) return invalid("Name the place to read tasks after.");
     const head = await this.headSeq();
-    const rows = await this.io.query<TaskCopyRow & { change_seq: number }>(`select ${TASK_COPY_COLUMNS.join(", ")}, change_seq from hub_tasks
+    const rows = await this.io.query<TaskCopyRow & { change_seq: number }>(`select ${read(TASK_COPY_COLUMNS)}, change_seq from hub_tasks
       where change_seq > ${from} order by change_seq, id limit ${EXPORT_PAGE * 2};`);
     // What is under each task, read for the whole page at once.
     const ids = rows.map((row) => quote(String(row.id))).join(", ") || "''";
-    const commentsOf = groupBy(await this.io.query<TaskCopyRow>(`select ${TASK_COMMENT_COPY_COLUMNS.join(", ")} from hub_task_comments
+    const commentsOf = groupBy(await this.io.query<TaskCopyRow>(`select ${read(TASK_COMMENT_COPY_COLUMNS)} from hub_task_comments
       where task_id in (${ids}) order by task_id, seq;`));
-    const subscriptionsOf = groupBy(await this.io.query<TaskCopyRow>(`select ${TASK_SUBSCRIPTION_COPY_COLUMNS.join(", ")} from hub_task_subscriptions
+    const subscriptionsOf = groupBy(await this.io.query<TaskCopyRow>(`select ${read(TASK_SUBSCRIPTION_COPY_COLUMNS)} from hub_task_subscriptions
       where task_id in (${ids});`));
     const tasks: TaskExportValue["tasks"] = [];
     let bytes = 0;
@@ -101,7 +105,7 @@ export class TaskCopies {
     }
     const more = rows.length > tasks.length || rows.length === EXPORT_PAGE * 2;
     const through = more ? tasks[tasks.length - 1].changeSeq : head;
-    const boards = await this.io.query<TaskCopyRow>(`select ${TASK_BOARD_COPY_COLUMNS.join(", ")} from hub_task_boards
+    const boards = await this.io.query<TaskCopyRow>(`select ${read(TASK_BOARD_COPY_COLUMNS)} from hub_task_boards
       where change_seq > ${from} and change_seq <= ${through};`);
     const deleted = await this.io.query<{ id: string }>(`select id from hub_task_deleted where change_seq > ${from} and change_seq <= ${through} order by change_seq;`);
     return { ok: true, value: { tasks, boards, deleted: deleted.map((row) => row.id), head, ...(more ? { next: through } : {}) } };
