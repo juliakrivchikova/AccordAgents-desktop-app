@@ -4,6 +4,7 @@ import { zhCNPanelsAndTasks } from "./panelsAndTasks";
 import { zhCNPanelsBrowserAndFiles } from "./panelsBrowserAndFiles";
 import { zhCNPapersAndComments } from "./papersAndComments";
 import { zhCNPaperStatuses } from "./paperStatuses";
+import { zhCNPaperWindow } from "./paperWindow";
 import { zhCNSentences } from "./sentences";
 import { zhCNSettingsGeneral } from "./settingsGeneral";
 import { zhCNSettingsMachines } from "./settingsMachines";
@@ -17,6 +18,7 @@ export const zhCNDictionary = {
   ...zhCNPanelsBrowserAndFiles,
   ...zhCNPapersAndComments,
   ...zhCNPaperStatuses,
+  ...zhCNPaperWindow,
   ...zhCNSentences,
   ...zhCNSettingsGeneral,
   ...zhCNSettingsMachines

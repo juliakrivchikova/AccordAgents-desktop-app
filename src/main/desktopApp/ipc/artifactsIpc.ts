@@ -7,7 +7,7 @@ import type {
   ReadArtifactRequest, ReadArtifactDraftRequest, ReadChatAttachmentRequest, RemoveArtifactFileRequest, RenameArtifactRequest, ReplaceArtifactDraftRequest, ReviseArtifactRequest, RewordArtifactRequest,
   SaveArtifactDraftRequest, SetArtifactArchivedRequest, SignArtifactRequest, SubmitArtifactDraftRequest,
   UndoArtifactLockRequest, UnlockArtifactTextRequest, UpdateArtifactDraftRosterRequest, WithdrawArtifactDraftRequest, UpdateArtifactAccessRequest,
-  AnswerDecisionRequest, DecidePaperChangeRequest, DeclinePaperSignatureRequest, PaperViewRequest, PublishPaperRequest, SetPaperSignableRequest
+  AnswerDecisionRequest, DecidePaperChangeRequest, DeclinePaperSignatureRequest, PublishPaperRequest, SetPaperSignableRequest
 } from "../../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import { normalizeChatFileFilename } from "../../../shared/chatAttachments";
@@ -95,8 +95,6 @@ export function registerArtifactsIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("papers:decline-signature", (_event, request: DeclinePaperSignatureRequest) => desktopApp.artifactService.declineSignature(ARTIFACT_USER_MEMBER, request));
 
   ipcMain.handle("papers:decide-change", (_event, request: DecidePaperChangeRequest) => desktopApp.artifactService.decideChange(ARTIFACT_USER_MEMBER, request));
-
-  ipcMain.handle("papers:view", (_event, request: PaperViewRequest) => desktopApp.artifactService.view(request));
 
   ipcMain.handle("artifacts:drafts:list", (_event, request: ListArtifactDraftsRequest) =>
     desktopApp.artifactService.listDrafts(ARTIFACT_USER_MEMBER, request));

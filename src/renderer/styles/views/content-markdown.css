@@ -649,6 +649,7 @@ ul.markdown-list {
 }
 
 .toggle input:checked + span::before {
+  background: var(--ui-switch-knob-on, var(--ui-switch-knob));
   transform: translateX(12px);
 }
 

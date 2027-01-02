@@ -1,21 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { ArtifactDraftView, ArtifactError, ArtifactReadResult } from "../../../shared/types";
+import type { ArtifactDraftView, ArtifactError, ArtifactReadResult, PublishedArtifactReadResult } from "../../../shared/types";
 import type { OpenedArtifact } from "./artifact-changes";
 import { loadArtifactDetail } from "./artifact-detail-loader";
 import { useNewerText } from "./newer-text";
+import type { PaperTextId } from "./paper-memory";
 
 interface OpenedPaperArgs {
   conversationId: string;
   selectedId: string | undefined;
   /** Its text is read: neither edited nor a proposal is on screen over it. */
   isRead: boolean;
+  /** What the text on screen is compared with where nothing in it is new to her; none, with nothing. */
+  offered?: (detail: PublishedArtifactReadResult) => PaperTextId | undefined;
+  /** Shows a version, as her pick of it does. */
+  showVersion: (version: number) => void;
   setViewVersion: (version: number | undefined) => void;
   setError: (error: ArtifactError) => void;
 }
 
 /** The paper in the panel as it was read last, with its proposals, and reading it again. */
-export function useOpenedPaper({ conversationId, selectedId, isRead, setViewVersion, setError }: OpenedPaperArgs) {
+export function useOpenedPaper({ conversationId, selectedId, isRead, offered, showVersion, setViewVersion, setError }: OpenedPaperArgs) {
   const [detail, setDetail] = useState<OpenedArtifact | undefined>(undefined);
   const [drafts, setDrafts] = useState<ArtifactDraftView[]>([]);
   const [draftError, setDraftError] = useState<ArtifactError | undefined>(undefined);
@@ -25,9 +30,11 @@ export function useOpenedPaper({ conversationId, selectedId, isRead, setViewVers
   const generations = useRef(0);
   const selected = useRef(selectedId);
   selected.current = selectedId;
-  const newerText = useNewerText(detail, isRead);
+  const newerText = useNewerText(detail, isRead, showVersion);
   const keepsFrom = useRef(newerText.keepsFrom);
   keepsFrom.current = newerText.keepsFrom;
+  const offers = useRef(offered);
+  offers.current = offered;
 
   const dropReads = useCallback(() => { generations.current += 1; }, []);
   useEffect(() => dropReads, [dropReads]);
@@ -47,6 +54,7 @@ export function useOpenedPaper({ conversationId, selectedId, isRead, setViewVers
       artifactId,
       version,
       isCurrent: () => generation === generations.current,
+      offered: (read) => offers.current?.(read),
       staysFor: (newest) => {
         const kept = keepsFrom.current(newest);
         if (kept === undefined) return false;

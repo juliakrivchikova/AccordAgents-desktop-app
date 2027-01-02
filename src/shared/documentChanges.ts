@@ -17,6 +17,8 @@ export interface RemovedText {
   apart: boolean;
   /** A blank stood between it and the word it is drawn beside. */
   gap: boolean;
+  /** Where it stands in the earlier text. */
+  was: { from: number; to: number };
 }
 
 const isEdge = (word: DocumentWord | undefined): boolean => word === undefined || word.key === "\n";
@@ -86,7 +88,7 @@ export function documentChanges(before: WordedDocument, after: WordedDocument): 
     const gap = before.words[stood.opens ? outEnd : outStart - 1]?.blank ?? true;
     changes.push({
       ...(inStart < inEnd ? { from: after.words[inStart]!.from, to: after.words[inEnd - 1]!.to } : { from: stood.at, to: stood.at }),
-      ...(outStart < outEnd ? { removed: { text: textOfWords(before, outStart, outEnd), ...stood, apart, gap } } : {})
+      ...(outStart < outEnd ? { removed: { text: textOfWords(before, outStart, outEnd), ...stood, apart, gap, was: { from: before.words[outStart]!.from, to: before.words[outEnd - 1]!.to } } } : {})
     });
   };
   let [i, j] = [0, 0];

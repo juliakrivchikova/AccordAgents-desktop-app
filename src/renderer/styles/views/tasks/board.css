@@ -10,15 +10,12 @@ body:has(.tasks-board-root) {
   --ui-primary: var(--ui-text);
   --ui-primary-hover: var(--ui-text-2);
   --ui-primary-fg: var(--ui-bg);
+  --ui-switch-knob-on: var(--ui-bg);
   --ui-row-hover: color-mix(in srgb, var(--ui-text) 5%, transparent);
   --ui-row-active: var(--ui-bg-muted);
   --ui-select-fg: var(--ui-text);
   --ui-card-hover-bg: color-mix(in srgb, var(--ui-text) 2%, var(--ui-bg-elevated));
   --ui-card-hover-border: var(--ui-border-strong);
-}
-
-body:has(.tasks-board-root) .toggle input:checked + span::before {
-  background: var(--ui-primary-fg);
 }
 
 /* app-shell-root gives it the title bar's drag and insets; its sidebar

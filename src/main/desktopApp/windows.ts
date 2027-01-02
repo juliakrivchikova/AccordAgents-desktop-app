@@ -17,6 +17,7 @@ import { flushRendererFileEdits } from "./coreServices";
 import { quitWasCancelled } from "./quit";
 import { MAIN_DIRECTORY } from "../mainDirectory";
 import type { DesktopApp } from "./desktopApp";
+import { sideWindows } from "./windowState";
 
 /** How long the quit question waits for a window that is still loading. */
 const QUIT_PROMPT_WINDOW_LOAD_TIMEOUT_MS = 10_000;
@@ -102,18 +103,16 @@ export async function openTerminal(): Promise<void> {
   throw new Error("Terminal could not be opened.");
 }
 
-/** The app's own window, also one whose page crashed; never the task board. */
+/** The app's own window, also one whose page crashed; never one beside it. */
 export function openAppWindow(desktopApp: DesktopApp): BrowserWindow | undefined {
   if (desktopApp.mainWindow && !desktopApp.mainWindow.isDestroyed()) return desktopApp.mainWindow;
+  const beside = sideWindows(desktopApp);
   return BrowserWindow.getAllWindows().find((window) =>
-    !window.isDestroyed() && window !== desktopApp.boardWindow && !isServerUpdateLoaderWindow(window));
+    !window.isDestroyed() && !beside.includes(window) && !isServerUpdateLoaderWindow(window));
 }
 
-/** The window an update question is asked on: the app's own, or the task board open alone. */
-export function updatePromptWindow(desktopApp: DesktopApp): BrowserWindow | undefined {
-  const board = desktopApp.boardWindow;
-  return openAppWindow(desktopApp) ?? (board && !board.isDestroyed() ? board : undefined);
-}
+/** The window an update question is asked on: the app's own, or one beside it that is open alone. */
+export const updatePromptWindow = (desktopApp: DesktopApp): BrowserWindow | undefined => openAppWindow(desktopApp) ?? sideWindows(desktopApp)[0];
 
 /** A window's size where the screen has room for it, and its least size where
  *  the smallest one has: at 150% a 1080p screen leaves 1280x672 above the

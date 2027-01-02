@@ -1,3 +1,4 @@
+import type { BrowserWindow } from "electron";
 import type { DesktopApp } from "./desktopApp";
 
 /** What the window and the quit are doing. */
@@ -33,15 +34,24 @@ export function sendToMainWindow(desktopApp: DesktopApp, channel: string, ...arg
   }
 }
 
-/** Every window of the app's own (the main window, and the task board when
- *  open) gets an event. */
+/** The app's windows beside its main one that are open: the task board, and papers. */
+export function sideWindows(desktopApp: DesktopApp): BrowserWindow[] {
+  const board = desktopApp.boardWindow;
+  return [...(board && !board.isDestroyed() ? [board] : []), ...desktopApp.paperWindows?.windows() ?? []];
+}
+
+/** Every window of the app's own. */
+export const appWindows = (desktopApp: DesktopApp): BrowserWindow[] =>
+  [...(desktopApp.mainWindow && !desktopApp.mainWindow.isDestroyed() ? [desktopApp.mainWindow] : []), ...sideWindows(desktopApp)];
+
+/** Every window of the app's own gets an event. */
 export function sendToAppWindows(desktopApp: DesktopApp, channel: string, ...args: unknown[]): void {
   sendToMainWindow(desktopApp, channel, ...args);
-  const board = desktopApp.boardWindow;
-  if (!board || board.isDestroyed() || board.webContents.isDestroyed()) return;
-  try {
-    board.webContents.send(channel, ...args);
-  } catch {
-    // A window closing meanwhile misses the event.
+  for (const window of sideWindows(desktopApp)) {
+    try {
+      window.webContents.send(channel, ...args);
+    } catch {
+      // A window closing meanwhile misses the event.
+    }
   }
 }

@@ -61,17 +61,17 @@
 }
 
 /* A question that a change takes out, or brings. */
-.comparison-text .decision-card.chat-choice-card {
+.comparison .comparison-text .decision-card.chat-choice-card {
   margin: 4px 0;
   background: transparent;
   box-shadow: none;
 }
 
-.comparison-cell[data-changed][data-side="before"] .decision-card.chat-choice-card {
+:is(.comparison, .compared-text) .comparison-cell[data-changed][data-side="before"] .decision-card.chat-choice-card {
   border-color: color-mix(in srgb, var(--ui-danger) 45%, transparent);
 }
 
-.comparison-cell[data-changed][data-side="after"] .decision-card.chat-choice-card {
+.comparison .comparison-cell[data-changed][data-side="after"] .decision-card.chat-choice-card {
   border-color: color-mix(in srgb, var(--ui-success) 45%, transparent);
 }
 

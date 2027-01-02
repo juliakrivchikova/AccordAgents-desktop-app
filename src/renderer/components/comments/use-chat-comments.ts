@@ -4,7 +4,7 @@ import { decisionKey, isDecisionComment, presentRecipient, waitingCommentsOf } f
 import type { ArtifactSummary, ChatComment, ChatCommentsRequest, ChatParticipant, Conversation, DecisionComment, SentComment } from "../../../shared/types";
 import { sessionsViewLabel, type SessionsViewNames } from "../../../shared/sessionsViewText";
 import { t, useLocale } from "../../lib/i18n";
-import { doing, forgetPaperSteps, recordComments } from "../artifacts/paper-steps";
+import { doing, endPaperSteps, recordComments } from "../artifacts/paper-steps";
 import { imageInputsOf } from "../chat/use-chat-composer-images";
 import type { ChatCommentsView } from "./chat-comments-context";
 import { answerId, usePaperAnswers } from "./use-paper-answers";
@@ -16,11 +16,17 @@ const NOTHING_SENT: readonly string[] = [];
 /** The pictures a comment has now in its box. */
 const picturesOf = (conversationId: string, { id }: ChatComment) => ({ images: imageInputsOf(draftPictures(conversationId, id)) });
 
+/** What is known of the chat they are in: all of it, or what the window of a paper has. */
+interface CommentedChat {
+  id: string;
+  metadata: Pick<Conversation["metadata"], "waitingComments" | "sentComments">;
+}
+
 /** The chat's comments: as its last update has them, or as the answer to a
  *  change made here has them until the next update comes; and her answers that
  *  wait in its papers. */
 export function useChatComments(props: {
-  conversation: Conversation;
+  conversation: CommentedChat;
   participants: readonly ChatParticipant[];
   /** How the sessions view names members; none, the classic view. */
   names: SessionsViewNames | undefined;
@@ -34,7 +40,7 @@ export function useChatComments(props: {
   const { waitingComments, sentComments } = conversation.metadata;
   const shown = useRef(conversation.metadata);
   shown.current = conversation.metadata;
-  const [ahead, setAhead] = useState<{ of: Conversation["metadata"]; waiting: readonly ChatComment[]; sent: readonly SentComment[] }>();
+  const [ahead, setAhead] = useState<{ of: CommentedChat["metadata"]; waiting: readonly ChatComment[]; sent: readonly SentComment[] }>();
   const current = ahead?.of === conversation.metadata ? ahead : undefined;
   const [sending, setSending] = useState(NOTHING_SENT);
 
@@ -103,6 +109,7 @@ export function useChatComments(props: {
       hasUnsent: (artifactId) => [...comments, ...answers.waiting, ...picking.current.values()].some(({ place }) => "artifactId" in place && place.artifactId === artifactId),
       keepsAnswers: answers.keeps,
       signs: answers.signs(comments),
+      signsOf: (artifactId) => answers.signs(comments.filter(({ place }) => "artifactId" in place && place.artifactId === artifactId), artifactId),
       save,
       remove: async (id, takesBack) => {
         const waits = [...answers.waiting, ...picking.current.values()].find(({ place }) => answerId(place) === id);
@@ -129,7 +136,7 @@ export function useChatComments(props: {
           setSending((all) => all.filter((id) => !ids.includes(id)));
         }
         if (comment) return true;
-        answered.forEach(forgetPaperSteps);
+        answered.forEach(endPaperSteps);
         answers.sent();
         return true;
       }

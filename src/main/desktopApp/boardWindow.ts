@@ -1,13 +1,9 @@
-import path from "node:path";
-import { BrowserWindow } from "electron";
-
 import { t } from "../../shared/i18n";
 import type { TaskChatTarget, TasksBoardTarget } from "../../shared/tasks";
-import { MAIN_DIRECTORY } from "../mainDirectory";
-import { CRASH_REPORTS_ACTIVE_ARG, crashReportingActive } from "../services/crashReporting";
-import { bringWindowForward, showNewWindow, showOnCreate } from "../services/backgroundTestCopy";
+import { bringWindowForward } from "../services/backgroundTestCopy";
 import type { DesktopApp } from "./desktopApp";
-import { createWindow, followScreens, openAppWindow, openExternalUrl, sizeOnScreen, tellFullScreen } from "./windows";
+import { loadSidePage, openSideWindow } from "./sideWindow";
+import { createWindow, openAppWindow } from "./windows";
 import { sendToMainWindow } from "./windowState";
 
 /** How the board's page is asked for: its hash names the window and where it opens. */
@@ -41,49 +37,16 @@ export function openTasksBoard(desktopApp: DesktopApp, raw: unknown): void {
   if (existing && !existing.isDestroyed()) {
     if (existing.isMinimized()) existing.restore();
     bringWindowForward(existing);
-    if (existing.webContents.isCrashed()) loadBoard(existing, target);
+    if (existing.webContents.isCrashed()) loadSidePage(existing, tasksBoardHash(target));
     else existing.webContents.send("tasks:board-target", target);
     return;
   }
-  const size = { width: 1280, height: 800, minWidth: 900, minHeight: 560 };
-  const window = new BrowserWindow({
-    ...sizeOnScreen(size),
-    title: t("Tasks"),
-    show: showOnCreate(),
-    backgroundColor: desktopApp.windowBackgroundColor ?? "#f7f7f8",
-    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 16 } } : {}),
-    webPreferences: {
-      preload: path.join(MAIN_DIRECTORY, "../preload/index.js"),
-      additionalArguments: crashReportingActive() ? [CRASH_REPORTS_ACTIVE_ARG] : [],
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true
-    }
-  });
-  showNewWindow(window);
-  followScreens(window, size);
+  const window = openSideWindow(desktopApp, { title: t("Tasks"), size: { width: 1280, height: 800, minWidth: 900, minHeight: 560 }, hash: tasksBoardHash(target) });
   desktopApp.boardWindow = window;
   void desktopApp.debugLogService.write("tasks.board-window.opened", { windowId: window.id });
-  tellFullScreen(window);
-  // Its own page only: a link out goes to the browser.
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) void openExternalUrl(url).catch(() => undefined);
-    return { action: "deny" };
-  });
-  window.webContents.on("will-navigate", (event) => event.preventDefault());
-  // "Tasks" in the Window menu, not the page's own title (the app's name, as on the main window).
-  window.on("page-title-updated", (event) => event.preventDefault());
   window.on("closed", () => {
     if (desktopApp.boardWindow === window) desktopApp.boardWindow = undefined;
   });
-  loadBoard(window, target);
-}
-
-function loadBoard(window: BrowserWindow, target: TasksBoardTarget): void {
-  const hash = tasksBoardHash(target);
-  const devServerUrl = process.env.VITE_DEV_SERVER_URL;
-  if (devServerUrl) void window.loadURL(`${devServerUrl}#${hash}`);
-  else void window.loadFile(path.join(MAIN_DIRECTORY, "../../renderer/index.html"), { hash });
 }
 
 /**

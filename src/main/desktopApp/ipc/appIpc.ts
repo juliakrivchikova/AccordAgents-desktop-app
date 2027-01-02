@@ -7,6 +7,7 @@ import { assertAppPage, openExternalUrl, openTerminal } from "../windows";
 import { windowCrashWatch } from "../../services/windowCrashWatch";
 import { WINDOW_STATE_CHANNEL } from "../../../shared/windowCrashDetails";
 import type { DesktopApp } from "../desktopApp";
+import { appWindows } from "../windowState";
 
 export function registerAppIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("app:get-version", () => app.getVersion());
@@ -33,11 +34,7 @@ export function registerAppIpc(desktopApp: DesktopApp): void {
     const backgroundColor = normalizeHexColor(value.backgroundColor);
     if (!backgroundColor) return;
     desktopApp.windowBackgroundColor = backgroundColor;
-    for (const win of [desktopApp.mainWindow, desktopApp.boardWindow]) {
-      if (win && !win.isDestroyed()) {
-        win.setBackgroundColor(backgroundColor);
-      }
-    }
+    for (const window of appWindows(desktopApp)) window.setBackgroundColor(backgroundColor);
   });
 
   // Since Electron 43 a dialog without defaultPath opens in Downloads and the

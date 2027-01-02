@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { useLayoutEffect, useRef, useState, type MouseEvent, type Ref } from "react";
 import { ArrowsInLineVerticalIcon, ArrowsOutLineVerticalIcon, LockIcon, ShieldWarningIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
@@ -65,6 +65,22 @@ export const TextLock = ({ onUnlock }: { onUnlock?: () => Promise<unknown> }): J
   );
 };
 
+interface FoldedLineProps {
+  begins: string;
+  paragraphs: number;
+  button?: Ref<HTMLButtonElement>;
+  onPress: (event: MouseEvent) => void;
+}
+
+/** What folded text is: its first words in one line. */
+export const FoldedLine = ({ begins, paragraphs, button, onPress }: FoldedLineProps): JSX.Element => (
+  <button ref={button} type="button" className="folded-piece" aria-expanded={false} onClick={onPress}>
+    <ArrowsOutLineVerticalIcon size={14} aria-hidden />
+    <span>{begins}</span>
+    <small>{t(paragraphs === 1 ? "{count} paragraph" : "{count} paragraphs", { count: paragraphs })}</small>
+  </button>
+);
+
 interface PieceFrameProps {
   piece: ShownPiece;
   onUnlock?: () => Promise<unknown>;
@@ -87,13 +103,7 @@ export const PieceFrame = ({ piece: { begins, paragraphs, isOpen, isHeld }, onUn
   };
   return (
     <>
-      {!isOpen && (
-        <button ref={button} type="button" className="folded-piece" aria-expanded={false} onClick={press}>
-          <ArrowsOutLineVerticalIcon size={14} aria-hidden />
-          <span>{begins}</span>
-          <small>{t(paragraphs === 1 ? "{count} paragraph" : "{count} paragraphs", { count: paragraphs })}</small>
-        </button>
-      )}
+      {!isOpen && <FoldedLine begins={begins} paragraphs={paragraphs} button={button} onPress={press} />}
       {isOpen && paragraphs > 0 && !isHeld && (
         <span className="text-lock is-collapse">
           <Tooltip>

@@ -36,6 +36,8 @@ await build({
     "renderer/components/artifacts/step-arrows.test.tsx",
     "renderer/components/artifacts/folded-pieces.test.tsx",
     "renderer/components/artifacts/paper-steps.test.ts",
+    "renderer/components/artifacts/compared-text.test.tsx",
+    "renderer/components/paper-window/paper-window.test.tsx",
     "components/content/markdown-notes.test.tsx",
     "renderer/components/cloud-provider-auth.test.tsx",
     "renderer/components/avatar/avatar-studio-dialog.test.tsx",

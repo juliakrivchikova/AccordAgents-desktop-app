@@ -1,4 +1,4 @@
-import type { AppBridge, ArtifactDecision, ArtifactDraftView, ArtifactError, ArtifactReadResult } from "../../../shared/types";
+import type { AppBridge, ArtifactDecision, ArtifactDraftView, ArtifactError, ArtifactReadResult, PublishedArtifactReadResult } from "../../../shared/types";
 import type { OpenedArtifact } from "./artifact-changes";
 import { comparedText, isNewestOpened, type PaperTextId } from "./paper-memory";
 
@@ -27,13 +27,21 @@ export async function readPaperText(bridge: Pick<AppBridge, "readArtifact" | "re
   return read?.ok && read.value.lifecycle === "published" ? { content: read.value.version.content, decisions: read.value.decisions } : undefined;
 }
 
-/** The text what is new in the newest one is marked against. */
-async function readBefore(bridge: ReadBridge, detail: ArtifactReadResult): Promise<OpenedArtifact["read"]> {
-  if (detail.lifecycle !== "published" || !isNewestOpened(detail)) return undefined;
+type Offered = (detail: PublishedArtifactReadResult) => PaperTextId | undefined;
+
+/** The text what is new in the newest one is marked against; where nothing is, the one that is offered beside it. */
+async function readBefore(bridge: ReadBridge, detail: ArtifactReadResult, offered?: Offered): Promise<OpenedArtifact["read"]> {
+  if (detail.lifecycle !== "published") return undefined;
   const { summary: { id: artifactId, conversationId, paper }, version: { version: current } } = detail;
-  const compared = comparedText(detail);
-  if (!compared) return undefined;
-  if (compared === `version:${current}`) return { id: compared, content: detail.version.content, decisions: detail.decisions };
+  const compared = isNewestOpened(detail) ? comparedText(detail) : undefined;
+  // The version she signed last, compared with itself.
+  const isItself = compared === `version:${current}`;
+  if (!compared || (isItself && offered)) {
+    const id = offered?.(detail);
+    const text = id && await readPaperText(bridge, { conversationId, artifactId }, id);
+    return text && { id, ...text, isOffered: true };
+  }
+  if (isItself) return { id: compared, content: detail.version.content, decisions: detail.decisions };
   // Without it (damaged around the app, a Draft as it was long ago) the one in force or the one just before: the line she picks another in stays.
   const others = [paper?.inForce?.version, current - 1].flatMap((version): PaperTextId[] => (version && version < current ? [`version:${version}`] : []));
   for (const id of new Set([compared, ...others])) {
@@ -51,6 +59,8 @@ export async function loadArtifactDetail(options: {
   isCurrent: () => boolean;
   /** What is on screen stays there instead of this, the newest text. */
   staysFor?: (newest: ArtifactReadResult) => boolean;
+  /** See readBefore. */
+  offered?: Offered;
   callbacks: ArtifactDetailLoadCallbacks;
 }): Promise<ArtifactReadResult | undefined> {
   const result = await options.bridge.readArtifact({
@@ -65,7 +75,7 @@ export async function loadArtifactDetail(options: {
     return undefined;
   }
   if (options.version === undefined && options.staysFor?.(result.value)) return undefined;
-  const read = await readBefore(options.bridge, result.value);
+  const read = await readBefore(options.bridge, result.value, options.offered);
   if (!options.isCurrent()) return undefined;
   options.callbacks.onDetail(read ? { ...result.value, read } : result.value);
   if (result.value.lifecycle === "collecting_drafts") {

@@ -1,6 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { loadComposerDrafts } from "./app/composer-draft-store";
+import { loadComposerDrafts, loadSavedDrafts } from "./app/composer-draft-store";
 import { startRendererCrashReporting } from "./app/crash-reporting";
 import type { ChatParticipant } from "../shared/types";
 import { FilesIcon, IconContext, TerminalWindowIcon, XCircleIcon } from "@phosphor-icons/react";
@@ -13,6 +13,7 @@ import { AppLoadingState } from "./components/loading-states";
 import { AppShell, ScreenNavigationContext, Sidebar, TitleRowControls, TopBar } from "./components/shell";
 import { SettingsSidebar } from "./components/settings/settings-sidebar";
 import { ConversationPanel } from "./components/conversation/conversation-panel";
+import { hearPapersInWindows } from "./components/artifacts/papers-in-windows";
 import { useArtifacts } from "./components/artifacts/use-artifacts";
 import { useFileEditLifecycle } from "./app/use-file-edit-lifecycle";
 import { IconButton } from "./components/primitives";
@@ -40,6 +41,8 @@ import { useAppNavigation } from "./app/use-app-navigation";
 import { useTaskChatOpens } from "./components/tasks/use-task-chat-opens";
 import { TasksBoardApp } from "./components/tasks/board/tasks-board-app";
 import { isTasksBoardPage } from "./components/tasks/board/use-board";
+import { PapersApp } from "./components/paper-window/papers-app";
+import { isPapersPage } from "./components/paper-window/use-paper-tabs";
 import { AppNotices } from "./app/app-notices";
 import { DictationHoldKey } from "./components/chat/dictation-hold-key";
 import { CHAT_SPLIT_WORKSPACE_MIN_WIDTH } from "./lib/chat-split-sizing";
@@ -366,16 +369,19 @@ const ICON_DEFAULTS = { size: 16, weight: "regular" } as const;
 // Unsent drafts are read before the app is drawn, so every composer starts
 // with its own (composer-draft-store.ts); drafts that cannot be read never
 // keep the app from opening. The task board has no composer: its window
-// leaves them to the app's window, whose start settles them.
-const draftsLoaded = isTasksBoardPage(window.location.hash) ? Promise.resolve() : loadComposerDrafts();
+// leaves them to the app's window, whose start settles them; a window of
+// papers only reads what that one keeps.
+const { hash } = window.location;
+if (!isTasksBoardPage(hash) && !isPapersPage(hash)) hearPapersInWindows();
+const draftsLoaded = isTasksBoardPage(hash) ? Promise.resolve() : isPapersPage(hash) ? loadSavedDrafts() : loadComposerDrafts();
 void draftsLoaded.catch(() => undefined).then(() => createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <I18nProvider>
       <ThemeProvider>
         <IconContext.Provider value={ICON_DEFAULTS}>
           <TooltipProvider>
-            {/* The task board is a window of its own on the same page (#tasks). */}
-            {isTasksBoardPage(window.location.hash) ? <TasksBoardApp /> : <App />}
+            {/* The task board, and papers, are windows of their own on the same page (#tasks, #papers). */}
+            {isTasksBoardPage(hash) ? <TasksBoardApp /> : isPapersPage(hash) ? <PapersApp /> : <App />}
             <Toaster richColors position="bottom-right" />
           </TooltipProvider>
         </IconContext.Provider>

@@ -51,10 +51,10 @@ async function mount(content: string, files: ArtifactFile[], mode: "view" | "rev
   const Panel = (): JSX.Element => {
     const [detail, setDetail] = useState<ArtifactReadResult | undefined>({ ...publishedDetail("paper", "Plan", content, false), files });
     const [shown, setShown] = useState(mode);
-    const paper = usePaperFiles({ conversationId: "chat-1", detail, clearTransient: noop, setDetail, setError: noop });
+    const paper = usePaperFiles({ conversationId: "chat-1", detail, editBase: { version: 1 }, clearTransient: noop, setDetail, setError: noop });
     return (
       <ArtifactDetailView
-        detail={detail as PublishedArtifactReadResult} drafts={[]} mode={shown} busy={false} canEdit reviseBase={1} showDiff={false} files={paper}
+        detail={detail as PublishedArtifactReadResult} drafts={[]} mode={shown} busy={false} canEdit base={{ version: 1 }} showDiff={false} files={paper}
         onStartRevise={noop} onCancelForm={() => setShown("view")} onSign={noop} onShowVersion={noop} onShowDiffChange={noop} onReload={noop}
         onSubmitRevise={async (text, note) => {
           if (app.isSaveRefused) return false;

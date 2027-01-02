@@ -27,6 +27,7 @@ import type {
 import type {
   AnswerDecisionRequest, DecidePaperChangeRequest, DeclinePaperSignatureRequest, PaperViewRequest, PublishPaperRequest, SetPaperSignableRequest
 } from "./papers";
+import type { OpenPaperRequest, PaperChat, PaperTabsChange, PaperWindowState } from "./paperWindows";
 import type {
   AwsDiskChangeResult, AwsDiskChosenWork, AwsDiskCleanCategory, AwsDiskListing, AwsDiskReport, AwsInstanceProjectProgress,
   AwsInstanceProjects
@@ -136,6 +137,11 @@ export interface AppBridge {
   writeComposerDrafts(writes: import("./composerDrafts").ComposerDraftWrite[], page?: string): Promise<string[]>;
   /** A closing window's last changes, sent without waiting for an answer. */
   writeComposerDraftsOnClose(writes: import("./composerDrafts").ComposerDraftWrite[], page?: string): void;
+  /** The saved drafts, for a window opened beside the app's, whose start settled them. */
+  readComposerDrafts(): Promise<import("./composerDrafts").ComposerDraftEntry[]>;
+  /** What is typed in this window, for the others that show it. */
+  shareComposerDraft(draft: import("./composerDrafts").SharedDraft): void;
+  onComposerDraftShared(callback: (draft: import("./composerDrafts").SharedDraft) => void): () => void;
   /** The main process asks the window to save every open panel file before it closes or quits. */
   onFlushFileEdits(callback: (requestId: string) => void): () => void;
   fileEditsFlushed(requestId: string): void;
@@ -454,6 +460,19 @@ export interface AppBridge {
   /** The Draft is on this window's screen, or its text is being edited there; told again every PAPER_VIEW_RENEW_MS, and once it ends. */
   paperView(request: PaperViewRequest): Promise<void>;
   onArtifactsUpdated(callback: (event: ArtifactsUpdatedEvent) => void): () => void;
+  // Papers in windows of their own (paperWindows.ts).
+  /** Opens it as a tab; one that stands in a window already is shown there. */
+  openPaperWindow(request: OpenPaperRequest): Promise<void>;
+  /** The tabs of this window; none where it is no window of papers. */
+  getPaperWindow(): Promise<PaperWindowState | undefined>;
+  onPaperWindow(callback: (state: PaperWindowState) => void): () => void;
+  changePaperTabs(change: PaperTabsChange): void;
+  /** The papers that stand in a window of their own. */
+  getPapersInWindows(): Promise<string[]>;
+  onPapersInWindows(callback: (artifactIds: string[]) => void): () => void;
+  /** None: the chat is gone. */
+  getPaperChat(conversationId: string): Promise<PaperChat | undefined>;
+  onPaperChat(callback: (chat: PaperChat) => void): () => void;
   // Scheduled scripts on this desktop.
   listScripts(): Promise<import("../scripts").ScheduledScriptSummary[]>;
   getScriptRevision(request: import("../scripts").GetScriptRevisionRequest): Promise<import("../scripts").ScriptRevisionContent>;

@@ -125,6 +125,11 @@ export class ComposerDraftStore {
     });
   }
 
+  /** The saved drafts as they are now, for a window opened beside the one whose start settled them. */
+  saved(): Promise<ComposerDraftEntry[]> {
+    return this.queue(async () => [...(await this.readFiles()).records.values()].flatMap(({ key, value, deleted }) => (deleted ? [] : [{ key, value }])));
+  }
+
   /** The composers this page changed before its drafts came, the profile then taking its version. */
   private ownComposers(page: string | undefined): Set<string> {
     return new Set(page === undefined ? [] : [...this.unseenSettled].filter(([, each]) => each === page).map(([composer]) => composer));

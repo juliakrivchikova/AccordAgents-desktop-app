@@ -281,10 +281,14 @@ function installQuitSignalHandlers(desktopApp: DesktopApp): void {
  * most FILE_EDIT_FLUSH_TIMEOUT_MS. Unsaved text is also kept in userData, so a
  * window that does not answer loses nothing; it is offered again at the next start.
  */
-export function flushRendererFileEdits(desktopApp: DesktopApp): Promise<void> {
+export function flushRendererFileEdits(desktopApp: DesktopApp, windows: "main" | "all" = "main"): Promise<void> {
   const deadline = Date.now() + FILE_EDIT_FLUSH_TIMEOUT_MS;
   desktopApp.composerDraftsDeadline = deadline;
-  return desktopApp.fileEditFlusher.flush(FILE_EDIT_FLUSH_TIMEOUT_MS).then(() => composerDraftsWritten(desktopApp, deadline));
+  return Promise.all([
+    desktopApp.fileEditFlusher.flush(FILE_EDIT_FLUSH_TIMEOUT_MS),
+    // What is typed in the windows of papers goes with the app only.
+    ...(windows === "all" ? [desktopApp.paperWindows.flush(FILE_EDIT_FLUSH_TIMEOUT_MS)] : [])
+  ]).then(() => composerDraftsWritten(desktopApp, deadline));
 }
 
 /** The composer drafts the window sent (its flush sends them) are on disk,

@@ -1,4 +1,5 @@
 import { ChatWindowUpdates } from "./chatWindowUpdates";
+import type { PaperWindows } from "./paperWindows";
 import type { HubInstaller } from "../services/hubInstaller";
 import type { UpdateRestartRequestOutcome } from "../services/appUpdater";
 import type { AppUpdateState } from "../../shared/types";
@@ -79,6 +80,8 @@ export interface DesktopApp {
   mainWindow: BrowserWindow | undefined;
   /** The task board's own window, while open (one at a time). */
   boardWindow?: BrowserWindow;
+  /** Papers in windows of their own, and their tabs. */
+  paperWindows: PaperWindows;
   /** Latest synced window background color so new windows match the active theme. */
   windowBackgroundColor?: string;
   /** A chat the board asked the main window to show, until its page takes it. */

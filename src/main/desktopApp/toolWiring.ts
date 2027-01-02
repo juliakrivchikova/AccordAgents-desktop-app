@@ -25,6 +25,7 @@ export function wireAppTools(desktopApp: DesktopApp): void {
   desktopApp.chatService.setConversationDeletedHandler(async (conversation) => {
     sendToMainWindow(desktopApp, "conversations:deleted", conversation.id);
     desktopApp.browserService.forgetChat(conversation.id);
+    desktopApp.paperWindows.chatDeleted(conversation.id);
   });
 
   desktopApp.avatarStudioService = new AvatarStudioService({

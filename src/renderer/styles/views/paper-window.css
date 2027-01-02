@@ -1,0 +1,432 @@
+/* The window that papers open in (components/paper-window): its tabs in the
+   title row, a row of what is done with the paper, the rows of its text, and
+   the bar that sends. Approved mockups: docs/design/comments-and-decisions, "A paper in a window of its own". */
+
+.paper-window {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font-size: var(--ui-fs-13);
+  line-height: var(--ui-lh-13);
+}
+
+.paper-tabs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--app-window-header-height);
+  padding: 0 16px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-bg-subtle);
+}
+
+.paper-window[data-platform="mac"] .paper-tabs {
+  padding-left: calc(var(--app-traffic-light-inset) + 4px);
+}
+
+.paper-tabs-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.paper-tab {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  box-sizing: border-box;
+  min-width: 80px;
+  max-width: 240px;
+  height: 28px;
+  align-items: center;
+  padding-right: 4px;
+  border-radius: var(--ui-radius-8);
+  color: var(--ui-text-2);
+  touch-action: none;
+  transition: background-color 120ms var(--ui-ease-out);
+}
+
+.app-shell-root[data-platform="mac"] [data-titlebar] .paper-tab {
+  -webkit-app-region: no-drag;
+}
+
+.paper-tab:hover {
+  background: var(--ui-row-hover);
+}
+
+.paper-tab[data-active] {
+  flex-shrink: 0;
+  background: var(--ui-row-active);
+  color: var(--ui-select-fg);
+}
+
+.paper-tab.is-shifting {
+  transition: transform 160ms var(--ui-ease-out);
+}
+
+.paper-tab[data-held] {
+  z-index: 1;
+}
+
+/* Where a tab from another window would stand. */
+.paper-tab:is([data-mark-before], [data-mark-after])::after {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: -2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--ui-primary);
+  content: "";
+}
+
+.paper-tab[data-mark-after]::after {
+  right: -2px;
+  left: auto;
+}
+
+.paper-tab-name {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  align-items: center;
+  gap: 6px;
+  padding: 0 0 0 8px;
+  border: 0;
+  border-radius: var(--ui-radius-8);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  outline: none;
+}
+
+/* Inside: the row clips what goes over its edge. */
+.paper-tab :is(.paper-tab-name, .artifact-title-trigger):focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ui-focus-ring);
+}
+
+.paper-tab .artifact-title-trigger {
+  margin-left: -4px;
+  padding: 1px 4px;
+  color: inherit;
+  font-size: var(--ui-fs-13);
+  font-weight: 500;
+}
+
+.paper-tab .artifact-title-trigger:is(:hover:not(:disabled), [data-state="open"]) {
+  background: transparent;
+}
+
+.paper-tab .artifact-title-trigger > svg {
+  color: inherit;
+}
+
+/* The dot stands where the cross does, and gives way to it under the pointer. */
+.paper-tab-end {
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+
+.paper-tab-end > * {
+  grid-area: 1 / 1;
+  transition: opacity 120ms var(--ui-ease-out);
+}
+
+.paper-tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ui-primary);
+}
+
+.paper-tab:not([data-active]) .aa-icon-button,
+.paper-tab-end[data-unsent] .aa-icon-button,
+.paper-tab:hover .paper-tab-dot,
+.paper-tab-end:focus-within .paper-tab-dot {
+  opacity: 0;
+}
+
+.paper-tab:hover .aa-icon-button,
+.paper-tab .aa-icon-button:focus-visible {
+  opacity: 1;
+}
+
+.artifact-menu-keys {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--ui-text-3);
+  font-size: 12px;
+}
+
+.paper-panes {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+/* One behind another stays as it was left, and is not drawn. */
+.paper-pane {
+  position: absolute;
+  inset: 0;
+}
+
+.paper-pane[data-hidden] {
+  visibility: hidden;
+  content-visibility: hidden;
+}
+
+.paper-pane-body {
+  position: relative;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--ui-bg);
+}
+
+.paper-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  min-height: 42px;
+  padding: 3px 16px;
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.paper-head .artifact-rename-row {
+  flex: 0 1 420px;
+}
+
+.paper-acts {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+/* With nothing before it, while a paper loads or is not found, there is nothing to part. */
+.paper-acts > :not(:empty) + i {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--ui-border);
+}
+
+/* The row of the signers, in the one with the status: it stands in one line, its button last. */
+.paper-pane .signable-row {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 11px 16px 11px 20px;
+  gap: 9px 12px;
+}
+
+.paper-pane .signable-row > * {
+  margin: 0;
+}
+
+.paper-pane .signable-row > .signable-row-signed {
+  order: 1;
+  margin-left: auto;
+}
+
+.paper-head > .signable-row {
+  position: relative;
+  padding: 0 0 0 14px;
+  border: 0;
+  background: none;
+}
+
+.paper-head > .signable-row::before {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 1px;
+  height: 16px;
+  background: var(--ui-border);
+  content: "";
+  transform: translateY(-50%);
+}
+
+.paper-head > .signable-row > .signable-row-signed {
+  margin-left: 0;
+}
+
+.paper-pane .artifact-access-popover {
+  top: 48px;
+  right: auto;
+  left: 16px;
+}
+
+/* The text stands in a column of its own, as wide as it reads well; what scrolls is as wide as the window. */
+.paper-pane .artifact-detail:not([data-pair]) > .artifact-content-surface > .artifact-content-markdown {
+  padding: 28px max(40px, calc((100% - 700px) / 2)) 40px;
+}
+
+.paper-pane .artifact-text-strip {
+  padding-inline: 16px;
+}
+
+.paper-pane .artifact-text-strip-changes > [data-testid="paper-view"] {
+  margin-right: 6px;
+}
+
+.paper-pane .artifact-text-strip-since > .file-change-counts {
+  margin-left: 10px;
+}
+
+.paper-pane .artifact-text-strip-since > .artifact-text-strip-compared {
+  margin-left: 0;
+}
+
+/* Editing all of the text: its row over it, the text in the column it is read in. */
+.artifact-edit-surface.is-wide {
+  min-height: 0;
+}
+
+.artifact-edit-strip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 3px 16px;
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+
+.artifact-edit-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 28px max(40px, calc((100% - 700px) / 2)) 10px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.artifact-edit-scroll > .artifact-content-markdown {
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  overflow: visible;
+}
+
+.artifact-edit-text {
+  position: relative;
+  isolation: isolate;
+}
+
+/* The frames lie behind the field, and both break their lines at the same places. */
+.artifact-edit-text :is(.artifact-content-edit-textarea, .locked-lines-words) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-body);
+  font-size: var(--ui-fs-14);
+  line-height: 1.6;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+.artifact-edit-text .artifact-content-edit-textarea {
+  field-sizing: content;
+  overflow: hidden;
+}
+
+.artifact-edit-text .artifact-content-edit-textarea:focus-visible {
+  box-shadow: none;
+}
+
+.locked-lines {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+}
+
+.locked-lines-words {
+  visibility: hidden;
+}
+
+.locked-lines-box {
+  position: absolute;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ui-text) 9%, transparent);
+}
+
+.locked-lines-box[data-whole] {
+  right: -28px;
+  left: -10px;
+  background: none;
+}
+
+/* Around the lines as they stand, not only around their letters. */
+.locked-lines-box[data-whole]::before {
+  position: absolute;
+  inset: -9px 0;
+  border-radius: var(--ui-radius-8);
+  background: color-mix(in srgb, var(--ui-text) 6%, transparent);
+  content: "";
+}
+
+.locked-lines-box > svg {
+  position: absolute;
+  top: 3px;
+  right: 9px;
+  color: var(--ui-text-3);
+}
+
+/* What is not sent, across the bottom; over it, once asked for, all of it. */
+.paper-send {
+  flex: none;
+  border-top: 1px solid var(--ui-border);
+  background: var(--ui-bg-elevated);
+}
+
+.paper-send .comment-batch-list {
+  max-height: min(40vh, 360px);
+  padding: 6px 10px 8px 14px;
+  border-top: 0;
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+
+.paper-send .comment-batch-problem {
+  padding: 8px 20px 0;
+}
+
+.paper-send-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 16px 0 20px;
+  color: var(--ui-text-2);
+  font-size: var(--ui-fs-14);
+}
+
+.paper-send-bar > strong {
+  color: var(--ui-warning);
+  font-weight: 500;
+}
+
+.paper-send-bar > .aa-icon-button {
+  margin-left: -6px;
+}

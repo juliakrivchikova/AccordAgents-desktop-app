@@ -3,10 +3,10 @@ import { flushSync } from "react-dom";
 import type { ArtifactError, ArtifactReadResult, ArtifactReferenceRequest, ArtifactResult, ArtifactVersionContent, PublishedArtifactReadResult } from "../../../shared/types";
 import type { ArtifactCompareState } from "./artifact-detail";
 import type { ArtifactAccessValues } from "./artifact-forms";
-import type { ArtifactListStatus } from "./artifact-list-tabs";
 import type { ArtifactLocking } from "./artifact-locks";
 import { markPaperWritten } from "./paper-memory";
-import { addPaperStep, doing, forgetPaperSteps } from "./paper-steps";
+import { addPaperStep, doing, endPaperSteps } from "./paper-steps";
+import { editBaseOf, type EditBase } from "./use-text-edit";
 import type { PaperEditing } from "./use-words-edit";
 
 export type PanelMode = "view" | "create" | "revise";
@@ -15,8 +15,7 @@ interface ArtifactMutationsArgs {
   conversationId: string;
   detail: ArtifactReadResult | undefined;
   viewVersion: number | undefined;
-  reviseBase: number;
-  reviseIdentity: { versionEventId: string; contentHash: string } | undefined;
+  editBase: EditBase;
   renameValue: string;
   compareGeneration: MutableRefObject<number>;
   loadDetail: (artifactId: string, version?: number) => Promise<ArtifactReadResult | undefined>;
@@ -25,8 +24,7 @@ interface ArtifactMutationsArgs {
   setError: Dispatch<SetStateAction<ArtifactError | undefined>>;
   setStaleCurrent: Dispatch<SetStateAction<ArtifactVersionContent | undefined>>;
   setViewVersion: Dispatch<SetStateAction<number | undefined>>;
-  setReviseBase: Dispatch<SetStateAction<number>>;
-  setReviseIdentity: Dispatch<SetStateAction<{ versionEventId: string; contentHash: string } | undefined>>;
+  setEditBase: Dispatch<SetStateAction<EditBase>>;
   setAccessOpen: Dispatch<SetStateAction<boolean>>;
   setMode: Dispatch<SetStateAction<PanelMode>>;
   setSelectedDraftId: Dispatch<SetStateAction<string | undefined>>;
@@ -34,15 +32,18 @@ interface ArtifactMutationsArgs {
   setCompare: Dispatch<SetStateAction<ArtifactCompareState | undefined>>;
   setDetail: Dispatch<SetStateAction<ArtifactReadResult | undefined>>;
   setRenaming: Dispatch<SetStateAction<boolean>>;
-  setListStatus: Dispatch<SetStateAction<ArtifactListStatus>>;
+  onArchived?: (archived: boolean) => void;
 }
+
+/** The locks that a change took off, or a new one took in (userLocks.ts). */
+const goneIn = (answer: ArtifactResult<Pick<PublishedArtifactReadResult, "replaced">>): string[] => (answer.ok && answer.value.replaced ? answer.value.replaced.locks.map(({ id }) => id) : []);
 
 /** The actions that change an artifact through the bridge: revise, lock, rename, sign, access and archive. */
 export function useArtifactMutations(args: ArtifactMutationsArgs) {
   const {
-    detail, viewVersion, reviseBase, reviseIdentity, renameValue, compareGeneration, loadDetail, clearTransient,
-    setBusy, setError, setStaleCurrent, setViewVersion, setReviseBase, setReviseIdentity, setAccessOpen, setMode,
-    setSelectedDraftId, setShowDiff, setCompare, setDetail, setRenaming, setListStatus
+    detail, viewVersion, editBase, renameValue, compareGeneration, loadDetail, clearTransient,
+    setBusy, setError, setStaleCurrent, setViewVersion, setEditBase, setAccessOpen, setMode,
+    setSelectedDraftId, setShowDiff, setCompare, setDetail, setRenaming, onArchived
   } = args;
   // The version on screen by now: an answer may come long after she opened another one.
   const viewed = useRef(viewVersion);
@@ -53,7 +54,7 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
     setBusy(true);
     return doing(attempt(action).then((answer) => {
       // A signature, a version, a name: ⌘Z takes none of them back, nor anything from before them.
-      if (answer.ok && detail) forgetPaperSteps(detail.summary.id);
+      if (answer.ok && detail) endPaperSteps(detail.summary.id);
       return answer.ok ? answer.value : undefined;
     }).finally(() => setBusy(false)));
   }
@@ -89,15 +90,13 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
         return;
       }
       setViewVersion(undefined);
-      setReviseBase(head.summary.headVersion);
-      setReviseIdentity(head.version);
+      setEditBase(editBaseOf(head.version));
       clearTransient();
       setAccessOpen(false);
       setMode("revise");
       return;
     }
-    setReviseBase(detail.summary.headVersion);
-    setReviseIdentity(detail.version);
+    setEditBase(editBaseOf(detail.version));
     clearTransient();
     setAccessOpen(false);
     setMode("revise");
@@ -108,7 +107,7 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
       return false;
     }
     // The same text under another number is the Draft that a file of this very edit began.
-    const base = detail.version.contentHash === reviseIdentity?.contentHash ? detail.version : { ...reviseIdentity, version: reviseBase };
+    const base = detail.version.contentHash === editBase.contentHash ? detail.version : editBase;
     const value = await run(() => window.consensus.reviseArtifact({
       conversationId: args.conversationId,
       artifactId: detail.summary.id,
@@ -140,7 +139,7 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
       const answer = await attempt(() => window.consensus.rewordArtifact({ conversationId: args.conversationId, artifactId: id, words }), "stale_version");
       if (answer.ok) {
         const { value } = answer;
-        forgetPaperSteps(id);
+        endPaperSteps(id);
         if (value.lifecycle === "published") markPaperWritten(value);
         // At once: between the field gone and the new text the old one would flash.
         flushSync(() => {
@@ -175,14 +174,14 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
         const answer = await changeLocks((at) => window.consensus.lockArtifactText({ ...at, versionEventId: detail.version.versionEventId, from, to }));
         // The new one stands last; none, when the text was locked already.
         const lock = answer.ok ? answer.value.locks?.at(-1) : undefined;
-        if (lock && !detail.locks?.some(({ id }) => id === lock.id)) addPaperStep(detail.summary.id, { kind: "lock", lockId: lock.id });
+        if (lock && !detail.locks?.some(({ id }) => id === lock.id)) addPaperStep(detail.summary.id, { kind: "lock", lockId: lock.id, changed: [lock.id, ...goneIn(answer)] });
         return answer.ok;
       })()),
       unlock: (what) => doing((async () => {
         const answer = await changeLocks((at) => window.consensus.unlockArtifactText({ ...at, ...what }));
         // All that one press took off or split is named by any of them (userLocks.ts).
-        const gone = answer.ok ? answer.value.replaced?.locks[0] : undefined;
-        if (gone) addPaperStep(detail.summary.id, { kind: "lock", lockId: gone.id });
+        const gone = goneIn(answer);
+        if (gone[0]) addPaperStep(detail.summary.id, { kind: "lock", lockId: gone[0], changed: gone });
         return answer.ok;
       })())
     }),
@@ -254,7 +253,7 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
       archived
     }));
     if (value) {
-      setListStatus(archived ? "archived" : "active");
+      onArchived?.(archived);
       setMode("view");
       setRenaming(false);
       setAccessOpen(false);

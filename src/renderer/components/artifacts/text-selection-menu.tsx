@@ -9,6 +9,8 @@ export interface TextSelection extends SelectedText {
   left: number;
   top: number;
   bottom: number;
+  /** Of the earlier text that stands beside it. */
+  isBefore?: boolean;
 }
 
 const GAP = 6;
@@ -23,12 +25,14 @@ export function useTextSelection(area: RefObject<HTMLElement | null>, text: stri
     const read = (): void => {
       const root = area.current;
       const native = window.getSelection();
-      const piece = root ? selectedText(root, native) : undefined;
+      const { anchorNode } = native ?? {};
+      const isBefore = (anchorNode instanceof Element ? anchorNode : anchorNode?.parentElement)?.closest<HTMLElement>("[data-apart]")?.dataset.apart === "before";
+      const piece = root ? selectedText(root, native, isBefore ? "before" : undefined) : undefined;
       if (!root || !native || !piece) return setSelection(undefined);
       const box = root.getBoundingClientRect();
       const lines = [...native.getRangeAt(0).getClientRects()].filter(({ width, height }) => width > 0 && height > 0);
       const [first, last] = [lines[0], lines[lines.length - 1]];
-      if (first && last) setSelection({ ...piece, left: first.left - box.left, top: first.top - box.top, bottom: last.bottom - box.top });
+      if (first && last) setSelection({ ...piece, ...(isBefore ? { isBefore } : {}), left: first.left - box.left, top: first.top - box.top, bottom: last.bottom - box.top });
     };
     // A click on selected text drops the selection only after the pointer is up.
     const readSoon = (): void => { window.clearTimeout(timer); timer = window.setTimeout(read); };

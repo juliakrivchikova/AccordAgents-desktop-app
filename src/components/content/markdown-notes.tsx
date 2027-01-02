@@ -18,6 +18,8 @@ export interface MarkdownBox extends MarkdownMark {
   /** One frame, whatever stands between its blocks. They are hidden by CSS and
    *  stay in the page: a search finds their words, a selection over them has them. */
   isFolded?: boolean;
+  /** Opens it from elsewhere: the line beside it. */
+  onOpen?: () => void;
 }
 
 /** Words the document no longer has, struck through where they stood. Drawn by
@@ -162,15 +164,15 @@ export interface SelectedText {
 }
 
 /** What is selected of a document drawn under `root`, as places in its text;
- *  nothing when the selection began elsewhere. */
-export function selectedText(root: HTMLElement, selection: Selection | null): SelectedText | undefined {
+ *  nothing when the selection began elsewhere. `apart`: of the earlier text beside it (ComparedText). */
+export function selectedText(root: HTMLElement, selection: Selection | null, apart?: "before"): SelectedText | undefined {
   if (!selection || selection.rangeCount === 0 || selection.isCollapsed || !root.contains(selection.anchorNode)) return undefined;
   const range = overFolded(selection.getRangeAt(0));
   let selected: SelectedText | undefined;
   let letters: { from: number; to: number } | undefined;
   for (const leaf of root.querySelectorAll<HTMLElement>("[data-at]")) {
     // Words of a comparison stand in two other texts (document-comparison.tsx).
-    if (!range.intersectsNode(leaf) || leaf.closest("[data-apart]")) continue;
+    if (!range.intersectsNode(leaf) || leaf.closest<HTMLElement>("[data-apart]")?.dataset.apart !== apart) continue;
     const at = Number(leaf.dataset.at);
     const whole = leaf.dataset.length === undefined ? undefined : Number(leaf.dataset.length);
     const { picture } = leaf.dataset;

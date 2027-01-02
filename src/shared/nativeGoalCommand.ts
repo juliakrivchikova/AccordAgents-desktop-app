@@ -1,3 +1,4 @@
+import { closesFence, openingFence, type CodeFence } from "./codeFence";
 import { chatMessageAddressees } from "./mainSession";
 import { splitPickedElements } from "./pickedElements";
 import type { ChatMessage, ChatMessageMetadata } from "./types";
@@ -98,30 +99,20 @@ function removeGoalToken(content: string, start: number, end: number, leading: b
 function markdownCodeMask(content: string): boolean[] {
   const mask = Array.from({ length: content.length }, () => false);
   let offset = 0;
-  let fence: { marker: "`" | "~"; length: number } | undefined;
+  let fence: CodeFence | undefined;
   for (const lineWithEnding of content.match(/[^\n]*(?:\n|$)/g) ?? []) {
     if (!lineWithEnding) {
       continue;
     }
     const line = lineWithEnding.endsWith("\n") ? lineWithEnding.slice(0, -1) : lineWithEnding;
-    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
     if (fence) {
       mark(mask, offset, offset + lineWithEnding.length);
-      if (
-        fenceMatch &&
-        fenceMatch[1][0] === fence.marker &&
-        fenceMatch[1].length >= fence.length
-      ) {
-        fence = undefined;
-      }
+      if (closesFence(line, fence)) fence = undefined;
       offset += lineWithEnding.length;
       continue;
     }
-    if (fenceMatch) {
-      fence = {
-        marker: fenceMatch[1][0] as "`" | "~",
-        length: fenceMatch[1].length
-      };
+    fence = openingFence(line, { tildes: true });
+    if (fence) {
       mark(mask, offset, offset + lineWithEnding.length);
       offset += lineWithEnding.length;
       continue;

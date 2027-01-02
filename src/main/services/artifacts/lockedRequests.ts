@@ -79,8 +79,8 @@ function wholeAsked(record: ArtifactRecord, content: string, request: AskLockedC
   const to = trimmed(request.to);
   if (!to) return invalid("Pass newText: the whole locked text as it would read after the change. To ask no more, pass withdraw: true.");
   if (to.length > WORDING_MAX) return invalid(`Keep newText within ${WORDING_MAX} characters.`);
-  if (decisionCardsProblem(to) || decisionCards(to).length > 0) return invalid("A question to the User cannot stand in locked text: leave it out of newText.");
   const wording = askedWording(content, lock, to);
+  if (decisionCardsProblem(wording) || decisionCards(wording).length > 0) return invalid("A question to the User cannot stand in locked text: leave it out of newText.");
   if (!wordingChange(content, lock.passage, wording).some(({ kind }) => kind)) return invalid("newText reads the same as the locked text: there is nothing to ask for.");
   return ok(locks.map((one) => (one === lock ? { ...withoutAsks(one), asked: { ...asked, to: wording } } : one)));
 }

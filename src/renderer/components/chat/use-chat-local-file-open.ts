@@ -17,8 +17,8 @@ import type { PictureViewerState } from "../files/use-picture-viewer";
 export function useChatLocalFileOpen(props: {
   conversationId: string;
   repoFileOpenAction: RepoFileOpenAction | null | undefined;
-  /** Shows a local file in the chat's side panel. */
-  openInPanel: (ref: FileLinkRef) => void;
+  /** Shows a local file in the chat's side panel; none in a window that has no such panel: there she is asked where it opens. */
+  openInPanel?: (ref: FileLinkRef) => void;
   /** Opens a verified attachment in the chat's side panel (file or image). */
   beginFileAttachmentOpen?: () => number;
   openFileAttachmentInPanel?: (target: {
@@ -112,17 +112,18 @@ export function useChatLocalFileOpen(props: {
         return;
       }
       const panelCannotShow = previewKind === "unsupported";
+      const { openInPanel } = props;
       if (preference === "panel") {
         // Opening a file in the panel changes nothing on disk (edits are the
         // User's own, typed there), so a supported file anywhere opens there
         // without asking (the User, 2026-12-04; editable anywhere since 2026-12-08).
-        if (!panelCannotShow) {
-          props.openInPanel(nextRef);
+        if (!panelCannotShow && openInPanel) {
+          openInPanel(nextRef);
           return;
         }
         // Unsupported kinds (spreadsheets, archives, installers) always ask
         // once rather than launching an OS app silently.
-        setChooserFileRef({ ...nextRef, panelCannotShow: true });
+        setChooserFileRef({ ...nextRef, panelCannotShow, hasNoPanel: !openInPanel });
         setChooserOpen(true);
         return;
       }
@@ -130,7 +131,7 @@ export function useChatLocalFileOpen(props: {
         void openLocalFileReference(nextRef, preference);
         return;
       }
-      setChooserFileRef({ ...nextRef, panelCannotShow });
+      setChooserFileRef({ ...nextRef, panelCannotShow, hasNoPanel: !openInPanel });
       setChooserOpen(true);
     }).catch((error) => {
       if (!mountedRef.current || conversationIdRef.current !== startedConversationId) {
@@ -152,13 +153,15 @@ export function useChatLocalFileOpen(props: {
       return;
     }
     const panelCannotShow = item.kind === "file" && filePreviewKindForPath(item.filename) === "unsupported";
+    const hasNoPanel = item.kind === "file" && !props.openFileAttachmentInPanel;
 
-    if (!action || (action === "panel" && panelCannotShow)) {
+    if (!action || (action === "panel" && (panelCannotShow || hasNoPanel))) {
       setChooserFileRef({
         path: item.filename,
         insideWorkspace: true,
         returnThreadRootId: item.returnThreadRootId,
         panelCannotShow,
+        hasNoPanel,
         attachment: item
       });
       setChooserOpen(true);
@@ -223,7 +226,7 @@ export function useChatLocalFileOpen(props: {
       return;
     }
     if (action === "panel") {
-      props.openInPanel(ref);
+      props.openInPanel?.(ref);
       return;
     }
     await openLocalFileReference(ref, action);

@@ -5,6 +5,7 @@ import { act, create, type ReactTestInstance } from "react-test-renderer";
 import type { PublishedArtifactReadResult } from "../../../shared/types";
 import { ArtifactDetailView } from "./artifact-detail";
 import { NO_PAPER_FILES } from "./artifact-drafts.test-helpers";
+import { placeInEdit } from "./artifact-revision";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 const NOW = "2026-09-19T12:00:00.000Z";
@@ -35,32 +36,41 @@ function publishedDetail(content: string): PublishedArtifactReadResult {
   };
 }
 
+test("words selected in the paper are found in an edit begun before; gone from it, nothing is selected", () => {
+  const read = "First line.\n\nSecond line of it.\n\nThird line.";
+  const at = { from: read.indexOf("Second"), to: read.indexOf("Second") + "Second line".length };
+  const placed = (edit: string): string => { const { from, to } = placeInEdit(edit, read, at); return `${edit.slice(0, from).length}:${edit.slice(from, to)}`; };
+  assert.equal(placed(read), "13:Second line");
+  assert.equal(placed(`A new one above.\n\n${read}`), "31:Second line");
+  assert.match(placed("First line.\n\nThird line."), /^\d+:$/);
+});
+
 test("revise preview renders the unsaved edit without leaving revise mode", () => {
   const noop = (): void => undefined;
   const saved: Array<[string, string | undefined]> = [];
   let cancelled = 0;
   const props: Parameters<typeof ArtifactDetailView>[0] = {
     detail: publishedDetail("original"), drafts: [], mode: "revise", busy: false, canEdit: true,
-    reviseBase: 1, showDiff: false, onStartRevise: noop,
+    base: { version: 1 }, showDiff: false, onStartRevise: noop,
     files: NO_PAPER_FILES, onSubmitRevise: async (content, note) => { saved.push([content, note]); return true; },
     onCancelForm: () => { cancelled += 1; }, onSign: noop, onShowVersion: noop, onShowDiffChange: noop, onReload: noop
   };
   const renderer = create(<TooltipProvider><ArtifactDetailView {...props} /></TooltipProvider>);
   const edited = "# Draft title\n\nNew body";
 
-  act(() => renderer.root.findByProps({ id: "artifact-revise-content" }).props.onChange({ target: { value: edited } }));
+  act(() => renderer.root.findByProps({ className: "artifact-content-edit-textarea" }).props.onChange({ target: { value: edited } }));
   act(() => renderer.root.findByProps({ "data-testid": "artifact-revise-preview-toggle" }).props.onClick());
 
   assert.equal(cancelled, 0);
-  assert.equal(renderer.root.findByProps({ id: "artifact-revise-content" }).props.hidden, true);
+  assert.equal(renderer.root.findByProps({ className: "artifact-content-edit-textarea" }).props.hidden, true);
   const preview = renderer.root.findByProps({ "data-testid": "artifact-revise-preview" });
   const heading = preview.findByType("h4");
   assert.equal(heading.props.className, "markdown-heading markdown-heading-1");
   assert.equal(textOf(heading), "Draft title");
 
   act(() => renderer.root.findByProps({ "data-testid": "artifact-revise-edit-toggle" }).props.onClick());
-  assert.equal(renderer.root.findByProps({ id: "artifact-revise-content" }).props.value, edited);
-  assert.equal(renderer.root.findByProps({ id: "artifact-revise-content" }).props.hidden, false);
+  assert.equal(renderer.root.findByProps({ className: "artifact-content-edit-textarea" }).props.value, edited);
+  assert.equal(renderer.root.findByProps({ className: "artifact-content-edit-textarea" }).props.hidden, false);
   assert.equal(renderer.root.findAllByProps({ "data-testid": "artifact-revise-preview" }).length, 0);
 
   act(() => renderer.root.findByProps({ "data-testid": "artifact-revise-preview-toggle" }).props.onClick());
@@ -74,7 +84,7 @@ test("the rationale shows apart from the signed text, under the current version 
   const noop = (): void => undefined;
   const props: Parameters<typeof ArtifactDetailView>[0] = {
     detail: { ...publishedDetail("Yes."), rationale: "Because **logs**." }, drafts: [], mode: "view", busy: false, canEdit: true,
-    reviseBase: 1, showDiff: false, onStartRevise: noop, files: NO_PAPER_FILES, onSubmitRevise: async () => true,
+    base: { version: 1 }, showDiff: false, onStartRevise: noop, files: NO_PAPER_FILES, onSubmitRevise: async () => true,
     onCancelForm: noop, onSign: noop, onShowVersion: noop, onShowDiffChange: noop, onReload: noop
   };
   const renderer = create(<TooltipProvider><ArtifactDetailView {...props} /></TooltipProvider>);

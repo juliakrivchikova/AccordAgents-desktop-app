@@ -31,6 +31,8 @@ export interface FileLinkRef {
   returnThreadRootId?: string;
   /** A kind the side panel does not show (the chooser then offers only outside opens). */
   panelCannotShow?: boolean;
+  /** Pressed in a window without a side panel (a paper's own). */
+  hasNoPanel?: boolean;
   /** Set when choosing how to open a verified chat attachment. */
   attachment?: ChatAttachmentOpenItem;
   /** Opened from the project files tree: the side panel shows it there, in place of the tree. */
@@ -158,7 +160,7 @@ export const LocalFileOpenChooser = memo(function LocalFileOpenChooser(props: {
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap gap-2">
-          {!props.fileRef?.panelCannotShow && panelButton}
+          {!props.fileRef?.panelCannotShow && !props.fileRef?.hasNoPanel && panelButton}
           {isOutsideWorkspace ? revealButton : openButton}
           {isOutsideWorkspace ? openButton : revealButton}
           {targets.editors.map((editorId) => (
