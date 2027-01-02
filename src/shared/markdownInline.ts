@@ -349,9 +349,9 @@ export function linkedTextPieces(text: string, { asWritten = false }: { asWritte
   return mergeAdjacentTextNodes(pieces);
 }
 
-/** The same text in words alone: for a line that opens something itself, so there are no links in it. */
-export function linkedTextWords(text: string): string {
-  return linkedTextPieces(text).map((piece) => (piece.type === "text" ? piece.text : piece.label ?? "paper")).join("");
+/** The same text in words alone: for a line that opens something itself, so there are no links in it. `names`: the papers' names now, by id. */
+export function linkedTextWords(text: string, names: Readonly<Record<string, string>> = {}): string {
+  return linkedTextPieces(text).map((piece) => (piece.type === "text" ? piece.text : (piece.type === "artifactLink" && names[piece.artifactId]) || (piece.label ?? "paper"))).join("");
 }
 
 /** What a line of markdown shows, as text: a link by its label, code and

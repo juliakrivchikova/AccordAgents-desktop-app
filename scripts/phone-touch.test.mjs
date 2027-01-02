@@ -311,10 +311,11 @@ test("TOUCH-4: with the longest names no screen has to be moved sideways: the li
   await phone.members.open();
   await fits("the members", async () => (await phone.members.list())?.length === 2);
   await phone.members.close();
-  await phone.chat.openReplies("the document");
+  await phone.chat.openReplies("npm run");
   await fits("a thread", async () => (await phone.chat.messages()).length === 2);
   await phone.chat.back();
-  await phone.documents.open("the document");
+  await phone.chat.openChip("npm run", NAME);
+  await phone.shows("paper");
   await fits("a document", async () => (await phone.documents.read()).words.includes(NAME));
   await phone.back();
   await phone.chat.openPicture("The screen");

@@ -47,6 +47,10 @@ This folder is the UI kit: domain-agnostic components built on shadcn and Radix 
 - Phosphor only (`@phosphor-icons/react`, the `...Icon` names), regular weight; `fill` marks a pressed or open state. No `lucide-react`.
 - The side panel toggle is `SidePanelIcon`; reuse it rather than mirroring an icon again.
 
+## A paper's name
+
+A paper's name that opens the paper looks the same everywhere: the chip with the papers icon and the name it has now, `ArtifactLink` on the desktop and `PaperChip` on the phone (the User, 2027-01-02). A row or a card that opens the paper as a whole, and the title of the paper that is open, keep their own look.
+
 ## Popups and tooltips
 
 - Tooltips are the kit `Tooltip` (provider delay 600ms, 300ms between neighbours). Pass `tooltip` to `IconButton` when a label needs one.
