@@ -7,6 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { selectedText } from "@/components/content/markdown-notes";
 import { documentText, passageOf } from "../../../shared/documentText";
 import type { ArtifactDecision, ArtifactLock, ChatComment, PublishedArtifactReadResult } from "../../../shared/types";
+import { READY, installFakes } from "../chat/dictation-harness.test";
 import { ChatCommentsContext, type ChatCommentsView } from "../comments/chat-comments-context";
 import { ArtifactDecisionsContext, useArtifactDecisions } from "./artifact-decisions";
 import { ArtifactText } from "./artifact-text";
@@ -20,7 +21,7 @@ const members = [{ id: "main", handle: "main", name: "Main session", provider: {
 async function mount(locks: ArtifactLock[], waiting: ChatComment[] = []) {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  const state = { waiting, sending: [] as string[], sent: [] as ChatCommentsView["sent"], decisions: [] as ArtifactDecision[] };
+  const state = { waiting, sending: [] as string[], sent: [] as ChatCommentsView["sent"], decisions: [] as ArtifactDecision[], saving: undefined as Promise<void> | undefined, send: (async () => true) as ChatCommentsView["send"] };
   const Paper = (): JSX.Element => {
     const detail = {
       summary: { id: "paper", name: "Meeting", headVersion: 1, owner: "main" }, version: { version: 1, content: CONTENT, author: "main", versionEventId: "v1" }, history: [{ version: 1, author: "main" }], decisions: state.decisions, locks
@@ -30,8 +31,8 @@ async function mount(locks: ArtifactLock[], waiting: ChatComment[] = []) {
   const draw = (): void => {
     const chat: ChatCommentsView = {
       conversationId: "requests", members, sent: state.sent, sending: state.sending, signs: () => [], keepsAnswers: () => false, waiting: state.waiting, recipient: () => members[0],
-      save: async (item) => { state.waiting = [...state.waiting.filter(({ id }) => id !== item.id), item]; draw(); },
-      remove: async (id) => { state.waiting = state.waiting.filter((item) => item.id !== id); draw(); }, send: async () => true
+      save: async (item) => { await state.saving; state.waiting = [...state.waiting.filter(({ id }) => id !== item.id), item]; draw(); },
+      remove: async (id) => { state.waiting = state.waiting.filter((item) => item.id !== id); draw(); }, send: (request) => state.send(request)
     };
     root.render(<TooltipProvider><ChatCommentsContext.Provider value={chat}><Paper /></ChatCommentsContext.Provider></TooltipProvider>);
   };
@@ -55,7 +56,7 @@ test("a request stands in the place of its rows, inside the lock; once it is ans
   assert.equal(host.querySelectorAll(".locked-box .lock-request").length, 2);
   const [first] = host.querySelectorAll<HTMLElement>(".lock-request");
   assert.deepEqual([...first!.querySelectorAll("[role]")].filter((item) => /tion$/.test(item.getAttribute("role")!)).map((item) => [item.getAttribute("role"), item.querySelector(".comparison-words")?.textContent]), [["deletion", "three"], ["insertion", "two"]]);
-  await press("Allow this change", first!);
+  await press("Apply this change", first!);
   assert.deepEqual([state.waiting.map(({ text }) => text), read()[1], first!.isConnected], [["Allow this change"], "Change locked text?", true], "picking moves nothing");
 
   const { place } = state.waiting[0]!;
@@ -80,7 +81,7 @@ test("the line of an answered request about all of a long lock stands under the 
 test("a change she let through stays in its place, and takes no other answer, until the paper has it", async () => {
   const { host, state, press, read, render, unmount } = await mount([whole]);
   const [first] = host.querySelectorAll<HTMLElement>(".lock-request");
-  await press("Allow this change", first!);
+  await press("Apply this change", first!);
   const isHeld = (): boolean => host.querySelector(".lock-request-answer")!.hasAttribute("inert");
   const [{ id, place }] = state.waiting as [ChatComment];
   state.sending = [id];
@@ -100,6 +101,36 @@ test("a change she let through stays in its place, and takes no other answer, un
   await unmount();
 });
 
+test("Send beside a request sends what its card shows at once, and nothing else; called off, it is as it was", async () => {
+  const { host, state, press, render, unmount } = await mount([whole]);
+  const [first, second] = host.querySelectorAll<HTMLElement>(".lock-request");
+  const head = (card: HTMLElement): string => card.querySelector(".lock-request-state")!.textContent!;
+  await press("Apply this change", second!);
+  await press("Decline", first!);
+  const field = first!.querySelector("textarea")!;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "Say four"); field.dispatchEvent(new window.Event("input", { bubbles: true })); });
+  const sent: unknown[] = [];
+  let isSent = false;
+  state.send = async ({ comment }) => { sent.push([comment!.text, comment!.place.kind === "decision" && comment!.place.option?.label]); return isSent; };
+  await render();
+  await press("Send", first!);
+  assert.deepEqual([head(first!), head(second!), first!.querySelector("textarea")?.value], ["Not sentSend", "Not sentSend", "Say four"]);
+  // Send all takes it along already.
+  state.sending = state.waiting.map((answer) => answer.id);
+  await render();
+  const isIdle = (card: HTMLElement): boolean => card.querySelector<HTMLButtonElement>(".lock-request-state button")!.disabled && card.querySelector(".lock-request-answer")!.hasAttribute("inert");
+  assert.deepEqual([isIdle(first!), isIdle(second!)], [true, true]);
+  state.sending = [];
+  // Pressed while the paper still takes the other pick.
+  isSent = true;
+  state.saving = new Promise(() => undefined);
+  await render();
+  await press("Apply this change", first!);
+  await press("Send", first!);
+  assert.deepEqual(sent, [["Keep as it is:\n\nSay four", "Keep as it is"], ["Allow this change", "Allow this change"]]);
+  await unmount();
+});
+
 test("a comment on words a request stands for stays, under it; the lock in their line is on it; its words are not the paper's", async () => {
   const comment: ChatComment = { id: "c", to: "main", text: "Which hours?", createdAt: "", place: { kind: "artifact", artifactId: "paper", name: "Meeting", version: 1, passage: passage("free slot") } };
   const other: ArtifactLock = { id: "other", setAt: "", passage: passage("slot") };
@@ -116,7 +147,7 @@ test("a comment on words a request stands for stays, under it; the lock in their
   await unmount();
 });
 
-test("a long comparison opens whole in a window with the same answer: allowing closes it, keeping stays with the field", async () => {
+test("a long comparison opens whole in a window with the same answer: applying closes it, declining stays with the field", async () => {
   const { offsetHeight } = Object.getOwnPropertyDescriptors(HTMLElement.prototype);
   Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 900 });
   const { host, state, press, unmount } = await mount([whole]);
@@ -125,13 +156,33 @@ test("a long comparison opens whole in a window with the same answer: allowing c
     [...host.querySelectorAll<HTMLElement>("button")].find(({ textContent }) => textContent === "Open full comparison")!.focus();
     await press("Open full comparison");
     assert.match(dialog()!.textContent!, /Change locked text\?Meeting/);
-    await press("Keep as it is", dialog()!);
+    await press("Decline", dialog()!);
     assert.ok(document.activeElement === dialog()!.querySelector("textarea"));
-    await press("Allow this change", dialog()!);
-    assert.deepEqual([dialog(), state.waiting.map(({ text }) => text), host.querySelector("[aria-pressed=true]")?.textContent], [null, ["Allow this change"], "Allow this change"]);
+    await press("Apply this change", dialog()!);
+    assert.deepEqual([dialog(), state.waiting.map(({ text }) => text), host.querySelector("[aria-pressed=true]")?.textContent], [null, ["Allow this change"], "Apply this change"]);
     assert.equal(document.activeElement?.textContent, "Open full comparison", "the focus is back where the window was opened");
   } finally {
     Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight!);
     await unmount();
   }
+});
+
+test("Send of a request takes what she is dictating of what she would change", async () => {
+  const fakes = installFakes(READY);
+  const { host, state, press, unmount } = await mount([whole]);
+  const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+  const sent: string[] = [];
+  state.send = async ({ comment }) => { sent.push(comment!.text); return true; };
+  await settle();
+  const [first] = host.querySelectorAll<HTMLElement>(".lock-request");
+  await press("Decline", first!);
+  await act(async () => first!.querySelector<HTMLButtonElement>("[data-testid=composer-dictation-start]")!.click());
+  await settle();
+  await press("Send", first!);
+  await settle();
+  assert.deepEqual(sent, []);
+  await act(async () => fakes.transcribe[0]!.resolve({ text: "Only one hour", language: "en" }));
+  await settle();
+  assert.deepEqual(sent, ["Keep as it is:\n\nOnly one hour"]);
+  await unmount();
 });

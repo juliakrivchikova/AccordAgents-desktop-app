@@ -160,32 +160,32 @@ const lock = { id: "l", setAt: "", passage: { from: 0, to: 4, quote: "Text", bef
 test("a change of locked text is answered to the member who asked for it, with the text it would become", async () => {
   const { state, press, waiting, unmount } = await mount(undefined, { locks: [lock] });
   assert.equal(state.open, 2, "beside the question in the text");
-  await press("Allow this change");
+  await press("Apply this change");
   assert.deepEqual(waiting(), [["main", "Allow this change", "Allow this change"]]);
   const { place } = state.waiting[0]!;
   assert.equal(place.kind === "decision" && place.wording, "Words");
   await unmount();
 });
 
-test("keeping locked text opens a field for what is wrong with the change, which may stay empty; allowing it closes the field", async () => {
+test("declining a change opens a field for what she would change instead, which may stay empty; applying it closes the field", async () => {
   const { card, press, write, sendAll, waiting, line, field, unmount } = await mount(undefined, { locks: [lock] });
   const buttons = () => [...card().querySelectorAll("[aria-pressed]")].map((item) => [item.textContent, item.getAttribute("aria-pressed")]);
-  assert.deepEqual([buttons(), card().dataset.state, Boolean(field())], [[["Keep as it is", "false"], ["Allow this change", "false"]], "open", false]);
-  await press("Keep as it is");
+  assert.deepEqual([buttons(), card().dataset.state, Boolean(field())], [[["Decline", "false"], ["Apply this change", "false"]], "open", false]);
+  await press("Decline");
   assert.ok(document.activeElement === field());
-  assert.deepEqual([buttons()[0], card().dataset.state], [["Keep as it is", "true"], undefined]);
-  assert.equal(field()!.placeholder, "What's wrong? (optional)");
+  assert.deepEqual([buttons()[0], card().dataset.state], [["Decline", "true"], undefined]);
+  assert.equal(field()!.placeholder, "What would you change? (optional)");
   assert.deepEqual(waiting(), [["main", "Keep as it is", "Keep as it is"]], "a refusal with nothing written");
   await write(" It is no text. ");
   assert.deepEqual(waiting(), [["main", "Keep as it is:\n\nIt is no text.", "Keep as it is"]]);
-  await press("Allow this change");
+  await press("Apply this change");
   assert.ok(!field());
   assert.deepEqual(waiting(), [["main", "Allow this change", "Allow this change"]]);
-  await press("Keep as it is");
+  await press("Decline");
   assert.deepEqual([field()!.value, waiting()], ["It is no text.", [["main", "Keep as it is:\n\nIt is no text.", "Keep as it is"]]], "what she wrote is back with it");
   await write("Too long");
   await sendAll();
-  assert.deepEqual([line(), card().querySelector(".decision-card-made")!.textContent!.includes("Too long")], ["Keep as it is", true]);
+  assert.deepEqual([line(), card().querySelector(".decision-card-made")!.textContent!.includes("Too long")], ["Decline", true]);
   // Opened again: taking the words out is a change of the answer, putting them back is none.
   await press("Change locked text?");
   await write("");
@@ -194,23 +194,23 @@ test("keeping locked text opens a field for what is wrong with the change, which
   assert.deepEqual(waiting(), []);
   // Other words for it stay until she answers again; then they are gone.
   await write("Too short");
-  await press("Allow this change");
-  await press("Keep as it is");
+  await press("Apply this change");
+  await press("Decline");
   assert.deepEqual(waiting(), [["main", "Keep as it is:\n\nToo short", "Keep as it is"]]);
-  await press("Allow this change");
+  await press("Apply this change");
   await sendAll();
   await press("Change locked text?");
-  await press("Keep as it is");
+  await press("Decline");
   assert.deepEqual([field()!.value, waiting()], ["", [["main", "Keep as it is", "Keep as it is"]]]);
   await unmount();
 });
 
-test("a change she answered in her own words before shows them as they are, and waits as what is wrong with it while they are not sent", async () => {
+test("a change she answered in her own words before shows them as they are, and waits as what she would change while they are not sent", async () => {
   const made = [{ id: "lock a", question: "Change locked text?", answer: { words: "Say it shorter", at: "2026-12-30T20:00:00.000Z", messageId: "m1" } }];
   const { card, press, waiting, line, field, unmount } = await mount(made, { locks: [lock] });
   assert.equal(line(), "Say it shorter");
   await press("Change locked text?");
-  assert.deepEqual([card().querySelector("[aria-pressed=true]")?.textContent, field()!.value, waiting()], ["Keep as it is", "Say it shorter", []]);
+  assert.deepEqual([card().querySelector("[aria-pressed=true]")?.textContent, field()!.value, waiting()], ["Decline", "Say it shorter", []]);
   await unmount();
 });
 
@@ -219,7 +219,7 @@ test("an answer of her own begun without a word before refuses nothing", async (
   const place = { kind: "decision", artifactId: "paper", name: "Export", version: 2, decisionId: "lock a", question: "Change locked text?", wording: "Words" };
   await act(async () => setStoredDraft(draftKey("comments", `files:${conversationId}`), [{ id: "old", text: "", createdAt: "", place }], [], isEmptyDraftList));
   assert.deepEqual([card().dataset.state, Boolean(field())], ["open", false]);
-  await press("Keep as it is");
+  await press("Decline");
   assert.deepEqual(waiting(), [["main", "Keep as it is", "Keep as it is"]]);
   await unmount();
 });

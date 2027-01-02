@@ -1,7 +1,7 @@
 import { placeWords } from "../../../shared/chatComments";
 import { fileBasename } from "../../../shared/filePreview";
-import { answerText, answerWords } from "../../../shared/decisionCards";
 import { isLockedChange } from "../../../shared/lockedChange";
+import { shownRequestText } from "../../../shared/lockedChangeWords";
 import type { ChatComment, CommentPlace } from "../../../shared/types";
 import { appSentence, t } from "../../lib/i18n";
 
@@ -18,7 +18,4 @@ export const placeName = (place: CommentPlace): string =>
   place.kind === "artifact" ? t("{name}, {place}", { name: place.name, place: placeLabel(place) }) : placeLabel(place);
 
 /** What it says: the User's own words, or the option she picked, which the app words where it asks. */
-export function commentWords({ place, text }: ChatComment): string {
-  if (place.kind !== "decision" || !place.option || !isLockedChange(place)) return text;
-  return answerText({ ...answerWords({ place, text }), option: t(appSentence(place.option.label)) });
-}
+export const commentWords = (comment: ChatComment): string => shownRequestText(comment, (words) => t(appSentence(words)));

@@ -3,7 +3,8 @@ import { batchKey, commentImages, commentQuote, isDecisionComment, ON_FILES } fr
 import {
   APP_ARTIFACT_PUBLISH_TOOL, APP_ARTIFACT_READ_FILE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL, APP_CHAT_READ_MESSAGES_TOOL, APP_COMMENT_DONE_TOOL
 } from "../../../../shared/appMcpToolContracts";
-import { isLockedChange } from "../../../../shared/lockedChange";
+import { isLockedChange, isRequestAnswer } from "../../../../shared/lockedChange";
+import { shownRequestText } from "../../../../shared/lockedChangeWords";
 import { paperAnswersNote, paperOf, paperSentNote, requestedChange } from "../../../../shared/paperAnswerNote";
 
 /** What a comment is on, as its member `to` can find it. */
@@ -47,6 +48,9 @@ function attachedPictures({ id, text, images = [] }: ChatComment, before: number
 const PAPER_ROUND_DONE = ` Make every change this calls for in one call of \`${APP_ARTIFACT_REVISE_TOOL}\` with publish: true; with nothing to change, publish the Draft as it is with \`${APP_ARTIFACT_PUBLISH_TOOL}\`. Then do what the answer of that call names as next, before you reply. When only your reply was asked for, the paper stays as it is.`;
 const PAPER_COMMENT_ALONE = "User sent this by itself, so more may follow. If it asks for a change, make it in the Draft and do not publish yet. Once you have dealt with everything she sent and no question of the paper is open, ask her in the chat whether that is all, and publish when she says so.";
 
+/** Answers to requests about locked text that she sent one by one, from their cards. */
+const REQUESTS_ANSWERED = `User sent this by itself, so more may follow. While the paper has a Draft: once nothing in it waits for her (no open question, no open request), publish it with \`${APP_ARTIFACT_PUBLISH_TOOL}\`, then do what the answer of that call names as next. She signs the version after you, so do not wait for her to publish it.`;
+
 /** Each paper is sent by itself: what she has on another one may still wait. */
 function sentOn(comments: readonly ChatComment[]): string {
   const [batch, ...others] = new Set(comments.map(({ place }) => batchKey(place)));
@@ -71,6 +75,7 @@ function whatNext(comments: readonly ChatComment[], { lockedChanges, paperOutcom
   if (sentAll === "goes-on") lines.push("This is the first part of what User sent you at once (Send all): the rest comes in her next message. Publish nothing until you have read it; if it does not come, ask her in the chat whether that is all.");
   else if (sentAll) lines.push(`User sent you all she had${sentOn(comments)} at once (Send all): she is done with this round.${onPaper ? PAPER_ROUND_DONE : " Go on with your work."}`);
   else if (onPaper && asked.length > 0) lines.push(PAPER_COMMENT_ALONE);
+  else if (onPaper && decided.every(isRequestAnswer)) lines.push(REQUESTS_ANSWERED);
   return lines.join("\n");
 }
 
@@ -86,7 +91,7 @@ export function commentsPromptText(comments: readonly ChatComment[], nonce: stri
   const all = commentImages(comments).length;
   return [
     ...comments.flatMap((comment, index) => [
-      [`<<<QUOTE ${nonce}>>>\n${quoted(comment)}\n<<<END QUOTE ${nonce}>>>`, comment.text].filter(Boolean).join("\n"),
+      [`<<<QUOTE ${nonce}>>>\n${quoted(comment)}\n<<<END QUOTE ${nonce}>>>`, shownRequestText(comment)].filter(Boolean).join("\n"),
       ...(comment.images?.length ? [note(attachedPictures(comment, commentImages(comments.slice(0, index)).length, all))] : [])
     ]),
     note(whatNext(comments, cameOfIt))

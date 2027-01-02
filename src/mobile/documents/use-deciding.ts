@@ -10,7 +10,7 @@ import { useStore } from "../data/store";
 import type { Chat } from "../protocol/chats";
 import { failureOf } from "../protocol/failures";
 import { sendMessage } from "../queue/operations";
-import { addresseeOf, allowedChanges, answersMessages, decisionsIn, unreadAnswers, withDecision, type Decision } from "../view/decisions";
+import { addresseeOf, allowedChanges, answersMessages, decisionsIn, questionKey, unreadAnswers, withDecision, withoutPick, type Decision } from "../view/decisions";
 import { memberNamed } from "../view/names";
 import type { FoundDocument } from "./read-document";
 
@@ -18,6 +18,10 @@ export interface Deciding {
   of: (card: DecisionCard) => Decision | undefined;
   /** Picks, or changes her own words. Absent where the document is only read. */
   change?: (decision: Decision, change: Partial<Picked>) => void;
+  /** Sends her answer to one request about locked text, without the rest (the User, 2027-01-02). Call it from her tap: the system may ask for her face. */
+  send?: (decision: Decision) => void;
+  /** The card of the one that is going. */
+  sending?: string;
 }
 
 /** The questions of the document on screen, for its cards. An earlier version has none: its cards only show what was asked. */
@@ -45,41 +49,44 @@ export const useDeciding = ({ state, content = "", readAt }: FoundDocument, chat
   const cards = useMemo(() => askedCards(content, record.locks, PRESENCE_NAME), [content, record]);
   const decisions = useMemo(() => decisionsIn(cards, record.decisions, draft, unreadAnswers(entries, record.id, readAt)), [cards, record, draft, entries, readAt]);
   const isTapped = useRef(false);
-  const [isSending, setSending] = useState(false);
+  /** All she picked, or the card of one. */
+  const [going, setGoing] = useState<"all" | { card: string }>();
 
   const change = useCallback((decision: Decision, picked: Partial<Picked>) => drafts.change(place, withDecision(drafts.all.get()[place], decision, picked)), [drafts, place]);
   const isRead = Boolean(record.archivedAt);
-  const deciding = useMemo((): Deciding => ({
-    of: ({ id }) => decisions.find(({ card }) => card.id === id),
-    ...(isRead ? {} : { change })
-  }), [decisions, isRead, change]);
-
   const to = addresseeOf(record, chat);
   const open = isRead ? 0 : decisions.filter(({ made }) => !made).length;
   const unsent = isRead ? 0 : decisions.filter(({ given }) => given).length;
   // Who asked to change locked text need not be who owns the paper.
   const recipient = ({ lock }: DecisionCard): string => (lock && memberNamed(chat, lock.asked.by)?.id) ?? to!;
-  const send = async (): Promise<void> => {
+  const send = async (one?: Decision): Promise<void> => {
     // A second tap before it is on the disk, or while the system asks for her face, is the same tap.
     if (isTapped.current || !to || unsent === 0) return;
     isTapped.current = true;
-    setSending(true);
+    setGoing(one ? { card: one.card.id } : "all");
+    drafts.change(place, { problem: undefined });
+    const sent = one ? [one] : decisions;
     try {
-      const changes = allowedChanges(decisions);
+      const changes = allowedChanges(sent);
       const confirmation = changes.length === 0 ? undefined
         : await presence.confirm(await Promise.all(changes.map(async (asked) => lockedChangeLine(record.id, asked, await sha256Hex(confirmedWords(asked))))));
-      const messages = answersMessages(decisions, { artifactId: record.id, name: record.name, version: record.headVersion }, recipient, confirmation);
+      const messages = answersMessages(sent, { artifactId: record.id, name: record.name, version: record.headVersion }, recipient, confirmation);
       await queue.add(messages.flatMap((message) => sendMessage(chat, rows.get(), message)));
-      drafts.clear(place);
+      if (one) drafts.change(place, withoutPick(drafts.all.get()[place], one.card, draft?.picks?.[questionKey(one.card)]));
+      else drafts.clear(place);
       // The keyboard has nothing left to do, and would stand over the document.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     } catch (error) {
       drafts.change(place, { problem: `Not sent. ${failureOf(error).reason}` });
     } finally {
       isTapped.current = false;
-      setSending(false);
+      setGoing(undefined);
     }
   };
+  const deciding: Deciding = {
+    of: ({ id }) => decisions.find(({ card }) => card.id === id),
+    ...(isRead ? {} : { change, send: (one) => void send(one), ...(typeof going === "object" ? { sending: going.card } : {}) })
+  };
   const label = unsent === 0 ? "Send" : unsent === 1 ? "Send 1 answer" : `Send ${unsent} answers`;
-  return { deciding, open, problem: draft?.problem, ...(to && open + unsent > 0 ? { foot: { label, busy: isSending, disabled: unsent === 0, press: send } } : {}) };
+  return { deciding, open, problem: draft?.problem, ...(to && open + unsent > 0 ? { foot: { label, busy: going === "all", disabled: unsent === 0, press: () => send() } } : {}) };
 };

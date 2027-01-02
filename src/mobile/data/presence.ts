@@ -22,7 +22,7 @@ export interface Presence {
 export const createPresence = ({ local, identity }: { local: Pick<LocalStore, "read" | "write">; identity: () => Promise<HubDeviceIdentity> }): Presence => ({
   confirm: async (covers) => {
     if (!window.PublicKeyCredential || !await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()) {
-      throw new AnswerError("This phone has no way to confirm that it is you. Allow the change on your computer.");
+      throw new AnswerError("This phone has no way to confirm that it is you. Apply the change on your computer.");
     }
     const own = await identity();
     const challenge = await crypto.subtle.digest("SHA-256", encoder.encode(confirmedText(covers)));

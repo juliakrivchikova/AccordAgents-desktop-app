@@ -1,6 +1,7 @@
 import { CheckIcon } from "@phosphor-icons/react";
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { shownRequestAnswer } from "../../shared/lockedChangeWords";
 import type { DecisionCard } from "../../shared/types";
 import { Disclosure } from "../kit/disclosure";
 import { Field } from "../kit/field";
@@ -28,7 +29,7 @@ const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element => {
 };
 
 /** A decision she made: one line, which opens to what was asked. */
-export const DecidedCard = ({ question, decision: { made, isOnItsWay, given }, canChange, children }: { question: string; decision: Decision; canChange: boolean; children: ReactNode }): JSX.Element => {
+export const DecidedCard = ({ question, decision: { card, made, isOnItsWay, given }, canChange, children }: { question: string; decision: Decision; canChange: boolean; children: ReactNode }): JSX.Element => {
   const [isOpen, setOpen] = useState(given !== undefined);
   const [madeAt, setMadeAt] = useState(made?.at);
   // Decided again just now, here or on another device: it folds to its line.
@@ -46,7 +47,7 @@ export const DecidedCard = ({ question, decision: { made, isOnItsWay, given }, c
           <CheckIcon size={20} role="img" aria-label={mark} className={cn("shrink-0", mark === "Decided" ? "text-ui-success" : "text-quiet")} />
           <span className="min-w-0 flex-1">
             <span dir="auto" className="block text-note font-normal wrap-anywhere">{question}</span>
-            <span dir="auto" className="block text-row whitespace-pre-wrap text-ui-text wrap-anywhere">{said?.option ?? said?.words}</span>
+            <span dir="auto" className="block text-row whitespace-pre-wrap text-ui-text wrap-anywhere">{card.lock ? shownRequestAnswer(said?.option ?? said?.words ?? "") : said?.option ?? said?.words}</span>
             {said?.why && !(isOpen && canChange) && <span dir="auto" className="block text-note font-normal whitespace-pre-wrap text-ui-text-2 wrap-anywhere">{said.why}</span>}
           </span>
         </>

@@ -6,7 +6,7 @@ import { useDelayedFlag } from "@/components/ui/delayed";
 import { Textarea } from "@/components/ui/textarea";
 import { answerText, decisionCards } from "../../../shared/decisionCards";
 import type { ComparedTexts } from "../../../shared/documentComparison";
-import { WHY_KEPT } from "../../../shared/lockedChangeWords";
+import { WHAT_INSTEAD } from "../../../shared/lockedChangeWords";
 import type { ArtifactFile, PaperChange, PublishedArtifactReadResult } from "../../../shared/types";
 import { t, tMessage, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
@@ -106,7 +106,7 @@ const ChangeAnswer = ({ detail: { summary: { id: artifactId, conversationId } },
     <div className="lock-request-answer">
       {problem && <p className="comment-box-error" role="alert">{tMessage(problem)}</p>}
       {words !== undefined && (
-        <Textarea autoFocus className="min-h-14" rows={2} aria-label={t(WHY_KEPT)} placeholder={t(WHY_KEPT)} value={words} readOnly={deciding}
+        <Textarea autoFocus className="min-h-14" rows={2} aria-label={t(WHAT_INSTEAD)} placeholder={t(WHAT_INSTEAD)} value={words} readOnly={deciding}
           onChange={(event) => setWords(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;

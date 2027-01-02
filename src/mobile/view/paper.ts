@@ -1,10 +1,10 @@
 import { answerOf, answerText, answerWords, decisionsOf, decisionsPicked, isAnswerTo, sentAnswer, type AnswerWords } from "../../shared/decisionCards";
 import { batchKey, commentsText, isDecisionComment, withUnread } from "../../shared/chatComments";
-import { offeredAnswer } from "../../shared/lockedChange";
-import { canTakeBack, publishBlockers, sendsAndSigns, type PaperAsRead } from "../../shared/paperStatus";
+import { isRequestAnswer, offeredAnswer } from "../../shared/lockedChange";
+import { canTakeBack, isRequestsAnswered, publishBlockers, sendsAndSigns, withUnreadAnswers, type PaperAsRead } from "../../shared/paperStatus";
 import type { ArtifactDecision, DecisionCard, PaperBlocker, PaperSummary } from "../../shared/types";
 import type { Draft, Pick as Picked } from "../data/drafts";
-import { isKind, isOwed, type PaperAct, type Payloads, type QueueEntry, type TurnName } from "../queue/entry";
+import { isKind, isOwed, type OfKind, type PaperAct, type Payloads, type QueueEntry, type TurnName } from "../queue/entry";
 import { answerBy, decisionOf, pickOf, questionKey, type Decision } from "./decisions";
 import { notYetIn } from "./waiting";
 
@@ -112,19 +112,27 @@ export interface Resent {
   replaces: readonly TurnName[];
 }
 
+/** Her answer to a request about locked text, sent from its card: no press of the button under the paper. */
+const isSentAlone = (entry: QueueEntry): boolean => isKind(entry, "message.created") && !entry.payload.sentAll && Boolean(entry.payload.comments?.length) && entry.payload.comments!.every(isRequestAnswer);
+
 /**
- * What she sends, in one message with what this phone sent that member of the
- * same paper before and it has not read: of each question the last answer counts. `waitingIn`:
- * the turns a message still waits in. What already changed a paper stays.
+ * What she sends, in one message with what this phone sent that member before
+ * and it has not read. Send all (`sentAll`) takes in those of the same paper:
+ * of each question the last answer counts, and what already changed a paper
+ * stays. An answer sent from its card takes in the other ones sent so, which
+ * all say what is done. `waitingIn`: the turns a message still waits in.
  */
 export const inOneMessage = (message: Payloads["message.created"], entries: readonly QueueEntry[], waitingIn: (sent: QueueEntry) => readonly TurnName[]): Resent => {
-  const { comments = [], targetParticipantIds: [to] = [] } = message;
+  const { comments = [], sentAll, targetParticipantIds: [to] = [] } = message;
   const about = new Set(comments.map(({ place }) => batchKey(place)));
+  const goesAlong = (entry: OfKind<QueueEntry, "message.created">): boolean => (sentAll
+    ? entry.payload.sentAll !== undefined && canTakeBack({ metadata: entry.payload }) && Boolean(entry.payload.comments?.some(({ place }) => about.has(batchKey(place))))
+    : isRequestsAnswered({ metadata: message }) && isRequestsAnswered({ metadata: entry.payload }));
   const earlier = entries.filter((entry) => isKind(entry, "message.created"))
-    .filter((entry) => entry.payload.sentAll && canTakeBack({ metadata: entry.payload }) && entry.status !== "refused" && entry.status !== "superseded" &&
-      entry.payload.targetParticipantIds?.[0] === to && entry.payload.comments?.some(({ place }) => about.has(batchKey(place))) && waitingIn(entry).length > 0)
+    .filter((entry) => entry.status !== "refused" && entry.status !== "superseded" && entry.payload.targetParticipantIds?.[0] === to && goesAlong(entry) && waitingIn(entry).length > 0)
     .sort((left, right) => left.order - right.order);
-  const all = withUnread(comments, earlier.flatMap(({ payload }) => payload.comments ?? []));
+  const unread = earlier.flatMap(({ payload }) => payload.comments ?? []);
+  const all = sentAll ? withUnread(comments, unread) : withUnreadAnswers(unread, comments);
   return { ...(all.length > 0 ? { message: { ...message, comments: all, content: commentsText(all) } } : {}), replaces: earlier.flatMap(waitingIn) };
 };
 
@@ -138,7 +146,7 @@ const BUTTONS: Partial<Record<PaperAct["op"], Foot["act"]>> = { "artifact.publis
 
 /** Which press of the button the paper does not show yet. */
 export const pressOnItsWay = (entries: readonly QueueEntry[], artifactId: string, readAt: string): Foot["act"] | undefined =>
-  ofPaper(entries, artifactId).filter((entry) => notYetIn(entry, readAt)).flatMap((entry) =>
+  ofPaper(entries, artifactId).filter((entry) => notYetIn(entry, readAt) && !isSentAlone(entry)).flatMap((entry) =>
     (isKind(entry, "message.created") ? (entry.payload.papersSent ? "send-and-sign" : "send") : isKind(entry, "paper.act") ? BUTTONS[entry.payload.op] ?? [] : [])).at(-1);
 
 /** What she said to a member's change: on its way, or refused by her server, in its words. */
@@ -153,8 +161,9 @@ export const signableNow = ({ signable }: PaperSummary, entries: readonly QueueE
   ofPaper(entries, artifactId).filter((entry) => notYetIn(entry, readAt)).reduce((now, entry) =>
     (isKind(entry, "paper.act") && entry.payload.op === "artifact.signable" ? entry.payload.request.signable : now), signable);
 
-/** What she did to the paper that her server has not answered yet. */
+/** What she did to the paper that her server has not answered yet; of that, what the button under it waits for. */
 export const owedOf = (entries: readonly QueueEntry[], artifactId: string): QueueEntry[] => ofPaper(entries, artifactId).filter(isOwed);
+export const owedByButton = (entries: readonly QueueEntry[], artifactId: string): QueueEntry[] => owedOf(entries, artifactId).filter((entry) => !isSentAlone(entry));
 
 /** When her server last took something of it: the paper is read again then. */
 export const takenAt = (entries: readonly QueueEntry[], artifactId: string): string =>

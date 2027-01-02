@@ -74,17 +74,24 @@ export const answerBy = (card: DecisionCard, { options: [option], isOwn, own }: 
 /** What she picked and has not sent, else what she decided. An option the card has no more is no pick. */
 export const pickOf = (card: DecisionCard, draft: Draft | undefined, made: AnswerWords | undefined): Picked => {
   const begun = draft?.picks?.[questionKey(card)];
-  // Words of her own, begun while a change of locked text still took them, say what is wrong with it.
+  // Words of her own, begun while a change of locked text still took them, say what she would change instead.
   if (card.lock && begun?.isOwn && begun.own?.trim()) return { options: [KEEP_LOCKED_TEXT], own: begun.own };
   if (begun && ((begun.isOwn && !card.lock) || card.options.some(({ label }) => label === begun.options[0]))) return begun;
   if (!made) return { options: [], own: begun?.own };
   return made.option !== undefined ? { options: [made.option], own: made.why } : { options: [], isOwn: true, own: made.words };
 };
 
+/** The draft once the answer to one question went out. What she went on typing meanwhile stays. */
+export const withoutPick = (draft: Draft | undefined, card: DecisionCard, sent: Picked | undefined): Partial<Draft> => {
+  const { [questionKey(card)]: pick, ...picks } = draft?.picks ?? {};
+  return pick === sent ? { picks } : {};
+};
+
 /** The picks with one of them changed. Her own words stay while an option is picked instead. */
 export const withDecision = (draft: Draft | undefined, { card, pick }: Decision, change: Partial<Picked>): Partial<Draft> =>
   ({ picks: { ...draft?.picks, [questionKey(card)]: { ...pick, ...change, saved: undefined } }, problem: undefined });
 
+/** Whether she is about to let a change of locked text through. */
 const allows = ({ card, given }: Decision): boolean => card.lock !== undefined && given?.option === ALLOW_LOCKED_CHANGE;
 
 /** The changes of locked text she is about to allow. */

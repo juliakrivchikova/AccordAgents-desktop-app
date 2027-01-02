@@ -73,9 +73,8 @@ export const zhTWPapersAndComments = {
   "{count} unchanged lines": "{count} 行未變更",
   "{count} removed line": "已刪除 {count} 行",
   "{count} removed lines": "已刪除 {count} 行",
-  "Allow this change": "允許這次變更",
-  "Keep as it is": "保持原樣",
-  "What's wrong? (optional)": "哪裡有問題？（選填）",
+  "Apply this change": "套用此變更",
+  "What would you change? (optional)": "你想怎麼改？（選填）",
   "Allowed change of locked text": "已允許的鎖定文字變更",
   "Touch ID": "Touch ID",
   "Select the text to lock.": "請選取要鎖定的文字。",
@@ -87,8 +86,8 @@ export const zhTWPapersAndComments = {
   "remove a lock in “{name}”": "移除「{name}」中的一處鎖定",
   "unlock text in “{name}”": "解除鎖定「{name}」中的文字",
   "change locked text in “{name}”": "變更「{name}」中的鎖定文字",
-  "allow a change of locked text in “{name}”": "允許變更「{name}」中的鎖定文字",
-  "allow {count} changes of locked text": "允許 {count} 處鎖定文字變更",
+  "apply a change of locked text in “{name}”": "套用「{name}」中鎖定文字的變更",
+  "apply {count} changes of locked text": "套用 {count} 處鎖定文字變更",
   "This system has no way to confirm that it is you.": "此系統無法確認是你本人。",
 
   // Words changed where they are read.

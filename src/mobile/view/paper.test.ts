@@ -7,7 +7,7 @@ import type { Draft, Pick as Picked } from "../data/drafts";
 import type { NewEntry, QueueEntry } from "../queue/entry";
 import { actOnPaper, sendMessage } from "../queue/operations";
 import { answersMessages, questionKey } from "./decisions";
-import { answersNow, answersOf, decisionsNow, footOf, inOneMessage, leftOver, toSave } from "./paper";
+import { answersNow, answersOf, decisionsNow, footOf, inOneMessage, leftOver, owedByButton, owedOf, pressOnItsWay, toSave } from "./paper";
 
 const at = (minute: number): string => new Date(Date.UTC(2027, 0, 1, 10, minute)).toISOString();
 const DAY: DecisionCard = { id: "day", question: "Which day?", options: [{ label: "Friday" }, { label: "Saturday" }] };
@@ -67,7 +67,7 @@ test("a pick the app closed on is saved unless the paper got another answer sinc
   assert.deepEqual([left("", none), left("Friday", friday), left("", friday), left(undefined, friday), left(undefined, none)], ["save", "save", "drop", "drop", "keep"]);
 });
 
-test("words kept for a change of locked text are saved as what is wrong with it", () => {
+test("words kept for a change of locked text are saved as what she would change instead", () => {
   const asked = { id: "l", by: "writer", to: "New", at: at(0) };
   const card = { id: "l", question: "Change?", options: [{ label: ALLOW_LOCKED_CHANGE }, { label: KEEP_LOCKED_TEXT }], lock: { asked } } as unknown as DecisionCard;
   assert.deepEqual(toSave(card, { options: [], isOwn: true, own: "Keep the old date" }, { id: "l", question: "Change?" }).answer, { option: KEEP_LOCKED_TEXT, why: "Keep the old date" });
@@ -93,6 +93,22 @@ test("one button: what it does follows the paper and her answers", () => {
   assert.deepEqual(foot(paper("draft"), made, undefined, undefined, 1), { act: "sign" }, "the version in force, beside the next Draft");
   assert.equal(foot(paper("published"), made, undefined, undefined, 1), undefined, "the next one is out");
   assert.equal(answersOf(decisionsNow([DAY], now(made), saturday))[0]?.sent?.option, "Friday");
+});
+
+test("an answer to a request sent from its card takes along those sent so before, leaves Send all alone, and is no press of the button under the paper", () => {
+  const saying = (id: string, option: string, more = {}) => ({
+    content: option, targetParticipantIds: ["p"], ...more,
+    comments: [{ id, to: "p", text: option, createdAt: at(1), place: { kind: "decision" as const, artifactId: "a", name: "Meeting", version: 1, decisionId: `lock ${id}`, question: "Change locked text?", option: { label: option }, wording: "New", replaces: "Old" } }]
+  });
+  const sent = (message: ReturnType<typeof saying>) => kept(sendMessage({ id: "c", members: [] }, [], message), "acked");
+  // The second took the first along, and the first has not left the queue yet.
+  const [one, two] = [saying("1", ALLOW_LOCKED_CHANGE), saying("2", KEEP_LOCKED_TEXT)];
+  const entries = [sent(one), sent({ ...two, comments: [...one.comments, ...two.comments] }), sent(saying("3", KEEP_LOCKED_TEXT, { sentAll: true }))];
+  const turnsOf = ({ eventId }: QueueEntry) => [{ runId: eventId, messageId: eventId, participantId: "p" }];
+  const { message, replaces } = inOneMessage(saying("4", ALLOW_LOCKED_CHANGE), entries, turnsOf);
+  assert.deepEqual([message?.comments?.map(({ id }) => id), replaces.map(({ messageId }) => messageId)], [["1", "2", "4"], entries.slice(0, 2).map(({ eventId }) => eventId)]);
+  const alone = kept(sendMessage({ id: "c", members: [] }, [], saying("5", ALLOW_LOCKED_CHANGE)));
+  assert.deepEqual([pressOnItsWay([alone], "a", at(0)), owedByButton([alone], "a").length, owedOf([alone], "a").length], [undefined, 0, 1]);
 });
 
 test("signed again with the answer to a new question, wherever it stands; not once anything else changed", () => {

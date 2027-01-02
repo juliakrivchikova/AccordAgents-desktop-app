@@ -1,5 +1,5 @@
 import { isLockedChange } from "../../../shared/lockedChange";
-import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "../../../shared/lockedChangeWords";
+import { APPLY_CHANGE, DECLINE_CHANGE, shownRequestAnswer } from "../../../shared/lockedChangeWords";
 import { EVERY_CHANGE, linkedQuestion, NO_CHANGES, ONLY_LOCKED_CHANGES } from "../../../shared/signedPaperWords";
 import { TASK_CONTINUE_BUTTON, TASK_STEP_BUTTON, TASK_STEP_DECLINE, taskBlockOf, taskCardKind, type TaskCardKind } from "../../../shared/taskCards";
 import { RECOMMENDED } from "../../../shared/taskPapers";
@@ -31,7 +31,7 @@ export function shownQuestionSet(approval: ChatAppToolApproval, set: ChatUserQue
   const apps = isAppsQuestion(block ?? set);
   const step = block && taskCardKind(set, block) === "step";
   if (!block?.paper && !apps && !step) return set;
-  const say = (text: string): string => (apps ? t(appSentence(text)) : text);
+  const say = (text: string): string => (apps ? t(appSentence(shownRequestAnswer(text))) : text);
   const label = (text: string): string =>
     step ? tOwn(text, TASK_STEP_BUTTON, TASK_STEP_DECLINE) : labelSaid(text, say);
   return {
@@ -54,5 +54,5 @@ export function shownLinkedQuestion(question: ChatUserQuestion): string | undefi
 export const shownQuestionLine = (card: AskedOn, line: string): string => (isAppsQuestion(card) ? t(appSentence(line)) : line);
 export const shownAnswer = (card: AskedOn | undefined, answer: string): string =>
   (isAppsQuestion(card)
-    ? labelSaid(answer, (own) => tOwn(own, ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT, TASK_CONTINUE_BUTTON, ONLY_LOCKED_CHANGES, EVERY_CHANGE, NO_CHANGES))
+    ? labelSaid(answer, (own) => tOwn(shownRequestAnswer(own), APPLY_CHANGE, DECLINE_CHANGE, TASK_CONTINUE_BUTTON, ONLY_LOCKED_CHANGES, EVERY_CHANGE, NO_CHANGES))
     : answer);

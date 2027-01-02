@@ -11,6 +11,8 @@ export { SidePanelResizer, useSidePanelWidth } from "./side-panel-resizer";
 export type { SharedSidePanelResize } from "./side-panel-resizer";
 export type { IconButtonIcon, IconButtonProps, IconButtonSize, IconButtonTone } from "./icon-button";
 
+export { ButtonWords } from "./button-words";
+
 export { CopyButton, useCopyFeedback } from "./copy-button";
 
 export { EmptyState } from "./empty-state";

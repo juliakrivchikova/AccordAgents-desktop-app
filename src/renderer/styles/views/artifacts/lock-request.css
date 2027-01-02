@@ -63,12 +63,20 @@
   font-weight: 500;
 }
 
-:is(.lock-request-head, .lock-request-window-head) > small {
+/* That her answer is not sent, and the button that sends it alone. */
+.lock-request-state {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
   color: var(--ui-text-3);
+}
+
+.lock-request-state > small {
   font-size: var(--ui-fs-12);
 }
 
-.lock-request-head > small,
+.lock-request-head > .lock-request-state,
 .lock-request-head > .file-change-counts + .text-lock {
   margin-left: auto;
 }
@@ -127,7 +135,7 @@
   line-height: 20px;
 }
 
-.lock-request-window-head > span:not(.file-change-counts) {
+.lock-request-window-head > span:not(.file-change-counts, .lock-request-state) {
   min-width: 0;
   overflow: hidden;
   color: var(--ui-text-2);
