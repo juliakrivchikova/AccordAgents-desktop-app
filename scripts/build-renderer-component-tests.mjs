@@ -143,6 +143,7 @@ await build({
     "renderer/components/artifacts/artifact-navigation.test.ts",
     "renderer/components/artifacts/artifact-revise-preview.test.tsx",
     "renderer/components/artifacts/paper-files.test.tsx",
+    "renderer/components/artifacts/paper-picture.test.tsx",
     "renderer/components/chat/option-pictures.test.tsx",
     "renderer/components/artifacts/artifact-subject.test.tsx",
     "renderer/components/artifacts/artifact-draft-inbox.test.tsx",

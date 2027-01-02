@@ -13,7 +13,7 @@ import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT, WHY_KEPT } from "../../../shared
 import { REQUEST_TITLES, type LockRequest } from "../../../shared/requestedChange";
 import type { DecisionCard } from "../../../shared/types";
 import { appSentence, t, tMessage, useLocale } from "../../lib/i18n";
-import { PictureCommentsContext } from "../comments/commentable-picture";
+import { PictureActionsContext } from "../comments/commentable-picture";
 import { useDrawnPlace } from "../comments/drawn-places";
 import { FileChangeCounts } from "../files/file-change-parts";
 import { CARD_STOP } from "./artifact-changes";
@@ -89,12 +89,12 @@ const RequestBody = ({ request: { card, change, comparison }, parts, paperName, 
     <>
       {why && <p className="lock-request-why">{why}</p>}
       {/* They are compared, not commented on. */}
-      <PictureCommentsContext.Provider value={undefined}>
+      <PictureActionsContext.Provider value={undefined}>
         {comparison.places.length > 0 && <DocumentComparisonView comparison={comparison} parts={parts} words={comparisonWords()} own={own} onOpen={() => setWhole(true)} />}
         <ComparisonWindow open={isWhole} onClose={() => setWhole(false)} title={title} paperName={paperName} why={why} change={change} parts={parts} state={<RequestState answer={answer} />}>
           <RequestAnswer card={card} answer={answer} onAllow={() => setWhole(false)} />
         </ComparisonWindow>
-      </PictureCommentsContext.Provider>
+      </PictureActionsContext.Provider>
       {!isWhole && <RequestAnswer card={card} answer={answer} />}
     </>
   );

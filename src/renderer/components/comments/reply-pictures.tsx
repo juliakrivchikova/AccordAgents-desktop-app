@@ -1,6 +1,7 @@
 import { useCallback, useContext, useLayoutEffect, useRef, type ReactNode } from "react";
 
 import type { ChatImageAttachment, CommentedPicture, ReplyCommentPlace } from "../../../shared/types";
+import { COMMENT_ON_PICTURE, TextActionButton } from "../artifacts/text-actions";
 import { CommentItem } from "./comment-item";
 import { CommentablePicture } from "./commentable-picture";
 import { CommentedReplyContext, useReplyComments } from "./use-reply-comments";
@@ -21,7 +22,9 @@ export function useReplyPictures(pictures: readonly ChatImageAttachment[]): { fr
       <CommentablePicture
         key={id}
         isCommented={comments.items.some(({ place }) => place.picture?.id === id)}
-        onComment={() => comments.start({ picture: { id, filename, width, height }, passage: { from: 0, to: filename.length, quote: filename, before: "", after: "" } })}
+        actions={<TextActionButton action={COMMENT_ON_PICTURE} onPress={() => comments.start({
+          picture: { id, filename, width, height }, passage: { from: 0, to: filename.length, quote: filename, before: "", after: "" }
+        })} />}
       >
         {drawn}
       </CommentablePicture>
