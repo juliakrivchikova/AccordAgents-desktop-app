@@ -90,6 +90,8 @@ export interface HubHealth {
   head: number;
   /** This hub pins and serves generic file attachments (`metadata.fileAttachments`). */
   fileAttachmentsSupported?: boolean;
+  /** This hub keeps what the User attaches wherever else she writes to an agent (an answer on a card, a task, an edit of a queued message), and it reaches that agent. */
+  writtenFilesSupported?: boolean;
   /** Operations may come to this hub packed (gzip, as content-encoding says). */
   packedOpsSupported?: boolean;
   /** Asked with `?proof=<challenge>`: the server's own key and its signature

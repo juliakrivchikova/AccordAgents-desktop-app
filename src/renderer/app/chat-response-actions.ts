@@ -1,5 +1,5 @@
 import type { ChatChoiceResponse } from "./chat-action-types";
-import type { ChatAppToolApprovalRequest, ChatClaudePlanDecision, ChatUserQuestionAnswers, ChatAppToolApprovalScope } from "../../shared/types";
+import type { ChatAppToolApprovalRequest, ChatClaudePlanDecision, GivenAnswers, Given, ChatAppToolApprovalScope } from "../../shared/types";
 import { startChatAccordRequest, type StartChatAccordOptions } from "./new-chat-start";
 import { errorText, mergeProgressIntoConversation } from "./conversation-helpers";
 import { upsertConversationSummary } from "./conversation-summaries";
@@ -70,7 +70,7 @@ export function createChatResponseActions(state: AppState, conversationActions: 
   }
 
   async function respondToChatAppToolApproval(approvalId: string, approve: boolean, scope?: ChatAppToolApprovalScope, draftOverride?: ChatAppToolApprovalRequest,
-    codexDecisionId?: string, planDecision?: ChatClaudePlanDecision, questionAnswers?: ChatUserQuestionAnswers,
+    codexDecisionId?: string, planDecision?: Given<ChatClaudePlanDecision>, questionAnswers?: GivenAnswers,
     signInCallbackUrl?: string): Promise<void> {
     if (!state.conversation || state.conversation.kind !== "chat") return;
     state.setError(undefined);

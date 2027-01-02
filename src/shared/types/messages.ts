@@ -545,6 +545,21 @@ export interface ChatFileAttachment {
 
 export type ChatAttachment = ChatImageAttachment | ChatFileAttachment;
 
+/** What the User attaches to a text of hers, as she picked it. */
+export interface AttachedInputs {
+  imageAttachments?: ChatImageInput[];
+  fileAttachments?: ChatFileInput[];
+}
+
+/** What she sends from this device: what she attached to it is not among its files yet. */
+export type Given<T> = T & { inputs?: AttachedInputs };
+
+/** What she attached, once it is among the chat's files. */
+export interface Attached {
+  imageAttachments?: ChatImageAttachment[];
+  fileAttachments?: ChatFileAttachment[];
+}
+
 export interface ReviewProgress {
   runId: string;
   phase: "initial" | "extract" | "arbiter" | "decisions" | "debate" | "summary" | "done" | "cancelled" | "error";

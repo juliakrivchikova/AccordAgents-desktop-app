@@ -23,6 +23,7 @@ import { avatarForChatParticipant } from "./chat-avatars";
 import { chatApprovalKeyboardAction, participantProviderLabel } from "./chat-conversation-data";
 import { ChatCardField } from "./chat-card-field";
 import { useSendSpoken } from "./speaking-field";
+import { useAttachedFiles } from "./use-attached-files";
 import { ChatMemberMark } from "./chat-member-mark";
 import { ChatTime } from "./chat-time";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
@@ -73,6 +74,7 @@ export function ChatClaudePlanApprovalCard(props: {
   const queuedDecision = approval.machineDecisionPending;
   const name = useId();
   const spoken = useSendSpoken(name, submit);
+  const { files, attached, isReady } = useAttachedFiles();
 
   if (queuedDecision) {
     return (
@@ -92,11 +94,13 @@ export function ChatClaudePlanApprovalCard(props: {
   }
 
   function submit(): void {
-    if (props.submitting || !selected) return;
-    const words = selected.placeholder ? feedback.trim() : "";
+    const takesWords = Boolean(selected?.placeholder);
+    if (props.submitting || !selected || (takesWords && !isReady)) return;
+    const words = takesWords ? feedback.trim() : "";
     void props.onRespond(approval.id, Boolean(selected.mode), undefined, undefined, undefined, {
       optionId: selected.id,
-      ...(words ? { feedback: words } : {})
+      ...(words ? { feedback: words } : {}),
+      ...(takesWords && attached ? { inputs: attached } : {})
     });
   }
 
@@ -165,7 +169,8 @@ export function ChatClaudePlanApprovalCard(props: {
               label={t(selected.label)}
               placeholder={t(selected.placeholder)}
               submitting={props.submitting}
-              canSend={!props.submitting}
+              canSend={!props.submitting && isReady}
+              files={files}
               onSend={submit}
             />
           )}

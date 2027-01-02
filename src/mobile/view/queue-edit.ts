@@ -17,6 +17,8 @@ export interface QueueEdit {
   content: string;
   /** Set once she has saved. */
   saved?: string;
+  /** With files: its members' answer alone says that it is done. */
+  withFiles?: boolean;
   /** Its members were told to go on without her. */
   isReleased?: true;
 }
@@ -25,13 +27,13 @@ const TOO_LATE = "It was already taken as it was: copy your edit to send it agai
 const SERVER_TOO_OLD = "Your server's program is older than this phone's: update it to edit queued messages here.";
 
 /** How an edit stands: still hers, done, or refused with why. One member that did not take it is enough to tell her. */
-export const editState = ({ editId, messageId, saved }: QueueEdit, rows: readonly Row[], entries: readonly QueueEntry[]): "open" | "done" | { refused: string } => {
+export const editState = ({ editId, messageId, saved, withFiles }: QueueEdit, rows: readonly Row[], entries: readonly QueueEntry[]): "open" | "done" | { refused: string } => {
   const row = rows.find(({ id }) => id === messageId);
   const answer = row?.queueEdit?.editId === editId ? row.queueEdit : undefined;
   const states: string[] = Object.values(answer?.states ?? {});
   const unsent = entries.filter((entry) => isKind(entry, "turn.edit")).find((entry) => entry.payload.editId === editId && entry.status === "refused");
   const isTaken = saved === undefined && !userQueueOf(messagesOf(rows, [])).queued.has(messageId);
-  if (!unsent && !isTaken && !states.includes("refused")) return saved !== undefined && (states.includes("saved") || row?.content.trim() === saved) ? "done" : "open";
+  if (!unsent && !isTaken && !states.includes("refused")) return saved !== undefined && (states.includes("saved") || (!withFiles && row?.content.trim() === saved)) ? "done" : "open";
   const reason = unsent ? unsent.lastError : answer?.reason;
   return { refused: reason === HUB_UNKNOWN_OP_KIND ? SERVER_TOO_OLD : reason && reason !== QUEUE_EDIT_TOO_LATE ? reason : TOO_LATE };
 };

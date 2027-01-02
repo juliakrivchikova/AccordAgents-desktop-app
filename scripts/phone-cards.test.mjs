@@ -1,6 +1,8 @@
 /** What waits for her answer on the phone: a card says what it asks, is answered once, and shows what became of the answer. */
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import path from "node:path";
 import test from "node:test";
 import { PNG } from "pngjs";
 import { homeScreen } from "./phone-driver/lockScreen.mjs";
@@ -190,11 +192,17 @@ test("CARD-5: a CLI's own questions are one card, answered together or cancelled
     await phone.cards.pick(color, "Apple", { of: fruits });
     await phone.cards.pick(color, "Write your own answer", { of: fruits });
     await phone.cards.write(color, "Your answer", "Mango", { of: fruits });
+    const mango = path.join(hub.dir, "mango.png");
+    await writeFile(mango, PNG.sync.write(new PNG({ width: 2, height: 2 })));
+    await phone.cards.attach(color, mango, { of: fruits });
     const picked = (await phone.cards.read(color)).questions.map(({ answers }) => answers.filter((one) => one.picked).map(({ label }) => label));
     assert.deepEqual(picked, [["Blue"], ["Apple", "Write your own answer"]], "one color, several fruits");
     await phone.cards.submit(color);
-    await eventually(async () => assert.deepEqual(await answerOf(hub, "answered"), { approve: true, questionAnswers: { q1: { selected: ["Blue"], note: "navy if possible" }, q2: { selected: ["Apple"], other: "Mango" } } }));
-    await eventually(() => phone.cards.read("Answered: Color: Blue (note: navy if possible); Fruits: Apple, \"Mango\". Waiting for it to be applied."));
+    await eventually(async () => {
+      const { approve, questionAnswers: { q1, q2: { attached, ...q2 } } } = await answerOf(hub, "answered");
+      assert.deepEqual([approve, q1, q2, attached.imageAttachments.map(({ filename }) => filename)], [true, { selected: ["Blue"], note: "navy if possible" }, { selected: ["Apple"], other: "Mango" }, ["mango.png"]]);
+    });
+    await eventually(() => phone.cards.read("Answered: Color: Blue (note: navy if possible); Fruits: Apple, \"Mango\" (attached: mango.png). Waiting for it to be applied."));
 
     await phone.cards.cancel("Which color for the icon?");
     await eventually(async () => assert.deepEqual(await answerOf(hub, "cancelled"), { approve: false }));

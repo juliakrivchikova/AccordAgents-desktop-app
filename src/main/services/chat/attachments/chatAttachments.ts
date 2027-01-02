@@ -18,6 +18,7 @@ import {
 import { normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { commentImages, waitingCommentsOf } from "../../../../shared/chatComments";
 import { isDeviceEventBlobReference, type DeviceEventBlobReference } from "../../../../shared/deviceEventBlobs";
+import { TASK_FILES_CHAT } from "../../../../shared/tasks";
 import type { CliAgentImageInput, CliAgentTurnImages } from "../../cliAgents";
 import { APP_CHAT_EXPORT_ATTACHMENT_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL } from "../../appMcp";
 import { CHAT_IMAGE_EXTENSION_BY_MIME } from "./constants";
@@ -31,7 +32,7 @@ import {
   formatBytes, imageAttachments, normalizeChatImageMimeType
 } from "./imageRecords";
 import { readFileWithMaxBytes, resolveImportSource } from "./importSource";
-import { cardPictures } from "./optionPictures";
+import { cardFiles } from "./optionPictures";
 import type { NamedFiles } from "./serverFiles";
 import { isPathInside } from "../choices/mentions";
 import { CHAT_IMAGE_MAX_BYTES } from "../constants";
@@ -68,7 +69,7 @@ const CHAT_IMAGE_MAX_PIXELS = 25_000_000;
 /** Pictures of a chat: taken in, stored, sent to members and to the User's server, exported. */
 export class ChatAttachments {
   constructor(
-    private readonly chat: Pick<ChatModules, "bodyTransport" | "paperFiles" | "store">,
+    private readonly chat: Pick<ChatModules, "bodyTransport" | "paperFiles" | "store" | "taskFiles">,
     private readonly deps: Pick<ChatDependencies, "debugLogs">
   ) {}
 
@@ -76,18 +77,23 @@ export class ChatAttachments {
     const conversationId = typeof request?.conversationId === "string" ? request.conversationId.trim() : "";
     const attachmentId = typeof request?.attachmentId === "string" ? request.attachmentId.trim() : "";
     if (!conversationId || !attachmentId) throw new Error("Attachment request is invalid.");
+    if (conversationId === TASK_FILES_CHAT) {
+      const ofTask = await this.chat.taskFiles.stored(attachmentId);
+      if (ofTask) return ofTask;
+      throw new Error("No task has this file any more.");
+    }
     const metadata = await this.chat.store.attachmentMetadata(conversationId, attachmentId);
     const message = { metadata } as ChatMessage;
     const attachment = [...imageAttachments(message), ...fileAttachments(message)].find((item) => item.id === attachmentId);
-    const stored = attachment ?? await this.chat.paperFiles.stored(conversationId, attachmentId) ?? await this.pictureBesideMessages(conversationId, attachmentId);
+    const stored = attachment ?? await this.chat.paperFiles.stored(conversationId, attachmentId) ?? await this.fileBesideMessages(conversationId, attachmentId);
     if (!stored) throw new Error("Attachment was not found in this conversation.");
     return stored;
   }
 
-  /** A picture of a comment of hers that is not sent yet, or of an option of a question: no message has it. */
-  private pictureBesideMessages(conversationId: string, attachmentId: string): Promise<ChatImageAttachment | undefined> {
+  /** A picture of a comment of hers that is not sent yet, of an option of a question, or a file of her answer to one: no message has it. */
+  private fileBesideMessages(conversationId: string, attachmentId: string): Promise<ChatAttachment | undefined> {
     return this.chat.store.withSavedConversation(conversationId, async (conversation) =>
-      [...commentImages(waitingCommentsOf(conversation?.metadata)), ...(conversation ? cardPictures(conversation) : [])].find(({ id }) => id === attachmentId));
+      [...commentImages(waitingCommentsOf(conversation?.metadata)), ...(conversation ? cardFiles(conversation) : [])].find(({ id }) => id === attachmentId));
   }
 
   async readChatAttachment(request: ReadChatAttachmentRequest): Promise<{ attachment: ChatAttachment; dataBase64: string }> {
@@ -205,6 +211,17 @@ export class ChatAttachments {
     }
   }
 
+  /** A file a member's turn may open: of a message it sees, of a card of the chat, or of a task. `source`: the message it is of. */
+  async openToTurn(conversation: Conversation, actor: ChatAppMcpActor, attachmentId: string): Promise<{ attachment: ChatAttachment; source?: Record<string, unknown> } | undefined> {
+    const record = visibleAttachmentRecords(conversation, actor).find((item) => item.attachment.id === attachmentId);
+    if (record) {
+      const { attachment, message, sequence } = record;
+      return { attachment, source: { messageId: message.id, sequence, author: messageAuthor(message), threadId: message.metadata?.threadId } };
+    }
+    const attachment = cardFiles(conversation).find(({ id }) => id === attachmentId) ?? await this.chat.taskFiles.stored(attachmentId, actor);
+    return attachment && { attachment };
+  }
+
   async exportChatAttachmentForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
     await this.chat.store.waitForQueuedSave(actor.conversationId);
     const conversation = await this.chat.store.requireChat(actor.conversationId);
@@ -226,8 +243,8 @@ export class ChatAttachments {
       );
     }
     const request = normalizeChatAttachmentExportRequest(rawRequest);
-    const record = visibleAttachmentRecords(conversation, actor).find((item) => item.attachment.id === request.attachmentId);
-    if (!record) {
+    const open = await this.openToTurn(conversation, actor, request.attachmentId);
+    if (!open) {
       void this.deps.debugLogs.write("chat.attachments.mcp-export-denied", {
         conversationId: actor.conversationId,
         participantId: actor.participantId,
@@ -239,16 +256,13 @@ export class ChatAttachments {
       );
     }
 
-    const target = await resolveAttachmentExportTarget(conversation, record.attachment, request);
-    const sizeBytes = await this.copyAttachmentToExportTarget(conversation.id, record.attachment, target.absolutePath, request.overwrite);
+    const target = await resolveAttachmentExportTarget(conversation, open.attachment, request);
+    const sizeBytes = await this.copyAttachmentToExportTarget(conversation.id, open.attachment, target.absolutePath, request.overwrite);
     return {
       conversationId: conversation.id,
       requesterParticipantId: requester.id,
-      messageId: record.message.id,
-      sequence: record.sequence,
-      author: messageAuthor(record.message),
-      threadId: record.message.metadata?.threadId,
-      attachment: chatAttachmentForTool(record.attachment),
+      ...open.source,
+      attachment: chatAttachmentForTool(open.attachment),
       targetPath: target.relativePath,
       sizeBytes,
       overwrite: request.overwrite
@@ -441,7 +455,8 @@ export class ChatAttachments {
     const filePath = this.attachmentPath(conversationId, attachment.storageKey);
     let bytes: Buffer;
     try {
-      bytes = await readFile(filePath);
+      // A comment under a task brings files that this device may have taken in itself.
+      bytes = await readFile(filePath).catch((error: unknown) => readFile(this.attachmentPath(TASK_FILES_CHAT, attachment.storageKey)).catch(() => { throw error; }));
     } catch (error) {
       if (attachment.sizeBytes === 0 && !attachment.hubBlob) {
         return Buffer.alloc(0);
@@ -832,7 +847,7 @@ export class ChatAttachments {
   }
 
   /** Takes a picture nothing names any more off this device, with the copy made to open it. Its bytes, to put it back with. */
-  async dropPicture(conversationId: string, { id, storageKey }: ChatImageAttachment): Promise<Buffer | undefined> {
+  async dropPicture(conversationId: string, { id, storageKey }: ChatAttachment): Promise<Buffer | undefined> {
     const filePath = this.attachmentPath(conversationId, storageKey);
     const bytes = await readFile(filePath).catch(() => undefined);
     await Promise.all([filePath, path.join(path.dirname(filePath), "open-copies", id)].map((gone) => rm(gone, { recursive: true, force: true }).catch(() => undefined)));

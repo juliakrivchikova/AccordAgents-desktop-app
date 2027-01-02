@@ -1,3 +1,4 @@
+import { attachedTogether, storedAttached } from "../../shared/attached";
 import { isMemberRestartTurnRequest } from "../../shared/memberRestart";
 import { isMemberSessionExportTurnRequest } from "../../shared/memberSessionMove";
 import { claimOutcomeFor } from "../../main/services/hubOpsStore";
@@ -73,8 +74,9 @@ export class Turns {
       const asks = op.action === "hold" || op.action === "save" || op.action === "cancel";
       if (asks && device.role === "machine") return reject(opId, "Only the User's own devices edit her messages.");
       if (asks) {
+        const attached = storedAttached(op.attached);
         if (!current || current.state !== "claimed" || current.stopRequestedAt) return reject(opId, QUEUE_EDIT_TOO_LATE);
-        return place_({ ...current, editRequest: { editId: op.editId, action: op.action as HubQueueEditAsk, requestedAt: acceptedAt, ...(op.content !== undefined ? { content: op.content } : {}) } });
+        return place_({ ...current, editRequest: { editId: op.editId, action: op.action as HubQueueEditAsk, requestedAt: acceptedAt, ...(op.content !== undefined ? { content: op.content } : {}), ...(attached ? { attached } : {}) } });
       }
       if (!current || current.executorDeviceId !== device.deviceId) return reject(opId, "Only the device that took this turn answers its edit.");
       return this.answerEdit(device, op, conversation, place);
@@ -230,7 +232,8 @@ export class Turns {
     const states = message.metadata?.queueEdit?.editId === op.editId ? message.metadata.queueEdit.states : {};
     const members = Array.isArray(loaded.metadata?.participants) ? loaded.metadata.participants as ChatParticipant[] : [];
     const saved = op.action === "saved" && op.content?.trim() && op.content !== message.content ? op.content : undefined;
-    const next = { ...message, ...(saved ? { content: saved } : {}), metadata: { ...message.metadata, ...(saved ? { editedAt: place.acceptedAt, nativeCommand: nativeGoalOfEdit(saved, message, members).nativeCommand } : {}),
+    const attached = op.action === "saved" ? storedAttached(op.attached) : undefined;
+    const next = { ...message, ...(saved ? { content: saved } : {}), metadata: { ...message.metadata, ...attachedTogether([message.metadata, attached]), ...(attached ? { editedAt: place.acceptedAt } : {}), ...(saved ? { editedAt: place.acceptedAt, nativeCommand: nativeGoalOfEdit(saved, message, members).nativeCommand } : {}),
       queueEdit: { editId: op.editId, states: { ...states, [op.participantId]: op.action as "refused" | "saved" }, ...(op.reason ? { reason: op.reason } : {}) } } };
     const conversation: Conversation = { ...loaded, messages: loaded.messages.map((item, at) => at === index ? next : item), updatedAt: place.acceptedAt };
     const effect: HubOpEffect = { kind: "message.update", message: next };

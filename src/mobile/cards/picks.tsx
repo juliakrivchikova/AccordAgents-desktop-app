@@ -2,13 +2,14 @@ import { NotePencilIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef } from "react";
 import { WHY_KEPT } from "../../shared/lockedChangeWords";
 import { OptionPicture, standInPairs, type PicturedOption } from "../chat/option-picture";
+import { AnswerField } from "../composer/answer-field";
 import type { Draft, Pick } from "../data/drafts";
 import { LinkedText } from "../documents/linked-text";
 import { Button, IconButton } from "../kit/button";
 import { Field } from "../kit/field";
 import { Option, Options } from "../kit/option";
 import type { Card } from "../protocol/cards";
-import { isAnswered, isInOwnWords, picksOf, questionsOf, takesNote, withPick, type Question } from "../view/picks";
+import { isAnswered, isInOwnWords, isNoteOpen, picksOf, questionsOf, takesNote, withPick, type Question } from "../view/picks";
 import type { ChangeDraft } from "./use-card-draft";
 
 interface PicksProps {
@@ -21,11 +22,12 @@ interface PicksProps {
 export const Picks = ({ card, draft, onChange }: PicksProps): JSX.Element => {
   const picks = picksOf(card, draft);
   const questions = questionsOf(card);
-  const isBegun = questions.some((question) => isAnswered(question, picks[question.id]!));
+  const files = draft?.files ?? [];
+  const isBegun = questions.some((question) => isAnswered(question, picks[question.id]!, files));
   return (
     <>
       {questions.map((question) => (
-        <Group key={question.id} chatId={card.conversationId} place={card.id} question={question} pick={picks[question.id]!} isChoice={card.kind === "choice"} isBegun={isBegun}
+        <Group key={question.id} chatId={card.conversationId} place={card.id} question={question} pick={picks[question.id]!} isChoice={card.kind === "choice"} isBegun={isBegun} hasFiles={files.some((file) => file.for === question.id)}
           onChange={(change) => onChange(withPick(card, draft, question, change))} />
       ))}
     </>
@@ -43,10 +45,12 @@ interface GroupProps {
   isChoice: boolean;
   /** Some question of the card is answered: the others may stay empty. */
   isBegun: boolean;
+  /** Something is attached to her answer. */
+  hasFiles: boolean;
   onChange: (change: Partial<Pick>) => void;
 }
 
-const Group = ({ chatId, place, question: asked, pick, isChoice, isBegun, onChange }: GroupProps): JSX.Element => {
+const Group = ({ chatId, place, question: asked, pick, isChoice, isBegun, hasFiles, onChange }: GroupProps): JSX.Element => {
   const { header, question, linked, many, options, takesOwn, isSecret, asksWhy } = asked;
   const isShown = useRef(false);
   useEffect(() => { isShown.current = true; }, []);
@@ -58,13 +62,21 @@ const Group = ({ chatId, place, question: asked, pick, isChoice, isBegun, onChan
   const isOwn = isInOwnWords(asked, pick);
   const canNote = isChoice ? pick.options.length > 0 : takesNote(asked, pick);
   // Under the pick it belongs to; of several, or of pictures, under them all.
-  const note = canNote && (asksWhy || pick.hasNoteOpen) && (
-    <div ref={reveal} className="px-2 pb-2"><Field kind={isSecret ? "secret" : "lines"} label={asksWhy ? WHY_KEPT : "Note"} value={pick.note ?? ""} onChange={(text) => onChange({ note: text })} /></div>
+  const words = (shared: { label: string; value: string; onChange: (text: string) => void; help?: string; placeholder?: string }, withFiles: boolean): JSX.Element => (
+    <div ref={reveal} className="px-2 pb-2">
+      {withFiles ? <AnswerField place={`card:${place}`} question={asked.id} {...shared} />
+        : <Field kind={isSecret ? "secret" : "lines"} {...shared} />}
+    </div>
   );
+  const takesFiles = asked.takesFiles === true && !asksWhy;
+  // To an option she picked instead of her own words.
+  const isWithNote = takesFiles && !isChoice && !isOwn;
+  const isOpen = canNote && isNoteOpen(pick, isWithNote && hasFiles);
+  const note = (isOpen || (canNote && asksWhy)) && words({ label: asksWhy ? WHY_KEPT : "Note", value: pick.note ?? "", onChange: (text) => onChange({ note: text }) }, isWithNote);
   const choose = (id: string): void => onChange(many ? { options: toggled(id) } : { options: [id], isOwn: false });
   const pictured = options.flatMap(({ picture, ...option }): PicturedOption[] => (picture ? [{ ...option, file: picture, isChosen: pick.options.includes(option.id) }] : []));
   const isUnderAll = many || pictured.length > 0;
-  const hint = !pick.own?.trim() && (isBegun ? "Optional" : "Type your answer to send it.");
+  const hint = !pick.own?.trim() && !hasFiles && (isBegun ? "Optional" : "Type your answer to send it.");
   return (
     <section className={isChoice ? undefined : "border-ui-border not-first:border-t not-first:pt-2.5"}>
       {!isChoice && (
@@ -74,8 +86,8 @@ const Group = ({ chatId, place, question: asked, pick, isChoice, isBegun, onChan
             <h3 className="text-row whitespace-pre-wrap">{linked ? <LinkedText text={linked} chatId={chatId} /> : question}</h3>
             {many && <p className="text-caption text-quiet">Select all that apply</p>}
           </div>
-          {!asksWhy && <IconButton icon={NotePencilIcon} label={`Note: ${question}`} weight={pick.note ? "fill" : "regular"} className="-me-3" disabled={!canNote}
-            aria-expanded={canNote && pick.hasNoteOpen === true} onClick={() => onChange({ hasNoteOpen: !pick.hasNoteOpen })} />}
+          {!asksWhy && <IconButton icon={NotePencilIcon} label={`Note: ${question}`} weight={pick.note || (isWithNote && hasFiles) ? "fill" : "regular"} className="-me-3" disabled={!canNote}
+            aria-expanded={isOpen} onClick={() => onChange({ hasNoteOpen: !isOpen })} />}
         </div>
       )}
       <Options label={question} many={many} pairs={standInPairs(pictured)}>
@@ -92,12 +104,7 @@ const Group = ({ chatId, place, question: asked, pick, isChoice, isBegun, onChan
         {takesOwn && options.length > 0 && (
           <Option title="Write your own answer" checked={pick.isOwn === true} onSelect={() => onChange(many ? { isOwn: !pick.isOwn } : { isOwn: true, options: [] })} />
         )}
-        {takesOwn && isOwn && (
-          <div ref={reveal} className="px-2 pb-2">
-            <Field kind={isSecret ? "secret" : "lines"} label="Your answer" placeholder={isSecret ? "Hidden as you type" : undefined} value={pick.own ?? ""}
-              onChange={(own) => onChange({ own })} help={hint || undefined} />
-          </div>
-        )}
+        {takesOwn && isOwn && words({ label: "Your answer", value: pick.own ?? "", onChange: (own) => onChange({ own }), help: hint || undefined, placeholder: isSecret ? "Hidden as you type" : undefined }, takesFiles)}
         {(isUnderAll || isOwn) && note}
       </Options>
     </section>

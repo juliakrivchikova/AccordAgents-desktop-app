@@ -26,7 +26,7 @@ export interface PendingChatImage {
   error?: string;
   /** Picked on a page: this is its picture, or stands for it when there is none. It goes in the message's text (pickedElementsOf). */
   element?: Omit<PickedElement, "picture">;
-  /** The chat's own picture under this id, on a waiting comment that is being edited: without bytes until it is read. */
+  /** Among the files of its chat or its task already, under this id: what is being edited has it. Without bytes until it is read, where it is. */
   kept?: boolean;
 }
 
@@ -87,6 +87,11 @@ export const imageInputsOf = (images: readonly PendingChatImage[]): ChatImageInp
   .filter((item) => isReady(item) && isPendingChatImage(item) && hasBytes(item))
   .map(({ filename, mimeType, dataBase64 = "" }) => ({ filename, mimeType, dataBase64 }));
 
+/** The same of its other files. */
+export const fileInputsOf = (items: readonly PendingChatImage[]): ChatFileInput[] => items
+  .filter((item) => isReady(item) && !isPendingChatImage(item))
+  .map(({ filename, mimeType, dataBase64 = "" }) => ({ filename, mimeType, dataBase64 }));
+
 /** A composer's attached images and files, kept with its draft
  *  (composer-draft-store.ts) under `composerKey`, or by its owner when `controlled`.
  *  `picturesOnly`: it takes no other files. */
@@ -101,6 +106,7 @@ export function useChatComposerImages(
   addFiles: (files: File[], directoryNames?: string[]) => Promise<void>;
   hasInvalidImages: boolean;
   pendingImages: PendingChatImage[];
+  picturesOnly: boolean;
   readyImages: PendingChatImage[];
   readyImageInputs: ChatImageInput[];
   readyFileInputs: ChatFileInput[];
@@ -116,13 +122,7 @@ export function useChatComposerImages(
   const readyImages = pendingImages.filter(isReady);
   const hasInvalidImages = pendingImages.some((item) => item.status !== "ready");
   const readyImageInputs = imageInputsOf(pendingImages);
-  const readyFileInputs: ChatFileInput[] = readyImages
-    .filter((item) => !isPendingChatImage(item))
-    .map((item) => ({
-      filename: item.filename,
-      mimeType: item.mimeType,
-      dataBase64: item.dataBase64 ?? ""
-    }));
+  const readyFileInputs = fileInputsOf(pendingImages);
 
   const addFiles = useCallback(async (files: File[], directoryNames: string[] = []): Promise<void> => {
     const dirErrors = directoryNames.map((name): PendingChatImage => ({
@@ -211,6 +211,7 @@ export function useChatComposerImages(
     addFiles,
     hasInvalidImages,
     pendingImages,
+    picturesOnly,
     readyImages,
     readyImageInputs,
     readyFileInputs,

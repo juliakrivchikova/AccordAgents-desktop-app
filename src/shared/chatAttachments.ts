@@ -27,6 +27,14 @@ export function isStoredChatImage(value: unknown): value is ChatImageAttachment 
     [filename, storageKey, createdAt].every((text) => typeof text === "string") && [sizeBytes, width, height].every((size) => typeof size === "number");
 }
 
+/** The same of a file that is no picture. */
+export function isStoredChatFile(value: unknown): value is ChatFileAttachment {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const { id, filename, mimeType, sizeBytes, storageKey, createdAt } = value as Partial<ChatFileAttachment>;
+  return isSafeChatAttachmentId(id) && [filename, mimeType, createdAt].every((text) => typeof text === "string") && Number.isFinite(sizeBytes) && sizeBytes! >= 0 &&
+    typeof storageKey === "string" && CHAT_ATTACHMENT_STORAGE_KEY_RE.test(storageKey);
+}
+
 export type ChatAttachmentCategory =
   | "image"
   | "pdf"

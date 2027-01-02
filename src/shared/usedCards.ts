@@ -1,4 +1,4 @@
-import type { ChatChoiceOption, ChatImageAttachment, ChatPendingChoice, ChatUserQuestionAnswers, ChatUserQuestionSet } from "./types";
+import type { Attached, ChatChoiceOption, ChatImageAttachment, ChatPendingChoice, ChatUserQuestionAnswers, ChatUserQuestionSet } from "./types";
 import type { AppText } from "./i18n/appText";
 
 // A used card is one line (the User, 2026-11-16): what was asked, then who
@@ -58,6 +58,8 @@ export interface UsedCardQuestion {
   /** A secret question answered in her own words: the words are not kept. */
   ownHidden?: true;
   note?: string;
+  /** What she attached to it. */
+  attached?: Attached;
 }
 
 export interface UsedCardView {
@@ -72,6 +74,8 @@ export interface UsedCardView {
   options?: UsedCardOption[];
   /** Her words beside the pick: her own answer, a note, what to do instead. */
   words?: Array<{ label: AppText; text: string }>;
+  /** What she attached to them. */
+  attached?: Attached;
   /** Answered by the chat's main session, not by her; absent when nobody
    *  answered (it expired, its turn closed it). */
   by?: "you" | "main";
@@ -108,14 +112,15 @@ export function usedQuestions(set: ChatUserQuestionSet, answers: ChatUserQuestio
         ...(answer?.selected.includes(option.label) ? { picked: true as const } : {})
       })),
       ...(hidden ? { ownHidden: true as const } : answer?.other ? { own: answer.other } : {}),
-      ...(!hidden && answer?.note ? { note: answer.note } : {})
+      ...(!hidden && answer?.note ? { note: answer.note } : {}),
+      ...(answer?.attached ? { attached: answer.attached } : {})
     };
   });
 }
 
 /** An answered, cancelled or expired choice, opened. */
 export function usedChoiceView(choice: Pick<ChatPendingChoice,
-  "question" | "options" | "recommendedOptionId" | "status" | "selectedOptionId" | "customAnswer" | "note" | "selectedAt" | "cancelledAt" | "expiredAt">): UsedCardView {
+  "question" | "options" | "recommendedOptionId" | "status" | "selectedOptionId" | "customAnswer" | "note" | "attached" | "selectedAt" | "cancelledAt" | "expiredAt">): UsedCardView {
   const options = choice.options ?? [];
   const custom = choice.customAnswer?.trim();
   const note = choice.note?.trim();
@@ -133,6 +138,7 @@ export function usedChoiceView(choice: Pick<ChatPendingChoice,
       ...(answered && custom ? [{ label: "Your answer" as const, text: custom }] : []),
       ...(answered && note ? [{ label: "Note" as const, text: note }] : [])
     ],
+    ...(answered && choice.attached ? { attached: choice.attached } : {}),
     // A choice is the User's to answer; one the app closed has no answerer.
     ...(answered || (choice.status === "cancelled" && !choice.expiredAt) ? { by: "you" as const } : {}),
     ...(answered ? (choice.selectedAt ? { at: choice.selectedAt } : {}) : { ...(choice.expiredAt ?? choice.cancelledAt ? { at: choice.expiredAt ?? choice.cancelledAt } : {}) })

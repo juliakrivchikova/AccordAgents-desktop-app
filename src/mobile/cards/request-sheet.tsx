@@ -17,8 +17,9 @@ import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import { sentence } from "../protocol/failures";
 import type { CardAnswer } from "../queue/card-answer";
+import type { PendingFile } from "../queue/entry";
 import { answerLabel, approves, askedLabel, askerOf, proposalOf, requesterOf, type Standing, startingOption, textOf } from "../view/cards";
-import { givenBy, picksOf } from "../view/picks";
+import { givenBy, picksOf, sentFiles } from "../view/picks";
 import { clockOf } from "../view/time";
 import { visible } from "../view/visible";
 import { openAsked } from "./open-asked";
@@ -50,10 +51,10 @@ export const RequestSheet = ({ id, chat, memberId, requests, reading }: RequestS
   const text = textOf(asked, chat, names);
   const standing = requests.standing(id);
   const isOpen = standing.kind === "open";
-  const give = (given: CardAnswer, { currentTarget }: MouseEvent<HTMLElement>): void => {
+  const give: AnswersProps["onGive"] = (given, { currentTarget }, files): void => {
     const buttons = [...currentTarget.parentElement!.children] as HTMLElement[];
     setAnswersHeight(buttons.at(-1)!.offsetTop - buttons[0]!.offsetTop);
-    requests.give(asked, given);
+    requests.give(asked, given, files);
   };
   return (
     <Sheet title={<span className="whitespace-pre-wrap">{text.heading}</span>} reading={reading} fill={isOpen && asked.plan?.isPlan} start={member && <ProviderMark provider={member.kind} size={18} />}
@@ -111,7 +112,7 @@ interface AnswersProps {
   draft: Draft | undefined;
   names: SessionsViewNames | undefined;
   onChange: ChangeDraft;
-  onGive: (given: CardAnswer, event: MouseEvent<HTMLElement>) => void;
+  onGive: (given: CardAnswer, event: MouseEvent<HTMLElement>, files?: readonly PendingFile[]) => void;
 }
 
 /** The answers in the words and the order the request gives them. The one its provider starts with is filled. */
@@ -131,12 +132,13 @@ const Answers = ({ card, draft, names, onChange, onGive }: AnswersProps): JSX.El
     );
   }
   if (card.kind === "choice" || card.questions) {
-    const given = givenBy(card, picksOf(card, draft));
+    const files = draft?.files ?? [];
+    const given = givenBy(card, picksOf(card, draft), files);
     return (
       <>
         {cancel}
         {card.kind === "choice" && <NoteButton card={card} draft={draft} onChange={onChange} />}
-        <Button variant="primary" className="text-answer" disabled={!given} onClick={(event) => given && onGive(given, event)}>Submit</Button>
+        <Button variant="primary" className="text-answer" disabled={!given || draft?.isReading} onClick={(event) => given && onGive(given, event, sentFiles(given, files))}>Submit</Button>
       </>
     );
   }

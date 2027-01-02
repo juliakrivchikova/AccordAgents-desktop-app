@@ -12,7 +12,7 @@ import {
 import { selectedChatAccessOption } from "../../shared/chatAccessModes";
 import { ClaudeControlError } from "./cliAgents/claude/permissionModes";
 import type {
-  ChatAgentPermissions, ChatAppToolApproval, ChatAppToolApprovalPolicy, ChatMessage, ChatParticipant, Conversation,
+  ChatAgentPermissions, ChatAppToolApproval, ChatAppToolApprovalPolicy, ChatFileAttachment, ChatMessage, ChatParticipant, Conversation,
   ParticipantConfig
 } from "../../shared/types";
 import {
@@ -608,14 +608,17 @@ test("Claude Code's plan approval: ExitPlanMode raises the CLI's own card; a Yes
   await service.respondToAppToolApproval({ conversationId: conversation.id, approvalId: manualCard.id, approve: true, planDecision: { optionId: "yes-default-keep-context" } });
   assert.deepEqual((await manual).updatedPermissions, [{ type: "setMode", mode: "default", destination: "session" }]);
 
-  // No, keep planning: her words, as the CLI's rejection with feedback.
+  // No, keep planning: her words, as the CLI's rejection with feedback, and how to open what she attached.
+  const id = "5f0c7a3e-1b2c-4d5e-8f90-a1b2c3d4e5f6";
+  const log: ChatFileAttachment = { id, filename: "log.txt", mimeType: "text/plain", sizeBytes: 1, storageKey: `attachments/${id}.txt`, createdAt: "2027-01-02T12:00:00.000Z" };
   const keep = service.requestToolPermissionFromTool({ ...actor, runId: "run-44" }, { tool_name: "ExitPlanMode", input, tool_use_id: "toolu_plan_3" });
   const keepCard = await pendingToolPermission(storage, "ExitPlanMode");
   await service.respondToAppToolApproval({ conversationId: conversation.id, approvalId: keepCard.id, approve: false,
-    planDecision: { optionId: "no", feedback: "  Use a fixture instead.  " } });
+    planDecision: { optionId: "no", feedback: "  Use a fixture instead.  ", attached: { fileAttachments: [log] } } });
   assert.deepEqual(await keep, {
     behavior: "deny",
-    message: "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\nUse a fixture instead."
+    message: "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\nUse a fixture instead." +
+      `\n\nUser attached: log.txt (attachment ID ${id}). Open each with app_chat_read_attachment before you go on.`
   });
 
   // A plan approval is never answered by a rule, even one "for this chat".

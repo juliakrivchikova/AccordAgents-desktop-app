@@ -413,7 +413,7 @@ export async function startHub(args: HubArgs): Promise<() => Promise<void>> {
   await server.listenHttp(args.httpPort, args.host, { openOnly: !args.insecureHttp });
   // Bodies the chats and the catalog name, pinned once on a server updated
   // from a program that did not pin them (the sweep would take them).
-  await pinNamedBodies(storage).catch((error: unknown) => log("hub.blob-pins.error", { message: error instanceof Error ? error.message : String(error) }));
+  await pinNamedBodies(storage, hub.tasks).catch((error: unknown) => log("hub.blob-pins.error", { message: error instanceof Error ? error.message : String(error) }));
   // Rings the stopped program had scheduled and did not ring.
   await hub.push.rearm().catch((error: unknown) => log("hub.push.rearm-error", { message: error instanceof Error ? error.message : String(error) }));
   // The feed stays bounded: what every reader read, past its grace period;
@@ -425,7 +425,7 @@ export async function startHub(args: HubArgs): Promise<() => Promise<void>> {
       // Each on its own: a failure of one never skips the other's pins.
       await renewSessionPins(storage).catch((error: unknown) => log("hub.session-pins.error", { message: error instanceof Error ? error.message : String(error) }));
       await renewMachineSettingsPins(storage).catch((error: unknown) => log("hub.machine-settings-pins.error", { message: error instanceof Error ? error.message : String(error) }));
-      await renewPicturePins(storage);
+      await renewPicturePins(storage, hub.tasks);
     }
   });
   retention.start();
@@ -465,22 +465,22 @@ if (require.main === module) {
   });
 }
 
-async function pinNamedBodies(storage: StorageService): Promise<void> {
+async function pinNamedBodies(storage: StorageService, tasks: HubTasks): Promise<void> {
   const hub = storage.hub();
   if (await hub.document(BLOB_PINS_DONE_KEY)) return;
   const blobs = storage.deviceEventBlobs();
-  await blobs.pin(await namedAttachmentHashes(storage), "attachment");
+  await blobs.pin(await namedAttachmentHashes(storage, tasks), "attachment");
   const catalog = (await hub.document("composer-catalog"))?.value as { avatars?: Record<string, { blob?: unknown }> } | undefined;
   const avatars = Object.values(catalog?.avatars ?? {}).map((entry) => entry?.blob).filter(isDeviceEventBlobReference).map((blob) => blob.blobHash);
   if (avatars.length > 0) await blobs.pin(avatars, "catalog");
   await hub.setDocument(BLOB_PINS_DONE_KEY, { at: new Date().toISOString() }, new Date().toISOString());
 }
 
-/** The bodies the chats' messages, cards and papers name. */
-async function namedAttachmentHashes(storage: StorageService): Promise<string[]> {
+/** The bodies the chats' messages, cards, papers and tasks name. */
+async function namedAttachmentHashes(storage: StorageService, tasks: HubTasks): Promise<string[]> {
   const database = storage.sqlExecutor();
   const files = await new ArtifactStore(database.path, "sqlite3", database).files();
-  return [...await storage.hub().namedPictureHashes(), ...await storage.hubOps().cardPictureHashes(), ...files.flatMap(({ hubBlob }) => (hubBlob ? [hubBlob.blobHash] : []))];
+  return [...await storage.hub().namedPictureHashes(), ...await storage.hubOps().cardPictureHashes(), ...await tasks.fileHashes(), ...files.flatMap(({ hubBlob }) => (hubBlob ? [hubBlob.blobHash] : []))];
 }
 
 const BLOB_PINS_DONE_KEY = "blob-pins-v1";
@@ -489,11 +489,11 @@ const PICTURE_PINS_RENEWED_KEY = "picture-pins-renewed";
  *  whose message or chat went is let go then). */
 const PICTURE_PINS_RENEW_MS = 24 * 60 * 60_000;
 
-async function renewPicturePins(storage: StorageService): Promise<void> {
+async function renewPicturePins(storage: StorageService, tasks: HubTasks): Promise<void> {
   const hub = storage.hub();
   const last = Date.parse(((await hub.document(PICTURE_PINS_RENEWED_KEY))?.value as { at?: string } | undefined)?.at ?? "");
   if (Number.isFinite(last) && Date.now() - last < PICTURE_PINS_RENEW_MS) return;
-  await storage.deviceEventBlobs().pinOnly(await namedAttachmentHashes(storage), "attachment");
+  await storage.deviceEventBlobs().pinOnly(await namedAttachmentHashes(storage, tasks), "attachment");
   await hub.setDocument(PICTURE_PINS_RENEWED_KEY, { at: new Date().toISOString() }, new Date().toISOString());
 }
 

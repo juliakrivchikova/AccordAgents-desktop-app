@@ -254,8 +254,9 @@ export class ParticipantTurn {
       ? `Your access: ${this.chat.turnPrompt.participantDynamicHeader(conversation, participant, session, access)}`
       : isResumingSession ? this.chat.memberSessions.accessChangedNote(conversation, participant, session, access) : undefined;
     // The message's pictures and attached files, prepared for the CLI.
-    const turnImages = await this.chat.attachments.turnImagesForCli(conversation.id, promptTriggerMessage, participant, turnNonce);
-    const imageOptions = { unavailableImagesNote: turnImages.unavailableNote, picturesNote: turnImages.picturesNote, filesNote: turnImages.filesNote, imageCount: turnImages.images?.items.length ?? 0,
+    const filesForCli = () => this.chat.attachments.turnImagesForCli(conversation.id, promptTriggerMessage, participant, turnNonce);
+    let turnImages = await filesForCli();
+    const imageOptions = { get unavailableImagesNote() { return turnImages.unavailableNote; }, get picturesNote() { return turnImages.picturesNote; }, get filesNote() { return turnImages.filesNote; }, get imageCount() { return turnImages.images?.items.length ?? 0; },
       combinedTriggers: options.combinedTriggers?.length ? options.combinedTriggers : undefined, taskReminderNote: await taskReminder, unsentAnswersNote: await unsentAnswers, skillRestateNote: skillRestateNote || undefined, mayHaveNothingNew: nothingNewAllowed };
     const buildPrimary = () => this.chat.turnPrompt.buildPromptParts(promptConversation, participant, session, promptTriggerMessage, workspacePath, Boolean(options.continuation), {
       includeRoleInstructions: primaryIncludeRoleInstructions,
@@ -647,7 +648,7 @@ export class ParticipantTurn {
       };
       // In its place among her messages to the member while she edits one of them (QueueEdits), made again with what she saved.
       let result = await this.chat.queueEdits.runInOrder(conversation.id, participant.id, runId, triggerMessage.id, signal, async (kept) => {
-        if (kept) { ({ nativeGoal, promptTriggerMessage, promptConversation } = readTrigger()); preparedPromptContext = await prepareContext(); [primary, promptFallbackPrompt, resumeFallbackPrompt] = [buildPrimary(), buildFallback(), buildResumeFallback()]; prompt = primary.prompt; if (role) role.promptFallbackPrompt = promptFallbackPrompt; }
+        if (kept) { ({ nativeGoal, promptTriggerMessage, promptConversation } = readTrigger()); preparedPromptContext = await prepareContext(); void turnImages.cleanup(); turnImages = await filesForCli(); [primary, promptFallbackPrompt, resumeFallbackPrompt] = [buildPrimary(), buildFallback(), buildResumeFallback()]; prompt = primary.prompt; if (role) role.promptFallbackPrompt = promptFallbackPrompt; }
         return runCli();
       });
       if (!this.chat.host.machineRuntime) {

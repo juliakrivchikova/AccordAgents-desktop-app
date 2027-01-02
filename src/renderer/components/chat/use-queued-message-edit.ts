@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 
-import type { EditQueuedMessageRequest } from "../../../shared/types";
+import type { AttachedInputs, EditQueuedMessageRequest } from "../../../shared/types";
 import type { QueueEditState } from "./chat-queue";
 
 /** Her edit of one queued message, as its row shows it. */
@@ -58,12 +58,12 @@ export class QueueEditor {
     this.watch(this.states);
   };
 
-  readonly save = async (content: string): Promise<void> => {
+  readonly save = async (content: string, inputs?: AttachedInputs): Promise<void> => {
     const editing = this.current;
     if (editing?.phase !== "editing" || !content.trim()) return;
     const saving: QueueEdit = { ...editing, phase: "saving", content };
     this.set(saving);
-    const result = await this.ask(editing.messageId, "save", editing.editId, content);
+    const result = await this.ask(editing.messageId, "save", editing.editId, content, inputs);
     if (this.current !== saving) return;
     if (!result.ok) this.set({ ...saving, phase: "refused", reason: result.reason });
     else if (!editing.editId) this.set(undefined);
@@ -98,9 +98,9 @@ export class QueueEditor {
     for (const listener of [...this.listeners]) listener();
   }
 
-  private ask(messageId: string, action: EditQueuedMessageRequest["action"], editId?: string, content?: string) {
+  private ask(messageId: string, action: EditQueuedMessageRequest["action"], editId?: string, content?: string, inputs?: AttachedInputs) {
     return window.consensus.editQueuedMessage({
-      conversationId: this.conversationId, messageId, action, ...(content !== undefined ? { content } : {}), ...(editId ? { editId } : {})
+      conversationId: this.conversationId, messageId, action, ...(content !== undefined ? { content } : {}), ...(editId ? { editId } : {}), ...(inputs ? { inputs } : {})
     });
   }
 }

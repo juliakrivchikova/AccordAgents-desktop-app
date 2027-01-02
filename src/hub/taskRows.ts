@@ -10,7 +10,8 @@ import {
 } from "../shared/tasks";
 import { checklistProgress, parsedChecklist } from "../shared/taskChecklist";
 import type { TaskCard, TaskCardAnswered } from "../shared/taskCards";
-import type { ChatUserQuestionSet } from "../shared/types";
+import { storedAttached } from "../shared/attached";
+import type { Attached, ChatUserQuestionSet } from "../shared/types";
 
 /** Tasks as the server's tables keep them (HubTasks). */
 
@@ -126,6 +127,9 @@ export const TASK_ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; 
   { table: "hub_tasks", column: "cards_json", definition: "text" },
   // The papers attached to it (StoredTaskPaper[] as JSON, taskPapers); null for none.
   { table: "hub_tasks", column: "papers_json", definition: "text" },
+  // What the User attached to its description, and to a comment (Attached as JSON); null for none.
+  { table: "hub_tasks", column: "files_json", definition: "text" },
+  { table: "hub_task_comments", column: "files_json", definition: "text" },
   // What wakes a follower (taskFollows); null for one from before the choice.
   { table: "hub_task_subscriptions", column: "events_json", definition: "text" }
 ];
@@ -172,6 +176,7 @@ export interface TaskRow {
   checklistDone?: number;
   cardsJson?: string | null;
   papersJson?: string | null;
+  filesJson?: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -197,7 +202,7 @@ export const TASK_SUMMARY_COLUMNS = `t.id, t.project, t.title, t.type, t.priorit
   (select count(*) from hub_task_comments k where k.task_id = t.id) as commentCount,
   (select count(*) from ${CHECKLIST_ITEMS_SQL}) as checklistTotal,
   (select count(*) from ${CHECKLIST_ITEMS_SQL} and json_extract(i.value, '$.done') = 1) as checklistDone`;
-export const TASK_FULL_COLUMNS = `${TASK_SUMMARY_COLUMNS}, ${jsonColumn("t.history_json", "historyJson")}, t.notes, t.last_request as lastRequest, ${jsonColumn("t.checklist_json", "checklistJson")}, ${jsonColumn("t.papers_json", "papersJson")}`;
+export const TASK_FULL_COLUMNS = `${TASK_SUMMARY_COLUMNS}, ${jsonColumn("t.history_json", "historyJson")}, t.notes, t.last_request as lastRequest, ${jsonColumn("t.checklist_json", "checklistJson")}, ${jsonColumn("t.papers_json", "papersJson")}, ${jsonColumn("t.files_json", "filesJson")}`;
 /** The chat's title, as the server's copy of it has it. */
 export const TASK_FROM = "hub_tasks t left join conversations c on c.id = t.conversation_id";
 
@@ -221,6 +226,8 @@ export function rowLinks(row: Pick<TaskRow, "linksJson">): TaskLink[] {
   const value = parsed<unknown>(row.linksJson, []);
   return Array.isArray(value) ? value.filter((link): link is TaskLink => typeof link?.label === "string" && typeof link?.url === "string") : [];
 }
+
+export const rowFiles = (row: { filesJson?: string | null }): Attached | undefined => storedAttached(parsed<unknown>(row.filesJson, undefined));
 
 /** A plan a member wrote with app_tasks_plan, as plan_json keeps it: whose
  *  it is goes with it (the server drops it when the task is given to another
@@ -442,8 +449,9 @@ export function recordOfTask(row: TaskRow, board: TaskBoard): TaskRecord {
   const summary = summaryOfTask(row, board);
   const closed = summary.labels.columnKind === "done";
   const members = membersOf(row, board, closed, true);
+  const attached = rowFiles(row);
   return {
-    ...summary, ...(members.length ? { members } : {}), notes: row.notes ?? "", checklist: parsedChecklist(row.checklistJson),
+    ...summary, ...(members.length ? { members } : {}), notes: row.notes ?? "", ...(attached ? { attached } : {}), checklist: parsedChecklist(row.checklistJson),
     ...(plan?.steps.length ? { plan: plan.steps } : {}), history: rowHistory(row)
   };
 }

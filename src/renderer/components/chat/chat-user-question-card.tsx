@@ -2,19 +2,18 @@ import { useId, useState } from "react";
 import { ArrowElbowDownLeftIcon, ChatCircleDotsIcon, PencilLineIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import type {
   ChatAppToolApproval,
   ChatParticipant,
   ChatUserQuestion,
-  ChatUserQuestionAnswers,
+  GivenAnswers,
   ChatUserQuestionSet
 } from "../../../shared/types";
 import type { RespondToChatAppToolApproval } from "../../app/chat-action-types";
 import { taskBlockOf } from "../../../shared/taskCards";
 import { usedQuestionLine } from "../../../shared/usedCardView";
-import { USER_QUESTION_ANSWER_MAX_CHARS, USER_QUESTION_CARD_TITLE, userQuestionAsk, userQuestionCardTitle } from "../../../shared/userQuestions";
+import { USER_QUESTION_CARD_TITLE, userQuestionAsk, userQuestionCardTitle } from "../../../shared/userQuestions";
 import { avatarForParticipant } from "../avatar/avatar";
 import { LinkedText } from "../content/markdown-links";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
@@ -25,35 +24,12 @@ import { ChatProposalBlock } from "./chat-proposal-block";
 import { ChatTime } from "./chat-time";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
-import { DictatedField } from "./dictated-field";
 import { useSendSpoken } from "./speaking-field";
 import { useOptionPictures } from "./option-pictures";
+import { EMPTY_QUESTION_DRAFT, userQuestionDraftAnswers, type QuestionDraft } from "./question-draft";
 import { shownAnswer, shownLinkedQuestion, shownQuestionSet } from "./question-words";
-
-/** What is picked and typed for one question before Submit. */
-export interface QuestionDraft {
-  selected: string[];
-  otherOn: boolean;
-  other: string;
-  note: string;
-}
-
-export const EMPTY_QUESTION_DRAFT: QuestionDraft = { selected: [], otherOn: false, other: "", note: "" };
-
-/** The answers the drafts make: only questions answered. */
-export function userQuestionDraftAnswers(set: ChatUserQuestionSet, drafts: Record<string, QuestionDraft>): ChatUserQuestionAnswers {
-  const answers: ChatUserQuestionAnswers = {};
-  for (const question of set.questions) {
-    const draft = drafts[question.id] ?? EMPTY_QUESTION_DRAFT;
-    // Cut to what the member's device takes, as it cuts an answer it gets.
-    const other = draft.otherOn || question.options.length === 0 ? draft.other.trim().slice(0, USER_QUESTION_ANSWER_MAX_CHARS) : "";
-    const note = draft.note.trim().slice(0, USER_QUESTION_ANSWER_MAX_CHARS);
-    const selected = question.options.map((option) => option.label).filter((label) => draft.selected.includes(label));
-    if (selected.length === 0 && !other) continue;
-    answers[question.id] = { selected, ...(other ? { other } : {}), ...(note ? { note } : {}) };
-  }
-  return answers;
-}
+import { useChatComposerImages } from "./use-chat-composer-images";
+import { WritingField } from "./writing-field";
 
 /**
  * A member's CLI asking with its own question tool (Claude Code's
@@ -117,7 +93,7 @@ export function ChatUserQuestionCard(props: {
     setDrafts((current) => ({ ...current, [id]: change(current[id] ?? EMPTY_QUESTION_DRAFT) }));
   }
 
-  function answer(given: ChatUserQuestionAnswers): void {
+  function answer(given: GivenAnswers): void {
     void props.onRespond(approval.id, true, undefined, undefined, undefined, undefined, given);
   }
 
@@ -221,6 +197,12 @@ export function ChatQuestionBlock(props: {
       : { ...current, selected: [], otherOn: true });
   }
 
+  const kept = useChatComposerImages(undefined, {
+    pendingImages: draft.files,
+    setPendingImages: (next) => props.onChange((current) => ({ ...current, files: typeof next === "function" ? next(current.files) : next }))
+  });
+  // Beside her own words, or the note to what she picked. A paper keeps the answer to its own question.
+  const files = question.paper ? undefined : kept;
   const pictures = useOptionPictures({
     conversationId: props.conversationId ?? "", question: shown.question, several: question.multiSelect,
     options: question.options.map(({ label, picture }, index) => ({
@@ -273,26 +255,27 @@ export function ChatQuestionBlock(props: {
           />
         )
         : (
-          <DictatedField
-            className="chat-question-field"
+          <WritingField
             aria-label={t("Your answer")}
             placeholder={t("Your answer")}
             rows={2}
             value={draft.other}
             disabled={props.submitting}
             names={[props.spokenName]}
+            files={files}
             onValueChange={(other) => props.onChange((current) => ({ ...current, other }))}
           />
         ))}
       {(draft.selected.length > 0 || draft.otherOn) && (
-        <Textarea
-          className="chat-question-field"
+        <WritingField
           aria-label={t("Add a note")}
           placeholder={t("Add a note (optional)")}
           rows={1}
           value={draft.note}
           disabled={props.submitting}
-          onChange={(event) => { const value = event.target.value; props.onChange((current) => ({ ...current, note: value })); }}
+          names={[props.spokenName]}
+          files={otherOpen || question.secret ? undefined : files}
+          onValueChange={(note) => props.onChange((current) => ({ ...current, note }))}
         />
       )}
     </div>

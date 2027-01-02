@@ -1,6 +1,7 @@
+import { attachedNames } from "../../../../shared/attached";
 import { randomUUID } from "node:crypto";
 import type {
-  ChatChoiceOption, ChatMessage, ChatParticipant, ChatPendingChoice, ChatPendingMention, Conversation
+  Attached, ChatChoiceOption, ChatMessage, ChatParticipant, ChatPendingChoice, ChatPendingMention, Conversation
 } from "../../../../shared/types";
 import { choiceOptionText } from "../../../../shared/decisionCards";
 import { withoutFencedCode } from "../../../../shared/codeFence";
@@ -200,7 +201,8 @@ export function updatePendingChoiceSelection(
   choiceId: string,
   selectedOptionId: string,
   customAnswer?: string,
-  note?: string
+  note?: string,
+  attached?: Attached
 ): void {
   const choice = sourceMessage.metadata?.pendingChoice;
   if (!choice || choice.id !== choiceId) {
@@ -216,6 +218,7 @@ export function updatePendingChoiceSelection(
       selectedOptionId,
       customAnswer: customAnswer || undefined,
       note: note || undefined,
+      ...(attached ? { attached } : {}),
       selectedAt: new Date().toISOString()
     }
   };
@@ -246,7 +249,8 @@ export function formatChoiceSelectionForChat(
   choice: ChatPendingChoice,
   selectedOption: ChatChoiceOption | undefined,
   customAnswer?: string,
-  note?: string
+  note?: string,
+  attached?: Attached
 ): string {
   const requester = sourceMessage.participantLabel ?? "the requester";
   const isCustomAnswer = !selectedOption && Boolean(customAnswer?.trim());
@@ -259,6 +263,7 @@ export function formatChoiceSelectionForChat(
     selectedOption?.description ? `Option context: ${selectedOption.description}` : "",
     isCustomAnswer ? "Selected option: Write your own answer" : "",
     customAnswer?.trim() ? `Custom answer: ${customAnswer.trim()}` : "",
-    note?.trim() ? `Note: ${note.trim()}` : ""
+    note?.trim() ? `Note: ${note.trim()}` : "",
+    attached ? `Attached: ${attachedNames(attached)}` : ""
   ].filter(Boolean).join("\n");
 }

@@ -8,8 +8,13 @@ import { fileCommentPlace } from "../../../shared/chatComments";
 import type { ChatAppToolApproval, ChatClaudePlanApprovalRequest, ChatComment, ChatCommentsRequest, ChatParticipant, ChatUserQuestionSet } from "../../../shared/types";
 import { draftKey, isEmptyDraftList, setStoredDraft } from "../../app/composer-draft-store";
 import { ChatClaudePlanApprovalCard } from "../chat/chat-claude-plan-approval-card";
+import type { TaskRecord } from "../../../shared/tasks";
+import { ChatQueuedMessageEditor } from "../chat/chat-queue";
 import { ChatUserQuestionCard } from "../chat/chat-user-question-card";
 import { READY, installFakes } from "../chat/dictation-harness.test";
+import { ChatQueueEditContext, type QueueEditor } from "../chat/use-queued-message-edit";
+import { BoardTaskNotes } from "../tasks/board/board-task-text";
+import { TaskComments } from "../tasks/task-comments";
 import { ChatCommentsContext, type ChatCommentsView } from "./chat-comments-context";
 import { CommentBox } from "./comment-box";
 import { useChatComments } from "./use-chat-comments";
@@ -158,7 +163,7 @@ async function mountCard(t: test.TestContext, card: (onRespond: (...given: unkno
   const find = (selector: string): HTMLElement => host.querySelector<HTMLElement>(selector)!;
   const press = async (selector: string): Promise<void> => { await act(async () => find(selector).click()); await settle(); };
   const hear = async (text: string): Promise<void> => { await act(async () => fakes.transcribe.at(-1)!.resolve({ text, language: "en" })); await settle(); };
-  return { host, answers, find, press, hear };
+  return { host, answers, find, press, hear, close: () => act(async () => root.unmount()) };
 }
 const approvalOf = (request: unknown): ChatAppToolApproval => ({
   id: "ask", status: "pending", requesterHandle: "main", requesterParticipantId: "main", createdAt: "2027-01-02T12:00:00.000Z", request
@@ -189,4 +194,41 @@ test("Enter on the rows of a plan waits for what she dictates to No, and sends n
     await card.hear(words);
   }
   assert.deepEqual(card.answers, [{ optionId: "no", feedback: "Smaller steps" }]);
+});
+
+test("a comment under a task goes with the words dictated into it", async (t) => {
+  const card = await mountCard(t, (onChanged) => <TaskComments task={{ id: "task", comments: [] } as unknown as TaskRecord} onChanged={() => void onChanged("read again")} />);
+  const sent: string[] = [];
+  Object.assign(window.consensus, { tasksRequest: async ({ body }: { body: string }) => { sent.push(body); return { ok: true, value: {} }; } });
+  await card.press("[data-testid=composer-dictation-start]");
+  await card.press("[data-testid=task-comment-send]");
+  assert.deepEqual(sent, []);
+  await card.hear("Almost done");
+  assert.deepEqual([sent, card.answers, card.find("textarea").textContent], [["Almost done"], ["read again"], ""]);
+  // Sent, and the task closed while its words were being made out.
+  await card.press("[data-testid=composer-dictation-start]");
+  await card.press("[data-testid=task-comment-send]");
+  await card.close();
+  await card.hear("Done now");
+  assert.deepEqual(sent, ["Almost done", "Done now"]);
+});
+
+test("Save of a queued message and of a task's description waits for the words dictated into it", async (t) => {
+  const queued = await mountCard(t, (onSave) => (
+    <ChatQueueEditContext.Provider value={{ save: (content: string) => onSave(content), cancel: () => undefined } as unknown as QueueEditor}>
+      <ChatQueuedMessageEditor edit={{ messageId: "m", phase: "editing", content: "First" }} original="First" />
+    </ChatQueueEditContext.Provider>
+  ));
+  await queued.press("[data-testid=composer-dictation-start]");
+  await queued.press("[data-testid=chat-queued-editor-save]");
+  assert.deepEqual(queued.answers, []);
+  await queued.hear("and second");
+  assert.deepEqual(queued.answers, ["First and second"]);
+
+  const described = await mountCard(t, (rewrite) => <BoardTaskNotes task={{ id: "task", notes: "" } as unknown as TaskRecord} rewrite={async (_field, _seen, text) => { await rewrite(text); return undefined; }} />);
+  await described.press(".task-add");
+  await described.press("[data-testid=composer-dictation-start]");
+  await described.press("[type=submit]");
+  await described.hear("It lags");
+  assert.deepEqual([described.answers, described.host.querySelector("form")], [["It lags"], null]);
 });

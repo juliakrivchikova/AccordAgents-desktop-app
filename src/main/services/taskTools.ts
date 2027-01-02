@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  APP_TASKS_BLOCK_TOOL, APP_TASKS_BOARD_TOOL, APP_TASKS_COMMENT_TOOL, APP_TASKS_CREATE_TOOL, APP_TASKS_LIST_TOOL, APP_TASKS_PLAN_TOOL, APP_TASKS_READ_TOOL,
+  APP_CHAT_READ_ATTACHMENT_TOOL, APP_TASKS_BLOCK_TOOL, APP_TASKS_BOARD_TOOL, APP_TASKS_COMMENT_TOOL, APP_TASKS_CREATE_TOOL, APP_TASKS_LIST_TOOL, APP_TASKS_PLAN_TOOL, APP_TASKS_READ_TOOL,
   APP_TASKS_SUBSCRIBE_TOOL, APP_TASKS_UPDATE_TOOL
 } from "../../shared/appMcpToolContracts";
 import {
@@ -9,6 +9,8 @@ import {
 } from "../../shared/tasks";
 import { openTaskCards, type TaskCard } from "../../shared/taskCards";
 import { PAPERS_ASK_NOTE, PAPERS_NOT_KEPT_NOTE, type TaskPaper } from "../../shared/taskPapers";
+import { attachedFiles } from "../../shared/attached";
+import type { Attached } from "../../shared/types";
 import { optionPictures } from "../../shared/userQuestions";
 import { CHECKLIST_NOT_KEPT_NOTE, CHECKLIST_ORDER_NOT_KEPT_NOTE, checklistOrderNotKept, type TaskChecklistChange } from "../../shared/taskChecklist";
 
@@ -287,6 +289,7 @@ function taskForMember(task: TaskRecord, conversationId: string): Record<string,
   return {
     ...summaryForMember(task, conversationId),
     notes: task.notes,
+    ...filesForMember(task.attached),
     ...(task.links.length ? { links: task.links } : {}),
     ...(task.papers?.length ? { papers: task.papers.map((paper) => paperForMember(paper, conversationId)) } : {}),
     ...(task.checklist?.length ? { checklist: task.checklist } : {}),
@@ -298,6 +301,12 @@ function taskForMember(task: TaskRecord, conversationId: string): Record<string,
     ...(task.comments?.length ? { comments: task.comments.map((comment) => commentForMember(comment, conversationId)) } : {}),
     ...(task.olderComments ? { olderComments: "Older comments exist: read them with commentsBefore (the first comment's seq)." } : {})
   };
+}
+
+/** What the User attached there, and how the member opens it. */
+function filesForMember(attached: Attached | undefined): { files?: unknown } {
+  const files = attachedFiles(attached);
+  return files.length ? { files: files.map(({ id, filename, mimeType, sizeBytes }) => ({ attachmentId: id, filename, mimeType, sizeBytes, openWith: APP_CHAT_READ_ATTACHMENT_TOOL })) } : {};
 }
 
 /** An attached paper; one written in another chat with what app_paper_read reads it by. */
@@ -332,6 +341,7 @@ function commentForMember(comment: TaskComment, conversationId: string): Record<
     by: chat ? `${comment.by} (${chat})` : comment.by,
     ...otherChatId(comment.chat?.id, conversationId),
     text: comment.body,
+    ...filesForMember(comment.attached),
     ...(comment.replyTo ? { replyTo: comment.replyTo } : {})
   };
 }

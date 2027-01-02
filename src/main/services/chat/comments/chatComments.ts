@@ -2,7 +2,7 @@ import type { ChatComment, ChatCommentsRequest, ChatCommentsResult, ChatImageInp
 import { batchKey, commentImages, commentPlaceName, commentQuote, isDecisionComment, leftToSend, mergeCommentsDone, openComments, presentRecipient, sentCommentsOf, waitingCommentsOf, withWaitingComment } from "../../../../shared/chatComments";
 import { APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
 import { chatMessageVisualThreadRootId } from "../../../../shared/chatParticipantRequestThreads";
-import { CHAT_ATTACHMENTS_MAX_TOTAL_BYTES, CHAT_FILE_MAX_ATTACHMENTS } from "../../../../shared/chatAttachments";
+import { tooMuchAttached } from "../../../../shared/attached";
 import { lockedChangeAnswers } from "../../../../shared/lockedChange";
 import { isMainSessionChat } from "../../../../shared/mainSession";
 import { messageDelivery } from "../../../../shared/messageDelivery";
@@ -329,8 +329,7 @@ function papersByMessage(messages: readonly { key: string; comments: readonly Ch
 function byMessage(comments: readonly ChatComment[]): ChatComment[][] {
   const messages: ChatComment[][] = [[]];
   for (const comment of comments.filter((one) => !isDecisionComment(one))) {
-    const pictures = commentImages([...messages.at(-1)!, comment]);
-    const isOver = pictures.length > CHAT_FILE_MAX_ATTACHMENTS || pictures.reduce((sum, { sizeBytes }) => sum + sizeBytes, 0) > CHAT_ATTACHMENTS_MAX_TOTAL_BYTES;
+    const isOver = tooMuchAttached(commentImages([...messages.at(-1)!, comment])) !== undefined;
     if (isOver && comment.images?.length && messages.at(-1)!.length > 0) messages.push([]);
     messages.at(-1)!.push(comment);
   }

@@ -1,4 +1,5 @@
-import type { Conversation } from "../../../../shared/types";
+import { answerFiles } from "../../../../shared/hubCards";
+import type { ChatAttachment, Conversation } from "../../../../shared/types";
 import { PHONE_ATTACHMENT_MAX_BYTES } from "../../../../shared/chatAttachments";
 import { asRecord } from "../../../../shared/stableJson";
 import { chatUserQuestionSet, optionPictures } from "../../../../shared/userQuestions";
@@ -7,9 +8,9 @@ import type { ChatModules } from "../modules";
 import type { ChatAppMcpActor } from "../types";
 import { formatBytes } from "./imageRecords";
 
-/** The pictures on the cards of a chat, answered ones among them. */
-export const cardPictures = (conversation: Pick<Conversation, "metadata">): ReturnType<typeof optionPictures> =>
-  chatAppToolApprovals(conversation).flatMap(({ request }) => optionPictures(chatUserQuestionSet(request)?.questions));
+/** The files of a chat's cards: the pictures of their options, and what the User attached to her answers. */
+export const cardFiles = (conversation: Pick<Conversation, "metadata">): ChatAttachment[] =>
+  chatAppToolApprovals(conversation).flatMap((approval) => [...optionPictures(chatUserQuestionSet(approval.request)?.questions), ...answerFiles(approval)]);
 
 /** The options of a call's questions or cards, as the member gave them. */
 const optionsOf = (questions: unknown): Record<string, unknown>[] =>

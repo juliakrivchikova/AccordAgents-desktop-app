@@ -44,6 +44,8 @@ export interface ChatServerLink {
   cardSettleQueued?(conversationId: string, cardId: string): Promise<boolean>;
   /** Whether the linked Hub pins and serves generic file attachments; undefined when unknown/unreachable. */
   fileAttachmentsSupported?(): Promise<boolean | undefined>;
+  /** The same of files that go with an answer on a card. */
+  writtenFilesSupported?(): Promise<boolean | undefined>;
 }
 
 /** Where a device's chat changes wait for the User's server while its link

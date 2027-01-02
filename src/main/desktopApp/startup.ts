@@ -332,7 +332,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       desktopApp.chatService.setMachineSessionMove((target) => machineLink.sessionMoveTarget(target));
       desktopApp.chatService.setMachineForkToNewChatSupport((machineId, kind, feature) => machineLink.forkToNewChatSupport(machineId, kind, feature));
       desktopApp.chatService.setMachineCliModesSupport((machineId) => machineLink.cliModesSupport(machineId), (machineId) => machineLink.neverAskingModes(machineId));
-      desktopApp.chatService.setMachineFileAttachmentsSupport((machineId) => machineLink.fileAttachmentsSupport(machineId));
+      desktopApp.chatService.setMachineFileAttachmentsSupport((machineId) => machineLink.fileAttachmentsSupport(machineId), (machineId) => machineLink.fileAttachmentsSupport(machineId, "writtenFilesSupported"));
       desktopApp.chatService.setMachineCliStartDefaults((machineId) => machineLink.cliStartDefaults(machineId));
       // The machines are read before the link to the server starts, so their
       // keys are on the server's roster before anything is written for them;

@@ -1,3 +1,4 @@
+import { answersWithFiles, withAnswerFiles } from "./answerFiles";
 import { CLAUDE_PLAN_KEEP_PLANNING_ID, isClaudePlanApprovalRequest } from "../../../../shared/claudePlanApproval";
 import { APP_ASK_USER_TOOL, chatUserQuestionSet, keepsWorking } from "../../../../shared/userQuestions";
 import { randomUUID } from "node:crypto";
@@ -57,9 +58,9 @@ export class ApprovalDecisions {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "codexApprovals" | "comments" | "connectorSignIns" | "crossChat" | "delegation" | "host" | "participantRequests" | "permissionRequests" | "questionMessages" | "queuedRosterChanges"
+      | "attachments" | "codexApprovals" | "comments" | "connectorSignIns" | "crossChat" | "delegation" | "host" | "participantRequests" | "permissionRequests" | "questionMessages" | "queuedRosterChanges"
       | "requestGrants" | "requestRecovery" | "requesterResumes" | "rosterChanges" | "scheduledTasks" | "environmentSaves" | "compactionRight" | "memberCompaction" | "selfCompaction"
-      | "selfCompactionResumes" | "serverCards" | "store" | "toolPermissions"
+      | "machineSupport" | "selfCompactionResumes" | "serverCards" | "serverLink" | "store" | "toolPermissions"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "storage">
   ) {}
@@ -732,25 +733,28 @@ export class ApprovalDecisions {
     if (approval.status !== "pending" || approval.machineDecisionPending) throw new Error("App tool approval request has already been answered.");
     const change = lockedChangeAnswered(taskBlockOf(approval), request.questionAnswers);
     if (change && !await this.chat.comments.confirmed([change])) return;
-    // Claude Code's plan approval: Activity's Deny is the CLI's "No, keep
-    // planning" without words.
-    const planDecision = request.planDecision ??
-      (!request.approve && isClaudePlanApprovalRequest(approval.request) ? { optionId: CLAUDE_PLAN_KEEP_PLANNING_ID } : undefined);
-    const answer: HubApprovalCardAnswer = {
-      approve: request.approve,
-      ...(request.scope === "once" || request.scope === "chat" ? { scope: request.scope } : {}),
-      ...(request.codexDecisionId ? { codexDecisionId: request.codexDecisionId } : {}),
-      ...(request.draftOverride ? { draftOverride: request.draftOverride } : {}),
-      ...(planDecision ? { planDecision: { optionId: planDecision.optionId, ...(planDecision.feedback ? { feedback: planDecision.feedback } : {}) } } : {}),
-      ...(request.questionAnswers ? { questionAnswers: request.questionAnswers } : {}),
-      ...(request.declinedByMessageId ? { declinedByMessageId: request.declinedByMessageId } : {}),
-      ...(request.answeredBy ? { answeredBy: request.answeredBy } : {}),
-      ...(request.approve && request.signInCallbackUrl ? { signInCallbackUrl: request.signInCallbackUrl } : {})
-    };
     if (request.approve && approval.toolName === APP_SCRIPTS_REQUEST_CHANGE_TOOL && isScriptChangeRequest(approval.request)) {
       await this.chat.scheduledTasks.moves?.noteApproved(approval.request);
     }
-    await this.chat.serverCards.answerServerCard({ conversationId: conversation.id, cardId: approval.id, answer: answer as unknown as Record<string, unknown>,
-      raisedHere: this.chat.serverCards.cardRaisedHere(conversation, approval.id) });
+    await withAnswerFiles(this.chat, conversation, approval.requesterParticipantId, async (take) => {
+      const given = await answersWithFiles(request, take);
+      // Claude Code's plan approval: Activity's Deny is the CLI's "No, keep
+      // planning" without words.
+      const planDecision = given.planDecision ??
+        (!request.approve && isClaudePlanApprovalRequest(approval.request) ? { optionId: CLAUDE_PLAN_KEEP_PLANNING_ID } : undefined);
+      const answer: HubApprovalCardAnswer = {
+        approve: request.approve,
+        ...(request.scope === "once" || request.scope === "chat" ? { scope: request.scope } : {}),
+        ...(request.codexDecisionId ? { codexDecisionId: request.codexDecisionId } : {}),
+        ...(request.draftOverride ? { draftOverride: request.draftOverride } : {}),
+        ...(planDecision ? { planDecision: { optionId: planDecision.optionId, ...(planDecision.feedback ? { feedback: planDecision.feedback } : {}), ...(planDecision.attached ? { attached: planDecision.attached } : {}) } } : {}),
+        ...(given.questionAnswers ? { questionAnswers: given.questionAnswers } : {}),
+        ...(request.declinedByMessageId ? { declinedByMessageId: request.declinedByMessageId } : {}),
+        ...(request.answeredBy ? { answeredBy: request.answeredBy } : {}),
+        ...(request.approve && request.signInCallbackUrl ? { signInCallbackUrl: request.signInCallbackUrl } : {})
+      };
+      await this.chat.serverCards.answerServerCard({ conversationId: conversation.id, cardId: approval.id, answer: answer as unknown as Record<string, unknown>,
+        raisedHere: this.chat.serverCards.cardRaisedHere(conversation, approval.id) });
+    });
   }
 }

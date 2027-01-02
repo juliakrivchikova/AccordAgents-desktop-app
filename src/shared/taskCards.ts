@@ -10,7 +10,7 @@
  * a short line of each card (TaskCard) for the board. Shared by the devices
  * and the server; nothing here imports Node.
  */
-import type { ChatAppToolApproval, ChatTaskBlock, ChatUserQuestionAnswers, ChatUserQuestionOption, ChatUserQuestionSet, DecisionPlace, LockedChangeOutcome } from "./types";
+import type { Attached, ChatAppToolApproval, ChatTaskBlock, ChatUserQuestionAnswers, ChatUserQuestionOption, ChatUserQuestionSet, DecisionPlace, LockedChangeOutcome } from "./types";
 import { paperAnswersNote, paperOf } from "./paperAnswerNote";
 import { isStoredChatImage } from "./chatAttachments";
 import { asRecord } from "./stableJson";
@@ -61,6 +61,8 @@ export interface TaskCard {
   /** "User" or "@handle". */
   answeredBy?: string;
   answeredAt?: string;
+  /** What the User attached to the answer. */
+  attached?: Attached;
   /** The question of a paper attached to the task that it asks (taskPapers.ts). */
   paper?: DecisionPlace;
 }
@@ -181,6 +183,8 @@ export interface TaskCardAnswered {
   askedAt: string;
   /** "User" or "@handle". */
   by: string;
+  /** What she attached to it: her words name it, and the message that brings them has it. */
+  attached?: Attached;
   /** The question stands in a paper, which keeps the answer too. */
   paper?: DecisionPlace;
 }

@@ -821,11 +821,11 @@ export class TurnQueue {
   /** Her queued message as she saved it (QueueEdits.edit), in every run it waits as: that text goes, and the turn is a
    *  goal's or an ordinary one by it (reserveTurnFor `operation`), whenever its place comes. */
   takeEdit(conversationId: string, edited: ChatMessage): void {
-    const { editedAt, nativeCommand } = edited.metadata ?? {};
+    const { editedAt, nativeCommand, imageAttachments, fileAttachments } = edited.metadata ?? {};
     for (const entry of this.heldRuns.values()) {
       if (entry.conversationId !== conversationId || entry.trigger.id !== edited.id) continue;
       entry.trigger.content = edited.content;
-      entry.trigger.metadata = { ...entry.trigger.metadata, editedAt, nativeCommand };
+      entry.trigger.metadata = { ...entry.trigger.metadata, editedAt, nativeCommand, imageAttachments, fileAttachments };
       entry.held.operation = nativeCommand?.name === "goal";
     }
   }

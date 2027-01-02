@@ -1,8 +1,10 @@
 import { CardsIcon, ChatCircleDotsIcon, CheckIcon, ClipboardTextIcon, ListChecksIcon, TerminalWindowIcon, type Icon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import { sessionsMentionText, sessionsViewSummaryText } from "../../shared/sessionsViewText";
+import type { Attached } from "../../shared/types";
 import type { UsedCardOption, UsedCardQuestion } from "../../shared/usedCards";
 import { usePhone } from "../app/nav";
+import { FileParts } from "../chat/message-files";
 import { MessageText } from "../chat/message-text";
 import { OptionPicture, type PicturedOption } from "../chat/option-picture";
 import { useStore } from "../data/store";
@@ -53,18 +55,20 @@ export const CardRecord = ({ card, chat }: { card: Card; chat: Chat }): JSX.Elem
           </>
         )}
         {used?.questions?.map((question, index) => (
-          <section key={question.id} className="grid gap-1">
+          <section key={question.id} className="grid grid-cols-[minmax(0,1fr)] gap-1">
             {question.header && <p className="text-caption text-quiet">{question.header}</p>}
             {(index > 0 || question.question !== asked) && <h3 className="text-label whitespace-pre-wrap">{question.question}</h3>}
             <PickedOptions options={question.options} question={question.question} chatId={chat.id} place={card.id} />
             {question.ownHidden && <p className="text-note text-ui-text-2">Hidden: a secret answer is not kept.</p>}
             {question.own && <Words label="Your answer" text={question.own} />}
             {question.note && <Words label="Note" text={question.note} />}
+            <Attachments chatId={chat.id} attached={question.attached} />
             {isAnyAnswered && !isAnswered(question) && <p className="text-note text-ui-text-2">Not answered</p>}
           </section>
         ))}
         {used?.options && <PickedOptions options={used.options.map((option) => ({ ...option, label: labelOf(option.label) }))} />}
         {used?.words?.map(({ label, text }) => <Words key={label} label={label} text={text} />)}
+        <Attachments chatId={chat.id} attached={used?.attached} />
         <p className="text-caption text-quiet">{[labelOf(endingOf(card)), dayAndClockOf(used?.at ?? card.decidedAt ?? "")].filter(Boolean).join(", ")}</p>
       </div>}
     </RecordLine>
@@ -73,12 +77,18 @@ export const CardRecord = ({ card, chat }: { card: Card; chat: Chat }): JSX.Elem
 
 /** How it ended, for the line under what was asked: in one word where the picks above say the rest. */
 const endingOf = ({ kind, outcome = "Answered", used }: Card): string => {
-  const ended = used?.ended ?? (kind === "choice" && outcome !== "Cancelled" && outcome !== "Expired" ? "Answered" : outcome);
+  const isGiven = kind === "choice" ? outcome !== "Cancelled" && outcome !== "Expired" : used?.questions?.some(isAnswered);
+  const ended = used?.ended ?? (isGiven ? "Answered" : outcome);
   const by = used?.by === "you" ? " by you" : used?.by === "main" && !ended.includes("by the main session") ? " by the main session" : "";
   return ended + by;
 };
 
-const isAnswered = ({ options, own, ownHidden }: UsedCardQuestion): boolean => options.some(({ picked }) => picked) || own !== undefined || ownHidden === true;
+const isAnswered = ({ options, own, ownHidden, attached }: UsedCardQuestion): boolean => options.some(({ picked }) => picked) || own !== undefined || ownHidden === true || attached !== undefined;
+
+/** What she attached to the answer. */
+const Attachments = ({ chatId, attached: { imageAttachments = [], fileAttachments = [] } = {} }: { chatId: string; attached: Attached | undefined }): JSX.Element => (
+  <FileParts pictures={imageAttachments.map((file) => ({ file, chatId }))} others={fileAttachments.map((file) => ({ file, chatId }))} />
+);
 
 const Words = ({ label, text }: { label: string; text: string }): JSX.Element => (
   <p className="text-note whitespace-pre-wrap wrap-anywhere"><span className="text-quiet">{label}: </span>{text}</p>
