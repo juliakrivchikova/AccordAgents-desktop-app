@@ -1,4 +1,4 @@
-import { isSafeChatAttachmentId } from "../../../../shared/chatAttachments";
+import { isStoredChatImage } from "../../../../shared/chatAttachments";
 import type { ChatAgentPermissions, ChatImageAttachment, ChatImageMimeType, ChatMessage, Conversation } from "../../../../shared/types";
 import type { ChatAttachmentImportSource } from "./types";
 import type { ChatAppMcpActor, ChatAttachmentImportSourceRoot } from "../types";
@@ -17,7 +17,7 @@ export function imageAttachments(message: ChatMessage): ChatImageAttachment[] {
   const seen = new Set<string>();
   const attachments: ChatImageAttachment[] = [];
   for (const attachment of raw) {
-    if (!isStoredChatImageAttachment(attachment) || seen.has(attachment.id)) {
+    if (!isStoredChatImage(attachment) || seen.has(attachment.id)) {
       continue;
     }
     seen.add(attachment.id);
@@ -175,23 +175,6 @@ function webpImageDimensions(bytes: Buffer): { width: number; height: number } |
     };
   }
   return undefined;
-}
-
-function isStoredChatImageAttachment(value: unknown): value is ChatImageAttachment {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return false;
-  }
-  const record = value as Partial<ChatImageAttachment>;
-  return (
-    isSafeChatAttachmentId(record.id) &&
-    typeof record.filename === "string" &&
-    CHAT_IMAGE_MIME_TYPES.includes(record.mimeType as ChatImageMimeType) &&
-    typeof record.sizeBytes === "number" &&
-    typeof record.width === "number" &&
-    typeof record.height === "number" &&
-    typeof record.storageKey === "string" &&
-    typeof record.createdAt === "string"
-  );
 }
 
 export function formatBytes(bytes: number): string {

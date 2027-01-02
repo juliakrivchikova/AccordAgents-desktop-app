@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import type { HubNewChatOptions } from "../../shared/hubProtocol";
 import type { ChatServerLink, ChatServerQueue } from "./chatServerOps";
 import type { HubFeedEntry, HubOp, HubTurn } from "../../shared/hubOps";
+import type { NamedFiles } from "./chat/attachments/serverFiles";
 import type { ChatCardAppliers } from "./chatCards";
 import type { HubOpOutcome } from "./hubOpsClient";
 import type { MachineSessionMoveTarget } from "../../shared/memberSessionMove";
@@ -66,7 +67,7 @@ export class ChatService {
   /** Messages to members of other chats, and chats main sessions start. */
   readonly crossChat: ChatModules["crossChat"];
   /** Members' saves into Settings → Environment (app_environment_save) and their cards. */ readonly environmentSaves: ChatModules["environmentSaves"];
-  /** Members' scheduled tasks. */ readonly scheduledTasks: ChatModules["scheduledTasks"]; /** The User's comments on files and changes. */ readonly comments: ChatModules["comments"]; /** The bytes of papers' files. */ readonly paperFiles: ChatModules["paperFiles"];
+  /** Members' scheduled tasks. */ readonly scheduledTasks: ChatModules["scheduledTasks"]; /** The User's comments on files and changes. */ readonly comments: ChatModules["comments"]; /** The bytes of papers' files. */ readonly paperFiles: ChatModules["paperFiles"]; /** The pictures of questions' options. */ readonly optionPictures: ChatModules["optionPictures"];
   /** Tasks on the board: a delegation's task, the main session told of moves. */ readonly tasks: ChatModules["tasks"]; /** A member's session moved to another provider. */ readonly providerSwitches: ChatModules["providerSwitches"]; /** Members the app's last end cut. */ readonly cutMembers: ChatModules["cutMembers"];
 
   constructor(
@@ -83,7 +84,7 @@ export class ChatService {
     this.modules = createChatModules({ storage, settings, cliRunner, debugLogs, appMcp, onConversationSnapshot, userSkills, onReviewProgress, onInterruptedRunsRecovered });
     this.requestSettling = this.modules.requestSettling;
     this.crossChat = this.modules.crossChat;
-    this.environmentSaves = this.modules.environmentSaves; this.scheduledTasks = this.modules.scheduledTasks; this.comments = this.modules.comments; this.paperFiles = this.modules.paperFiles;
+    this.environmentSaves = this.modules.environmentSaves; this.scheduledTasks = this.modules.scheduledTasks; this.comments = this.modules.comments; this.paperFiles = this.modules.paperFiles; this.optionPictures = this.modules.optionPictures;
     this.tasks = this.modules.tasks; this.providerSwitches = this.modules.providerSwitches; this.cutMembers = this.modules.cutMembers;
   }
 
@@ -780,22 +781,13 @@ export class ChatService {
   /** At a start: her answers members' calls did not take before a quit go to them as messages. */
   resendUndeliveredAnswersAtStart(): Promise<void> { return this.modules.questionMessages.resendUndeliveredAnswersAtStart(); }
 
-  /**
-   * Puts on the User's server the pictures these operations name that this
-   * device holds, before the operations go: the phone does the same, and
-   * every other device (the computer, a machine, the phone) reads a picture
-   * from there. A picture is in a message from the message's creation (a
-   * later update names the same one), and a chat moving to a server carries
-   * its messages whole. A failed put throws, so the operations wait and are
-   * tried again with it: a message never reaches the server ahead of its
-   * picture.
-   */
+  /** Puts on the User's server those of these files that this device holds (ServerFiles). */
   putServerPictures(
-    ops: readonly HubOp[],
+    files: readonly NamedFiles[],
     put: (reference: DeviceEventBlobReference, bytes: Buffer) => Promise<void>,
     alreadyPut: (blobHash: string) => boolean
   ): Promise<void> {
-    return this.modules.attachments.putServerPictures(ops, put, alreadyPut);
+    return this.modules.attachments.putServerPictures(files, put, alreadyPut);
   }
 
   cancelRun(runId: string, options?: { memberStop?: boolean }): boolean {

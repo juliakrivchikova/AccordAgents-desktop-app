@@ -123,7 +123,7 @@ test("how each member asks the User: its CLI's own question tool where it has on
   assert.deepEqual(memberQuestionWay({ kind: "gemini-cli" }), { own: "ask_question", ownEndsTurn: true, app: false }, "agy over ACP: its own, its turn ends");
   assert.deepEqual(memberQuestionWay({ kind: "gemini-cli", hostId: "gemini-key" }), { app: true }, "agy --print on a Gemini API key cannot ask");
   assert.match(questionToolInstruction({ kind: "codex-cli" }), /request_user_input\) in Plan mode.*outside Plan mode, with `app_chat_ask_user`/);
-  assert.match(questionToolInstruction({ kind: "claude-code" }), /your turn waits for her answer and goes on with it/);
+  assert.match(questionToolInstruction({ kind: "claude-code" }), /AskUserQuestion\).*your turn waits for her answer\. When she has to see the options.*`app_chat_ask_user` instead, each option with its `picture`/);
   assert.match(questionToolInstruction({ kind: "gemini-cli" }), /your turn ends there, and her answers come as your next message/);
 });
 

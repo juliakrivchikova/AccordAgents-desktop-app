@@ -4,6 +4,7 @@ import { sessionsMentionText, sessionsViewSummaryText } from "../../shared/sessi
 import type { UsedCardOption, UsedCardQuestion } from "../../shared/usedCards";
 import { usePhone } from "../app/nav";
 import { MessageText } from "../chat/message-text";
+import { OptionPicture, type PicturedOption } from "../chat/option-picture";
 import { useStore } from "../data/store";
 import { Record as RecordLine } from "../kit/record";
 import type { Card } from "../protocol/cards";
@@ -55,7 +56,7 @@ export const CardRecord = ({ card, chat }: { card: Card; chat: Chat }): JSX.Elem
           <section key={question.id} className="grid gap-1">
             {question.header && <p className="text-caption text-quiet">{question.header}</p>}
             {(index > 0 || question.question !== asked) && <h3 className="text-label whitespace-pre-wrap">{question.question}</h3>}
-            <PickedOptions options={question.options} />
+            <PickedOptions options={question.options} question={question.question} chatId={chat.id} place={card.id} />
             {question.ownHidden && <p className="text-note text-ui-text-2">Hidden: a secret answer is not kept.</p>}
             {question.own && <Words label="Your answer" text={question.own} />}
             {question.note && <Words label="Note" text={question.note} />}
@@ -83,17 +84,22 @@ const Words = ({ label, text }: { label: string; text: string }): JSX.Element =>
   <p className="text-note whitespace-pre-wrap wrap-anywhere"><span className="text-quiet">{label}: </span>{text}</p>
 );
 
-const PickedOptions = ({ options }: { options: readonly UsedCardOption[] }): JSX.Element | null => options.length === 0 ? null : (
-  <ol className="grid gap-1">
-    {options.map(({ id, label, description, picked, recommended }, index) => (
-      <li key={id} className={cn("flex gap-2 text-note", !picked && "text-ui-text-2")}>
-        <span className="mt-0.5 w-4 shrink-0">{picked && <CheckIcon size={16} weight="bold" role="img" aria-label="Picked" className="text-ui-link" />}</span>
-        <span className="min-w-0">
-          <span className={cn(picked && "font-medium")}><span className="text-quiet">{index + 1}.</span> {label}</span>
-          {recommended && <span className="ms-2 text-caption text-quiet">Recommended</span>}
-          {description && <span className="block text-caption text-quiet">{description}</span>}
-        </span>
-      </li>
-    ))}
-  </ol>
-);
+const PickedOptions = ({ options, question = "", chatId = "", place }: { options: readonly UsedCardOption[]; question?: string; chatId?: string; place?: string }): JSX.Element | null => {
+  if (options.length === 0) return null;
+  const pictured = options.flatMap(({ id, label, description, picture, picked }): PicturedOption[] => (picture ? [{ id, label, description, file: picture, isChosen: picked === true }] : []));
+  return (
+    <ol className="grid grid-cols-1 gap-1">
+      {options.map(({ id, label, description, picked, recommended }, index) => (
+        <li key={id} className={cn("flex gap-2 text-note", !picked && "text-ui-text-2")}>
+          <span className="mt-0.5 w-4 shrink-0">{picked && <CheckIcon size={16} weight="bold" role="img" aria-label="Picked" className="text-ui-link" />}</span>
+          <span className="min-w-0">
+            {pictured.filter((option) => option.id === id).map((option) => <span key={id} className="mt-0.5 mb-1 block"><OptionPicture chatId={chatId} place={place} question={question} options={pictured} option={option} /></span>)}
+            <span className={cn(picked && "font-medium")}><span className="text-quiet">{index + 1}.</span> {label}</span>
+            {recommended && <span className="ms-2 text-caption text-quiet">Recommended</span>}
+            {description && <span className="block text-caption text-quiet">{description}</span>}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+};

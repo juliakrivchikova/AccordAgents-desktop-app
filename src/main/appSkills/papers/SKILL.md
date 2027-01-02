@@ -47,6 +47,7 @@ Ask what is not decided yet, what only User can decide, and what the text or the
 
 - Put a question where it comes up in the text. It has to make sense on its own.
 - Say what User gets with each option. Put the one you recommend first.
+- If User has to see the options to choose (mockups, icons, layouts), end each option with its picture: `option: Bar at the bottom | Always in sight | ![Bar at the bottom](bar.png)`. Put the file into the paper with `app_paper_add_file`. Keep the words too: User's answer is recorded by them. Do not post the pictures in the chat instead.
 - Do not repeat the question in the chat or on the task: the app shows it there itself.
 - A question and its options cannot be changed. If it is unclear or out of date, remove it and ask a new one.
 - An answered question stays in the text: its card shows the answer. If a question has lost its point, remove it, even if it has an answer. Say why in the note of the edit. Do the same when User settles it in words in the chat: remove the question and write the decision into the text.

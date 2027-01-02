@@ -476,11 +476,11 @@ async function pinNamedBodies(storage: StorageService): Promise<void> {
   await hub.setDocument(BLOB_PINS_DONE_KEY, { at: new Date().toISOString() }, new Date().toISOString());
 }
 
-/** The bodies the chats' messages and papers name. */
+/** The bodies the chats' messages, cards and papers name. */
 async function namedAttachmentHashes(storage: StorageService): Promise<string[]> {
   const database = storage.sqlExecutor();
   const files = await new ArtifactStore(database.path, "sqlite3", database).files();
-  return [...await storage.hub().namedPictureHashes(), ...files.flatMap(({ hubBlob }) => (hubBlob ? [hubBlob.blobHash] : []))];
+  return [...await storage.hub().namedPictureHashes(), ...await storage.hubOps().cardPictureHashes(), ...files.flatMap(({ hubBlob }) => (hubBlob ? [hubBlob.blobHash] : []))];
 }
 
 const BLOB_PINS_DONE_KEY = "blob-pins-v1";

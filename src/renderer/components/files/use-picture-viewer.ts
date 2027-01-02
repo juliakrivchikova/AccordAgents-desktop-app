@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
 import type { ImageSize } from "./use-image-zoom";
-import type { ChatAttachmentOpenItem, ViewerPicture } from "./file-panel-context";
+import type { ChatAttachmentOpenItem, PictureChoice, ViewerPicture } from "./file-panel-context";
 
 /** The picture the viewer shows and those it flips through. */
 export interface OpenedPictures {
@@ -9,6 +9,8 @@ export interface OpenedPictures {
   currentId: string;
   /** All of the feed is listed: "5 of 6" can be said. */
   listed: boolean;
+  /** They are options of a question. */
+  choice?: PictureChoice;
 }
 
 export interface PictureViewerState {
@@ -27,12 +29,13 @@ export function usePictureViewer(conversationId: string): PictureViewerState {
 
   const openAttachment = useCallback((item: ChatAttachmentOpenItem): void => {
     const token = ++opening.current;
-    const { feed, beside = [] } = item;
+    const { feed, beside = [], choice } = item;
     const listsIt = beside.some((picture) => picture.id === item.attachmentId);
     setOpened({
       pictures: listsIt ? beside : [{ id: item.attachmentId, filename: item.filename }],
       currentId: item.attachmentId,
-      listed: !feed
+      listed: !feed,
+      ...(choice ? { choice } : {})
     });
     if (!feed) return;
     void window.consensus.listChatFeedPictures({ conversationId, feed }).catch(() => []).then((pictures) => {

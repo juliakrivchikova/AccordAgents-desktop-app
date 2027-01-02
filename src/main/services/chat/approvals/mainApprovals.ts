@@ -6,7 +6,7 @@ import {
   holdsItsMember, isMemberCliApproval, memberApprovalAnswer, memberApprovalChoices, memberApprovalDeclineChoice, type MemberApprovalChoice
 } from "../../../../shared/memberApprovalChoices";
 import { paperAsked, taskBlockOf } from "../../../../shared/taskCards";
-import { chatUserQuestionSet, keepsWorking, normalizeUserQuestionAnswers } from "../../../../shared/userQuestions";
+import { chatUserQuestionSet, keepsWorking, normalizeUserQuestionAnswers, optionPicturesNote } from "../../../../shared/userQuestions";
 import type { ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../../shared/types";
 import { chatAppToolApprovals, isCodexApprovalRequest } from "./approvalRecords";
 import { chatParticipants } from "../members/identity";
@@ -311,7 +311,7 @@ function questionsText(set: ChatUserQuestionSet): string {
     const options = question.options.map((option) => `"${option.label}"`).join(", ");
     const takes = [question.multiSelect ? "several options" : "one answer", ...(question.allowsOther ? ["own words"] : [])].join(", ");
     return `${question.id} = "${question.question}"${options ? ` options ${options}` : ""} (${takes})`;
-  }).join("; ");
+  }).join("; ") + optionPicturesNote(set.questions);
 }
 
 function refused(status: string, error: string): Record<string, unknown> {

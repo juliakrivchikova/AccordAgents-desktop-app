@@ -23,7 +23,7 @@ import type { ChatService } from "./services/chat";
 import { callMemoryTool, memoryAccessNow, OtherChatReadError, readOtherChatArtifactsViaServer, type MemoryServerAccess, type OwnCliMemoryPlaces } from "./services/memoryTools";
 import type { ChatArtifactsRequest } from "../shared/memory";
 import { callTaskTool, isTaskChangeTool, taskAccessNow, type TaskServerAccess } from "./services/taskTools";
-import { APP_MEMORY_WRITE_TOOL } from "../shared/appMcpToolContracts";
+import { APP_MEMORY_WRITE_TOOL, APP_TASKS_BLOCK_TOOL } from "../shared/appMcpToolContracts";
 import {
   APP_ARTIFACT_ADD_FILE_TOOL,
   APP_ARTIFACT_CREATE_TOOL,
@@ -142,11 +142,17 @@ export function wireMemoryToolHandler(
  *  tasks are told). */
 export function wireTaskToolHandler(
   appMcpService: AppMcpService,
+  chatService: Pick<ChatService, "optionPictures">,
   access: () => TaskServerAccess | undefined,
   onChanged?: () => void
 ): void {
   appMcpService.setTaskToolHandler(async (actor, toolName, request) => {
-    const result = await callTaskTool(taskAccessNow(access), actor, toolName, request);
+    const call = (asked: unknown): Promise<unknown> => callTaskTool(taskAccessNow(access), actor, toolName, asked);
+    // The pictures of the cards' options are taken in here: the server gets what each one is.
+    const args = toolName === APP_TASKS_BLOCK_TOOL ? request as { cards?: unknown } | null : undefined;
+    const result = args?.cards === undefined ? await call(request)
+      : await chatService.optionPictures.taken(actor, args.cards, (cards) => call({ ...args, cards }))
+        .catch((error: unknown) => ({ ok: false, error: { code: "invalid_request", message: error instanceof Error ? error.message : String(error) } }));
     if (onChanged && isTaskChangeTool(toolName, request) && (result as { ok?: unknown } | undefined)?.ok === true) {
       try {
         onChanged();

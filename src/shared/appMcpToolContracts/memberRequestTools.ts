@@ -4,6 +4,9 @@ import {
 } from "./toolNames";
 import type { AppMcpToolContract } from "./types";
 
+/** The picture of an option, in every tool that puts a question on a card. */
+export const OPTION_PICTURE = "When she has to see it to choose: the path of its PNG, JPEG or WebP picture, a file this run may read, as sourcePath of app_chat_send_message, up to 4 MB. She sees it over the label; her answer still comes as the label.";
+
 /** Asking other members, compaction, sign-in and more rights. */
 export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
   {
@@ -128,7 +131,7 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Ask User Questions",
-      "description": "Put a card in front of User in this chat and on her phone. questions: one to four questions when you must have her answer to go on and your CLI has no question tool of its own here, each with your options (one answer, or several with multiSelect), her own words always allowed; use your CLI's own question tool instead whenever it has one (Claude Code's AskUserQuestion, Codex's request_user_input in Plan mode, Grok's ask_user_question, Antigravity's ask_question). signedPaperChanges: the one question that does not hold your work, about a paper User has signed. proposal: something you suggest doing next, that User accepts with one press, whatever your CLI; not for what she already asked you to do, and one she passed over is not repeated. Give one of them in a call. When a task of the board cannot go on without the answer, block it with app_tasks_block instead. The call returns at once: end your turn after it, unless you asked with signedPaperChanges, and her answer comes as your next message.",
+      "description": "Put a card in front of User in this chat and on her phone. questions: one to four questions when you must have her answer to go on and your CLI has no question tool of its own here, each with your options (one answer, or several with multiSelect), her own words always allowed; use your CLI's own question tool instead whenever it has one (Claude Code's AskUserQuestion, Codex's request_user_input in Plan mode, Grok's ask_user_question, Antigravity's ask_question), except when she has to see the options to choose (mockups, icons, layouts): then ask here, whatever your CLI, with the picture of each option in its picture, since your CLI's tool takes none. Show such options on the card, never as a pile of pictures in the chat. signedPaperChanges: the one question that does not hold your work, about a paper User has signed. proposal: something you suggest doing next, that User accepts with one press, whatever your CLI; not for what she already asked you to do, and one she passed over is not repeated. Give one of them in a call. When a task of the board cannot go on without the answer, block it with app_tasks_block instead. The call returns at once: end your turn after it, unless you asked with signedPaperChanges, and her answer comes as your next message.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -186,7 +189,8 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
                     "required": ["label"],
                     "properties": {
                       "label": { "type": "string", "description": "What she picks (1-5 words)." },
-                      "description": { "type": "string", "description": "Optional: what picking it means." }
+                      "description": { "type": "string", "description": "Optional: what picking it means." },
+                      "picture": { "type": "string", "description": OPTION_PICTURE }
                     }
                   }
                 },

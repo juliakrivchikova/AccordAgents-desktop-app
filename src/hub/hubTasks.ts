@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { StorageService } from "../main/services/storage";
 import type { HubDevice } from "../shared/hubProtocol";
-import type { ChatParticipant } from "../shared/types";
+import type { ChatImageAttachment, ChatParticipant } from "../shared/types";
 import {
   TASKS_MAX, TASK_DONE_SHOWN, TASK_LINKS_MAX, TASK_LIST_MAX, TASK_NOTES_MAX_CHARS, TASK_SYNC_MAX, TASK_TITLE_MAX_CHARS,
   TASK_APP_ACTOR, appMoveColumn, backlogColumn, boardColumn, boardEntry, defaultTaskBoard, defaultTaskPriority, taskTypeRefusal, workColumn,
@@ -874,7 +874,9 @@ export function requestHash(request: object): string {
   asked.push(["boardFields", fields.action === "board-update" ? fields.fields ?? null : null]);
   // Fields added since, only when sent: a retry of a change a server before them recorded still matches it.
   for (const field of ["addMember", "reason", "checklist", "cards", "withdraw", "member", "addPapers", "removePapers"]) if (fields[field] !== undefined) asked.push([field, fields[field]]);
-  return createHash("sha256").update(JSON.stringify(asked)).digest("hex").slice(0, 32);
+  // A picture of a card's option is taken in anew by each call: the same by what it shows.
+  const same = (key: string, value: unknown): unknown => (key === "picture" && (value as Partial<ChatImageAttachment> | null)?.hubBlob?.blobHash) || value;
+  return createHash("sha256").update(JSON.stringify(asked, same)).digest("hex").slice(0, 32);
 }
 
 /** SQL: the value, or null. */

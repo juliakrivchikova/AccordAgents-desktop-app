@@ -34,6 +34,11 @@
   padding: 8px 28px 0;
 }
 
+/* One whose options are pictures shows them with its buttons, the note under a pick too. */
+.chat-awaiting-dock:has([data-tiles]) {
+  max-height: min(60vh, calc(560px + var(--awaiting-lines) * 38px));
+}
+
 /* A card that folds (chat-awaiting-fold.tsx): the caret at its corner, the
    line as wide as the card. */
 .chat-awaiting-fold {

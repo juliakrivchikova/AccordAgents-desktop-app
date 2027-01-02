@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { CaretDownIcon, CheckIcon } from "@phosphor-icons/react";
 
 import { Textarea } from "@/components/ui/textarea";
@@ -126,6 +126,8 @@ interface MadeAnswerProps {
   words?: string;
   before?: string;
   why?: string;
+  /** The option she picked, when it is a picture. */
+  thumb?: ReactNode;
   at: string;
   notSent: boolean;
   isNew?: boolean;
@@ -134,7 +136,7 @@ interface MadeAnswerProps {
 }
 
 /** A decision she made: one line, which opens to what was asked. */
-export const MadeAnswer = ({ question, words, before, why, at, notSent, isNew, isOpen, onOpenChange }: MadeAnswerProps): JSX.Element => {
+export const MadeAnswer = ({ question, words, before, why, thumb, at, notSent, isNew, isOpen, onOpenChange }: MadeAnswerProps): JSX.Element => {
   useLocale();
   return (
     <button type="button" className="decision-card-made" aria-expanded={isOpen} onClick={() => onOpenChange(!isOpen)}>
@@ -144,6 +146,7 @@ export const MadeAnswer = ({ question, words, before, why, at, notSent, isNew, i
         <strong>{before === undefined ? words : <><del className="is-answer">{before}</del> <ins>{words}</ins></>}</strong>
         {why && <span>{why}</span>}
       </span>
+      {thumb}
       {notSent || isNew ? <small>{t(notSent ? "Not sent" : "New question")}</small> : <ChatTime at={at} />}
       <CaretDownIcon size={14} aria-hidden className="decision-card-caret" />
     </button>

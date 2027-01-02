@@ -159,6 +159,7 @@ const TaskQuestion = (props: { approval: ChatAppToolApproval; set: ChatUserQuest
         <ChatQuestionBlock
           key={question.id}
           cardId={approval.id}
+          conversationId={approval.conversationId}
           question={question}
           shown={shown.questions[index]}
           {...(several && question.header ? { label: question.header } : {})}

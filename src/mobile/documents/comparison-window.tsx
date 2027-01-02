@@ -6,12 +6,12 @@ import { answerText, decisionCards } from "../../shared/decisionCards";
 import { compareDocuments, type ComparedTexts, type DocumentComparison } from "../../shared/documentComparison";
 import { sessionsMentionText } from "../../shared/sessionsViewText";
 import type { ArtifactDecision, ArtifactFile, DecisionAnswer, DecisionCard } from "../../shared/types";
-import { ScreenContext, useNav } from "../app/nav";
+import { ScreenContext, useCoversInside, useNav } from "../app/nav";
 import { useNames } from "../app/use-names";
 import { useTextParts } from "../chat/message-text";
 import { IconButton } from "../kit/button";
-import { Option, Options } from "../kit/option";
 import { Overlay, Scrim, useOverlay, useOverlayMotion } from "../kit/overlay";
+import { CardOptions } from "./card-options";
 import { DocumentFilesContext, drawPicture } from "./document-files";
 import { COMPARISON_WORDS } from "./lock-request";
 
@@ -33,14 +33,16 @@ export const useSettled = (): boolean => {
 /** Stands over the paper until she has said what becomes of `about`; Back leaves the paper. */
 export const PaperWindow = <T,>({ about, idOf, children }: { about: T | undefined; idOf: (about: T) => string; children: (about: T) => ReactNode }): JSX.Element => {
   const nav = useNav();
-  const { top, cover } = useContext(ScreenContext);
+  const screen = useContext(ScreenContext);
+  const { top, cover } = screen;
+  const { covered, inside } = useCoversInside(screen);
   const isAsked = about !== undefined;
   // It is asked as it came, and leaves with what it showed.
   const [shown, setShown] = useState({ about, isAsked });
   if (isAsked !== shown.isAsked || (isAsked && idOf(shown.about!) !== idOf(about))) setShown({ about: about ?? shown.about, isAsked });
   return (
-    <Overlay open={top && isAsked} still={false} step={0} cover={cover} onClose={nothing} onBack={nav.back}>
-      {shown.about !== undefined && children(shown.about)}
+    <Overlay open={top && isAsked} isUnder={covered} still={false} step={0} cover={cover} onClose={nothing} onBack={nav.back}>
+      {shown.about !== undefined && <ScreenContext.Provider value={inside}>{children(shown.about)}</ScreenContext.Provider>}
     </Overlay>
   );
 };
@@ -174,11 +176,7 @@ const ComparedQuestion = ({ card, side, isNew, answer }: ComparedQuestionProps):
     <h3 dir="auto" className="text-row whitespace-pre-wrap wrap-anywhere">{card.question}</h3>
     {isNew ? <p className="text-note text-quiet">New question</p> : answer && <p dir="auto" className="text-note text-quiet wrap-anywhere">You chose «{answerText(answer)}»</p>}
     <div className="pt-1.5">
-      <Options label={card.question}>
-        {card.options.map(({ label, description }, index) => (
-          <Option key={label} title={label} note={description} badge={index === card.recommended ? "Recommended" : undefined} checked={answer?.option === label} />
-        ))}
-      </Options>
+      <CardOptions card={card} place={side} chosen={answer?.option === undefined ? [] : [answer.option]} />
     </div>
   </section>
 );

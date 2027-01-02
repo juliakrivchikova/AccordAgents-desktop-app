@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
+import { PNG } from "pngjs";
 import { homeScreen } from "./phone-driver/lockScreen.mjs";
 import { asked, eventually, everything, member, minutesAgo, withPhone, writes } from "./phone-suite.mjs";
 
@@ -204,6 +205,39 @@ test("CARD-5: a CLI's own questions are one card, answered together or cancelled
     await phone.lockScreen.tap("Approval needed in Cards");
     await phone.shows("chat");
     await eventually(async () => assert.deepEqual((await phone.cards.opened())?.questions.map(({ asks: question }) => question), ["Which color for the page?", fruits], "the tap opens the questions, also with the app closed"));
+  });
+});
+
+test("CARD-11: an option that is a picture is seen large and chosen there, a finger aside brings the next one; its words choose too, and nothing goes before Submit", () => {
+  const where = "Where does Send all stand?";
+  const picture = async (hub, id, width) => {
+    const bytes = PNG.sync.write(new PNG({ width, height: 400 }));
+    return { id, filename: `${id}.png`, mimeType: "image/png", sizeBytes: bytes.length, width, height: 400, storageKey: `attachments/${id}.png`, createdAt: minutesAgo(1), hubBlob: await hub.putBlob(bytes) };
+  };
+  const card = cliAsks("where", DREW, where, { agentMode: "default", toolName: "app_chat_ask_user", userQuestion: { questions: [
+    { id: "q1", question: where, options: [{ label: "At the bottom" }, { label: "In the top row" }, { label: "In the menu" }], multiSelect: false, allowsOther: true }
+  ] } });
+  return inChat({
+    async seed(hub) {
+      const [bottom, top] = card.request.userQuestion.questions[0].options;
+      [bottom.picture, top.picture] = [await picture(hub, "bottom", 700), await picture(hub, "top", 800)];
+    },
+    cards: [card]
+  }, async ({ phone, hub }) => {
+    await phone.cards.openPicture(where, "At the bottom");
+    await eventually(async () => assert.deepEqual(await phone.cards.large(), { says: "At the bottom 1 of 2 Choose", width: 700 }));
+    await phone.cards.flip(120);
+    await phone.cards.flip(-120);
+    await eventually(async () => assert.deepEqual(await phone.cards.large(), { says: "In the top row 2 of 2 Choose", width: 800 }));
+    await phone.cards.choose("Choose");
+    const picked = async () => (await phone.cards.read(where)).answers.filter((one) => one.picked).map(({ label }) => label);
+    await eventually(async () => assert.deepEqual(await picked(), ["In the top row"]));
+    assert.equal(await answerOf(hub, "where"), undefined, "a pick sends nothing");
+    await phone.cards.pick(where, "In the menu");
+    await eventually(async () => assert.deepEqual(await picked(), ["In the menu"]));
+    await phone.cards.pick(where, "At the bottom");
+    await phone.cards.submit(where);
+    await eventually(async () => assert.deepEqual(await answerOf(hub, "where"), { approve: true, questionAnswers: { q1: { selected: ["At the bottom"] } } }));
   });
 });
 

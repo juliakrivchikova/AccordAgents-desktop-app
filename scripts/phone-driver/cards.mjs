@@ -19,7 +19,8 @@ export function cards(page, { closeLayer, tapUntil, request }) {
     answerButtons: (see) => {
       const form = Boolean(see.control("Submit", see.sheet()));
       const others = new RegExp(`^(Back|Close|Done|Back to chat|Submit|Next: .*|(Add|Hide|Edit) note|Note: .*|Copy.*${form ? "|Cancel" : ""})$`);
-      return see.all("button:not([role]):not(p button)", see.sheet()).filter((node) => !others.test(see.name(node)));
+      // The picture of an option, known by its shape, opens large.
+      return see.all("button:not([role]):not(p button)", see.sheet()).filter((node) => !others.test(see.name(node)) && !node.style.aspectRatio);
     },
     /** What an answer says; the number some stand under is no part of it. */
     answerWords: (see, node) => {
@@ -221,6 +222,21 @@ export function cards(page, { closeLayer, tapUntil, request }) {
         const top = see.cardField(name).getBoundingClientRect().top;
         return see.answers(see.sheet()).filter((node) => node.getBoundingClientRect().bottom <= top + 1).map((node) => see.answerWords(node)[0]).at(-1);
       }, field),
+      /** Opens the picture of an option large; `large` is what stands there: its words, "2 of 3" among them, and the button that picks it. */
+      async openPicture(about, label) {
+        await at(about);
+        await atSheet((see, name) => see.all("button", see.sheet()).find((node) => see.name(node) === `Open ${name}` && see.one("img", node)?.naturalWidth), label);
+        // She is not done with the request: what she does next is on its picture.
+        request.isLeft = false;
+      },
+      large: () => page.run((see) => ({ says: see.words(see.one("footer", see.layer())), width: see.one("img", see.layer())?.naturalWidth })),
+      /** A finger aside over it brings the next one. */
+      flip: async (points) => page.touch(await page.locate((see) => see.one("img", see.layer())?.parentElement), { move: { x: points } }),
+      /** Choose, or Chosen, under it. */
+      async choose(name) {
+        await atSheet((see, words) => see.control(words, see.layer()), name);
+        request.isLeft = true;
+      },
       async submit(about) {
         await at(about);
         await atSheet((see) => see.control("Submit", see.sheet()));

@@ -82,6 +82,7 @@ export function ChatUsedApprovalLine(props: {
         {view && (
           <ChatUsedCardBody
             view={view}
+            conversationId={props.approval.conversationId}
             ended={baseEnded}
             // A question card's answers are shown above: not said again.
             reason={view.questions && props.approval.status === "approved" && !props.approval.error ? undefined : reason}

@@ -1,10 +1,12 @@
 import { CheckIcon } from "@phosphor-icons/react";
 
+import { cn } from "@/lib/utils";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import type { UsedCardOption, UsedCardView } from "../../../shared/usedCards";
 import { MarkdownText } from "../content/markdown-text";
 import { ChatTime } from "./chat-time";
 import { useSessionsViewText } from "./chat-sessions-links";
+import { useOptionPictures } from "./option-pictures";
 
 /**
  * An answered card, opened (the User, 2026-12-13): the card as it asked,
@@ -14,6 +16,8 @@ import { useSessionsViewText } from "./chat-sessions-links";
  */
 export function ChatUsedCardBody(props: {
   view: UsedCardView;
+  /** Its chat, which keeps the pictures of its options; absent for a card that has none. */
+  conversationId?: string;
   /** How it ended, as its line says it. */
   ended: string;
   /** Why it ended so, when the line has more to say. */
@@ -41,7 +45,7 @@ export function ChatUsedCardBody(props: {
         <div className="chat-used-card-question" key={question.id}>
           {question.header && <span className="chat-used-card-chip">{question.header}</span>}
           <p className="chat-used-card-summary">{question.question}</p>
-          {question.options.length > 0 && <UsedOptions options={question.options} />}
+          {question.options.length > 0 && <UsedOptions options={question.options} question={question.question} conversationId={props.conversationId} />}
           {question.ownHidden && <UsedWords label={t("Your answer")} text={t("Hidden: a secret answer is not kept.")} muted />}
           {question.own && <UsedWords label={t("Your answer")} text={question.own} />}
           {question.note && <UsedWords label={t("Note")} text={question.note} />}
@@ -61,12 +65,16 @@ export function ChatUsedCardBody(props: {
   );
 }
 
-function UsedOptions(props: { options: UsedCardOption[] }): JSX.Element {
+function UsedOptions({ options, question = "", conversationId = "" }: { options: UsedCardOption[]; question?: string; conversationId?: string }): JSX.Element {
   useLocale();
+  const pictures = useOptionPictures({
+    conversationId, question, options: options.map(({ label, description, picture, picked, recommended }) => ({ label, description, isChosen: picked === true, isRecommended: recommended === true, ...(picture ? { picture } : {}) }))
+  });
   return (
-    <ol className="chat-used-card-options">
-      {props.options.map((option, index) => (
-        <li key={option.id} className={option.picked ? "is-picked" : undefined}>
+    <ol className="chat-used-card-options" {...pictures.list}>
+      {options.map((option, index) => (
+        <li key={option.id} className={cn(option.picked && "is-picked", option.picture && "option-tile")}>
+          {pictures.picture(index)}
           <span className="chat-used-card-mark" aria-hidden="true">
             {option.picked ? <CheckIcon size={12} weight="bold" /> : `${index + 1}.`}
           </span>

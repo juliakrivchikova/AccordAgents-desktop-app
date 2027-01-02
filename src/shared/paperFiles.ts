@@ -1,6 +1,7 @@
 import { CHAT_ATTACHMENT_STORAGE_KEY_RE, chatAttachmentExtension, isSafeChatAttachmentId } from "./chatAttachments";
 import { isDeviceEventBlobReference } from "./deviceEventBlobs";
 import { DOCUMENT_INLINE, documentText, textsOfBlock, type PlacedBlock } from "./documentText";
+import { fileNameKey, namesMeant } from "./fileNames";
 import { parseMarkdownInline, type MarkdownInlineNode } from "./markdownInline";
 import type { ArtifactFile } from "./types/artifacts";
 
@@ -12,33 +13,26 @@ const DRAWN_TYPES: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "im
 
 export const isPicture = ({ mimeType }: Pick<ArtifactFile, "mimeType">): boolean => DRAWN_TYPES.has(mimeType);
 
-/** The same for two names that read the same: what a file system or a writer does to an accent or a space is no difference. */
-const nameKey = (name: string): string => name.normalize("NFC").replace(/\s+/g, " ").trim();
-
-const decoded = (name: string): string => {
-  try { return decodeURIComponent(name); } catch { return name; }
-};
-
 /** The file a text names: as written, with its address signs read, or by the last part of a path. */
 export function paperFileNamed<File extends Pick<ArtifactFile, "filename">>(files: readonly File[] | undefined, name: string): File | undefined {
   if (!files?.length) return undefined;
-  const read = decoded(name);
-  for (const written of [name, read, read.split(/[\\/]/).pop()!]) {
-    const file = files.find(({ filename }) => nameKey(filename) === nameKey(written));
+  for (const written of namesMeant(name)) {
+    const file = files.find(({ filename }) => fileNameKey(filename) === fileNameKey(written));
     if (file) return file;
   }
   return undefined;
 }
 
-/** The names of the pictures a text shows, each once. */
+/** The names of the pictures a text shows, each once: in its words, and as the options of its questions. */
 export function picturesIn(content: string): string[] {
   const names = new Set<string>();
   const take = (nodes: readonly MarkdownInlineNode[]): void => nodes.forEach((node) => {
     if (node.type === "picture") names.add(node.name);
     else if ("children" in node) take(node.children);
   });
-  const walk = (blocks: readonly PlacedBlock[]): void => blocks.forEach(({ block, inner }) => {
+  const walk = (blocks: readonly PlacedBlock[]): void => blocks.forEach(({ block, inner, card }) => {
     walk(inner);
+    card?.options.forEach(({ picture }) => picture && names.add(picture));
     if (block.type !== "code") textsOfBlock(block).forEach((text) => text.split("\n").forEach((line) => take(parseMarkdownInline(line, DOCUMENT_INLINE))));
   });
   if (content.includes("![")) walk(documentText(content).blocks);
@@ -67,8 +61,8 @@ export const listedFiles = (content: string, files: readonly ArtifactFile[] | un
 
 /** The name a file gets in a paper: its own, or with a number when another file has it. A text finds a file by its name, so no file ever takes the name of another. */
 export function freeFileName(filename: string, files: readonly Pick<ArtifactFile, "filename">[]): string {
-  const name = nameKey(filename);
-  const taken = new Set(files.map((file) => nameKey(file.filename).toLowerCase()));
+  const name = fileNameKey(filename);
+  const taken = new Set(files.map((file) => fileNameKey(file.filename).toLowerCase()));
   const extension = chatAttachmentExtension(name);
   const stem = extension ? name.slice(0, -extension.length - 1) : name;
   let free = name;

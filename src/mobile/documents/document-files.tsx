@@ -16,13 +16,15 @@ export const drawPicture = (name: string): JSX.Element => <DocumentPicture name=
 const DocumentPicture = ({ name }: { name: string }): JSX.Element => {
   const { chatId, files } = useContext(DocumentFilesContext);
   const file = paperFileNamed(files, name);
-  if (file && isPicture(file)) return <FilePicture place="text" file={file} chatId={chatId} />;
-  return (
-    <span className="inline-flex max-w-full items-center gap-1.5 rounded-ui-8 border border-dashed border-ui-border px-2.5 py-1.5 align-middle text-note text-quiet wrap-anywhere">
-      <ImageIcon size={16} aria-hidden className="shrink-0" />{name}<span className="shrink-0 text-caption">not in this paper</span>
-    </span>
-  );
+  return file && isPicture(file) ? <FilePicture place="text" file={file} chatId={chatId} /> : <MissingPicture name={name} />;
 };
+
+/** In the place of a picture the document does not have. */
+export const MissingPicture = ({ name }: { name: string }): JSX.Element => (
+  <span className="inline-flex max-w-full items-center gap-1.5 rounded-ui-8 border border-dashed border-ui-border px-2.5 py-1.5 align-middle text-note text-quiet wrap-anywhere">
+    <ImageIcon size={16} aria-hidden className="shrink-0" />{name}<span className="shrink-0 text-caption">not in this paper</span>
+  </span>
+);
 
 /** What goes with a document, under its text: its files, but for the pictures that stand in the text. */
 export const DocumentFiles = ({ text }: { text: string }): JSX.Element | null => {

@@ -12,6 +12,7 @@
  */
 import type { ChatAppToolApproval, ChatTaskBlock, ChatUserQuestionAnswers, ChatUserQuestionOption, ChatUserQuestionSet, DecisionPlace, LockedChangeOutcome } from "./types";
 import { paperAnswersNote, paperOf } from "./paperAnswerNote";
+import { isStoredChatImage } from "./chatAttachments";
 import { asRecord } from "./stableJson";
 import type { TaskColumnKind } from "./tasks";
 import { URGENT_ALERT_SERVER_WRITER } from "./urgentAlerts";
@@ -130,7 +131,9 @@ function cardOptions(raw: unknown, what: string, max: number): ChatUserQuestionO
     if (seen.has(label)) throw new Error(`${what}: two options are called "${label.slice(0, 60)}".`);
     seen.add(label);
     const description = item?.description === undefined ? undefined : text(item.description, DESCRIPTION_MAX_CHARS, `${what}: an option's description`);
-    return { label, ...(description ? { description } : {}), ...(item?.declines === true ? { declines: true as const } : {}) };
+    const picture = item?.picture;
+    if (picture !== undefined && !isStoredChatImage(picture)) throw new Error(`${what}: the picture of "${label.slice(0, 60)}" could not be read.`);
+    return { label, ...(description ? { description } : {}), ...(picture ? { picture } : {}), ...(item?.declines === true ? { declines: true as const } : {}) };
   });
 }
 
@@ -141,6 +144,7 @@ export function proposalFromInput(raw: { text?: unknown; options?: unknown }, wh
   const question = text(raw.text, TEXT_MAX_CHARS, what);
   const options = cardOptions(raw.options, what, PROPOSAL_BUTTONS_MAX);
   if (options.length === 0) throw new Error(`${what} has buttons: options, the recommended one first.`);
+  if (options.some(({ picture }) => picture)) throw new Error(`${what} has buttons, and a button has no picture: ask a question to have User choose by pictures.`);
   if (options.every((option) => option.declines)) throw new Error(`${what} has a button that says yes to it.`);
   if (refusable && !options.some((option) => option.declines)) {
     throw new Error(`${what} has no button to say no with: add one and mark it declines: true (for example { "label": "Not now", "declines": true }).`);
@@ -200,7 +204,7 @@ export type TaskCardNotice = {
   participantId: string;
 } & (
   | { kind: "answer"; cardId: string; /** Several answered at once, in their paper: all of them, this one last; `earlier` has the others' answers. */ cardIds?: string[]; /** The run that raised the card, when this member did itself. */ runId?: string; cardKind: TaskCardKind; answered: TaskCardAnswered; /** Answered before and maybe not read (Continue after a failure). */ earlier?: TaskCardAnswered[]; /** Still unanswered. */ waiting: string[] }
-  | { kind: "cards"; member: string; cards: Array<{ id: string; kind: TaskCardKind; question: string; options: string[] }> }
+  | { kind: "cards"; member: string; cards: Array<{ id: string; kind: TaskCardKind; question: string; options: string[]; /** What names the options' pictures (optionPicturesNote). */ pictures?: string }> }
   | { kind: "no-cards"; tasks: Array<{ id: string; title: string; why?: string }> }
 );
 
@@ -273,7 +277,7 @@ export const TASK_CARDS_NOTE_END = "If you answer none of them, end your turn no
 
 /** The cards of that note, as data. */
 export function taskCardsList(notice: Extract<TaskCardNotice, { kind: "cards" }>): string {
-  return notice.cards.map((card) => `- approvalId ${card.id} (${card.kind}): ${card.question}${card.options.length ? `\n  Options: ${card.options.map((option) => `"${option}"`).join(", ")}` : ""}`).join("\n");
+  return notice.cards.map((card) => `- approvalId ${card.id} (${card.kind}): ${card.question}${card.options.length ? `\n  Options: ${card.options.map((option) => `"${option}"`).join(", ")}.${card.pictures ?? ""}` : ""}`).join("\n");
 }
 
 /** What the main session is told once of tasks blocked without a card. */

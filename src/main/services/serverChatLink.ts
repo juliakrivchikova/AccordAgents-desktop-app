@@ -17,6 +17,7 @@ import type { MemoryMirror } from "./memoryMirror";
 import { announceTaskCards } from "./taskCardsReady";
 import { ServerCopies, memoryCopy, type CopyLink, type CopyServer, type ServerCopy } from "./serverCopies/serverCopies";
 import type { BackgroundFailures } from "./backgroundFailures";
+import { ServerFiles, filesOfOps, filesOfTasks, namesFiles } from "./chat/attachments/serverFiles";
 
 /** Messages in one page of a chat moving to the server (well under the
  *  server's limit for one operation). */
@@ -27,10 +28,6 @@ const ARTIFACT_IN_FLIGHT_WAIT_MS = 10_000;
 /** A machine looks this often whether it has read the server yet, before it
  *  drops what it kept for the old order. */
 const LEGACY_DROP_CHECK_MS = 30_000;
-/** How long a picture put on the server is taken to be there without
- *  putting it again: well under the day the server keeps a body nothing
- *  names yet (a message deleted since may have let it go). */
-const PICTURE_PUT_REMEMBERED_MS = 10 * 60_000;
 /** What members ask of memory (the rest is the owner's, for the copy and Settings). */
 const MEMBER_MEMORY_ACTIONS = new Set<string>(["index", "tags", "search", "read", "write", "archive", "skills"]);
 /** What waits while the computer's copy of the notes is put on a server:
@@ -73,10 +70,8 @@ export class ServerChatLink {
   private artifactMovesUnknown = false;
   /** Documents moved or read again later, after a first try failed. */
   private documentsRetry?: Promise<void>;
-  /** Pictures this link put on its server lately, by content, with when: a
-   *  batch read again or tried again does not send them again. */
-  private readonly picturesPut = new Map<string, number>();
-  private hubFileAttachmentsSupported?: { client: HubClient; supported: boolean };
+  /** The pictures and files this link puts on its server. */
+  private readonly files = new ServerFiles(() => this.options.chat);
   /** The one-time drop of what this device kept for the old order of signed
    *  events, under way (stopped by stop()). */
   private legacyDrop?: { abort: AbortController; done: Promise<void> };
@@ -178,6 +173,7 @@ export class ServerChatLink {
 
   private async tasksVia<T>(client: HubClient, request: HubTasksRequest, cancel?: AbortSignal): Promise<TaskResult<T>> {
     try {
+      if (!this.embedded) await this.files.putAll(client, filesOfTasks(request));
       return await client.tasks<T>(request, cancel);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -321,39 +317,7 @@ export class ServerChatLink {
   }
 
   private async putPictures(ops: HubOp[], client: HubClient): Promise<boolean> {
-    if (this.embedded) return false;
-    const hasFiles = ops.some((op) => (op.kind === "message.create" ? [op.message] : op.kind === "chat.import" ? op.messages : [])
-      .some((message) => Array.isArray(message.metadata?.fileAttachments) && message.metadata.fileAttachments.length > 0));
-    if (hasFiles) {
-      const supported = await this.confirmHubFileSupport(client);
-      if (supported === false) throw new Error("Your server runs an older program that cannot store attached files yet. Update your server in Settings and try again.");
-      if (supported === undefined) throw new Error("Your server could not be reached to confirm it keeps attached files. Try again when it is back.");
-    }
-    let put = false;
-    const now = Date.now();
-    for (const [blobHash, at] of this.picturesPut) {
-      if (now - at > PICTURE_PUT_REMEMBERED_MS) this.picturesPut.delete(blobHash);
-    }
-    await this.options.chat.putServerPictures(ops, async (reference, bytes) => {
-      try { await client.uploadBytes(bytes, reference); } catch (error) {
-        throw new Error(`An attachment could not be put on your server: ${error instanceof Error ? error.message : String(error)}`);
-      }
-      this.picturesPut.set(reference.blobHash, Date.now());
-      put = true;
-    }, (blobHash) => this.picturesPut.has(blobHash));
-    return put;
-  }
-
-  private async confirmHubFileSupport(client: HubClient, timeoutMs?: number): Promise<boolean | undefined> {
-    if (this.hubFileAttachmentsSupported?.client === client && this.hubFileAttachmentsSupported.supported) return true;
-    const probe = client.health().catch(() => undefined);
-    const health = timeoutMs
-      ? await Promise.race([probe, new Promise<undefined>((resolve) => { const t = setTimeout(() => resolve(undefined), timeoutMs); t.unref?.(); })])
-      : await probe;
-    if (!health) return undefined;
-    const supported = health.fileAttachmentsSupported === true;
-    if (supported && this.client === client) this.hubFileAttachmentsSupported = { client, supported: true };
-    return supported;
+    return !this.embedded && this.files.putAll(client, filesOfOps(ops), namesFiles(ops));
   }
 
   /** The statements that queue operations with a local save (alsoCommit),
@@ -411,7 +375,7 @@ export class ServerChatLink {
       readThrough: async (seq, timeoutMs) => this.ops ? this.ops.waitApplied(seq, timeoutMs) : false,
       cardSettleQueued: async (conversationId, cardId) => (await this.options.storage.hubClientOps().forConversation(conversationId))
         .some((row) => row.op.kind === "card.settle" && row.op.cardId === cardId),
-      fileAttachmentsSupported: async () => this.embedded ? true : (this.client ? this.confirmHubFileSupport(this.client, 2_500) : undefined)
+      fileAttachmentsSupported: async () => this.embedded ? true : (this.client ? this.files.supported(this.client, 2_500) : undefined)
     };
   }
 
@@ -451,7 +415,7 @@ export class ServerChatLink {
       } } : {})
     });
     this.client = client;
-    this.picturesPut.clear();
+    this.files.forget();
     const hub = this.options.storage.hub();
     this.ops = new HubOpsClient({
       store: this.options.storage.hubClientOps(),

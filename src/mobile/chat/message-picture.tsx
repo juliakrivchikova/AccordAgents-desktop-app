@@ -6,7 +6,7 @@ import { useOverlay, useOverlayMotion, usePullToClose } from "../kit/overlay";
 const LARGEST = 5;
 
 /** Two fingers make it larger around the place between them, one moves it then. */
-const usePinch = () => {
+export const usePinch = () => {
   const at = useRef({ scale: 1, x: 0, y: 0 });
   const last = useRef<{ x: number; y: number; spread: number }>();
   /** Where the fingers are, from the middle of the screen, and how far apart. */

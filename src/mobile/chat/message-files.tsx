@@ -1,5 +1,5 @@
 import { FileIcon } from "@phosphor-icons/react";
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { base64ToBytes } from "../../shared/hubDeviceClient";
@@ -48,9 +48,9 @@ export const FileParts = ({ pictures, others }: { pictures: readonly FileProps[]
   </>
 );
 
-/** In steps of the spacing: the height of a picture alone, of one among others, and of one in a document's text. */
-const HEIGHT = { alone: 60, among: 28, text: 100 };
-/** What a very long one is cut to; all of it is on the full screen, and in a document's text. */
+/** In steps of the spacing: the height of a picture alone, of one among others, of one in a document's text, and of an option of a question. */
+const HEIGHT = { alone: 60, among: 28, text: 100, option: 100 };
+/** What a very long one is cut to; all of it is on the full screen, in a document's text and as an option. */
 const LONGEST = 2.5;
 
 const PROBLEMS = {
@@ -64,10 +64,12 @@ interface PictureProps extends Omit<FileProps, "file"> {
   place: keyof typeof HEIGHT;
   /** It stands for the name of what this comment is on: one that cannot be shown says the name. */
   commentId?: string;
+  /** What a tap opens instead of the picture alone; `of` is what it is in, for one file may stand in several places. */
+  large?: { of: string; view: ReactNode };
 }
 
 /** It keeps its place from the start: nothing below it moves when it comes. A small one is not blown up. */
-export const FilePicture = ({ place, commentId, ...part }: PictureProps): JSX.Element => {
+export const FilePicture = ({ place, commentId, large, ...part }: PictureProps): JSX.Element => {
   const { file: { filename, width, height }, messageId } = part;
   const nav = useNav();
   const frame = useRef<HTMLButtonElement>(null);
@@ -78,17 +80,18 @@ export const FilePicture = ({ place, commentId, ...part }: PictureProps): JSX.El
   const own = width && height ? width / height : 4 / 3;
   // A name takes the room of one whose size is not known: a tall picture's is too narrow for it.
   const isNamed = commentId && problem;
-  const ratio = place === "text" ? own : Math.min(LONGEST, Math.max(isNamed ? 4 / 3 : 1 / LONGEST, own));
-  const id = `${commentId ?? messageId ?? "document"} ${part.file.id}`;
+  const isWhole = place === "text" || place === "option";
+  const ratio = isWhole ? own : Math.min(LONGEST, Math.max(isNamed ? 4 / 3 : 1 / LONGEST, own));
+  const id = `${commentId ?? messageId ?? large?.of ?? "document"} ${part.file.id}`;
   return (
     <>
       <button ref={frame} type="button" disabled={!url} aria-label={`Open ${filename}`} onClick={() => nav.show({ name: "picture", id })}
-        className={cn("min-h-11 min-w-11 max-w-full items-center justify-center overflow-hidden rounded-ui-8 text-caption text-ui-text-2", place === "text" ? "inline-flex align-middle" : "flex", !(url && place === "text") && "bg-ui-muted")}
+        className={cn("min-h-11 min-w-11 max-w-full items-center justify-center overflow-hidden rounded-ui-8 text-caption text-ui-text-2", place === "text" ? "inline-flex align-middle" : "flex", place === "option" && "rounded-ui-6 border border-ui-border", !(url && isWhole) && "bg-ui-muted")}
         style={{ aspectRatio: ratio, width: `min(var(--spacing) * ${ratio * HEIGHT[place]}, ${width && !isNamed ? `${width}px` : "100%"})` }}>
-        {url ? <img src={url} alt={filename} onError={() => setBroken(url)} className={cn("size-full", ratio === own ? "object-scale-down" : "object-cover")} />
+        {url ? <img src={url} alt={filename} onError={() => setBroken(url)} className={cn("size-full", ratio === own && place !== "option" ? "object-scale-down" : "object-cover")} />
           : problem ? <span className="m-2 line-clamp-5 wrap-anywhere">{isNamed ? filename : PROBLEMS[problem]}</span> : <Spinner label="Loading picture" />}
       </button>
-      {url && <MessageLayer name="picture" id={id}><FullPicture url={url} name={filename} /></MessageLayer>}
+      {url && <MessageLayer name="picture" id={id}>{large?.view ?? <FullPicture url={url} name={filename} />}</MessageLayer>}
     </>
   );
 };
@@ -97,7 +100,7 @@ export const FilePicture = ({ place, commentId, ...part }: PictureProps): JSX.El
 const NEAR = "600px";
 
 /** One she has just sent is on this phone, and stays when the server has it; any other is read when it comes near the screen. */
-const usePicture = ({ file: { id }, chatId, messageId, sent }: Omit<PictureProps, "place">, frame: RefObject<Element>): Picture | undefined => {
+const usePicture = ({ file: { id }, chatId, messageId, sent }: Omit<PictureProps, "place" | "large">, frame: RefObject<Element>): Picture | undefined => {
   const { pictures } = usePhone();
   const mine = useMemo(() => sent && { url: `data:${sent.mimeType};base64,${sent.dataBase64}` }, [sent]);
   const held = useStore(pictures.held, (all) => all[id]);

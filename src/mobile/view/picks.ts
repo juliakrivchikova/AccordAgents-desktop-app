@@ -1,4 +1,4 @@
-import type { ChatUserQuestionAnswers } from "../../shared/types";
+import type { ChatImageAttachment, ChatUserQuestionAnswers } from "../../shared/types";
 import { USER_QUESTION_ANSWER_MAX_CHARS } from "../../shared/userQuestions";
 import type { Draft, Pick } from "../data/drafts";
 import type { Card } from "../protocol/cards";
@@ -11,7 +11,7 @@ export interface Question {
   header?: string;
   question: string;
   many: boolean;
-  options: { id: string; label: string; description?: string; isRecommended?: boolean }[];
+  options: { id: string; label: string; description?: string; picture?: ChatImageAttachment; isRecommended?: boolean }[];
   takesOwn: boolean;
   isSecret?: boolean;
   /** With this option alone it takes a note: what is wrong with a change of locked text that she does not allow. */

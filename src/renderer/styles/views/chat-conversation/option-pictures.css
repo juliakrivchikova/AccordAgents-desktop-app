@@ -1,0 +1,225 @@
+/* The options of a question that are pictures (option-pictures.tsx): each is a
+   tile, its picture over its row of words. How many stand in a row is by the
+   card's width and the pictures' shape. Approved mockup: the paper "Карточка
+   выбора с картинками" (the User, 2027-01-01). */
+
+[data-tiles] {
+  --tiles: 1;
+  --option-picture-height: 320px;
+  grid-template-columns: repeat(var(--tiles), minmax(0, 1fr));
+  gap: 4px;
+  align-items: start;
+}
+
+[data-tiles="tall"] {
+  --tiles: 2;
+}
+
+/* One in words alone, and her own answer: a row. */
+[data-tiles] > :not(.option-tile) {
+  grid-column: 1 / -1;
+}
+
+.chat-question:has([data-tiles]),
+.chat-used-card-question:has([data-tiles]) {
+  container-type: inline-size;
+}
+
+@container (width >= 500px) {
+  [data-tiles="wide"] {
+    --tiles: 2;
+  }
+}
+
+@container (width >= 640px) {
+  [data-tiles="wide"][data-count="3"] {
+    --tiles: 3;
+  }
+
+  [data-tiles="tall"]:not([data-count="2"]) {
+    --tiles: 4;
+  }
+}
+
+/* Two narrow ones stand side by side there, not half a card apart. */
+@container (width >= 900px) {
+  [data-tiles="tall"][data-count="2"] {
+    --tiles: 4;
+  }
+}
+
+/* Over the composer and on a task there is less room. */
+:is(.chat-awaiting-dock, .task-card) [data-tiles] {
+  --tiles: 2;
+  --option-picture-height: 132px;
+}
+
+@container (width >= 480px) {
+  :is(.chat-awaiting-dock, .task-card) [data-tiles] {
+    --tiles: 3;
+  }
+
+  :is(.chat-awaiting-dock, .task-card) [data-tiles][data-count="4"] {
+    --tiles: 4;
+  }
+}
+
+.option-tile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 8px 4px;
+  border-radius: var(--ui-radius-8);
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+.option-tile:has(> .chat-choice-option:hover):not(:has(input:disabled)) {
+  background: var(--ui-row-hover);
+}
+
+.option-tile[data-chosen] {
+  background: var(--ui-select-bg);
+}
+
+/* An answered one: a row of its own, with its number beside its words. */
+li.option-tile > .option-picture {
+  grid-column: 1 / -1;
+}
+
+/* The tile has the row's color. */
+.option-tile > :is(.chat-choice-option, .chat-choice-option:hover, .chat-choice-option.selected) {
+  padding-inline: 0;
+  background: transparent;
+}
+
+/* Its number stands by the first line of its words. */
+[data-tiles] .chat-choice-option:not(.custom-answer-option) {
+  align-items: start;
+}
+
+.option-picture {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-6);
+  background: var(--ui-bg-muted);
+  color: var(--ui-text-3);
+  font: inherit;
+  cursor: zoom-in;
+}
+
+/* Its place has its shape but for the border: "cover" leaves no line beside it. */
+.option-picture > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* While it loads, in the middle of its place. */
+.option-picture > .aa-spinner {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+}
+
+.option-picture:is(:hover, :focus-visible) {
+  border-color: var(--ui-border-strong);
+}
+
+.option-picture:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.option-picture > span[aria-hidden] {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: none;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: var(--ui-radius-6);
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow-sm);
+}
+
+.option-picture:is(:hover, :focus-visible) > span[aria-hidden] {
+  display: grid;
+}
+
+/* On the line of a decision she made: small, of the option she picked. */
+.option-thumb {
+  flex: none;
+  width: 64px;
+  height: 38px;
+  border: 1px solid var(--ui-border);
+  border-radius: 4px;
+}
+
+/* Under an option opened large (picture-choice-bar.tsx). */
+.picture-choice-bar {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: min(720px, calc(100% - 192px));
+  min-height: 60px;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-12);
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text);
+  font-size: 13px;
+  line-height: 20px;
+  transform: translateX(-50%);
+}
+
+.picture-choice-words {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.picture-choice-words > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picture-choice-words > span + span {
+  color: var(--ui-text-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.picture-choice-words strong {
+  font-weight: 500;
+}
+
+.picture-choice-words small {
+  margin-left: 8px;
+  color: var(--ui-link);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.picture-choice-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

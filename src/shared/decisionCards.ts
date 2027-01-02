@@ -1,4 +1,6 @@
 import { markdownBlocks, type MarkdownBlock } from "./markdownBlocks";
+import { fileNameKey, namesMeant } from "./fileNames";
+import { placedInline } from "./markdownInline";
 import type { ArtifactDecision, DecisionAnswer, DecisionCard, DecisionComment, DecisionOption, DecisionPlace } from "./types";
 
 /**
@@ -14,6 +16,11 @@ import type { ArtifactDecision, DecisionAnswer, DecisionCard, DecisionComment, D
  *     option: One HTML file | Looks like the chat, with the images inside
  *     recommended: 1
  *     ```
+ *
+ * An option she has to see before she picks it ends with a picture of the
+ * paper: `option: A bar at the bottom | Always in sight | ![bar](bar.png)`. It
+ * stands in the option's own line, for an app from before shows a question with
+ * a line it does not know as code, with nothing to answer.
  *
  * What the User answered is not in the text: it is the paper's own field
  * (ArtifactDecision), written by the server.
@@ -31,6 +38,16 @@ export function choiceOptionText(value: string): DecisionOption {
   return { label: label.trim(), ...(description ? { description } : {}) };
 }
 
+/** An option of a paper's question: its words, and its picture wherever in the line it stands. */
+function optionOf(value: string): DecisionOption | string {
+  const pictures = value.includes("![") ? placedInline(value, { pictures: true }).flatMap((node) => (node.type === "picture" ? [node] : [])) : [];
+  const [picture] = pictures;
+  if (!picture) return choiceOptionText(value);
+  if (pictures.length > 1) return `an option shows one picture, and "${value.slice(0, 80)}" has ${pictures.length}`;
+  const words = `${value.slice(0, picture.at)}${value.slice(picture.end)}`.split(/(?:^|\s+)\|(?=\s|$)/).map((part) => part.trim()).filter(Boolean);
+  return { ...choiceOptionText(words.join(" | ")), picture: picture.name };
+}
+
 /** A card's block read, or what is wrong with it, for the agent that wrote it. */
 function readCard(content: string): DecisionCard | string {
   const card: DecisionCard = { id: "", question: "", options: [] };
@@ -42,7 +59,12 @@ function readCard(content: string): DecisionCard | string {
     switch (name.toLowerCase()) {
       case "id": card.id = value; break;
       case "question": card.question = value; break;
-      case "option": card.options.push(choiceOptionText(value)); break;
+      case "option": {
+        const option = optionOf(value);
+        if (typeof option === "string") return option;
+        card.options.push(option);
+        break;
+      }
       case "recommended": recommended = value; break;
       default: return `the line "${line.trim().slice(0, 80)}" is none of id, question, option, recommended`;
     }
@@ -51,7 +73,10 @@ function readCard(content: string): DecisionCard | string {
   if (!card.question) return "it needs a question";
   if (card.options.length < 2 || card.options.length > OPTIONS_MAX) return `it needs 2 to ${OPTIONS_MAX} options, each on its own line`;
   const labels = card.options.map(({ label }) => label);
-  if (labels.some((label) => !label) || new Set(labels).size < labels.length) return "every option needs a label of its own";
+  if (labels.some((label) => !label) || new Set(labels).size < labels.length) return "every option needs a label of its own, in words";
+  // However each is written: in the viewer one file would be one option.
+  const pictures = card.options.flatMap(({ picture }) => (picture ? fileNameKey(namesMeant(picture)[2]) : []));
+  if (new Set(pictures).size < pictures.length) return "two options show the same picture";
   if (recommended) {
     const index = /^\d+$/.test(recommended) ? Number(recommended) - 1 : labels.indexOf(recommended);
     if (!card.options[index]) return `recommended names no option: give its number (1 to ${labels.length}) or its label`;
@@ -167,7 +192,10 @@ export const laterAnswer = (kept: DecisionAnswer | undefined, sent: DecisionAnsw
 /** Whether two cards ask the same thing. */
 export const sameCard = (one: DecisionCard, other: DecisionCard | undefined): boolean =>
   other?.question === one.question && other.options.length === one.options.length &&
-  one.options.every(({ label, description }, index) => other.options[index]!.label === label && other.options[index]!.description === description);
+  one.options.every(({ label, description, picture }, index) => {
+    const same = other.options[index]!;
+    return same.label === label && same.description === description && same.picture === picture;
+  });
 
 /** The questions that stand in both texts under one id and ask something else in the second. */
 export function questionsReworded(before: string, after: readonly DecisionCard[]): string[] {

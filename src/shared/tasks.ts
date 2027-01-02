@@ -11,6 +11,7 @@ import type { TaskChecklistChange, TaskChecklistItem, TaskChecklistProgress } fr
 import type { TaskCopyRow } from "./serverMove";
 import type { TaskCard } from "./taskCards";
 import type { TaskPaper } from "./taskPapers";
+import type { ChatUserQuestionSet } from "./types";
 import { URGENT_ALERT_SERVER_WRITER } from "./urgentAlerts";
 import { type AppText, appSentence } from "./i18n/appText";
 
@@ -624,7 +625,8 @@ export interface TaskBlockRequest {
 /** What a block did: the task as it stands and the cards it raised. */
 export interface TaskBlocked {
   task: TaskRecord;
-  raised: TaskCard[];
+  /** With what each asks, as the server keeps it. */
+  raised: Array<TaskCard & { set?: ChatUserQuestionSet }>;
 }
 
 export interface TaskBoardChange {

@@ -6,7 +6,6 @@ import path from "node:path";
 import { tmpdir } from "node:os";
 import { userDataPath } from "../../../platform";
 import { refuseWhenDataGone } from "../../databaseFileGuard";
-import type { HubOp } from "../../../../shared/hubOps";
 import { blobReferenceOf } from "../../hubClient";
 import type {
   ChatAttachment, ChatFeedPicture, ChatFileAttachment, ChatFileInput, ChatImageAttachment, ChatImageInput, ChatImageMimeType, ChatMessage, ChatParticipant,
@@ -32,7 +31,8 @@ import {
   formatBytes, imageAttachments, normalizeChatImageMimeType
 } from "./imageRecords";
 import { readFileWithMaxBytes, resolveImportSource } from "./importSource";
-import { attachmentsOf } from "./serverFiles";
+import { cardPictures } from "./optionPictures";
+import type { NamedFiles } from "./serverFiles";
 import { isPathInside } from "../choices/mentions";
 import { CHAT_IMAGE_MAX_BYTES } from "../constants";
 import { chatParticipants, messageAuthor } from "../members/identity";
@@ -79,15 +79,15 @@ export class ChatAttachments {
     const metadata = await this.chat.store.attachmentMetadata(conversationId, attachmentId);
     const message = { metadata } as ChatMessage;
     const attachment = [...imageAttachments(message), ...fileAttachments(message)].find((item) => item.id === attachmentId);
-    const stored = attachment ?? await this.chat.paperFiles.stored(conversationId, attachmentId) ?? await this.waitingPicture(conversationId, attachmentId);
+    const stored = attachment ?? await this.chat.paperFiles.stored(conversationId, attachmentId) ?? await this.pictureBesideMessages(conversationId, attachmentId);
     if (!stored) throw new Error("Attachment was not found in this conversation.");
     return stored;
   }
 
-  /** A picture of a comment of hers that is not sent yet: no message has it. */
-  private waitingPicture(conversationId: string, attachmentId: string): Promise<ChatImageAttachment | undefined> {
+  /** A picture of a comment of hers that is not sent yet, or of an option of a question: no message has it. */
+  private pictureBesideMessages(conversationId: string, attachmentId: string): Promise<ChatImageAttachment | undefined> {
     return this.chat.store.withSavedConversation(conversationId, async (conversation) =>
-      commentImages(waitingCommentsOf(conversation?.metadata)).find(({ id }) => id === attachmentId));
+      [...commentImages(waitingCommentsOf(conversation?.metadata)), ...(conversation ? cardPictures(conversation) : [])].find(({ id }) => id === attachmentId));
   }
 
   async readChatAttachment(request: ReadChatAttachmentRequest): Promise<{ attachment: ChatAttachment; dataBase64: string }> {
@@ -770,31 +770,31 @@ export class ChatAttachments {
   }
 
   /**
-   * Puts on the User's server the pictures these operations name that this
-   * device holds, before the operations go: the phone does the same, and
+   * Puts on the User's server those of these files that this device holds,
+   * before what names them goes (ServerFiles): the phone does the same, and
    * every other device (the computer, a machine, the phone) reads a picture
    * from there. A failed put throws, so the operations wait and are tried
-   * again with it: a message, or a paper, never reaches the server ahead of
-   * its picture.
+   * again with it: a message, a card or a paper never reaches the server
+   * ahead of its picture.
    */
   async putServerPictures(
-    ops: readonly HubOp[],
+    files: readonly NamedFiles[],
     put: (reference: DeviceEventBlobReference, bytes: Buffer) => Promise<void>,
     alreadyPut: (blobHash: string) => boolean
   ): Promise<void> {
-    for (const op of ops) {
-      for (const attachment of attachmentsOf(op)) {
+    for (const { conversationId, attachments } of files) {
+      for (const attachment of attachments) {
         const reference = attachment?.hubBlob;
         if (!isDeviceEventBlobReference(reference) || alreadyPut(reference.blobHash) || typeof attachment.storageKey !== "string") continue;
         let bytes: Buffer;
         try {
-          bytes = await readFile(this.attachmentPath(op.conversationId, attachment.storageKey));
+          bytes = await readFile(this.attachmentPath(conversationId, attachment.storageKey));
         } catch (error) {
           // Not on this device (a picture the phone or a machine made, in
           // a chat moving to a server): its own device put it there. Kept
           // in the log, as a picture this device made and lost would be.
           void this.deps.debugLogs.write("chat.attachments.server-put-missing", {
-            conversationId: op.conversationId, attachmentId: attachment.id,
+            conversationId, attachmentId: attachment.id,
             message: error instanceof Error ? error.message : String(error)
           });
           continue;
@@ -804,7 +804,7 @@ export class ChatAttachments {
           // This device's file is not the picture the message names (a
           // copy cached from elsewhere and changed since): nothing to put.
           void this.deps.debugLogs.write("chat.attachments.server-put-mismatch", {
-            conversationId: op.conversationId, attachmentId: attachment.id
+            conversationId, attachmentId: attachment.id
           });
           continue;
         }

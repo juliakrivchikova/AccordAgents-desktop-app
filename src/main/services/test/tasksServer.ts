@@ -195,7 +195,7 @@ export async function setup(t: test.TestContext, run?: MemberRun) {
   const owner = { deviceId: desktopIdentity.originId, publicKeyDerBase64: desktopIdentity.publicKeyDerBase64, role: "owner" as const, name: "Desktop", addedAt: "" };
   /** The server's database, for a row stored by an earlier version. */
   const hubDb = path.join(dir, "hub.sqlite3");
-  return { clock, tasks, desktopLink, machineLink, connected, machineDeviceId: machineIdentity.originId, tool, oldTool, hubUrl, desktopChat, machineChat, machineStorage, page, hubStorage, hubDb, ops, owner };
+  return { clock, tasks, desktopLink, machineLink, connected, machineDeviceId: machineIdentity.originId, desktopIdentity, machineIdentity, dir, tool, oldTool, hubUrl, desktopChat, machineChat, machineStorage, page, hubStorage, hubDb, ops, owner };
 }
 
 /** A chat led by a main session (CHAT_E); each member's turn is `turns[handle]`. */

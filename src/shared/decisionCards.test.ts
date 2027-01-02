@@ -27,6 +27,25 @@ test("a card is read from its block; a wrong one is named with what is wrong", (
   assert.equal(decisionCardsProblem(`${card(FORMAT)}\n\n${card(FORMAT.replace("id: format", "id: place"))}`), undefined);
 });
 
+test("an option shows a picture of the paper; its words stay its answer", () => {
+  const pictured = (...options: string[]) => card(`id: bar\nquestion: Where?\n${options.map((option) => `option: ${option}`).join("\n")}`);
+  const bar = { label: "Bar", description: "In sight | always", picture: "Send all, А (1).png" };
+  for (const written of ["Bar | In sight | always | ![Bar](Send all, А (1).png)", "Bar | ![Bar](<Send all, А (1).png>) | In sight | always", "Bar | In sight | always ![Bar](Send all, А (1).png)", "![Bar](Send all, А (1).png) | Bar | In sight | always"]) {
+    assert.deepEqual(decisionCards(pictured(written, "Top"))[0]!.options, [bar, { label: "Top" }], written);
+  }
+  // On the web it is a link, and in code it is written of: words, as before.
+  for (const words of ["Bar | ![Bar](https://example.com/bar.png)", "Bar | as `![Bar](bar.png)`"]) assert.equal(decisionCards(pictured(words, "Top"))[0]!.options[0]!.picture, undefined, words);
+  const problems: [string, RegExp][] = [
+    [pictured("![Bar](bar.png)", "Top"), /label of its own, in words/],
+    [pictured("Bar | ![a](a.png) ![b](b.png)", "Top"), /shows one picture/],
+    [pictured("Bar | ![a](a b.png)", "Top | ![b](shots/a%20b.png)"), /two options show the same picture/]
+  ];
+  for (const [content, expected] of problems) assert.match(decisionCardsProblem(content) ?? "", expected);
+  const [before, after] = [pictured("Bar | ![a](a.png)", "Top"), pictured("Bar | ![a](b.png)", "Top")];
+  assert.deepEqual(questionsReworded(before, decisionCards(after)), ["Where?"], "another picture is another question");
+  assert.equal(decisionsOf(decisionCards(after), [{ id: "bar", question: "Where?", answer: { ...ANSWER, option: "Bar" } }])[0]!.answer!.option, "Bar");
+});
+
 test("a card is no text of the paper: what stands around it reads the same with and without it", () => {
   const plain = "# Export\n\nSaved as a file.\n\nFrom the menu.";
   const asked = `${card(FORMAT.replace("id: format", "id: first"))}\n\n${plain.replace("file.", `file.\n\n${card(FORMAT)}`)}`;
