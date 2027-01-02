@@ -142,7 +142,7 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
           },
           "signedPaperChanges": {
             "type": "boolean",
-            "description": "true, with artifactId and nothing else, whatever your CLI: asks User which changes of a paper she signed need her approval first. The app writes the card. Ask it once, when she first signs a paper you will work by and nothing you were told answers it (the papers skill, \"A signed paper has to change\"). You go on working: the card stays until she answers, also when she writes to you about something else, and the answer comes as a message."
+            "description": "true, with artifactId and nothing else, whatever your CLI: asks User which changes of a paper she signed need her approval first. The app writes the card. Ask it once, when she first signs a paper you will work by and nothing you were told answers it (the papers skill, \"A signed paper has to change\"). It holds no work of yours: the card stays until she answers, also when she writes to you about something else, and the answer comes as a message."
           },
           "artifactId": {
             "type": "string",

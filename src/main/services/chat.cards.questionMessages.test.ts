@@ -106,6 +106,7 @@ test("app_chat_ask_user about a signed paper: any member asks it, it holds no tu
   const asked = await h.desktopChat.memberControlFromTool("ask", askActor(desk, conversationId, "run-1", []), { signedPaperChanges: true });
   assert.equal(asked.status, "asked", JSON.stringify(asked));
   assert.doesNotMatch(String(asked.next), /End your turn/);
+  assert.match(String(asked.next), /at work by the paper already, go on with that work now[^]+does not ask you to begin/, "the app keeps work from stopping, and does not start it");
   const approval = await card(h, conversationId, String(asked.approvalId));
   assert.equal(controlCardFromHubCard((await h.card(approval.id))!)!.holdsTurn, undefined, "its member is not waiting for her");
 

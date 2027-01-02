@@ -83,7 +83,7 @@ export class PaperActs {
       const unsigned = record.requiredSigners.includes(actor) ? (signed.has(actor) ? [] : [actor]) : record.requiredSigners.filter((one) => one !== ARTIFACT_USER_MEMBER && !signed.has(one));
       if (unsigned.length > 0) return no(`v${version} has no signature of ${unsigned.includes(actor) ? "yours" : unsigned.map(artifactMemberLabel).join(", ")} yet. Read it, and sign it first if you agree with all of it.`);
       const comments = await this.deps.openComments?.(record.conversationId, record.id) ?? 0;
-      if (comments > 0) return no(`${comments === 1 ? "a comment she sent about it is" : `${comments} comments she sent about it are`} still open. Take each into account or answer it, and mark it done.`);
+      if (comments > 0) return no(`${comments === 1 ? "a comment she sent about it is" : `${comments} comments she sent about it are`} still open. Take each into account or answer it, mark it done, then ask again: for this same version, when its text did not have to change.`);
       if (at.record.paper.signRequest?.versionEventId === versionEventId) return undefined;
       await this.artifacts.artifactMutations.store(withState(at, { signRequest: { id: randomUUID(), version, versionEventId, by: actor, at: now } }));
       return undefined;

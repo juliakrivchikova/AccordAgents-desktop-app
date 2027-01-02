@@ -63,6 +63,17 @@ no comment of hers on it still open. The card goes away when she signs, says
 Not now, comments, answers, or the text changes. On a task the same request is
 a card of the task (`ChatTaskBlock.signs`).
 
+A comment that changes nothing in the text leaves the version as it is, so the
+member answers, takes the comment off and asks again for the same version. The
+note under her comment tells it so (`chat/comments/commentsPrompt.ts`), and names
+the card the comment took down: the server says which on its copy of the message
+(`signCardsGone`).
+
+Her signature says that the paper is agreed. No text of the app says when the
+member begins the work: that is between her and the member (the User,
+2027-01-01). The texts about a signed paper only keep work that is under way
+from stopping (`WORK_AS_AGREED`, `shared/paperAnswerNote.ts`).
+
 ## Proposals
 
 Signers propose whole texts for the next version, one a member a version. They

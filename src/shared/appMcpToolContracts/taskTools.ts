@@ -35,7 +35,7 @@ export const CHECKLIST_ITEM_TEXT = `at most ${TASK_CHECKLIST_ITEM_MAX_CHARS} cha
 export const PAPERS = (description: string) => ({ "type": "array", "items": { "type": "string" }, "maxItems": TASK_PAPERS_MAX, "description": description });
 
 /** What attaching one does. */
-export const PAPERS_TEXT = "ids (artifactId) of published papers of this project, such as its plan, HLD or acceptance criteria. Each question still open in them becomes a card of the task by itself and blocks it until User, and only User, answers: never raise it again with app_tasks_block";
+export const PAPERS_TEXT = "ids (artifactId) of papers of this project, such as its plan, HLD or acceptance criteria; a Draft is attached too, but not an Accord's paper while its proposals are still collected. Each question still open in them becomes a card of the task by itself and blocks it until User, and only User, answers: never raise it again with app_tasks_block";
 
 /** Where an item goes, in insert and move: one of the three. */
 const CHECKLIST_PLACE = {

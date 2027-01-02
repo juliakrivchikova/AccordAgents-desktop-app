@@ -2,6 +2,7 @@ import { APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REQUEST_SIGNATURE_TOOL }
 import { artifactNameKey } from "../../../../shared/artifacts";
 import type { ArtifactSummary, ChatUserQuestion, ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../../shared/types";
 import { EVERY_CHANGE, NO_CHANGES, ONLY_LOCKED_CHANGES, signedPaperAsks } from "../../../../shared/signedPaperWords";
+import { WORK_AS_AGREED } from "../../../../shared/paperAnswerNote";
 import { asRecord } from "../../../../shared/stableJson";
 import { RECOMMENDED } from "../../../../shared/taskPapers";
 
@@ -55,7 +56,7 @@ const LOCKED = `locked text with \`${APP_ARTIFACT_REQUEST_CHANGE_TOOL}\`, a deci
  *  moment it counts. Told only to follow the table, the cheaper models stopped and asked in the chat. */
 const DO_NOW: Readonly<Record<string, string>> = {
   [ONLY_LOCKED]: `text that is not locked you change the way you would recommend, with no question to her: edit, publish and sign at once, and go on. About the rest you ask in the paper (${LOCKED}) and wait for her answer with what depends on it.`,
-  [EVERY_CHANGE]: `text that is not locked you change the way you would recommend, with no question to her: edit, publish, sign, and ask her to sign it with \`${APP_ARTIFACT_REQUEST_SIGNATURE_TOOL}\`; you do that part after she signs. About the rest you ask in the paper (${LOCKED}) and wait for her answer with what depends on it.`,
+  [EVERY_CHANGE]: `text that is not locked you change the way you would recommend, with no question to her: edit, publish, sign, and ask her to sign it with \`${APP_ARTIFACT_REQUEST_SIGNATURE_TOOL}\`; you do that part after she signs, but never wait for it with a change she asked for herself. About the rest you ask in the paper (${LOCKED}) and wait for her answer with what depends on it.`,
   [NO_CHANGES]: `you do that part at once the way you propose, and the paper says so: text that is not locked you edit, publish and sign, with no question to her; about the rest you ask in the paper all the same (${LOCKED}, the way you took as the recommended option) and do not wait for the answer. If she answers otherwise, you redo it.`
 };
 
@@ -63,14 +64,14 @@ const whenItChanges = (now: string): string => "When a step cannot be done as th
   `read it again, as lockedText names what she has locked in it. Then ${now}`;
 
 /** Said as she gets the card: her answer can reach a member at work only after its turn. */
-export const SIGNED_PAPER_ASKED = "User has the card, and it holds nothing: go on with your work now, in this turn, by its first option until she answers. " +
+export const SIGNED_PAPER_ASKED = `User has the card, and it holds nothing: until she answers, its first option applies. ${WORK_AS_AGREED} ` +
   `${whenItChanges(DO_NOW[ONLY_LOCKED])} Her answer comes as a message whenever she gives it, and the card stays when she writes to you about something else: do not ask it again.`;
-export const SIGNED_PAPER_ASKS_ALREADY = "Your card about this still waits for User. Go on with your work by its first option until she answers.";
+export const SIGNED_PAPER_ASKS_ALREADY = `Your card about this still waits for User, and it holds nothing: until she answers, its first option applies. ${WORK_AS_AGREED}`;
 
 /** Said with her answer. */
 export function signedPaperAnswered(answers: ChatUserQuestionAnswers): string {
   const now = DO_NOW[answers[QUESTION_ID]?.selected[0] ?? ""];
   return "Follow this from now on, also where you have asked her or done something else meanwhile. " +
     (now ? whenItChanges(now) : "The table under \"A signed paper has to change\" in the `papers` skill has the ways to do it.") +
-    " You do not stop to ask her about it in the chat.";
+    ` You do not stop to ask her about it in the chat. ${WORK_AS_AGREED}`;
 }

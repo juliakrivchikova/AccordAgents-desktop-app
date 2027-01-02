@@ -31,7 +31,7 @@ export function paperNewsText({ id, name, before, signs }: NewsPaper, news: Pape
     case "signed":
       return [`User signed v${news.version} of ${paper}.`, ...(signs ? [`${READ} ${yourSignature(news.version)}`] : []), firstSigned(id)].join("\n\n");
     case "not-now":
-      return `User answered your request to sign v${news.version} of ${paper}: Not now. If the work cannot go on without her signature, ask her with a card on the task (app_tasks_block) what to do with it: pause it, or change something in the paper. If it can, go on with it. Do not remind her of it.`;
+      return `User answered your request to sign v${news.version} of ${paper}: Not now. If the work cannot go on without her signature, ask her with a card on the task (app_tasks_block) what to do with it: pause it, or change something in the paper. If it can, go on with it. Do not ask her to sign this version again, and do not remind her of it.`;
     case "published":
       return [
         `User published v${news.version} of ${paper}. She may have changed its text herself. ${READ}${before ? ` ${APP_ARTIFACT_DIFF_TOOL} shows what changed since v${before}.` : ""}`,
@@ -46,7 +46,8 @@ export function paperNewsText({ id, name, before, signs }: NewsPaper, news: Pape
       return [
         `User declined your change of ${paper}. The Draft is as it was before it, with the questions and the answers it had.`,
         news.words ? `What she says is wrong:\n${quoted(news.words)}` : "She did not say what is wrong with it.",
-        `Do not make the same change again. Read the paper with ${APP_ARTIFACT_READ_TOOL} and ${news.words ? "propose something else that takes her words into account" : "propose something else; if you cannot go on without this change, ask her about it in the paper with a decision block"}.`
+        `Do not make the same change again. If she wants the text to stay as it is, leave it. Otherwise read the paper with ${APP_ARTIFACT_READ_TOOL} and make another change right away${news.words ? " that takes her words into account" : ""}: ` +
+          `she accepts or declines it in the same window, so there is nothing to ask in the chat.${news.words ? "" : " If you do not know what else to propose, ask her in the paper with a decision block."}`
       ].join("\n\n");
     case "overtaken":
       return `The Draft of ${paper} has a new text of User's now, made before she decided about your change, so your change is not in it. Read the paper again with ${APP_ARTIFACT_READ_TOOL} and make the change on what it says now, if it is still needed.`;

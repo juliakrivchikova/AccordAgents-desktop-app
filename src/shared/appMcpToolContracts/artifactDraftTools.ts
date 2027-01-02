@@ -3,7 +3,7 @@ import {
   APP_ARTIFACT_DRAFT_SET_ROSTER_TOOL, APP_ARTIFACT_DRAFT_SUBMIT_TOOL, APP_ARTIFACT_DRAFT_WITHDRAW_TOOL, APP_ARTIFACT_PUBLISH_TOOL
 } from "./toolNames";
 import type { AppMcpToolContract } from "./types";
-import { artifactRef } from "./artifactTools";
+import { artifactRef, NOTE_STAYS } from "./artifactTools";
 
 /** Drafts of documents, and publishing them. */
 export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
@@ -309,7 +309,7 @@ export const ARTIFACT_DRAFT_TOOLS: readonly AppMcpToolContract[] = [
           },
           "note": {
             "type": "string",
-            "description": "One or two sentences for User, in her language, about the version as it is now: what was decided and what changed since the one before. She reads it on the card that asks her to sign, and the notes of the Draft's changes are out of date by then."
+            "description": "One or two sentences for User, in her language, about the version as it is now: what was decided and what changed since the one before. She reads it on the card that asks her to sign, and the notes of the Draft's changes are out of date by then." + NOTE_STAYS
           },
           "content": {
             "type": "string"

@@ -11,6 +11,7 @@ import type { ChatComment, ChatMessage, ChatMessageMetadata, ChatParticipant, Ch
 import { waitingMessagesOfAll } from "../../shared/waitingMessages";
 import { ChatService } from "./chat";
 import type { AnsweredPaper } from "./chat/comments/batch";
+import { commentsPromptText } from "./chat/comments/commentsPrompt";
 import { chatParts } from "./chat/test/chatParts";
 import type { CliAgentTurnImages } from "./cliAgents";
 
@@ -237,6 +238,10 @@ test("Send all takes what she picked in the papers; of one paper, only that pape
   await h.change({ action: "send", runId: "run-2", comment: comment("file", bob.id, "Why?") });
   await h.settle(2);
   assert.equal(h.own()[1]!.metadata?.sentAll, undefined);
+  await h.change({ action: "send", runId: "run-3", comment: onPaper("c2", "a2") });
+  await h.settle(3);
+  assert.match(h.runs[2]!.prompt, /do not publish yet[^]+If nothing in the text has to change[^]+if the card that asks her to sign was up[^]+put it up again/);
+  assert.match(commentsPromptText([onPaper("c2", "a2")], "n", { signCardsGone: { a2: 1 } }), /took down the card that asks her to sign v1 of the paper "Plan" \(artifactId a2\)[^]+put that card up again for the same version/);
 });
 
 test("pressed again before her server has the message, Send and sign sends nothing twice; another answer meanwhile goes", async () => {

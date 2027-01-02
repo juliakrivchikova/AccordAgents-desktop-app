@@ -61,5 +61,5 @@ test("an archived paper and one that still collects drafts take no files", async
     audiencePolicyByAuthor: { desk: { allowedReaders: [], requiredReaders: [] } }
   })));
   const refused = await ask("artifact.file.add", "desk", { artifactId: collecting.value!.summary!.id, file: {} });
-  assert.match(refused.error!.message, /Publish "Drafts" first/);
+  assert.match(refused.error!.message, /Write the first text of "Drafts" first/);
 });

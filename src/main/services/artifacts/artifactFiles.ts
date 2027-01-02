@@ -74,6 +74,6 @@ export class ArtifactFiles {
     if (refusal) return fail(refusal);
     const held = await this.artifacts.paperGate.refusal(record, actor);
     if (held) return fail(held);
-    return record.lifecycle === "published" ? ok({ record, actor }) : invalid(`Publish "${record.name}" first: a paper that is still collecting drafts holds no files.`);
+    return record.lifecycle === "published" ? ok({ record, actor }) : invalid(`Write the first text of "${record.name}" first: a paper whose proposals are still collected holds no files.`);
   }
 }

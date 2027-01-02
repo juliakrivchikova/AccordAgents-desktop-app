@@ -7,7 +7,7 @@ import type { DecisionPlace, LockedChangeOutcome, PaperSentOutcome } from "./typ
  *  as a message of hers or given on a task's card. */
 
 const named = ({ artifactId, name }: { artifactId: string; name?: string }): string => `the paper ${name === undefined ? "" : `"${name}" `}(artifactId ${artifactId})`;
-export const paperOf = ({ version, draft, ...paper }: Pick<DecisionPlace, "artifactId" | "name" | "version" | "draft">): string =>
+export const paperOf = ({ version, draft, ...paper }: Pick<DecisionPlace, "artifactId" | "version" | "draft"> & { name?: string }): string =>
   `${draft ? "the Draft" : versionName(version, false)} of ${named(paper)}`;
 
 /** What a member's signature says (the User, 2027-01-01: nobody is to sign without thinking). */
@@ -15,9 +15,12 @@ export const yourSignature = (version: number): string =>
   `Your signature on v${version} says that you have read it and agree with all of it. If you do, sign it with \`${APP_ARTIFACT_SIGN_TOOL}\`. If its text still has to follow what she answered or asked for, publish the next version with that change and sign that one. If you do not agree, do not sign: start a new Draft with \`${APP_ARTIFACT_REVISE_TOOL}\` ` +
   "and ask User there, in a decision block right under the place it is about, what is wrong, why, and which ways there are.";
 
+/** When to begin is between User and her member, never the app's to say (the User, 2027-01-01). The work under way is named first: told only that the card holds nothing, the cheaper models ended their turn on it. */
+export const WORK_AS_AGREED = "If you are at work by the paper already, go on with that work now, in this turn. If that work has not begun: her signature means one thing, that the paper is agreed, and it does not ask you to begin. Whether you begin comes from elsewhere: from what she asked you to do, or from your instructions, skills and notes.";
+
 /** Once she signed: the one question the papers skill has its author ask then. */
-export const firstSigned = (artifactId: string): string => "If you will work by this paper, have not asked this about it before, and neither your instructions, skills and notes nor an earlier answer of hers say which changes of a signed paper need her approval first, ask her that before you begin: " +
-  `\`${APP_CHAT_ASK_USER_TOOL}\` with \`signedPaperChanges: true\` and \`artifactId: ${JSON.stringify(artifactId)}\`. Then begin at once: the card does not hold you, and "A signed paper has to change" in the \`papers\` skill says what each answer has you do. ` +
+export const firstSigned = (artifactId: string): string => "If you will work by this paper, have not asked this about it before, and neither your instructions, skills and notes nor an earlier answer of hers say which changes of a signed paper need her approval first, ask her that now: " +
+  `\`${APP_CHAT_ASK_USER_TOOL}\` with \`signedPaperChanges: true\` and \`artifactId: ${JSON.stringify(artifactId)}\`. The card holds nothing: until she answers, its first option applies, and "A signed paper has to change" in the \`papers\` skill says what each answer has you do. ${WORK_AS_AGREED} ` +
   `When a step cannot be done as the paper says, change the paper before you do it another way, and read it again for that with \`${APP_ARTIFACT_READ_TOOL}\`: lockedText names what she has locked, often after you wrote it, and that changes only with her permission.`;
 
 /** What a message of hers published, and signed, as her server says it. */
@@ -55,12 +58,12 @@ export function paperAnswersNote(places: readonly DecisionPlace[]): string[] {
   const before = changes.flatMap((place) => (!allowsLockedChange(place) && place.outcome && "version" in place.outcome ? [`the change of ${pieceOf(place)} is in ${madeIn(place.outcome)}`] : []));
   return [
     ...(answers.length > 0 ? [`User made ${one ? "the decision quoted above" : `the ${answers.length} decisions quoted above`}, and the paper has ${one ? "it" : "them"} already: read it again with \`${APP_ARTIFACT_READ_TOOL}\`, which lists every question with its answer. ` +
-      `Go on by ${one ? "it" : "them"} now. ${one ? "Its card stays" : "Their cards stay"} in the text and show${one ? "s" : ""} what she chose: do not take ${one ? "it" : "them"} out or write the answer in ${one ? "its" : "their"} place, and change the text only where something else follows from it. Only User changes an answer. No question is ever reworded: what you still need to know is a new question with an id of its own.`] : []),
+      `Go by ${one ? "it" : "them"} from now on. ${one ? "Its card stays" : "Their cards stay"} in the text and show${one ? "s" : ""} what she chose: do not take ${one ? "it" : "them"} out or write the answer in ${one ? "its" : "their"} place, and change the text only where something else follows from it. Only User changes an answer. No question is ever reworded: what you still need to know is a new question with an id of its own.`] : []),
     ...answers.flatMap(({ question, before }) => (before === undefined ? [] : [`She changed her answer to ${JSON.stringify(question)}: it was ${JSON.stringify(before)}. Go through the text and your work for what rests on the former one.`])),
     ...pieceChangesNote(pieces),
     ...(changes.some((place) => allowsLockedChange(place) && place.replaces === undefined) ? [`User lets the locked text change. Make the change now: revise the paper with \`${APP_ARTIFACT_REVISE_TOOL}\`, with exactly the text quoted above in the place of the locked text. This lets that one change through; the lock stays on the new text.`] : []),
     ...(before.length ? [`An earlier answer of User had let it change before this one came: ${before.join("; ")}. Tell her so in your reply.`] : []),
-    ...(changes.some((place) => !allowsLockedChange(place) && !place.outcome) ? ["User did not let the locked text change as you asked: it stays exactly as it is. What she wrote with that, if anything, is what is wrong with the change. " +
+    ...(changes.some((place) => !allowsLockedChange(place) && !place.outcome) ? ["User did not let the locked text change as you asked: it stays exactly as it is. Follow it as it is written. What she wrote with that, if anything, is what is wrong with the change. " +
       `If the text still has to change, ask for another wording with \`${APP_ARTIFACT_REQUEST_CHANGE_TOOL}\`, not for the same one again: only her answer to a request lets locked text change.`] : [])
   ];
 }

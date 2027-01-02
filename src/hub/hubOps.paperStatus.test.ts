@@ -270,7 +270,7 @@ test("declined, a change leaves the Draft as it was; her own edit meanwhile take
   assert.equal(await act("decide", "user", { changeId: change!.id, accept: false, words: "I still have to pick the day." }), undefined);
   assert.deepEqual([(await read()).version.content.includes("Which day?"), (await read()).summary.paper!.change], [true, undefined]);
   await told();
-  assert.match((await messages()).at(-1)!.content, /declined your change[\s\S]*I still have to pick the day\./);
+  assert.match((await messages()).at(-1)!.content, /declined your change[\s\S]*I still have to pick the day\.[\s\S]*wants the text to stay as it is, leave it/);
 
   await write("desk", "Meet.");
   h.ops.paperViews.tell("phone", artifactId, "editing");
@@ -297,7 +297,7 @@ test("while she edits the text members are refused, and told when her last devic
 });
 
 test("a signature is asked for only on a version that is out, signed by who asks, with nothing of hers open; anything new takes the card away", async (t) => {
-  const { act, publish, sign, write, post, comment, read, told, stands } = await paperStand(t, "Meet.");
+  const { act, artifactId, publish, sign, write, post, comment, messages, read, told, stands } = await paperStand(t, "Meet.");
   const ask = () => act("askSign", "desk");
   const asked = async () => (await read()).summary.paper!.signRequest?.version;
   assert.match((await ask())!, /is a Draft/);
@@ -311,8 +311,11 @@ test("a signature is asked for only on a version that is out, signed by who asks
   const message = { id: "asks", role: "user", content: "Why?", status: "done", createdAt: new Date().toISOString(), metadata: { deliveryTargets: ["p-desk"], comments: [open] } } as Parameters<typeof post>[0];
   await post(message);
   assert.equal(await asked(), undefined, "her comment comes first");
-  assert.match((await ask())!, /a comment she sent about it is still open/);
-  await post({ id: "done", role: "participant", participantId: "p-desk", content: "Because.", status: "done", createdAt: new Date().toISOString(), metadata: { commentsDone: [open.id] } } as Parameters<typeof post>[0]);
+  const again = { ...message, id: "asks-again", metadata: { ...message.metadata, comments: [comment()], signCardsGone: { [artifactId]: 7 } } };
+  await post(again);
+  assert.deepEqual((await messages()).filter(({ id }) => id.startsWith("asks")).map(({ metadata }) => metadata?.signCardsGone), [{ [artifactId]: 1 }, undefined], "the server alone says whose comment took the card down");
+  assert.match((await ask())!, /2 comments she sent about it are still open/);
+  await post({ id: "done", role: "participant", participantId: "p-desk", content: "Because.", status: "done", createdAt: new Date().toISOString(), metadata: { commentsDone: [open.id, again.metadata.comments[0]!.id] } } as Parameters<typeof post>[0]);
   assert.equal(await ask(), undefined);
   await write("box", "Meet at noon.");
   assert.equal(await asked(), undefined);

@@ -40,6 +40,8 @@ export interface PaperAnswersChange {
   outcomes: Record<string, LockedChangeOutcome>;
   /** The papers it published, and signed. */
   papers: Record<string, PaperSentOutcome>;
+  /** The papers whose card that asks her to sign went, their text as it was, with the version it asked about. */
+  signCardsGone?: Record<string, number>;
   /** The chat of the papers, when the server wrote lines about those changes into it: saved with them. */
   chat?: Conversation;
   /** Written in the message's own commit. */
@@ -56,6 +58,7 @@ interface PaperDone {
   outcomes: Record<string, LockedChangeOutcome>;
   tell?: PaperNews[];
   sent?: PaperSentOutcome;
+  signCardGone?: number;
 }
 const linesOf = ({ at: { record }, lines }: PaperDone): PaperLine[] => lines.map((content) => ({ content, ...(record.originMessageId ? { launchId: record.originMessageId } : {}) }));
 
@@ -245,10 +248,11 @@ export class PaperAnswers {
       entries.push(placed(HUB_SERVER_WRITER, { kind: "message.create", message }));
     }
     const moves = papers.map((paper) => moveOf(paper.at));
+    const gone = papers.flatMap(({ at: { record }, signCardGone }) => (signCardGone === undefined ? [] : [[record.id, signCardGone] as const]));
     return {
       applied: entries.map(({ entry }) => ({ deviceId: entry.deviceId, entry, ...(entry.effect.kind === "message.create" ? { conversation } : {}) })),
       outcomes: Object.assign({}, ...papers.map((paper) => paper.outcomes)) as PaperAnswersChange["outcomes"],
-      papers: Object.fromEntries(papers.flatMap((paper) => (paper.sent ? [[paper.at.record.id, paper.sent]] : []))), ...(lines.length > 0 ? { chat: conversation } : {}),
+      papers: Object.fromEntries(papers.flatMap((paper) => (paper.sent ? [[paper.at.record.id, paper.sent]] : []))), ...(gone.length > 0 ? { signCardsGone: Object.fromEntries(gone) } : {}), ...(lines.length > 0 ? { chat: conversation } : {}),
       sql: (condition) => [...moves.map((move) => paperMoveSql(move, condition)), ...entries.map(({ entry, result }) => store.insertSql({ ...entry, kind: entry.effect.kind, result }, condition))].join("\n")
     };
   }
@@ -309,6 +313,7 @@ export class PaperAnswers {
     }
     const done: PaperDone = { at: next, lines: [...allowed?.lines ?? []], outcomes: { ...allowed?.earlier, ...allowed?.problems }, ...(overtaken.length ? { tell: overtaken } : {}) };
     const isOut = sent !== undefined;
+    if (!sent && record.paper.signRequest && !next.record.paper.signRequest && next.record.paper.head === "published") done.signCardGone = record.paper.signRequest.version;
     if (sent) {
       const kept = keptFrom(next, ARTIFACT_USER_MEMBER);
       if (kept) return { refused: `"${name}" cannot be published yet: ${kept}. Nothing was sent.` };

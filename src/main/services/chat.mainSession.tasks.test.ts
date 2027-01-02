@@ -790,7 +790,7 @@ test("a delegation's papers go on its task, and the answer says when their quest
   assert.deepEqual([asked.length, delegationBatches(storage.current).length], [2, batches]);
 
   // A paper called a checklist is no refusal of the checklist.
-  const refusal = `The paper "Release checklist" is still collecting drafts: attach it once it is published.`;
+  const refusal = `The paper "Release checklist" has no text yet, its proposals are still collected: attach it once its first text is written.`;
   const retried = use(fakeServer((request) => ((request as { addPapers?: unknown }).addPapers ? refusal : undefined), { keepsChecklists: true }));
   assert.equal((await give({ papers: ["draft-1"], checklist: ["Close it"] })).taskNote, `${refusal} The task was put on the board without these papers; attach them with app_tasks_update (addPapers).`);
   assert.deepEqual(retried.map(({ addPapers, checklist }) => [addPapers, checklist]), [[["draft-1"], { add: ["Close it"] }], [undefined, { add: ["Close it"] }]]);
