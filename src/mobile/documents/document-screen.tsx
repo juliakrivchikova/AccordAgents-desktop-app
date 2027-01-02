@@ -179,7 +179,7 @@ const About = ({ document: { reading: { name, subject = "", signers } }, chat, s
       {hasSubject && (
         <div>
           <Disclosure open={open} onToggle={() => setOpen(!open)} label={<><span className="shrink-0">Subject</span>{!open && <span dir="auto" className="min-w-0 truncate font-normal">{asWords(linkedTextWords(subject, names))}</span>}</>}>
-            <p dir="auto" className="whitespace-pre-wrap text-note wrap-anywhere"><LinkedText text={subject} chatId={chat.id} /></p>
+            <p dir="auto" className="text-page font-normal whitespace-pre-wrap wrap-anywhere"><LinkedText text={subject} chatId={chat.id} /></p>
           </Disclosure>
         </div>
       )}
