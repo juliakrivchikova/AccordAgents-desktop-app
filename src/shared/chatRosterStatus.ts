@@ -2,6 +2,7 @@ import { activeRunSummaryForConversation, chatParticipantIds } from "./chatActiv
 import { readParticipantCompactions } from "./chatRunState";
 import type { ChatParticipantRosterStatus } from "./chatParticipantStatus";
 import type { ChatAgentActivityEvent, ChatAppToolApproval, ChatBackgroundTask, Conversation } from "./types";
+import { keepsWorking } from "./userQuestions";
 import { isTakenBackReply } from "./waitingMessages";
 
 export { activeRunIdsForConversation, activeRunSummaryForConversation } from "./chatActiveRuns";
@@ -126,7 +127,7 @@ export function buildChatParticipantStatusMap(
   }
 
   for (const approval of chatAppToolApprovals(activeChatConversation)) {
-    if (approval.status === "pending") {
+    if (approval.status === "pending" && !keepsWorking(approval)) {
       setStatus(approval.requesterParticipantId, "pending");
     }
   }

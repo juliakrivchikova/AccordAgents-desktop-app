@@ -95,8 +95,9 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  DEFAULT_MAIN_SESSION_INSTRUCTIONS). 48: artifacts are called papers
  *  (DEFAULT_MAIN_SESSION_INSTRUCTIONS, a machine member's instructions). 49:
  *  what has to be agreed with User goes into a paper attached to its task
- *  (MEMBER_PAPER_INSTRUCTIONS). */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 49;
+ *  (MEMBER_PAPER_INSTRUCTIONS). 50: how papers work is the papers skill, and
+ *  User agrees to one by signing it (MEMBER_PAPER_INSTRUCTIONS). */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 50;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;

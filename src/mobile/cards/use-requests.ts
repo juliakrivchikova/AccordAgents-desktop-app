@@ -68,7 +68,7 @@ export const useRequests = (chat: Chat | undefined): Requests => {
   const card = (id: string): Card | undefined => cardNamed(cards, id);
   const standing = (id: string): Standing => (card(id)?.status === "pending" ? given[id] : undefined) ?? standingAs(id, cards, entries, now);
   const open = openCards(cards, entries, now).filter(({ id }) => standing(id).kind === "open");
-  const asking = useStore(phone.chats, (chats) => askedOnce(open, chats));
+  const asking = useStore(phone.chats, (chats) => askedOnce(open, chats, chat));
   return {
     isRead: isRead || cards.length > 0,
     card,

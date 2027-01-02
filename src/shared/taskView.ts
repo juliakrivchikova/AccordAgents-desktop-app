@@ -195,12 +195,13 @@ function cardsStatus(task: Partial<Pick<TaskSummary, "cards">>, live: TaskLive |
 
 /** What holds a task, as its board card says it: the first question, in its author's words
  *  (the app asks itself after a failure), or the paper it stands in with how many of it wait,
- *  as the task's own row says it; and how many more wait, a paper being one. */
+ *  as the task's own row says it, or the version she is asked to sign; and how many more wait, a paper being one. */
 function waitsText(open: readonly TaskCard[], say: SayTaskText): string {
   const { kind, question, paper } = open[0]!;
   const waits = new Set(open.map((card) => card.paper?.artifactId ?? card.id)).size;
   const more = waits > 1 ? ` (+${waits - 1} more)` : "";
-  if (paper) return `${paper.name}: ${say(decisionsNeeded(open.filter((card) => card.paper?.artifactId === paper.artifactId).length))}${more}`;
+  if (paper?.sign) return `${paper.name} v${paper.sign.version}${more}`;
+  if (paper) return `${paper.name}: ${say(decisionsNeeded(open.filter((card) => card.paper?.artifactId === paper.artifactId && !card.paper.sign).length))}${more}`;
   return kind === "failure" ? say(appSentence(`${question}${more}`)) : `${question}${more}`;
 }
 

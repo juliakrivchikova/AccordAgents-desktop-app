@@ -79,3 +79,8 @@ button.member-chip:focus-visible {
   background: var(--app-success-soft);
   color: var(--app-success);
 }
+
+.status-pill.is-quiet {
+  background: var(--ui-bg-muted);
+  color: var(--ui-text-2);
+}

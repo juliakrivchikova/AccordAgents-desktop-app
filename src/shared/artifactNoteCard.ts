@@ -28,7 +28,7 @@ export interface ArtifactNoteCard {
   artifactId: string;
   /** The name when the note was written; a screen that knows the current name shows that instead. */
   label: string;
-  /** Short facts after the verb, in order: "v4", "fully approved", "was \"Old\"", "Drafts 0/2". */
+  /** Short facts after the verb, in order: "v4", "fully approved", "was \"Old\"", "Proposals 0/2". */
   details: string[];
   /** What the member wrote about a revision. */
   note?: string;
@@ -47,7 +47,9 @@ const ACTION_BY_PHRASE: Record<string, ArtifactNoteAction> = {
   "restored paper": "restored",
   "restored artifact": "restored",
   "submitted a draft to": "submitted-draft",
+  "submitted a proposal to": "submitted-draft",
   "withdrew a draft from": "withdrew-draft",
+  "withdrew a proposal from": "withdrew-draft",
   published: "published"
 };
 
@@ -62,14 +64,14 @@ const NOTE_PATTERN = new RegExp(
 
 const VERB_BY_ACTION: Record<ArtifactNoteAction, AppText> = {
   created: "created",
-  "created-collection": "created a draft collection",
+  "created-collection": "asked for proposals",
   revised: "revised",
   renamed: "renamed",
   signed: "signed",
   archived: "archived",
   restored: "restored",
-  "submitted-draft": "submitted a draft",
-  "withdrew-draft": "withdrew a draft",
+  "submitted-draft": "submitted a proposal",
+  "withdrew-draft": "withdrew a proposal",
   published: "published"
 };
 
@@ -80,13 +82,14 @@ function noteTail(action: ArtifactNoteAction, tail: string): Pick<ArtifactNoteCa
     // revision does.
     case "published":
     case "revised": {
-      const match = /^ · (v\d+)(?: — (.+))?$/s.exec(tail);
+      const match = /^ · (v\d+|Draft)(?: — (.+))?$/s.exec(tail);
       return match ? { details: [match[1]!], ...(match[2]?.trim() ? { note: match[2].trim() } : {}) } : undefined;
     }
     case "created":
     case "created-collection": {
-      const match = /^ · (v\d+|Drafts \d+\/\d+)$/.exec(tail);
-      return match ? { details: [match[1]!] } : undefined;
+      const match = /^ · (v\d+|Draft|(?:Drafts|Proposals) \d+\/\d+)$/.exec(tail);
+      // Written as "Drafts 0/2", which an app of before that name reads too.
+      return match ? { details: [match[1]!.replace(/^Drafts /, "Proposals ")] } : undefined;
     }
     case "signed": {
       const match = /^ (v\d+)(?: \(([^()]+)\))?$/.exec(tail);
@@ -141,7 +144,20 @@ export function artifactNoteVersion({ action, details }: ArtifactNoteCard): numb
   return version === undefined ? undefined : Number(version);
 }
 
-/** The verb the card shows after who did it: "revised", "submitted a draft". */
+/** Whether a note is of the paper's Draft, which has no number. */
+export const isDraftNote = ({ details }: ArtifactNoteCard): boolean => details[0] === "Draft";
+
+/** The notes that are the newest entry of their paper and of its Draft: those alone tell of the Draft as it is now. `notes`: oldest first. */
+export function newestDraftNotes(notes: readonly { id: string; content: string }[]): ReadonlySet<string> {
+  const newest = new Map<string, string | undefined>();
+  for (const { id, content } of notes) {
+    const card = parseArtifactNoteCard(content);
+    if (card && ["created", "revised", "published"].includes(card.action)) newest.set(card.artifactId, isDraftNote(card) ? id : undefined);
+  }
+  return new Set([...newest.values()].flatMap((id) => id ?? []));
+}
+
+/** The verb the card shows after who did it: "revised", "submitted a proposal". */
 export function artifactNoteVerb(action: ArtifactNoteAction): AppText {
   return VERB_BY_ACTION[action];
 }

@@ -96,8 +96,8 @@ export function triggerPromptText(participant: ChatParticipant, message: ChatMes
     return [`<<<MESSAGE ${nonce} from ${messageAuthor(message)}${sentMark(message)}>>>`, text, `<<<END MESSAGE ${nonce}>>>`].join("\n");
   }
   if (message.role === "user") {
-    const { comments, lockedChanges } = message.metadata ?? {};
-    if (comments?.length) return commentsPromptText(comments, nonce, lockedChanges);
+    const comments = message.metadata?.comments;
+    if (comments?.length) return commentsPromptText(comments, nonce, message.metadata);
     const own = splitPickedElements(text).text;
     const picked = text.slice(own.length).trim();
     return picked ? [own, `<<<PAGE ${nonce}>>>\n${picked}\n<<<END PAGE ${nonce}>>>`].filter(Boolean).join("\n\n") : text;
@@ -466,7 +466,7 @@ export function mainSessionMemberRules(mainSessionHandle: string, askUser?: stri
     `- This chat has a main session, @${mainSessionHandle}: it works with User and gives other members their tasks.`,
     `- When the work on your own task on the board cannot go on without a decision or a step of User, block the task with \`app_tasks_block\` (see Task board; what is decided in a paper is asked there, see Papers): User and @${mainSessionHandle} see its cards at the same moment, and the first answer counts.`,
     `- When you need any other decision or information from User, ask @${mainSessionHandle} with \`app_chat_request_participants\` (target \`${mainSessionHandle}\`) instead of asking User; it answers from what it knows of User's intent and asks User itself when it must, and its answer comes back to you in a fresh turn.`,
-    `- Do not put any other question or proposal to User (your CLI's own question tool, or \`app_chat_ask_user\`) unless @${mainSessionHandle} asked you to${askUser ? `; then ${askUser}` : "."}`,
+    `- Do not put any other question or proposal to User (your CLI's own question tool, or \`app_chat_ask_user\`) unless @${mainSessionHandle} asked you to${askUser ? `; then ${askUser}` : "."} One card needs no asking: the author of a paper User signed asks her itself, once, which changes of it need her approval first (the \`papers\` skill has the card).`,
     `- Start an Accord only with \`app_chat_start_accord\`; when you do not have that tool and one is needed, ask @${mainSessionHandle}.`
   ];
 }

@@ -3,13 +3,14 @@ import {
   HUB_MAX_BODY_BYTES, HUB_PLAN_USAGE_REFRESH_PATH, type HubDevice, type HubPlanUsageDevice, type HubPlanUsagePut, type HubPlanUsageRefresh, type HubPlanUsageResponse
 } from "../../shared/hubProtocol";
 import { isPlanUsageProvider, normalizePlanUsageSnapshot } from "../../shared/planUsage";
+import type { PaperViewRequest } from "../../shared/types";
 import type { HubOps } from "../hubOps";
 import type { HubMemory } from "../hubMemory";
 import { isMemoryPostAction } from "../../shared/memory";
 import type { HubTasks } from "../hubTasks";
 import { isTaskChangeAction } from "../../shared/tasks";
 import {
-  HUB_ARTIFACT_PATH, HUB_ARTIFACTS_PATH, HUB_CARDS_PATH, HUB_CHAT_PATH, HUB_CHATS_PATH, HUB_FEED_PATH, HUB_OPS_PATH,
+  HUB_ARTIFACT_PATH, HUB_ARTIFACTS_PATH, HUB_CARDS_PATH, HUB_CHAT_PATH, HUB_CHATS_PATH, HUB_FEED_PATH, HUB_OPS_PATH, HUB_PAPER_VIEW_PATH, isHubOpId,
   HUB_TURNS_PATH, type HubCardsResponse, type HubFeedGone, type HubLiveSettings, type HubMachineSettings,
   HUB_MACHINE_SETTINGS_MAX_BODIES, type HubMachineSettingsPut, type HubTurnsResponse
 } from "../../shared/hubOps";
@@ -83,6 +84,14 @@ export class DeviceRequests {
       const artifactId = url.searchParams.get("artifactId") ?? "";
       const revision = url.searchParams.get("revision");
       json(response, 200, revision ? await ops.artifactRevision(artifactId, revision) : await ops.artifactState(artifactId));
+      return 200;
+    }
+    if (request.method === "POST" && url.pathname === HUB_PAPER_VIEW_PATH) {
+      if (device.role === "machine") throw new HubRequestError(403, "A machine has no screen of User's.");
+      const view = parseJson(body) as Partial<PaperViewRequest> | null;
+      if (!isHubOpId(view?.artifactId) || (view.view !== "reading" && view.view !== "editing" && view.view !== "closed")) throw new HubRequestError(400, "Invalid view of a paper.");
+      ops.paperViews.tell(device.deviceId, view.artifactId, view.view);
+      json(response, 200, { ok: true });
       return 200;
     }
     throw new HubRequestError(404, "Not found.");

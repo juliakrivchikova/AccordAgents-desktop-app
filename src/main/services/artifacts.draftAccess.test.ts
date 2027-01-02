@@ -42,14 +42,14 @@ test("archived collecting artifacts are read-only until restored", async () => {
       content: "new draft while archived",
       readers: ["gera"],
       operationId: "archived-drafts:save-after"
-    }), "invalid_request").message, /Restore "Archived Drafts" before editing drafts/);
+    }), "invalid_request").message, /Restore "Archived Drafts" before editing proposals/);
     assert.match(expectError(await h.service.submitDraft("gera", {
       conversationId: CONVERSATION_ID,
       artifactId: created.summary.id,
       draftId: draft.id,
       expectedEditRevision: draft.editRevision,
       operationId: "archived-drafts:submit-after"
-    }), "invalid_request").message, /Restore "Archived Drafts" before submitting drafts/);
+    }), "invalid_request").message, /Restore "Archived Drafts" before submitting proposals/);
     assert.match(expectError(await h.service.updateDraftRoster("gera", {
       conversationId: CONVERSATION_ID,
       artifactId: created.summary.id,
@@ -106,6 +106,10 @@ test("collecting lifecycle enforces draft ACLs, blocks early publication, and pu
     assert.equal(created.lifecycle, "collecting_drafts");
     assert.equal(created.summary.headVersion, 0);
     assert.equal(created.readyToPublish, false);
+    const first = { conversationId: CONVERSATION_ID, artifactId: created.summary.id, baseVersion: 1, draft: true as const, content: "First." };
+    assert.match(expectError(await h.service.revise("gera", first), "invalid_request").message, /nobody who signs it[\s\S]*app_paper_set_access/);
+    expectOk(await h.service.updateAccess("gera", { conversationId: CONVERSATION_ID, artifactId: created.summary.id, requiredSigners: ["gera", "codex", "drew"] }));
+    assert.match(expectError(await h.service.revise("gera", first), "invalid_request").message, /drafts are submitted|proposals/);
     expectError(await h.service.revise("gera", {
       conversationId: CONVERSATION_ID,
       artifactId: created.summary.id,
@@ -255,7 +259,7 @@ test("collecting lifecycle enforces draft ACLs, blocks early publication, and pu
     assert.ok(published.sources?.every((source) => /^[a-f0-9]{64}$/.test(source.contentHash)));
 
     const publicNotes = h.notes.join("\n");
-    assert.ok(publicNotes.includes("submitted a draft"));
+    assert.ok(publicNotes.includes("submitted a proposal"));
     assert.deepEqual(
       [...new Set(h.notes.map((note) => parseArtifactNoteCard(note)?.action ?? `unread: ${note}`))],
       ["created-collection", "submitted-draft", "published"]
@@ -489,7 +493,7 @@ test("only required authors are held back, and a held-back owner cannot drop the
     assert.match(expectError(await h.service.updateDraftRoster("gera", {
       ...selfRemoval,
       operationId: "roster-gate:self-removal"
-    }), "access_denied").message, /Submit your own draft before removing yourself/);
+    }), "access_denied").message, /Submit your own proposal before removing yourself/);
     expectError(await h.service.readDraft("gera", { ...ref, draftId: codexSubmitted.id }), "access_denied");
 
     expectOk(await h.service.updateDraftRoster("user", { ...selfRemoval, operationId: "roster-gate:user-change" }));

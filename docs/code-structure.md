@@ -41,7 +41,8 @@ files, types, tables and the links `#artifact:<id>` keep the old name, so old
 chats, servers and machines go on working. Every text a person or an agent
 reads says paper, the agents' tools too (`app_paper_*`, `app_paper_proposal_*`;
 the User, 2027-01-01). Their old names (`app_artifact_*`) still work: see
-`shared/appMcpToolContracts/oldPaperTools.ts`.
+`shared/appMcpToolContracts/oldPaperTools.ts`. Its statuses, the User's answers and the
+signatures: `docs/papers.md`.
 
 Rules:
 
@@ -261,6 +262,15 @@ it, is in `public/`.
 - `chats/`, `chat/`, `sessions/`, `composer/`, `cards/`, `documents/`, `alerts/`,
   `members/`, `new-chat/`, `settings/`, `pairing/`: the screens, one folder for
   each part of the app. What they show is worked out in `view/`, without React.
+- `documents/` is loaded after the start, by `papers.ts`, so it does not count
+  into the start script; another part opens something of it with `later`
+  (`app/later.tsx`). A paper with a status (`record.paper`) is `use-paper.ts`:
+  an answer goes into the paper as she picks it, as a `paper.act` of the queue,
+  and `view/paper.ts` says what stands now and what the one button does. From a
+  server of before statuses it is `use-deciding.ts`: answers stay on the phone
+  until they are sent. Which text is on screen is `opened-text.ts`: a version
+  stays there while a member writes the next one, by the rules the computer has
+  too (`src/shared/newerText.ts`).
 - `styles/phone.css`: the phone's sizes and type over the desktop's tokens.
 - `worker/`: the service worker. `page/`: the page's entry, and which screen
   stands for which place (`screens.tsx`).

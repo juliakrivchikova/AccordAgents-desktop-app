@@ -14,8 +14,10 @@ export interface ChatDocuments {
   names: Readonly<Record<string, string>>;
   /** By note: whose draft or signature its document waited for, and who had given it when the note was written. */
   marks: Readonly<Record<string, ArtifactNoteProgress>>;
-  /** By note, of the version it is the note of: how many of the document's questions wait for her. */
+  /** By note, of the version it is the note of, or the newest one of a Draft: how many of the document's questions wait for her. */
   open: Readonly<Record<string, number>>;
+  /** The newest notes of papers that are a Draft by now, where the note itself is of a version: her answer starts one without a word in the chat. */
+  drafts: Readonly<Record<string, true>>;
   /** By the message that started it, every Accord, the newest first. */
   accords: Readonly<Record<string, Accord>>;
   /** The newest one, once it has a document and unless it was closed into the chat: it stands above the composer. */
@@ -42,7 +44,7 @@ export const noteOf = (row: Row): ArtifactNoteCard | undefined =>
   row.role === "system" && !row.finishedNote && !row.accordClosed ? parseArtifactNoteCard(row.content) : undefined;
 
 /** `closedOnServer`: the Accords the list knows as closed, also by lines the phone has not read. The page: what the server says of the documents themselves. */
-export const documentsOf = (rows: readonly Row[], closedOnServer: readonly string[] = [], { openDecisions = [], accords: records = [] }: Pick<ChatPage, "openDecisions" | "accords"> = {}): ChatDocuments => {
+export const documentsOf = (rows: readonly Row[], closedOnServer: readonly string[] = [], { openDecisions = [], accords: records = [], papers = [] }: Pick<ChatPage, "openDecisions" | "accords" | "papers"> = {}): ChatDocuments => {
   const notes = rows.filter((row) => noteOf(row) !== undefined)
     .map((row) => ({ key: row.id, id: row.id, content: row.content, createdAt: row.createdAt, accordLaunchMessageId: row.accordLaunchMessageId, accordLaunch: row.accordLaunch }));
   const launches = rows.flatMap((row) => {
@@ -55,18 +57,22 @@ export const documentsOf = (rows: readonly Row[], closedOnServer: readonly strin
   const accords = accordsFrom(launches, notes, records);
   // An Accord from before its notes named it keeps them in the chat, and nothing stands for it.
   const newest = dockedAccordOf(accords);
+  const told = rows.flatMap((row) => {
+    const note = noteOf(row);
+    return note ? [{ id: row.id, note }] : [];
+  });
+  // A Draft has no number in its notes: the newest one tells of it.
+  const newestOf = new Map(told.map(({ id, note }) => [note.artifactId, id]));
+  const isDraftNow = (artifactId: string): boolean => papers.some((paper) => paper.artifactId === artifactId && paper.status === "draft");
   const apart = [...accordFoldedNoteKeys(notes), ...repeated.map(({ id }) => id), ...waitingAlerts(rows).map(({ id }) => id)];
   return {
-    names: Object.fromEntries(rows.flatMap((row) => {
-      const note = noteOf(row);
-      return note ? [[note.artifactId, note.label]] : [];
-    })),
+    names: Object.fromEntries(told.map(({ note }) => [note.artifactId, note.label])),
     marks: Object.fromEntries(artifactNoteProgressById(notes)),
-    open: openDecisions.length === 0 ? {} : Object.fromEntries(rows.flatMap((row) => {
-      const note = noteOf(row);
-      const asked = note && openDecisions.find(({ artifactId, version }) => artifactId === note.artifactId && version === artifactNoteVersion(note));
-      return asked ? [[row.id, asked.open]] : [];
+    open: Object.fromEntries(told.flatMap(({ id, note }) => {
+      const asked = openDecisions.find(({ artifactId, version }) => artifactId === note.artifactId && (isDraftNow(artifactId) ? newestOf.get(artifactId) === id : version === artifactNoteVersion(note)));
+      return asked ? [[id, asked.open]] : [];
     })),
+    drafts: Object.fromEntries(told.filter(({ id, note }) => isDraftNow(note.artifactId) && newestOf.get(note.artifactId) === id && note.details[0] !== "Draft").map(({ id }) => [id, true])),
     accords: Object.fromEntries(accords.map((accord) => [accord.launchId, accord])),
     ...(newest ? { newest } : {}),
     ...(newest && !closed.has(newest.launchId) ? { pinned: newest } : {}),

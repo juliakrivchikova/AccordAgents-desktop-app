@@ -4,16 +4,18 @@ import type {
 } from "../../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import { APP_ARTIFACT_REQUEST_CHANGE_TOOL } from "../../../shared/appMcpToolContracts";
+import { documentText } from "../../../shared/documentText";
 import { documentWords } from "../../../shared/documentWords";
 import { type HubArtifactRestore, isArtifactLock, isArtifactRevision } from "../../../shared/hubOps";
-import { allowedWordings, askedDecisions, askedLocks, isUnanswered, lockedChangeAnswer, lockToPutBack } from "../../../shared/lockedChange";
+import { allowedWordings, askedDecisions, askedLocks, isUnsettled, lockedChangeAnswer, lockToPutBack } from "../../../shared/lockedChange";
 import { ALLOW_LOCKED_CHANGE } from "../../../shared/lockedChangeWords";
 import { locksReworded, withLock, withoutLockOn } from "../../../shared/lockedPieces";
-import { lockablePlace, locksIn } from "../../../shared/lockedText";
+import { lockablePlace, locksIn, locksInPlace } from "../../../shared/lockedText";
 import { touchedWords } from "../../../shared/touchedWords";
 import type { ArtifactRecord } from "../artifactStore";
 import { archivedMutationError, requireContributor } from "./artifactRules";
 import { locksAsked, meets, standingAgain } from "./lockedRequests";
+import { inDraft, standOf, withLocks, withoutIdleDraft } from "./paperMoves";
 import { fail, invalid, ok } from "./results";
 import { isVersionNumber, validateContent } from "./validation";
 import type { ArtifactModules } from "./modules";
@@ -26,7 +28,7 @@ const newLockId = (given: unknown, locks: readonly ArtifactLock[]): string =>
 /** Text of the current version that only the User lets change. */
 export class ArtifactLocks {
   constructor(
-    private readonly artifacts: Pick<ArtifactModules, "artifactLookups" | "artifactMutations" | "artifactReads">,
+    private readonly artifacts: Pick<ArtifactModules, "artifactLookups" | "artifactMutations" | "artifactReads" | "paperGate">,
     private readonly deps: Pick<ArtifactServiceDeps, "store">
   ) {}
 
@@ -34,12 +36,12 @@ export class ArtifactLocks {
     return this.change(actorRaw, true, request, "locking its text", async (record, content, versionEventId) => {
       const locks = record.locks ?? [];
       if (request.back) return this.putBack(record, content, request.back);
-      if (versionEventId !== request.versionEventId) return selectAgain(record, "lock");
+      if (!(await this.isTextOf(record, request.versionEventId, { versionEventId, content }))) return selectAgain(record, "lock");
       const place = Number.isFinite(request.from) && Number.isFinite(request.to) ? lockablePlace(content, request.from, request.to) : undefined;
       if (!place) return invalid("Select the text to lock.");
       if (locks.some(({ passage }) => passage.from <= place.from && passage.to >= place.to)) return ok(undefined);
       // What it meets becomes one lock with it: a question about the words of one of them would be lost.
-      const asking = askedLocks(locks.filter(({ passage }) => meets(passage, place))).find((lock) => isUnanswered(lock, record.decisions));
+      const asking = askedLocks(locks.filter(({ passage }) => meets(passage, place))).find((lock) => isUnsettled(lock, record.decisions));
       if (asking) return invalid(`@${asking.asked.by} asks to change a part of this text. Answer that first, then lock the rest.`);
       return ok(withLock(content, locks, { id: newLockId(request.lockId, locks), setAt: this.artifacts.artifactMutations.now(), passage: place }, (lock) => askedStill([lock], record).length > 0));
     });
@@ -58,11 +60,16 @@ export class ArtifactLocks {
         if (!back) return invalid("The locks that stood there before could not be put back, so nothing was unlocked.");
         return ok([...locks.filter((lock) => lock !== goes), ...back.map((lock) => standingAgain(lock, [goes]))]);
       }
-      if (versionEventId !== request.versionEventId) return selectAgain(record, "unlock");
+      if (!(await this.isTextOf(record, request.versionEventId, { versionEventId, content }))) return selectAgain(record, "unlock");
       if (!Number.isFinite(request.from) || !Number.isFinite(request.to)) return invalid("Select the text to unlock.");
       const left = withoutLockOn(content, locks, request.from, request.to, randomUUID);
       return ok(left.length !== locks.length || left.some((lock, index) => lock !== locks[index]) ? left : undefined);
     });
+  }
+
+  /** Whether her selection is in the text as it stands: a Draft that began with a request or an answer has the words of the version before it. */
+  private async isTextOf(record: ArtifactRecord, selectedIn: string, now: { versionEventId: string; content: string }): Promise<boolean> {
+    return selectedIn === now.versionEventId || (await this.deps.store.getRevision(record.id, String(selectedIn)))?.content === now.content;
   }
 
   /** The locks with those she took off or unlocked a part of: what was left of these stands in them again. */
@@ -79,9 +86,9 @@ export class ArtifactLocks {
   }
 
   /** Where locks of an earlier version stand now; undefined when the text of one is not there any more. */
-  private async stoodBefore(record: ArtifactRecord, content: string, { version, locks }: LocksBefore): Promise<ArtifactLock[] | undefined> {
-    const isValid = isVersionNumber(version) && Array.isArray(locks) && locks.every(isArtifactLock);
-    const then = isValid ? await this.deps.store.getVersion(record.id, version) : undefined;
+  private async stoodBefore(record: ArtifactRecord, content: string, { version, versionEventId, locks }: LocksBefore): Promise<ArtifactLock[] | undefined> {
+    if (!isVersionNumber(version) || !Array.isArray(locks) || !locks.every(isArtifactLock)) return undefined;
+    const then = await (versionEventId ? this.deps.store.getRevision(record.id, String(versionEventId)) : this.deps.store.getVersion(record.id, version));
     const found = then && locksIn(then.content, locks, content);
     return found?.touched.length === 0 ? found.kept : undefined;
   }
@@ -101,9 +108,12 @@ export class ArtifactLocks {
       if (!isVersionNumber(request.version) || !isArtifactRevision(request.revision) || validateContent(request.revision.content) ||
           !Array.isArray(request.locks) || !request.locks.every(isArtifactLock)) return invalid("The version to put back is not valid.");
       const { record } = resolved.value;
+      const { asked: _setAside, signRequest: _asked, change: _change, published: _published, ...stands } = standOf(record);
       await this.artifacts.artifactMutations.commit({ conversationId: request.conversationId, artifactId: record.id }, "1", (sql) =>
-        this.deps.store.restoreVersion({ ...request, artifactId: record.id, decisions: askedDecisions(request.revision.content, request.locks, record.decisions) },
-          this.artifacts.artifactMutations.now(), sql));
+        this.deps.store.restoreVersion({
+          ...request, artifactId: record.id, decisions: askedDecisions(request.revision.content, request.locks, record.decisions),
+          paper: { ...stands, head: request.draft ? "draft" : "published", edit: randomUUID() }
+        }, this.artifacts.artifactMutations.now(), sql));
       this.artifacts.artifactMutations.notifyChanged(request.conversationId);
       return this.artifacts.artifactReads.read(actorRaw, { conversationId: request.conversationId, artifactId: record.id });
     });
@@ -160,20 +170,25 @@ export class ArtifactLocks {
       if (record.lifecycle !== "published") return invalid("Publish the paper before locking its text.");
       const archived = archivedMutationError(record, action);
       if (archived) return fail(archived);
-      const head = await this.deps.store.getVersion(record.id, record.headVersion);
-      if (!head?.versionEventId) return invalid("The current version of the paper could not be read.");
-      const locks = await next(record, head.content, head.versionEventId, actor);
+      const held = await this.artifacts.paperGate.refusal(record, actor);
+      if (held) return fail(held);
+      const at = await this.artifacts.artifactLookups.paperNow(record);
+      if (!at) return invalid("The current version of the paper could not be read.");
+      const { head } = at;
+      const now = { ...record, ...(record.locks ? { locks: locksInPlace(documentText(head.content), record.locks) } : {}) };
+      const locks = await next(now, head.content, head.versionEventId, actor);
       if (!locks.ok) return locks;
       if (locks.value) {
         const { value } = locks;
-        await this.artifacts.artifactMutations.commit({ conversationId: request.conversationId, artifactId: record.id, ...(usersOnly ? unaskedBy(record, value) : {}) }, "1",
-          (sql) => this.deps.store.updateLocks(record.id, value, askedDecisions(head.content, value, record.decisions), sql));
-        this.artifacts.artifactMutations.notifyChanged(request.conversationId);
+        const open = askedLocks(value).find((lock) => isUnsettled(lock, record.decisions));
+        // A request stands in a Draft: the version in force goes on without it, signed as it was.
+        const stands = open ? inDraft(at, open.asked.by, this.artifacts.artifactMutations.now()) : at;
+        await this.artifacts.artifactMutations.store(withoutIdleDraft(withLocks(stands, value, askedDecisions(head.content, value, record.decisions))), usersOnly ? unaskedBy(record, value) : {});
       }
       const read = await this.artifacts.artifactReads.read(actorRaw, { conversationId: request.conversationId, artifactId: record.id });
       if (!usersOnly || !read.ok || read.value.lifecycle !== "published") return read;
       const gone = (record.locks ?? []).filter(({ id }) => locks.value?.every((lock) => lock.id !== id));
-      return ok({ ...read.value, replaced: { version: head.version, locks: gone.map((lock) => lockToPutBack(lock, record.decisions)) } });
+      return ok({ ...read.value, replaced: { version: head.version, versionEventId: head.versionEventId, locks: gone.map((lock) => lockToPutBack(lock, record.decisions)) } });
     });
   }
 }
@@ -185,7 +200,7 @@ export const selectAgain = (record: Pick<ArtifactRecord, "name" | "headVersion">
 /** The changes of these locks' words that wait: for the User's answer or, once she allowed it, for the version that makes it. */
 const askedStill = (locks: readonly ArtifactLock[] | undefined, { decisions }: ArtifactRecord): LockedChangeAsked[] => askedLocks(locks).filter((lock) => {
   const answer = lockedChangeAnswer(lock, decisions);
-  return !answer || answer.option === ALLOW_LOCKED_CHANGE;
+  return !answer || answer.unsent || answer.option === ALLOW_LOCKED_CHANGE;
 }).map(({ asked }) => asked);
 
 /** The requests that waited and that the User's own change of the locks or their text leaves no place for. */

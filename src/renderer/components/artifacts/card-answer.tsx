@@ -14,6 +14,10 @@ import { ArtifactDecisionsContext, chosenOf, type ArtifactDecisions } from "./ar
 export interface CardAnswerState {
   /** Absent where it is only read. */
   answering: ArtifactDecisions["answering"];
+  isNew: boolean;
+  /** What she had answered before, where that is marked as changed. */
+  before?: string;
+  asks: boolean;
   made?: DecisionAnswer;
   /** What is picked now: in the batch, being written, or pressed a moment ago. */
   chosen?: AnswerWords;
@@ -47,6 +51,7 @@ export function useCardAnswer(card: DecisionCard): CardAnswerState {
 
   // She may write what is wrong with a change before the press on its option is in the batch.
   const chosen = pressed === undefined || (draft && asksWhy(card, pressed.option)) ? answered : pressed;
+  const saying = pressed ? chosen && answerText(chosen) : written;
   const act = async (change: () => Promise<void>): Promise<boolean> => {
     setProblem(undefined);
     try {
@@ -57,16 +62,20 @@ export function useCardAnswer(card: DecisionCard): CardAnswerState {
       return false;
     }
   };
+  const said = (draft || waiting || pressed !== undefined) && chosen && (chosen.option || chosen.words?.trim()) ? chosen : made;
+  const had = decisions?.marks?.answers.get(card.id);
   return {
-    answering, made, chosen, problem, starts, setStarts, act, isApplying,
-    said: (draft || waiting || pressed !== undefined) && chosen && (chosen.option || chosen.words?.trim()) ? chosen : made,
+    answering, isNew: decisions?.marks?.questions.has(card.id) ?? false, before: had && said && answerText(had) !== answerText(said) ? had.option ?? had.words : undefined, asks: Boolean(answering && answer.asks), made, chosen, problem, starts, setStarts, act, isApplying,
+    said,
     typed: asksWhy(card, chosen?.option) ? chosen?.why ?? "" : chosen?.words,
-    notSent: Boolean(waiting || (written && written !== (made && answerText(offeredAnswer(card, made))))),
+    notSent: Boolean(waiting || (saying && saying !== (made && answerText(offeredAnswer(card, made))))),
     pick: async (option) => {
-      setPressed(answering!.picked(card, option));
+      const press = answering!.picked(card, option);
+      setPressed(press);
       setStarts(asksWhy(card, option.label));
       await act(() => answering!.pick(card, option));
-      setPressed(undefined);
+      // She may have pressed another meanwhile.
+      setPressed((last) => (last === press ? undefined : last));
     }
   };
 }
@@ -100,29 +109,42 @@ export const AnswerField = ({ card, answer: { answering, typed, starts, setStart
   );
 };
 
+/** Whether the answer is opened over its line. Sent just now, here or on another device, it folds to that. */
+export function useUnfolded({ made, notSent }: CardAnswerState): [boolean, (unfolded: boolean) => void] {
+  const [unfolded, setUnfolded] = useState(notSent);
+  const [madeAt, setMadeAt] = useState(made?.at);
+  if (made?.at !== madeAt) {
+    setMadeAt(made?.at);
+    setUnfolded(false);
+  }
+  return [unfolded, setUnfolded];
+}
+
 interface MadeAnswerProps {
   question: string;
   /** What she decided, and what she wrote with it while the line alone says it. */
   words?: string;
+  before?: string;
   why?: string;
   at: string;
   notSent: boolean;
+  isNew?: boolean;
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
 }
 
 /** A decision she made: one line, which opens to what was asked. */
-export const MadeAnswer = ({ question, words, why, at, notSent, isOpen, onOpenChange }: MadeAnswerProps): JSX.Element => {
+export const MadeAnswer = ({ question, words, before, why, at, notSent, isNew, isOpen, onOpenChange }: MadeAnswerProps): JSX.Element => {
   useLocale();
   return (
     <button type="button" className="decision-card-made" aria-expanded={isOpen} onClick={() => onOpenChange(!isOpen)}>
       <CheckIcon size={16} aria-hidden data-sent={!notSent || undefined} />
       <span>
         <small>{question}</small>
-        <strong>{words}</strong>
+        <strong>{before === undefined ? words : <><del className="is-answer">{before}</del> <ins>{words}</ins></>}</strong>
         {why && <span>{why}</span>}
       </span>
-      {notSent ? <small>{t("Not sent")}</small> : <ChatTime at={at} />}
+      {notSent || isNew ? <small>{t(notSent ? "Not sent" : "New question")}</small> : <ChatTime at={at} />}
       <CaretDownIcon size={14} aria-hidden className="decision-card-caret" />
     </button>
   );

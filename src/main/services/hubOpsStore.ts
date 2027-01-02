@@ -248,6 +248,15 @@ export class HubOpsStore {
     return rows.map(({ effectJson, ...entry }) => ({ ...entry, seq: Number(entry.seq), effect: JSON.parse(effectJson) as HubOpEffect }));
   }
 
+  /** The last changes of papers members are told of: what a stop of the server right after one may have left untold. */
+  async lastNews(): Promise<HubFeedEntry[]> {
+    await this.init();
+    const rows = await this.database.query<Omit<HubFeedEntry, "effect"> & { effectJson: string }>(`
+      select seq, op_id as opId, device_id as deviceId, conversation_id as conversationId, accepted_at as acceptedAt, effect_json as effectJson
+      from hub_ops where kind like 'artifact.%' and json_extract(effect_json, '$.tell') is not null order by seq desc limit 20;`);
+    return rows.map(({ effectJson, ...entry }) => ({ ...entry, seq: Number(entry.seq), effect: JSON.parse(effectJson) as HubOpEffect })).reverse();
+  }
+
   /** A device read the feed from `after`: it holds everything up to there. */
   async recordRead(deviceId: string, after: number, at: string): Promise<void> {
     await this.init();

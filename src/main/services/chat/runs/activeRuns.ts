@@ -2,6 +2,7 @@ import type { AgentContextUsage, ChatMessage, Conversation } from "../../../../s
 import {
   readActiveRunIds, readActiveRunParticipants, withParticipantCompactionStarted, withParticipantCompactionsForRunRemoved
 } from "../../../../shared/chatRunState";
+import { canTakeBack } from "../../../../shared/paperStatus";
 import { agentContextUsageByParticipant } from "../compaction/contextUsage";
 import { ARCHIVE_STOP, isRequestWithdrawal, MEMBER_STOP } from "../requests/requestAnswers";
 import { ACTIVE_RUN_OWNERS_KEY } from "./constants";
@@ -59,7 +60,7 @@ export class ActiveRuns {
    *  stops nothing (RunCancel.cancelRun) and leaves no "stopped" line
    *  (takenBackLine, endQueuedReply). Until the run unregisters. */
   readonly takenBackRunIds = new Set<string>();
-  /** Waiting runs cancelled by a Stop of their member (MEMBER_STOP): dropped
+  /** Waiting runs cancelled by a Stop of their member (MEMBER_STOP), or whose message cannot be taken back: dropped
    *  from the queue without a "stopped" line and without marking the User's
    *  message taken back, so later turns still see it. Until the run unregisters. */
   readonly memberStoppedWaitingRunIds = new Set<string>();
@@ -168,7 +169,7 @@ export class ActiveRuns {
     return false;
   }
 
-  registerTargetRun(runId: string, controller: AbortController, meta: { conversationId: string; participantId: string; participantHandle: string }): void {
+  registerTargetRun(runId: string, controller: AbortController, { message, ...meta }: { conversationId: string; participantId: string; participantHandle: string; message?: Pick<ChatMessage, "metadata"> }): void {
     this.registerRunController(runId, controller);
     this.chatRunMeta.set(runId, { ...meta });
     this.chat.workingMembers.changed();
@@ -180,7 +181,8 @@ export class ActiveRuns {
       controller.signal.addEventListener("abort", () => {
         const reason = controller.signal.reason;
         if (reason === ARCHIVE_STOP || isRequestWithdrawal(reason) || this.sentNowRunIds.has(runId) || !this.messageWaits(runId)) return;
-        if (reason === MEMBER_STOP) this.memberStoppedWaitingRunIds.add(runId);
+        // What its message did to a paper is done, so it stays (an older phone app still shows its ×).
+        if (reason === MEMBER_STOP || (message && !canTakeBack(message))) this.memberStoppedWaitingRunIds.add(runId);
         else this.takenBackRunIds.add(runId);
       }, { once: true });
     }

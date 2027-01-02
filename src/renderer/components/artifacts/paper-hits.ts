@@ -25,8 +25,10 @@ export function drawnText(root: Element): DrawnText {
     blocks.set(element, block);
     return block;
   };
+  // What a folded piece hides is found too: it opens for it.
+  const isHidden = (element: Element): boolean => getComputedStyle(element).display === "none" && !element.parentElement?.hasAttribute("data-folded");
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) =>
-    node instanceof Element && (node.matches(CONTROLS) || getComputedStyle(node).display === "none") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
+    node instanceof Element && (node.matches(CONTROLS) || isHidden(node)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
   const nodes: { node: Text; at: number }[] = [];
   let text = "";
   let block: Element | undefined;

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { ArtifactStore } from "./artifactStore";
-import { ARTIFACT_REVISION_SCHEMA } from "./artifactRevisions";
+import { ARTIFACT_REVISION_SCHEMA, artifactRevision } from "./artifactRevisions";
 import type { ArtifactDraftRecord, ArtifactOperationRecord } from "./artifactStore";
 import { CommandError, runCommand } from "./command";
 import { parseArtifactNoteCard } from "../../shared/artifactNoteCard";
@@ -294,9 +294,9 @@ test("store guards reject stale-roster and post-publication draft writes", async
     }));
     const sources = await h.store.listVersionSources(collecting.summary.id, 1);
     const rejectedEventId = "guard:losing-publication";
-    assert.equal(await h.store.publishFirstVersion(beforePublish,
-      { artifactId: collecting.summary.id, version: 1, content: "losing v1", author: "gera", createdAt: submitted.updatedAt },
-      sources, [], operationForArtifact("guard:losing-publish", collecting.summary.id, "publish_v1", "losing"),
+    const losing = artifactRevision({ artifactId: collecting.summary.id, version: 1, versionEventId: rejectedEventId, content: "losing v1", author: "gera", createdAt: submitted.updatedAt });
+    assert.equal(await h.store.publishFirstVersion(beforePublish, { ...beforePublish, lifecycle: "published", headVersion: 1 }, losing,
+      sources, operationForArtifact("guard:losing-publish", collecting.summary.id, "publish_v1", "losing"),
       eventRecord(rejectedEventId, collecting.summary.id, "published", submitted.updatedAt)), false);
     const residue = await runCommand(SQLITE_EXECUTABLE, [h.dbPath], {
       input: `select count(*) from artifact_bound_sources where version_event_id = '${rejectedEventId}';`, primeLoginShellEnv: false

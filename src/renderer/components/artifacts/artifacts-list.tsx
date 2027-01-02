@@ -1,6 +1,7 @@
 import { FileTextIcon } from "@phosphor-icons/react";
 
 import { t, useLocale } from "@/renderer/lib/i18n";
+import { paperStatusLabel } from "../../../shared/paperStatus";
 import type { ArtifactSummary } from "../../../shared/types";
 import { ArtifactApprovedMark } from "./artifact-approval-badge";
 import { artifactMemberText, formatArtifactRelativeTimestamp } from "./artifact-detail";
@@ -33,9 +34,9 @@ export function ArtifactsList(props: {
               </span>
               <span className="artifact-list-meta">
                 {artifact.lifecycle === "collecting_drafts" ? (
-                  <>{t("Drafts {submitted}/{required}", { submitted: artifact.submittedDraftCount, required: artifact.requiredDraftCount })}</>
+                  <>{t("{submitted} of {required} proposals", { submitted: artifact.submittedDraftCount, required: artifact.requiredDraftCount })}</>
                 ) : (
-                  <>v{artifact.headVersion} · {artifactMemberText(artifact.owner)} · {t("Updated {when}", { when: formatArtifactRelativeTimestamp(artifact.updatedAt) })}</>
+                  <>{t(paperStatusLabel(artifact))} · {artifactMemberText(artifact.owner)} · {t("Updated {when}", { when: formatArtifactRelativeTimestamp(artifact.updatedAt) })}</>
                 )}
               </span>
               {artifact.labels.length > 0 && (

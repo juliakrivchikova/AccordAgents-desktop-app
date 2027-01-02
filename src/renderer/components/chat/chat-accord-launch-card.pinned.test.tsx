@@ -91,11 +91,11 @@ test("the newest Accord with a document is pinned above the composer: stages, no
   assert.equal(textOf(byClass("chat-accord-dock-title")[0]!), "Ship or wait");
   assert.match(textOf(byClass("chat-accord-dock-meta")[0]!), /^Accord · led by @taylor · with @drew$/);
   assert.equal(textOf(byClass("status-pill")[0]!), "v1 · 1/2 signed");
-  assert.deepEqual(byClass("chat-accord-progress-label").map(textOf), ["Drafts", "v1 published", "Signatures", "Accord reached"]);
+  assert.deepEqual(byClass("chat-accord-progress-label").map(textOf), ["Proposals", "v1 published", "Signatures", "Accord reached"]);
   assert.deepEqual(byClass("chat-accord-progress-stage").map((node) => node.props.className.split(" ")[1]), ["is-done", "is-done", "is-active", "is-todo"]);
   assert.equal(textOf(byClass("chat-accord-progress-note-head")[0]!), "v1 · note by @taylor");
   assert.equal(textOf(byClass("chat-accord-progress-note-body")[0]!), "Wait for the fix, then ship on Monday.");
-  const open = root().find((node) => node.type === "button" && node.props?.className === "chat-accord-progress-open");
+  const open = root().find((node) => node.type === "button" && node.props?.className === "open-pill");
   act(() => { open.props.onClick(); });
   assert.deepEqual(opened, ["art-1"]);
 

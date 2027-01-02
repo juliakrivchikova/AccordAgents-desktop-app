@@ -18,7 +18,7 @@ export function touchedWords(before: WordedDocument, passage: Passage, after: Wo
     const [left, right] = [last?.text ?? "", (kind === "removed" && added !== undefined ? pieces[index + 2] : next)?.text ?? ""];
     const said = kind === "added" ? `${quote(text.trim())} was put in`
       : added === undefined ? `${quote(text.trim())} was taken out`
-        : added.trim() === text.trim() ? `${quote(text.trim())} reads the same but is drawn differently (bold, code, a link's address, a picture's file, or the kind of its line)`
+        : added.trim() === text.trim() ? `${quote(text.trim())} reads the same but is drawn differently (bold, italics, code, a link's address, a picture's file, or the kind of its line)`
           : `${quote(text.trim())} became ${quote(added.trim())}`;
     const around = `${left.length > AROUND ? `…${left.slice(-AROUND)}` : left}${kind === "removed" ? text.slice(0, QUOTED) : " "}${right.length > AROUND ? `${right.slice(0, AROUND)}…` : right}`;
     return [left.trim() || right.trim() ? `${said}, in ${quote(around.replace(/\s+/g, " ").trim())}` : said];

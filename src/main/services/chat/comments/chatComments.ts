@@ -1,15 +1,23 @@
-import type { ChatComment, ChatCommentsRequest, ChatCommentsResult, ChatImageInput, ChatMessage, CommentPlace, Conversation, DecisionPlace } from "../../../../shared/types";
-import { commentImages, commentPlaceName, commentQuote, isDecisionComment, mergeCommentsDone, openComments, presentRecipient, sentCommentsOf, waitingCommentsOf, withWaitingComment } from "../../../../shared/chatComments";
+import type { ChatComment, ChatCommentsRequest, ChatCommentsResult, ChatImageInput, ChatMessage, CommentPlace, Conversation, DecisionPlace, PaperSent } from "../../../../shared/types";
+import { commentImages, commentPlaceName, commentQuote, isDecisionComment, leftToSend, mergeCommentsDone, openComments, presentRecipient, sentCommentsOf, waitingCommentsOf, withWaitingComment } from "../../../../shared/chatComments";
 import { APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
 import { chatMessageVisualThreadRootId } from "../../../../shared/chatParticipantRequestThreads";
 import { CHAT_ATTACHMENTS_MAX_TOTAL_BYTES, CHAT_FILE_MAX_ATTACHMENTS } from "../../../../shared/chatAttachments";
 import { lockedChangeAnswers } from "../../../../shared/lockedChange";
 import { isMainSessionChat } from "../../../../shared/mainSession";
+import { messageDelivery } from "../../../../shared/messageDelivery";
+import { waitingMessagesOfAll } from "../../../../shared/waitingMessages";
 import { blobReferenceOf } from "../../hubClient";
 import { chatParticipants } from "../members/identity";
 import { runningReplyOf } from "../tools/runningReply";
 import type { ChatAppMcpActor, ChatDispatchReplyContext, ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
+import type { ChatDependencies } from "../dependencies";
+import { type AnsweredPaper, batchOf, queuedSends, withQueued } from "./batch";
+
+/** How long a send waits for the server's word on a message before it: one sent anew leaves its member's queue first, on another device too. */
+const SERVER_SAYS_MS = 10_000;
+const SERVER_SAYS_STEP_MS = 50;
 
 /**
  * The User's comments on files, changes, artifacts and replies. Until she sends
@@ -18,8 +26,10 @@ import type { ChatModules } from "../modules";
  * member (metadata.comments; in the classic view, in each thread), which leaves
  * the batch in the same save. The member marks each one it dealt with on its own
  * reply (metadata.commentsDone), which travels as every reply does, so a cloud
- * member's marks do too. The pictures of a comment are files of the chat from
- * the moment it waits, and go with its message as any picture of a message.
+ * member's marks do too. What she picks in a paper waits in the paper itself
+ * (artifacts/paperActs.ts): her Send all takes it from there. The pictures of a
+ * comment are files of the chat from the moment it waits, and go with its
+ * message as any picture of a message.
  */
 export class ChatComments {
   /** Sends of one chat go one after another: a second press finds nothing left. */
@@ -27,10 +37,16 @@ export class ChatComments {
   /** On the User's computer: she confirms the answers that let locked text change; false when she did not. */
   confirmLockedChanges?: (answers: readonly DecisionPlace[]) => Promise<boolean>;
 
+  /** There: the papers of a chat she answered questions of and has not sent. */
+  answeredPapers?: (conversationId: string) => Promise<AnsweredPaper[]>;
+
   /** Pictures that went with comments she deleted or rewrote, by their paper and id, until she sends what she wrote on it: ⌘Z there puts a comment back. */
   private readonly droppedPictures = new Map<string, Map<string, Buffer>>();
 
-  constructor(private readonly chat: Pick<ChatModules, "activeRuns" | "attachments" | "messageSending" | "store">) {}
+  constructor(
+    private readonly chat: Pick<ChatModules, "activeRuns" | "attachments" | "host" | "messageSending" | "runCancel" | "serverLink" | "store">,
+    private readonly deps: Pick<ChatDependencies, "storage">
+  ) {}
 
   async change(request: ChatCommentsRequest, signal?: AbortSignal, progress?: ProgressCallback): Promise<ChatCommentsResult> {
     const { conversationId } = request;
@@ -111,7 +127,8 @@ export class ChatComments {
   }
 
   /** The batch, or one comment with the pictures it has now. */
-  private async sendAsNow({ conversationId, runId, comment, images }: Extract<ChatCommentsRequest, { action: "send" }>, signal?: AbortSignal, progress?: ProgressCallback): Promise<ChatCommentsResult> {
+  private async sendAsNow(request: Extract<ChatCommentsRequest, { action: "send" }>, signal?: AbortSignal, progress?: ProgressCallback): Promise<ChatCommentsResult> {
+    const { conversationId, comment, images } = request;
     // It may wait already, since a send that failed: with other pictures.
     const [before, one] = await this.chat.store.withSavedConversation(conversationId, async (conversation) => {
       const waiting = waitingCommentsOf(conversation?.metadata);
@@ -119,7 +136,7 @@ export class ChatComments {
     });
     const sending = one ? [one] : before;
     try {
-      const result = await this.send(conversationId, runId, one, signal, progress);
+      const result = await this.send({ ...request, comment: one }, signal, progress);
       // Nothing of a paper is taken back once it is sent.
       for (const { id, place } of sending) if ("artifactId" in place && !result.waiting?.some((left) => left.id === id)) this.droppedPictures.delete(place.artifactId);
       return result;
@@ -129,32 +146,53 @@ export class ChatComments {
   }
 
   private async send(
-    conversationId: string, runId: string, one: ChatComment | undefined, signal?: AbortSignal, progress?: ProgressCallback
+    { conversationId, runId, comment: one, onlyPaper, papers: asked = [] }: Extract<ChatCommentsRequest, { action: "send" }>, signal?: AbortSignal, progress?: ProgressCallback
   ): Promise<ChatCommentsResult> {
     const conversation = await this.chat.store.requireChat(conversationId);
     if (one && wasSent(conversation, one)) return commentsOf(conversation);
     const members = chatParticipants(conversation);
-    const groups = new Map<string, { to: string; thread?: CommentThread; comments: ChatComment[] }>();
-    for (const comment of one ? [one] : waitingCommentsOf(conversation.metadata)) {
+    const all = one ? [one] : batchOf(waitingCommentsOf(conversation.metadata), await this.answeredPapers?.(conversationId) ?? [], members, onlyPaper);
+    // Pressed again before her server has the message: what is in it, with the paper it publishes, does not go twice.
+    const papers = asked.filter((paper) => !isOnItsWay(paper, conversation.messages)), left = leftToSend(all, conversation.messages);
+    const batch = all.filter((comment) => left.includes(comment) || isOn(papers)(comment));
+    if (all.length > 0 && batch.length === 0 && papers.length === 0) return commentsOf(conversation);
+    if (papers.length > 0 && batch.length === 0) throw new Error("Nothing is left to send with it: your answers went out from another device. Publish or sign the paper itself.");
+    const groups = new Map<string, CommentGroup>();
+    for (const comment of batch) {
       const to = presentRecipient(members, comment.to)?.id;
       if (!to) throw new Error("This chat has no member to send comments to.");
       // A decision is made when it is sent, however long it waited.
-      const sent = { ...comment, to, ...(isDecisionComment(comment) ? { createdAt: new Date().toISOString() } : {}) };
+      const sent = { ...comment, to, ...(isDecisionComment(comment) ? { createdAt: new Date().toISOString(), pickedAt: comment.createdAt } : {}) };
       const thread = threadOf(conversation, comment.place);
       const key = thread ? `${to}-${thread.chatThreadRootId}` : to;
       groups.set(key, { to, thread, comments: [...groups.get(key)?.comments ?? [], sent] });
     }
-    const changes = lockedChangeAnswers([...groups.values()].flatMap(({ comments }) => comments));
-    if (!await this.confirmed(changes)) return commentsOf(conversation);
+    const queued = one ? [] : queuedSends(conversation.messages);
+    for (const group of groups.values()) group.instead = queued.filter(({ metadata }) => metadata?.comments?.every(({ to }) => to === group.to) && metadata.chatThreadRootId === group.thread?.chatThreadRootId);
+    const changes = lockedChangeAnswers([...groups.values()].flatMap(({ comments, instead = [] }) => withQueued(comments, instead)));
+    if (!await this.confirmed(changes)) return { ...commentsOf(conversation), declined: true };
+    for (const [key, group] of groups) {
+      const left = await Promise.all(group.instead!.map(async (message) => (await this.takeOutOfQueue(conversation, message.id) ? [message] : [])));
+      group.comments = withQueued(group.comments, left.flat());
+      // She is back at what its member knows.
+      if (group.comments.length === 0) groups.delete(key);
+    }
+    if (papers.length > 0 && groups.size === 0) throw new Error("Nothing is left to send with it: your answers are the ones already sent. Publish or sign the paper itself.");
     const warnings: string[] = [];
-    let after = conversation;
-    const messages = [...groups].flatMap(([key, group]) => byMessage(group.comments).map((comments, index) => ({ ...group, comments, key: index === 0 ? key : `${key}-${index + 1}` })));
-    for (const { key, to, thread, comments } of messages) {
+    let after = groups.size === 0 ? await this.chat.store.requireChat(conversationId) : conversation;
+    const messages = papersFirst([...groups].flatMap(([key, group]) =>
+      byMessage(group.comments).map((comments, part, { length }) => ({ ...group, comments, part, key: part === 0 ? key : `${key}-${part + 1}`, goesOn: part < length - 1 }))), papers);
+    const published = papersByMessage(messages, papers);
+    for (const [index, { key, to, thread, comments, goesOn }] of messages.entries()) {
       try {
-        const sent = await this.chat.messageSending.sendMessage(
-          { conversationId, content: "", comments, targetParticipantIds: [to], ...thread, runId: messages.length === 1 ? runId : `${runId}-${key}` }, signal, progress);
+        const sent = await this.chat.messageSending.sendMessage({
+          conversationId, content: "", comments, targetParticipantIds: [to], ...thread, runId: messages.length === 1 ? runId : `${runId}-${key}`,
+          ...(one ? {} : { sentAll: goesOn ? "goes-on" as const : true as const }), ...(published.has(key) ? { papersSent: published.get(key) } : {})
+        }, signal, progress);
         warnings.push(...sent.warnings);
         after = sent.conversation;
+        // Refused, the message says why, and what was to go after it waits on.
+        if (published.has(key) && index < messages.length - 1 && await this.isRefused(after)) return { ...commentsOf(await this.chat.store.requireChat(conversationId)), warnings };
       } catch (error) {
         // One sent at once that did not go stays with the others: her words are not lost.
         if (one) await this.changeWaiting(conversationId, (waiting) => withWaitingComment(waiting, one)).catch(() => undefined);
@@ -162,6 +200,45 @@ export class ChatComments {
       }
     }
     return { ...commentsOf(after), warnings };
+  }
+
+  /** As her × does. False when its member has taken it: then it stays as it was sent. */
+  private async takeOutOfQueue(conversation: Conversation, messageId: string): Promise<boolean> {
+    const { id: conversationId, messages } = conversation;
+    const waits = waitingMessagesOfAll(messages).get(messageId) ?? [];
+    const here = new Set(chatParticipants(conversation).filter((member) => this.chat.host.runsHere(member)).map(({ id }) => id));
+    if (waits.length === 0 || waits.some(({ participantId, runId }) => here.has(participantId) && !this.chat.activeRuns.messageWaits(runId))) return false;
+    for (const { runId } of waits) this.chat.runCancel.cancelRun(runId);
+    return this.comesTrue(async () => !await this.deps.storage.conversationMessageById(conversationId, messageId));
+  }
+
+  /** Whether her server refused the message that publishes, the last of `conversation`. */
+  private async isRefused({ id, messages }: Conversation): Promise<boolean> {
+    const publishes = messages.filter(({ metadata }) => metadata?.papersSent).at(-1);
+    if (!publishes || !this.chat.serverLink.current) return false;
+    let isRefused = false;
+    await this.comesTrue(async () => {
+      const metadata = (await this.deps.storage.conversationMessageById(id, publishes.id))?.metadata;
+      isRefused = Boolean(metadata?.serverRejected);
+      return isRefused || metadata?.serverSeq !== undefined;
+    });
+    return isRefused;
+  }
+
+  private async comesTrue(isTrue: () => Promise<boolean>): Promise<boolean> {
+    for (const until = Date.now() + SERVER_SAYS_MS; Date.now() < until;) {
+      if (await isTrue()) return true;
+      await new Promise((resolve) => setTimeout(resolve, SERVER_SAYS_STEP_MS));
+    }
+    return false;
+  }
+
+  /** A message of hers from this device that did not go (taken out of the queue, or refused by her server): its comments wait again, with their pictures. Her answers are in the papers (hub/hubOps/paperAnswers.ts). */
+  async giveBack(conversationId: string, { metadata }: ChatMessage): Promise<void> {
+    const comments = metadata?.comments?.filter((comment) => !isDecisionComment(comment)) ?? [];
+    if (comments.length === 0 || (metadata?.serverWriter && metadata.serverWriter !== this.chat.serverLink.current?.deviceId())) return;
+    await this.changeWaiting(conversationId, (waiting, conversation) =>
+      [...comments.filter((comment) => !wasSent(conversation, comment) && !waiting.some(({ id }) => id === comment.id)), ...waiting]);
   }
 
   private changeWaiting(conversationId: string, change: (waiting: readonly ChatComment[], conversation: Conversation) => ChatComment[] | Promise<ChatComment[]>): Promise<ChatCommentsResult> {
@@ -217,15 +294,47 @@ export function setWaitingComments(conversation: Conversation, waiting: ChatComm
   else delete conversation.metadata.waitingComments;
 }
 
-/** A member's comments as the messages they go in: one, unless their pictures are more than a message of hers takes. */
+/** What goes to one member, and her messages it takes the place of. */
+interface CommentGroup { to: string; thread?: CommentThread; comments: ChatComment[]; instead?: ChatMessage[] }
+
+type IsAbout = (comment: ChatComment) => boolean;
+const isOn = (papers: readonly PaperSent[]): IsAbout => ({ place }) => "artifactId" in place && papers.some(({ artifactId }) => artifactId === place.artifactId);
+
+/** Whether a message of hers that her server does not have yet publishes the paper, and signs it if that is asked. */
+const isOnItsWay = (paper: PaperSent, messages: readonly ChatMessage[]): boolean => messages.some((message) => messageDelivery(message)?.state === "unsent" &&
+  message.metadata?.papersSent?.some(({ artifactId, versionEventId, sign }) => artifactId === paper.artifactId && versionEventId === paper.versionEventId && (sign || !paper.sign)));
+
+/** What publishes a paper goes before all else, her answers first: no member is at work on the paper by then, and refused, nothing was sent. */
+function papersFirst<T extends { part: number; comments: readonly ChatComment[] }>(messages: readonly T[], papers: readonly PaperSent[]): T[] {
+  const rank = ({ part, comments }: T): number => {
+    const about = comments.filter(isOn(papers));
+    return part > 0 ? 3 : about.some(isDecisionComment) ? 0 : about.length > 0 ? 1 : 2;
+  };
+  return [...messages].sort((one, other) => rank(one) - rank(other));
+}
+
+/** Each paper is published by the last message with an answer to it: by then the server has all of them. */
+function papersByMessage(messages: readonly { key: string; comments: readonly ChatComment[] }[], papers: readonly PaperSent[]): Map<string, PaperSent[]> {
+  const by = new Map<string, PaperSent[]>();
+  for (const paper of papers) {
+    const about = messages.filter(({ comments }) => comments.some(isOn([paper])));
+    const key = (about.filter(({ comments }) => comments.filter(isOn([paper])).some(isDecisionComment)).at(-1) ?? about[0] ?? messages[0])?.key;
+    if (key) by.set(key, [...by.get(key) ?? [], paper]);
+  }
+  return by;
+}
+
+/** A member's comments as the messages they go in: one, unless their pictures are more than a message of hers takes.
+ *  Her answers go in the first, with the paper it publishes: none is there without the other. */
 function byMessage(comments: readonly ChatComment[]): ChatComment[][] {
   const messages: ChatComment[][] = [[]];
-  for (const comment of comments) {
+  for (const comment of comments.filter((one) => !isDecisionComment(one))) {
     const pictures = commentImages([...messages.at(-1)!, comment]);
     const isOver = pictures.length > CHAT_FILE_MAX_ATTACHMENTS || pictures.reduce((sum, { sizeBytes }) => sum + sizeBytes, 0) > CHAT_ATTACHMENTS_MAX_TOTAL_BYTES;
     if (isOver && comment.images?.length && messages.at(-1)!.length > 0) messages.push([]);
     messages.at(-1)!.push(comment);
   }
+  messages[0]!.push(...comments.filter(isDecisionComment));
   return messages;
 }
 
@@ -252,7 +361,7 @@ function placeIds(place: CommentPlace): Record<string, unknown> {
 }
 
 function wasSent({ messages }: Conversation, { id }: ChatComment): boolean {
-  return messages.some((message) => message.metadata?.comments?.some((sent) => sent.id === id));
+  return messages.some((message) => messageDelivery(message)?.state !== "refused" && message.metadata?.comments?.some((sent) => sent.id === id));
 }
 
 function commentsOf(conversation: Conversation): Pick<ChatCommentsResult, "waiting" | "sent"> {

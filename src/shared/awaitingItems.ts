@@ -1,14 +1,15 @@
 import { isWaitingChoice } from "./chatActiveRuns";
 import { taskBlockOf } from "./taskCards";
 import { urgentAlertAwaitsGotIt, urgentAlertOfMessage, type UrgentAlertView } from "./urgentAlerts";
-import type { ChatAppToolApproval, ChatMessage, ChatPendingChoice, DecisionPlace } from "./types";
+import type { ArtifactSummary, ChatAppToolApproval, ChatMessage, ChatPendingChoice, DecisionPlace, PaperSignRequest } from "./types";
+import { keepsWorking } from "./userQuestions";
 
 /**
  * Everything that waits for the User's answer, pinned above the composer in
  * the order it was asked (the User, 2026-12-13: «карточка с вопросом должна
  * быть закреплена внизу, а не теряться в таймлайне», «Всё, что ждёт
- * ответа»): a member's question or permission card, a choice card, and an
- * urgent alert whose Got it is not pressed yet. While a card is pinned
+ * ответа»): a member's question or permission card, a choice card, a request
+ * to sign a paper, and an urgent alert whose Got it is not pressed yet. While a card is pinned
  * nothing stands at its place in the timeline; once answered it is back
  * there, answered. Of several, one stands open and the rest are lines
  * (openAwaitingIds).
@@ -16,10 +17,47 @@ import type { ChatAppToolApproval, ChatMessage, ChatPendingChoice, DecisionPlace
 export type ChatAwaitingItem =
   | { kind: "approval"; id: string; askedAt: string; approval: ChatAppToolApproval }
   | { kind: "choice"; id: string; askedAt: string; message: ChatMessage; choice: ChatPendingChoice }
+  | { kind: "sign"; id: string; askedAt: string; sign: AskedSignature }
   | { kind: "alert"; id: string; askedAt: string; message: ChatMessage; alert: UrgentAlertView };
 
-export function chatAwaitingItems(messages: readonly ChatMessage[], pendingApprovals: readonly ChatAppToolApproval[]): ChatAwaitingItem[] {
-  const items: ChatAwaitingItem[] = pendingApprovals.map((approval) => ({ kind: "approval", id: approval.id, askedAt: approval.createdAt, approval }));
+/** A member asks the User to sign a version of a paper. */
+export interface AskedSignature {
+  artifactId: string;
+  name: string;
+  /** Of a paper of another chat, where a task of this one holds it. */
+  conversationId?: string;
+  request: Pick<PaperSignRequest, "id" | "version" | "by" | "at"> & Partial<Pick<PaperSignRequest, "versionEventId">>;
+  /** The task it holds, and the chat's newest message as that began (ChatTaskBlock). */
+  taskId?: string;
+  afterMessageId?: string;
+}
+
+/** The request to sign a paper that a task's card stands for. */
+export function askedSignatureOf(approval: ChatAppToolApproval | undefined): AskedSignature | undefined {
+  const block = taskBlockOf(approval);
+  if (!approval || !block?.signs) return undefined;
+  const { requestId: id, version, ...paper } = block.signs;
+  return { ...paper, taskId: block.taskId, afterMessageId: block.afterMessageId, request: { id, version, by: block.handle.replace(/^@/, "").toLowerCase(), at: approval.createdAt } };
+}
+
+export const signItemId = ({ request }: AskedSignature): string => `sign:${request.id}`;
+
+/** The requests to sign the chat's papers, each one card: the one its task raised for it as well, whether or not it is attached to one. */
+function askedSignatures(papers: readonly ArtifactSummary[], approvals: readonly ChatAppToolApproval[]): AskedSignature[] {
+  const byId = new Map(approvals.flatMap((approval) => askedSignatureOf(approval) ?? []).map((sign) => [sign.request.id, sign]));
+  for (const { id: artifactId, name, paper, archivedAt } of papers) {
+    const request = paper?.signRequest;
+    if (request && !archivedAt) byId.set(request.id, { ...byId.get(request.id), artifactId, name, request });
+  }
+  return [...byId.values()];
+}
+
+/** `papers`: the chat's. */
+export function chatAwaitingItems(messages: readonly ChatMessage[], pendingApprovals: readonly ChatAppToolApproval[], papers: readonly ArtifactSummary[] = []): ChatAwaitingItem[] {
+  const items: ChatAwaitingItem[] = [
+    ...pendingApprovals.filter((approval) => !askedSignatureOf(approval)).map((approval): ChatAwaitingItem => ({ kind: "approval", id: approval.id, askedAt: approval.createdAt, approval })),
+    ...askedSignatures(papers, pendingApprovals).map((sign): ChatAwaitingItem => ({ kind: "sign", id: signItemId(sign), askedAt: sign.request.at, sign }))
+  ];
   for (const message of messages) {
     const choice = message.metadata?.pendingChoice;
     if (choice && isWaitingChoice(message)) {
@@ -91,12 +129,16 @@ function wroteSince(messages: readonly ChatMessage[], after: string | undefined,
     (index < 0 && (messages[0]?.createdAt ?? at) > at);
 }
 
-/** A card that blocks a task folds into its line, and goes on waiting, once
- *  the User writes in the chat without answering it, on every device (the
- *  User, 2026-12-26). Any other card closes then, or is not concerned. */
+/** A card that folds as the User goes on without it: one that blocks a task, a question its member works on without, and a request to sign, with a task or without. */
+const foldingOf = (item: ChatAwaitingItem): { afterMessageId?: string } | undefined =>
+  item.kind === "approval" ? taskBlockOf(item.approval) ?? (keepsWorking(item.approval) ? {} : undefined) : item.kind === "sign" ? item.sign : undefined;
+
+/** Such a card folds into its line, and goes on waiting, once the User writes
+ *  in the chat without answering it, on every device (the User, 2026-12-26).
+ *  Any other card closes then, or is not concerned. */
 function foldedByMessage(item: ChatAwaitingItem, messages: readonly ChatMessage[]): boolean {
-  const block = item.kind === "approval" ? taskBlockOf(item.approval) : undefined;
-  return Boolean(block && wroteSince(messages, block.afterMessageId, item.askedAt));
+  const folding = foldingOf(item);
+  return Boolean(folding && wroteSince(messages, folding.afterMessageId, item.askedAt));
 }
 
 /**
@@ -113,8 +155,7 @@ export function openAwaitingIds(items: readonly ChatAwaitingItem[], messages: re
     if (item.kind === "alert") continue;
     const choice = choices.get(item.id);
     if (choice && !choice.open) continue;
-    const block = item.kind === "approval" ? taskBlockOf(item.approval) : undefined;
-    if (choice ? block && wroteSince(messages, choice.after, item.askedAt) : foldedByMessage(item, messages)) continue;
+    if (choice ? foldingOf(item) && wroteSince(messages, choice.after, item.askedAt) : foldedByMessage(item, messages)) continue;
     if (!choice) first ??= item.id;
     else {
       open.add(item.id);

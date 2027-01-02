@@ -1,11 +1,26 @@
 import type { ArtifactResult } from "../../../shared/types";
+import { paperMovedSql } from "../artifactStore";
 import type { ArtifactCommittedChange } from "./dependencies";
+import { moveOf, type PaperAt } from "./paperMoves";
 import { errorMessage, invalid, ok } from "./results";
 import type { ArtifactServiceDeps } from "./dependencies";
 
 /** Runs one change of a conversation's documents at a time and tells what it committed. */
 export class ArtifactMutations {
   constructor(private readonly deps: Pick<ArtifactServiceDeps, "commitWithChange" | "logger" | "now" | "onChanged" | "postNote" | "store">) {}
+
+  /** Writes the steps a paper went through as one change, and tells those it concerns; false when the paper was not as it was read any more. */
+  async store(at: PaperAt, change: Omit<ArtifactCommittedChange, "conversationId" | "artifactId"> = {}): Promise<boolean> {
+    const move = moveOf(at);
+    const { id: artifactId, conversationId } = move.record;
+    const { event, tell, ...rest } = change;
+    const stored = await this.commit({ conversationId, artifactId, ...rest, ...(event ? { event } : {}), ...(tell?.length ? { tell } : {}) }, paperMovedSql(move),
+      (sql) => this.deps.store.move(move, event, sql));
+    if (!stored) return false;
+    this.notifyChanged(conversationId);
+    if (event) await this.flushPendingArtifactEvents();
+    return true;
+  }
 
   async commit<T>(change: ArtifactCommittedChange, condition: string, write: (sql?: string) => Promise<T>): Promise<T> {
     if (!this.deps.commitWithChange) return write();

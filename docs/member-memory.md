@@ -405,7 +405,10 @@ around a task.
   CLI's own memory are checked first, with examples of good and bad notes
   and descriptions. It is marked `delivery: member`: the app does not install
   it into the CLIs' own skill folders like its other skills, only into each
-  member's folder. `MEMBER_MEMORY_INSTRUCTIONS` names it.
+  member's folder. `MEMBER_MEMORY_INSTRUCTIONS` names it. The `papers` skill
+  (`src/main/appSkills/papers/SKILL.md`, 2027-01-01) goes the same way, so
+  every member has it, on the computer and on a machine, whatever the User
+  shares with the machine.
 
 ## Search by words (without a key)
 

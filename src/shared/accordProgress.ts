@@ -1,6 +1,6 @@
 import { accordLaunchCardForMessage, accordLaunchTitleAndBody, type AccordLaunchCard } from "./accordLaunchCard";
 import { parseArtifactNoteCard, type ArtifactNoteCard } from "./artifactNoteCard";
-import { ARTIFACT_NOTE_MESSAGE_SOURCE } from "./artifacts";
+import { ARTIFACT_NOTE_MESSAGE_SOURCE, proposalsIn } from "./artifacts";
 import { type AppText, appSentence } from "./i18n/appText";
 import { linkedTextWords } from "./markdownInline";
 import type { AccordRecord, ArtifactSummary } from "./types/artifacts";
@@ -26,7 +26,7 @@ export interface AccordProgress {
   /** The document's name as the newest note gives it; before it, the first
    *  line of the subject. */
   title: string;
-  /** Who writes a draft (the facilitator and every member, as the Accord
+  /** Who proposes a text (the facilitator and every member, as the Accord
    *  skill sets it up) and who has submitted one. */
   drafts: { authors: string[]; submitted: string[]; state: AccordStepState };
   /** The newest published version, once there is one. */
@@ -294,12 +294,12 @@ function progressOf(known: {
   };
 }
 
-/** The short state the card shows by its title: "Drafts 1/2", "v2 · 1/2 signed", "Signed 2/2". */
+/** The short state the card shows by its title: "Draft · 1 of 2 proposals", "v2 · 1/2 signed", "Signed 2/2". */
 export function accordProgressStatus(progress: AccordProgress): AppText {
   const { total } = progress.signatures;
   if (progress.reached) return appSentence(`Signed ${total}/${total}`);
   if (progress.version) return appSentence(`v${progress.version.number} · ${progress.signatures.given}/${total} signed`);
-  return appSentence(`Drafts ${progress.drafts.submitted.length}/${progress.drafts.authors.length}`);
+  return proposalsIn(progress.drafts.submitted.length, progress.drafts.authors.length);
 }
 
 export interface AccordStageMember {
@@ -324,7 +324,7 @@ export function accordProgressStages(progress: AccordProgress): AccordStage[] {
     {
       key: "drafts",
       state: drafts.state,
-      label: "Drafts",
+      label: "Proposals",
       detail: draftsDone ? "Each member answered without seeing the others" : "Each member answers without seeing the others",
       members: drafts.authors.map((handle) => ({ handle, given: drafts.submitted.includes(handle), waiting: !draftsDone }))
     },

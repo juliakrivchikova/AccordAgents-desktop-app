@@ -26,12 +26,12 @@ export interface ArtifactNoteProgressInput {
  *  drafts it waits for. Unknown counts give no marks rather than a guess. */
 export type ArtifactCounts = (artifactId: string) => { signers?: number; drafters?: number } | undefined;
 
-const COUNT = /^(?:Drafts )?(\d+)\/(\d+)(?: signed)?$/;
+const COUNT = /^(?:(?:Drafts|Proposals) )?(\d+)\/(\d+)(?: signed)?$/;
 
-function countOf(details: string[], suffix: "Drafts" | "signed"): { done: number; total: number } | undefined {
+function countOf(details: string[], kind: RegExp): { done: number; total: number } | undefined {
   for (const detail of details) {
     const match = COUNT.exec(detail);
-    if (match && detail.includes(suffix)) {
+    if (match && kind.test(detail)) {
       return { done: Number(match[1]), total: Number(match[2]) };
     }
   }
@@ -61,9 +61,9 @@ export function artifactNoteProgressById(
   const signersByArtifact = new Map<string, number>();
   const draftersByArtifact = new Map<string, number>();
   for (const { card } of parsed) {
-    const signed = countOf(card.details, "signed");
+    const signed = countOf(card.details, /signed/);
     if (signed) signersByArtifact.set(card.artifactId, signed.total);
-    const drafts = countOf(card.details, "Drafts");
+    const drafts = countOf(card.details, /Drafts|Proposals/);
     if (drafts) draftersByArtifact.set(card.artifactId, drafts.total);
   }
   const signers = (artifactId: string): number | undefined =>
@@ -98,9 +98,11 @@ export function artifactNoteProgressById(
       case "created":
       case "published":
       case "revised": {
+        // Nobody signs a Draft: the signatures of the version in force hold beside it.
+        if (!version) break;
         // A new version: the signatures given to the last one no longer count.
         signatures.set(artifactId, []);
-        if (version) headVersion.set(artifactId, version);
+        headVersion.set(artifactId, version);
         const total = signers(artifactId);
         if (total && total > 0) result.set(id, { kind: "signatures", done: [], total, complete: false });
         break;
@@ -110,7 +112,7 @@ export function artifactNoteProgressById(
         // older version (written without a count) changes nothing.
         const head = headVersion.get(artifactId);
         if (head && version && version !== head) break;
-        const count = countOf(card.details, "signed");
+        const count = countOf(card.details, /signed/);
         const fully = card.details.includes("fully approved");
         if (!count && !fully && head) break;
         if (version && !head) headVersion.set(artifactId, version);

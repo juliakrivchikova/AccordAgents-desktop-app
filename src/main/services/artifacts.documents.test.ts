@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { ArtifactStore } from "./artifactStore";
+import { asVersion, moveOf, withText } from "./artifacts/paperMoves";
+import { paperNow } from "./artifacts/paperNow";
 import { artifactApprovalShortLabel, versionSigners } from "../../shared/artifacts";
 import { runCommand } from "./command";
 import {
@@ -173,8 +175,8 @@ test("concurrent revisions of the same base: exactly one accepted, the other tol
 });
 
 // Defense in depth for writers that do not share one in-memory queue (e.g. a
-// second process): the store's guarded append refuses a stale expected head.
-test("store-level guard rejects an append based on a stale head across independent writers", async () => {
+// second process): the store's guarded move refuses a stale head.
+test("store-level guard rejects a change based on a stale head across independent writers", async () => {
   const h = await harness();
   try {
     const created = expectPublished(expectOk(await h.service.create("gera", {
@@ -183,15 +185,12 @@ test("store-level guard rejects an append based on a stale head across independe
       content: "base"
     })));
     const other = attach(h.dbPath); // independent store over the same database
-    const accepted = await other.store.appendVersion(
-      { artifactId: created.summary.id, version: 2, content: "writer A", author: "gera", createdAt: new Date().toISOString() },
-      1
-    );
-    assert.equal(accepted, true);
-    const rejected = await h.store.appendVersion(
-      { artifactId: created.summary.id, version: 2, content: "writer B", author: "gera", createdAt: new Date().toISOString() },
-      1
-    );
+    const now = new Date().toISOString();
+    const written = async (content: string) =>
+      moveOf(asVersion(withText((await paperNow(h.store, (await h.store.getById(created.summary.id))!))!, { content, author: "gera" }, now), { by: "gera", at: now }));
+    const [one, two] = [await written("writer A"), await written("writer B")];
+    assert.equal(await other.store.move(one), true);
+    const rejected = await h.store.move(two);
     assert.equal(rejected, false, "second writer with stale expected head must not win");
     const head = await h.store.getVersion(created.summary.id, 2);
     assert.equal(head?.content, "writer A");

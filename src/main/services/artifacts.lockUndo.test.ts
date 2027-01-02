@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { documentWords } from "../../shared/documentWords";
 import type { ArtifactReadResult, ArtifactResult } from "../../shared/types";
-import { CONVERSATION_ID, expectError, expectOk, expectPublished, harness, SQLITE_EXECUTABLE } from "./artifacts/test/artifactFixtures";
-import { marksUpdateSql } from "./artifactStore";
+import { answeredSql, CONVERSATION_ID, expectError, expectOk, expectPublished, harness, SQLITE_EXECUTABLE } from "./artifacts/test/artifactFixtures";
 import { runCommand } from "./command";
 import { UserLocks, type UserLocksDeps } from "./userLocks";
 
@@ -32,12 +31,15 @@ async function paper(t: test.TestContext, wrap = (service: ReturnType<UserLocksD
     const from = documentWords(version.content).text.indexOf(words);
     return { ...at, versionEventId: version.versionEventId, from, to: from + words.length };
   };
-  const revise = (baseVersion: number, content: string) => service.revise("gera", { ...at, baseVersion, content });
+  const revise = async (content: string) => {
+    const { version: { version, versionEventId } } = await read();
+    return service.revise("gera", { ...at, baseVersion: version, baseVersionEventId: versionEventId, content });
+  };
   const ask = async (lockId: string, to: string) => expectOk(await service.askLockedChange("gera", { ...at, lockId, to }));
   // As the server writes it with her message (hubOps/paperAnswers.ts).
   const askPiece = async (oldText: string, newText: string) => expectOk(await service.askLockedChange("gera", { ...at, lockId: "", piece: { oldText, newText } }));
   const answer = async (option: string) => runCommand(SQLITE_EXECUTABLE, ["-bail", dbPath], {
-    input: marksUpdateSql(at.artifactId, { decisions: (await read()).decisions!.map((one) => ({ ...one, answer: { option, at: "2026-12-31T01:00:00.000Z", messageId: "m" } })) }), primeLoginShellEnv: false
+    input: answeredSql(at.artifactId, (await read()).decisions!.map((one) => ({ ...one, answer: { option, at: "2026-12-31T01:00:00.000Z", messageId: "m" } }))), primeLoginShellEnv: false
   });
   const allow = () => answer("Allow this change");
   return { at, system, start, read, lock, piece, revise, ask, askPiece, allow, answer };
@@ -99,12 +101,12 @@ test("undone, a lock gives back the locks it had joined, in a version that came 
   const before = (await read()).locks!;
   const wide = await lock(locks, "action: messages and pictures");
   assert.deepEqual(quotes(await read()), ["one action: messages and pictures"]);
-  expectOk(await revise(1, `Intro.\n\n${CONTENT}`));
+  expectOk(await revise(`Intro.\n\n${CONTENT}`));
   expectOk(await locks.undo({ ...at, lockId: wide }));
   const after = (await read()).locks!;
   assert.deepEqual([system.asked, quotes(await read()), after.map(({ id }) => id).sort()], [0, ["messages", "one action"], before.map(({ id }) => id).sort()]);
-  expectError(await revise(2, CONTENT.replace("one action", "two steps")), "text_locked");
-  expectOk(await revise(2, CONTENT.replace("pictures", "files")));
+  expectError(await revise(CONTENT.replace("one action", "two steps")), "text_locked");
+  expectOk(await revise(CONTENT.replace("pictures", "files")));
 });
 
 test("a lock she pressed to take off stands again on ⌘Z as it was, with what is asked and what it had joined", async (t) => {
@@ -115,7 +117,7 @@ test("a lock she pressed to take off stands again on ⌘Z as it was, with what i
   await ask(wide, "one action: pictures");
   const before = (await read()).locks;
   expectOk(await locks.unlock({ ...at, lockId: wide }));
-  expectOk(await revise(1, `Intro.\n\n${CONTENT}`));
+  expectOk(await revise(`Intro.\n\n${CONTENT}`));
   expectOk(await locks.undo({ ...at, lockId: wide }));
   const [stands] = (await read()).locks!;
   assert.deepEqual([stands!.id, stands!.asked, stands!.passage.quote, system.asked], [wide, before![0]!.asked, "one action: messages", 1], "the same request: her answer that is not sent yet names it");
@@ -137,7 +139,7 @@ test("a change she allowed goes with the lock: back again, the text is locked an
   await allow();
   expectOk(await locks.undo({ ...at, lockId: await lock(locks, "action: messages") }));
   assert.deepEqual(await stands(), [lockId, undefined, undefined], "joined by another one, which is undone");
-  expectError(await revise(1, CONTENT.replace("one action", "two steps")), "text_locked");
+  expectError(await revise(CONTENT.replace("one action", "two steps")), "text_locked");
 });
 
 test("a lock set while another one is on its way back takes that one in, and gives it back", async (t) => {
@@ -169,7 +171,7 @@ test("a part she unlocked is locked again on ⌘Z, in the very lock it was unloc
   assert.deepEqual([quotes(await read()), system.asked], [["and pictures", "one action:"], 1]);
   expectOk(await locks.undo({ ...at, lockId: whole }));
   assert.deepEqual([(await read()).locks, system.asked], [before, 1]);
-  expectError(await revise(1, CONTENT.replace("messages", "words")), "text_locked");
+  expectError(await revise(CONTENT.replace("messages", "words")), "text_locked");
   // Locked again by hand it is one lock with what was left; undone, these are two again.
   await open("messages");
   const parts = (await read()).locks;
@@ -180,7 +182,7 @@ test("a part she unlocked is locked again on ⌘Z, in the very lock it was unloc
   assert.match(expectError(await locks.undo({ ...at, lockId: whole }), "text_locked").message, /^@gera asks/);
   // A selection in an older version is refused before she is asked.
   const old = await piece("pictures");
-  expectOk(await revise(1, `Intro.\n\n${CONTENT}`));
+  expectOk(await revise(`Intro.\n\n${CONTENT}`));
   expectError(await locks.unlock(old), "stale_version");
   assert.equal(system.asked, 2);
 });
@@ -206,7 +208,7 @@ test("text that changed while its lock was off is not locked again", async (t) =
   const locks = start();
   const lockId = await lock(locks, "one action");
   expectOk(await locks.unlock({ ...at, lockId }));
-  expectOk(await revise(1, CONTENT.replace("one action", "two steps")));
+  expectOk(await revise(CONTENT.replace("one action", "two steps")));
   expectError(await locks.undo({ ...at, lockId }), "invalid_request");
   assert.equal(quotes(await read()), undefined);
 });
@@ -235,7 +237,7 @@ test("what a lock joined is as the server tells, not as this computer's copy, wh
 test("locks that cannot stand again keep the one that joined them", async (t) => {
   const { at, start, read, lock } = await paper(t, (service) => ({
     read: (...args) => service.read(...args), lock: (...args) => service.lock(...args),
-    unlock: (actor, request) => service.unlock(actor, "back" in request && request.back ? { ...request, back: { ...request.back, version: 7 } } : request)
+    unlock: (actor, request) => service.unlock(actor, "back" in request && request.back ? { ...request, back: { ...request.back, versionEventId: "gone" } } : request)
   }));
   const locks = start();
   await lock(locks, "one action");
@@ -258,7 +260,7 @@ test("⌘Z keeps what is asked about pieces: a request that stayed on its piece 
   // A part is unlocked, and the paper has a new version meanwhile.
   expectOk(await locks.unlock(await piece("pictures")));
   assert.deepEqual(await asked(), [refused]);
-  expectOk(await revise(1, `Intro.\n\n${CONTENT}`));
+  expectOk(await revise(`Intro.\n\n${CONTENT}`));
   expectOk(await locks.undo({ ...at, lockId }));
   assert.deepEqual([await asked(), quotes(await read())], [[refused, open], ["one action: messages and pictures"]]);
 
@@ -273,7 +275,7 @@ test("⌘Z keeps what is asked about pieces: a request that stayed on its piece 
   await askPiece("messages", "texts");
   expectOk(await locks.undo({ ...at, lockId }));
   assert.deepEqual((await asked()).map(({ from, answer: given }) => [from, given]), [["pictures", "Keep as it is"], ["messages", undefined]]);
-  assert.match(expectError(await revise(2, CONTENT.replace("one action", "two steps")), "text_locked").message, /one/);
+  assert.match(expectError(await revise(CONTENT.replace("one action", "two steps")), "text_locked").message, /one/);
 
   // The whole lock off and on: what she answered went with it, what waits stands again.
   const [, waits] = await asked();

@@ -242,4 +242,4 @@ export const createServerData = (deps: {
 };
 
 /** Nothing of a chat that left the list is known to run or to wait any more. */
-const atRest = ({ activity: _activity, waitingChoice: _choice, waitsForUser: _waits, pendingCards: _cards, ...chat }: Chat): Chat => ({ ...chat, running: false });
+const atRest = ({ activity: _activity, waitingChoice: _choice, waitsForUser: _waits, pendingCards: _cards, signRequests: _signs, ...chat }: Chat): Chat => ({ ...chat, running: false });

@@ -35,6 +35,7 @@ export const whatFailed = ({ kind, text }: Pick<SendFailure, "kind" | "text">): 
     case "turn.edit":
     case "request.stop":
     case "message.remove":
+    case "paper.act":
     case "conversation.pin":
     case "conversation.view":
       return text;

@@ -1,0 +1,24 @@
+/* Opens what a card or a line over a text tells of: the Accord's version, a newer
+   version of a paper. Black in the light theme, white in the dark one, as the primary buttons. */
+.open-pill {
+  flex: none;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ui-text);
+  color: var(--ui-bg);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.open-pill:hover {
+  opacity: 0.86;
+}
+
+.open-pill:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 2px;
+}

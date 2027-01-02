@@ -128,9 +128,9 @@ export const createQueue = (deps: QueueDeps): Queue & { load(): Promise<void>; s
         hubServer: deps.hubServer,
         ops: 3
       }));
-      const answered = new Set(written.flatMap((entry) => isKind(entry, "card.answer") ? entry.payload.cardId : []));
-      // An answer to the same card that has not gone yet: only the later one counts.
-      const replaced = entries.filter((entry) => isOwed(entry) && isKind(entry, "card.answer") && answered.has(entry.payload.cardId))
+      const answered = new Set(written.map(questionOf));
+      // An answer to the same card or question that has not gone yet: only the later one counts.
+      const replaced = entries.filter((entry) => isOwed(entry) && questionOf(entry) !== undefined && answered.has(questionOf(entry)))
         .map((entry): QueueEntry => withoutSecrets({ ...entry, status: "superseded" }));
       // A message she takes back from everyone it is for before it has gone does not go, nor does its line about a name in it. Her
       // Stops go all the same: an attempt whose answer never came may have brought it there.
@@ -143,6 +143,13 @@ export const createQueue = (deps: QueueDeps): Queue & { load(): Promise<void>; s
       send();
     }
   };
+};
+
+/** What an answer of hers is to: a card, or a question of a paper. */
+const questionOf = (entry: QueueEntry): string | undefined => {
+  if (isKind(entry, "card.answer")) return entry.payload.cardId;
+  if (!isKind(entry, "paper.act") || entry.payload.op !== "artifact.answer") return undefined;
+  return `${entry.payload.artifactId} ${entry.payload.request.decisionId}`;
 };
 
 /** Not by a Stop of the member itself, which leaves it her messages. */

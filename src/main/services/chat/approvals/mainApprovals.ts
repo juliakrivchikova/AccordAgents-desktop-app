@@ -3,10 +3,10 @@ import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import { participantRequestVisibleRootId } from "../../../../shared/chatParticipantRequestThreads";
 import { isMainSessionParticipant, mainSessionParticipantId } from "../../../../shared/mainSession";
 import {
-  isMemberCliApproval, memberApprovalAnswer, memberApprovalChoices, memberApprovalDeclineChoice, type MemberApprovalChoice
+  holdsItsMember, isMemberCliApproval, memberApprovalAnswer, memberApprovalChoices, memberApprovalDeclineChoice, type MemberApprovalChoice
 } from "../../../../shared/memberApprovalChoices";
-import { taskBlockOf } from "../../../../shared/taskCards";
-import { chatUserQuestionSet, normalizeUserQuestionAnswers } from "../../../../shared/userQuestions";
+import { paperAsked, taskBlockOf } from "../../../../shared/taskCards";
+import { chatUserQuestionSet, keepsWorking, normalizeUserQuestionAnswers } from "../../../../shared/userQuestions";
 import type { ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../../shared/types";
 import { chatAppToolApprovals, isCodexApprovalRequest } from "./approvalRecords";
 import { chatParticipants } from "../members/identity";
@@ -77,7 +77,9 @@ export class MainApprovals {
     if ((block?.participantId ?? approval.requesterParticipantId) === caller.id) {
       return refused("rejected", `Your own cards are User's to answer.${block ? " When she answered one in words in the chat, take it back (app_tasks_block with withdraw) and go on." : ""}`);
     }
-    if (block?.paper) return refused("rejected", `This card asks a question of the paper "${block.paper.name}": only User decides it.`);
+    const paper = paperAsked(block);
+    if (paper) return refused("rejected", `This card asks ${block?.signs ? "to sign" : "a question of"} the paper "${paper.name}": only User decides it.`);
+    if (keepsWorking(approval)) return refused("rejected", `@${approval.requesterHandle} goes on working without this answer, and only User gives it.`);
     if (approval.status !== "pending" || approval.machineDecisionPending) {
       const state = approval.status === "pending" ? "answered already and being applied" : `${approval.status} already`;
       return refused("already_answered", `This card is ${state}${approval.answeredBy ? ` (by @${approval.answeredBy.handle})` : ""}.`);
@@ -146,7 +148,7 @@ export class MainApprovals {
     const main = mainId ? chatParticipants(conversation).find((participant) => participant.id === mainId) : undefined;
     if (!main) return 0;
     const cards = chatAppToolApprovals(conversation).filter((approval) => approval.status === "pending" && !approval.machineDecisionPending &&
-      approval.requesterParticipantId === participantId && approval.resumeContext?.runId !== waitingRunId && isMemberCliApproval(approval) &&
+      approval.requesterParticipantId === participantId && approval.resumeContext?.runId !== waitingRunId && holdsItsMember(approval) &&
       (!approval.homeMachineId || approval.homeMachineId === this.chat.host.hostMachineId));
     let declined = 0;
     for (const approval of cards) {
@@ -202,7 +204,7 @@ export class MainApprovals {
     if (pending.length === 0) return;
     const waiting = pending.filter((approval) => !this.woken.has(approval.id) &&
       this.notForMain.get(approval.id)?.messages !== conversation.messages.length &&
-      Boolean(approval.resumeContext?.participantRequestBatchId || approval.resumeContext?.triggerMessageId) && isMemberCliApproval(approval));
+      Boolean(approval.resumeContext?.participantRequestBatchId || approval.resumeContext?.triggerMessageId) && holdsItsMember(approval));
     if (waiting.length === 0) return;
     const mainId = mainSessionParticipantId(conversation.metadata);
     const main = mainId ? chatParticipants(conversation).find((participant) => participant.id === mainId) : undefined;

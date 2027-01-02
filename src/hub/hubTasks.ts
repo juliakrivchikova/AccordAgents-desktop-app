@@ -100,6 +100,14 @@ export class HubTasks {
     }).catch((error) => this.log("hub.tasks.cards-error", { message: error instanceof Error ? error.message : String(error) }));
   }
 
+  /** Whether a task of hers asks what this paper asks of the User (TaskPapers.isOnTask). */
+  hasPaper(artifactId: string): Promise<boolean> {
+    return this.serialize(async () => {
+      await this.init();
+      return this.papers.isOnTask(artifactId);
+    });
+  }
+
   private init(): Promise<void> {
     this.ready ??= (async () => {
       await this.run(TASK_SCHEMA_SQL);

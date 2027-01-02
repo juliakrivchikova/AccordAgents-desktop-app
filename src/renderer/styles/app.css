@@ -60,6 +60,8 @@
 @import "./views/artifacts/reading.css" layer(components);
 @import "./views/artifacts/search.css" layer(components);
 @import "./views/artifacts/subject.css" layer(components);
+@import "./views/artifacts/signable.css" layer(components);
+@import "./views/artifacts/newer.css" layer(components);
 @import "./views/artifacts/text.css" layer(components);
 @import "./views/artifacts/lock-request.css" layer(components);
 @import "./views/artifacts/title-menu.css" layer(components);
@@ -86,6 +88,7 @@
 @import "./views/settings-roles.css" layer(components);
 @import "./views/settings-plugins.css" layer(components);
 @import "./views/icon-button.css" layer(components);
+@import "./views/open-pill.css" layer(components);
 @import "./views/chat-sessions/view-switch.css" layer(components);
 @import "./views/chat-sessions/sessions-view.css" layer(components);
 @import "./views/chat-sessions/provider-icons.css" layer(components);

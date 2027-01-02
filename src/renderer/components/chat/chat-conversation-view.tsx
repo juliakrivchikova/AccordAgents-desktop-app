@@ -9,7 +9,7 @@ import { ChatSessionsPresentationContext } from "./chat-member-mark";
 import { ChatCompactionRightContext } from "./chat-compaction-right";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
 import { PaperLinks } from "../artifacts/open-paper";
-import { ArtifactNoteProgressContext } from "./chat-artifact-note-card";
+import { ArtifactNoteProgressContext, NewestDraftNotesContext } from "./chat-artifact-note-card";
 import { ChatAccordDockSlot } from "./chat-accord-dock";
 import { ChatAnsweredCardsProvider } from "./chat-answered-cards";
 import { ChatJumpToLatest } from "./chat-jump-to-latest";
@@ -45,12 +45,12 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     participantStatusById, participants, memberWaitLabels, view, sessions, held, working, topLevelMessages,
     threadSummaries, inferredParticipantRequestsByTrigger, continuedMentionRequestIds,
     contextUsageByParticipant, sessionsByParticipant, compactionRight, mentionDirectory, artifacts,
-    artifactNoteProgress, dockedAccord, accordLines, rightPanel, setSelectedThreadRootId, approvalSubmission,
+    artifactNoteProgress, newestDrafts, dockedAccord, accordLines, rightPanel, setSelectedThreadRootId, approvalSubmission,
     choiceSubmission, activityDisclosure, chatMessageActions, chatRoot, sidePanel, pictureViewer, localFileOpen, attachmentPanelContext,
     liveProgressById, selectedThreadRoot, panel, sessionsPanelOpen, hasThread, awaitingItems,
     chatTimelineRows, replyCardsByMessageId, sessionsChrome, sessionsNames, headerState, viewport
   } = model;
-  const comments = useChatComments({ conversation: props.conversation, participants, names: sessionsNames, onWarnings: props.onChatViewWarnings });
+  const comments = useChatComments({ conversation: props.conversation, participants, names: sessionsNames, papers: artifacts.artifacts, onWarnings: props.onChatViewWarnings });
   const { sendDraft, sendThreadDraft, handleAppToolApproval } = createChatViewSends(props, model);
 
   const panelWidth = useSidePanelWidth(chatRoot, hasThread || Boolean(sessions && artifacts.panelOpen), undefined, CHAT_RIGHT_PANEL_WIDTH_STORAGE_KEY);
@@ -187,7 +187,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     <MentionDirectoryContext.Provider value={mentionDirectory}><ChatCompactionRightContext.Provider value={compactionRight}>
     <MessageLinkContext.Provider value={viewport.focusChatMessage}><ApprovalLinkContext.Provider value={model.openChatCard}>
       <ArtifactsContext.Provider value={artifacts.context}><PaperLinks><ChatAnsweredCardsProvider items={awaitingItems}>
-      <ArtifactNoteProgressContext.Provider value={artifactNoteProgress}>
+      <ArtifactNoteProgressContext.Provider value={artifactNoteProgress}><NewestDraftNotesContext.Provider value={newestDrafts}>
       <AccordLinesContext.Provider value={accordLines}>
       <LocalFileLinkContext.Provider value={localFileOpen.localFileLinkContext}>
       <AttachmentPanelContext.Provider value={attachmentPanelContext}><FileChangesPanelContext.Provider value={sidePanel.changesContext}>
@@ -331,7 +331,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
       </FileChangesPanelContext.Provider></AttachmentPanelContext.Provider>
       </LocalFileLinkContext.Provider>
       </AccordLinesContext.Provider>
-      </ArtifactNoteProgressContext.Provider>
+      </NewestDraftNotesContext.Provider></ArtifactNoteProgressContext.Provider>
       </ChatAnsweredCardsProvider></PaperLinks></ArtifactsContext.Provider>
     </ApprovalLinkContext.Provider></MessageLinkContext.Provider>
     </ChatCompactionRightContext.Provider></MentionDirectoryContext.Provider>

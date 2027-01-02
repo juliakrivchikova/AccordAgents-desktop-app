@@ -1,0 +1,98 @@
+/* What came out while the User reads a paper: the window and the line of a
+   newer Draft or version (newer-paper.tsx), and what a member's change of the
+   Draft adds to the comparison it is shown in (paper-change-window.tsx). */
+
+/* As high as the row of the signers over it, with its sides. */
+.newer-paper-line {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 11px 16px 11px 23px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--chat-artifact-note-bg);
+  color: var(--ui-text);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.newer-paper-line[data-outdated] {
+  border-bottom-color: color-mix(in srgb, var(--ui-warning-dot) 50%, var(--ui-bg));
+  background: color-mix(in srgb, var(--ui-warning-dot) 15%, var(--ui-bg));
+}
+
+.newer-paper-line > svg {
+  flex: none;
+  color: var(--ui-text-3);
+}
+
+.newer-paper-line[data-outdated] > svg {
+  color: var(--ui-warning);
+}
+
+.newer-paper-line > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.newer-paper-line strong {
+  font-weight: 600;
+}
+
+.newer-paper-words {
+  display: grid;
+  gap: 4px;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+}
+
+.newer-paper-words > strong {
+  font-weight: 500;
+}
+
+.newer-paper-words > p {
+  max-height: 40vh;
+  margin: 0;
+  overflow-y: auto;
+  color: var(--ui-text-2);
+  white-space: pre-wrap;
+}
+
+/* A question that a change takes out, or brings. */
+.comparison-text .decision-card.chat-choice-card {
+  margin: 4px 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.comparison-cell[data-changed][data-side="before"] .decision-card.chat-choice-card {
+  border-color: color-mix(in srgb, var(--ui-danger) 45%, transparent);
+}
+
+.comparison-cell[data-changed][data-side="after"] .decision-card.chat-choice-card {
+  border-color: color-mix(in srgb, var(--ui-success) 45%, transparent);
+}
+
+.comparison-text .decision-card-head small {
+  flex: 0 1 auto;
+  max-width: 50%;
+  overflow-wrap: anywhere;
+}
+
+.chat-choice-option.is-read {
+  cursor: default;
+}
+
+.chat-choice-option.is-read:not(.selected):hover {
+  background: transparent;
+}
+
+.paper-change-unread {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 20px;
+}

@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
+import { memberApprovalChoices } from "../../shared/memberApprovalChoices";
 import { controlCardFromHubCard } from "../../shared/mobileControlCards";
 import type { ChatAppToolApproval, ChatParticipant, ChatParticipantSession } from "../../shared/types";
 import { chatParts } from "./chat/test/chatParts";
 import { approvalOf, at, chat, desk, linkedDesktop, until } from "./chat/test/cardFixtures";
 import { toolPermissionActor } from "./chat/test/permissionFixtures";
+import { chatsWorkWaitingForUser } from "./storage/conversations/chatsWaitingForUser";
+import { storageParts } from "./storage/test/storageParts";
 
 /**
  * Questions answered as the member's next message (the User, 2026-12-01):
@@ -93,6 +96,30 @@ test("app_chat_ask_user: the card returns at once, her answers go to the member 
   await until(() => approvalOf(h.desktopStorage, conversationId, secondCard.id), (item) => item?.status === "denied");
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(h.turns.length, turnsBefore, "a Cancel runs no turn");
+});
+
+test("app_chat_ask_user about a signed paper: any member asks it, it holds no turn, and her message to the member leaves it open", async (t) => {
+  const conversationId = "cards-keep-working";
+  const h = await linkedDesktop(t, chat(conversationId, { participants: [desk, CODEX] } as never));
+  // No questions.ask: as for a CLI with a question tool of its own, which would hold its turn.
+  const asked = await h.desktopChat.memberControlFromTool("ask", askActor(desk, conversationId, "run-1", []), { signedPaperChanges: true });
+  assert.equal(asked.status, "asked", JSON.stringify(asked));
+  assert.doesNotMatch(String(asked.next), /End your turn/);
+  const approval = await card(h, conversationId, String(asked.approvalId));
+  assert.equal(controlCardFromHubCard((await h.card(approval.id))!)!.holdsTurn, undefined, "its member is not waiting for her");
+
+  const again = await h.desktopChat.memberControlFromTool("ask", askActor(desk, conversationId, "run-1", []), { signedPaperChanges: true });
+  assert.equal(again.status, "rejected", "one such card at a time");
+  const other = await h.desktopChat.memberControlFromTool("ask", askActor(desk, conversationId, "run-1", []), { ...QUESTIONS, signedPaperChanges: true });
+  assert.equal(other.status, "invalid_request", "no question of another kind goes this way");
+
+  const { approvalDecisions, questionMessages } = chatParts(h.desktopChat);
+  const running = (await h.desktopStorage.getConversation(conversationId))!;
+  assert.equal(approvalDecisions.markPendingAppToolApprovalsForRunTerminal(running, "run-1", "Stopped by user."), false, "the end of its turn is not the card's");
+  assert.equal(await questionMessages.declineForMessage(conversationId, desk, "her-message", "run-2"), 0);
+  assert.equal((await approvalOf(h.desktopStorage, conversationId, approval.id))?.status, "pending");
+  assert.deepEqual(memberApprovalChoices(approval), [], "only she answers it");
+  assert.equal((await chatsWorkWaitingForUser({ sqlite: storageParts(h.desktopStorage).sqlite }, [conversationId])).size, 0);
 });
 
 test("Antigravity's own ask_question at the end of its turn is the same card; her answer is its next message", async (t) => {

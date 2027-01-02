@@ -143,6 +143,24 @@ const NONE: readonly never[] = [];
 const isSameComment = (one: ChatComment, other: ChatComment): boolean =>
   one.id === other.id || (isDecisionComment(one) && isDecisionComment(other) && decisionKey(one.place) === decisionKey(other.place));
 
+/** Of each comment, and of each question, the last one. */
+export const lastOfEach = (...lists: readonly (readonly ChatComment[])[]): ChatComment[] =>
+  [...new Map(lists.flat().map((comment) => [isDecisionComment(comment) ? decisionKey(comment.place) : comment.id, comment])).values()];
+
+/** What she sends, with what a message it takes the place of carried: her last word on each. An answer she took back to what its member knows is none. */
+export function withUnread(batch: readonly ChatComment[], unread: readonly ChatComment[]): ChatComment[] {
+  const last = lastOfEach(unread);
+  const now = batch.map((comment): ChatComment => {
+    const carried = last.find((item) => isSameComment(item, comment));
+    if (!carried || !isDecisionComment(carried) || !isDecisionComment(comment)) return comment;
+    // Its member never read the answer that waited.
+    const { before: _unread, ...place } = comment.place;
+    const known = carried.place.before;
+    return { ...comment, place: { ...place, ...(known === undefined ? {} : { before: known }) } };
+  });
+  return lastOfEach(unread, now).filter((comment) => !(isDecisionComment(comment) && comment.place.before === comment.text));
+}
+
 /** The batch with a comment put in, in its old place when it was there. */
 export function withWaitingComment(waiting: readonly ChatComment[], comment: ChatComment): ChatComment[] {
   return waiting.some((item) => isSameComment(item, comment)) ? waiting.map((item) => (isSameComment(item, comment) ? comment : item)) : [...waiting, comment];
@@ -174,6 +192,15 @@ export function openComments(messages: ChatOfComments["messages"], members: Memb
   const done = new Set(messages.flatMap((message) => message.metadata?.commentsDone ?? []));
   const present = new Set(members.map(({ id }) => id));
   return sentWith(messages).filter((comment) => !isDecisionComment(comment) && !done.has(comment.id) && present.has(comment.to));
+}
+
+/** The papers whose questions a message answers. */
+export const papersAnsweredIn = ({ metadata }: Pick<ChatMessage, "metadata">): string[] => [...new Set((metadata?.comments ?? []).filter(isDecisionComment).map(({ place }) => place.artifactId))];
+
+/** Of her answers, those no message of hers carries to her server yet: until it is there, the papers call them unsent. */
+export function leftToSend<T extends ChatComment>(answers: readonly T[], messages: ChatOfComments["messages"]): T[] {
+  const going = new Map(messages.filter((message) => messageDelivery(message)?.state === "unsent").flatMap(({ metadata }) => metadata?.comments ?? []).filter(isDecisionComment).map(({ place, text }) => [decisionKey(place), text]));
+  return answers.filter((answer) => !isDecisionComment(answer) || going.get(decisionKey(answer.place)) !== answer.text);
 }
 
 /** The User's last answer to each question, as her messages hold it. */

@@ -9,23 +9,17 @@
 import { UrgentAlertOutbox, type UrgentAlertCardHost, type UrgentAlertOutboxStore, type UrgentAlertServerAccess } from "./services/urgentAlertTools";
 import type { UrgentAlertView } from "../shared/urgentAlerts";
 import { decisionCards, looseOptionsProblem } from "../shared/decisionCards";
-import { documentWords } from "../shared/documentWords";
-import { askedLockOf } from "../shared/lockedChange";
-import { lockedTextOf } from "../shared/lockedText";
-import { missingPictures } from "../shared/paperFiles";
 import { PAPER_NEXT_STEP } from "../shared/taskPapers";
 import type {
   ArtifactDraftAudiencePolicyByAuthor,
-  ArtifactResult,
-  PublishArtifactSourceRequest,
-  PublishedArtifactReadResult
+  PublishArtifactSourceRequest
 } from "../shared/types";
 import type { ArtifactOperations } from "./services/artifactClient";
-import { validateArtifactCreateToolRequest } from "./services/artifactToolRequest";
-import { askedChangeFromTool, changesAsked, questionState } from "./services/lockedChangeTool";
-import { artifactToolNumber, wholeRevision } from "./services/paperRevision";
+import { signersOfNewPaper, validateArtifactCreateToolRequest, validateArtifactPublishToolRequest } from "./services/artifactToolRequest";
+import { askedChangeFromTool } from "./services/lockedChangeTool";
+import { asMemberReads, asMemberSigned, asMemberWrote, partAskedIn } from "./services/paperReadTool";
+import { artifactToolNumber, draftToPublish, wholeRevision } from "./services/paperRevision";
 import type { ChatService } from "./services/chat";
-import { paperFileForTool } from "./services/chat/attachments/paperFiles";
 import { callMemoryTool, memoryAccessNow, OtherChatReadError, readOtherChatArtifactsViaServer, type MemoryServerAccess, type OwnCliMemoryPlaces } from "./services/memoryTools";
 import type { ChatArtifactsRequest } from "../shared/memory";
 import { callTaskTool, isTaskChangeTool, taskAccessNow, type TaskServerAccess } from "./services/taskTools";
@@ -47,10 +41,12 @@ import {
   APP_ARTIFACT_READ_TOOL,
   APP_ARTIFACT_RENAME_TOOL,
   APP_ARTIFACT_REQUEST_CHANGE_TOOL,
+  APP_ARTIFACT_REQUEST_SIGNATURE_TOOL,
   APP_ARTIFACT_REVISE_TOOL,
   APP_ARTIFACT_SET_ARCHIVED_TOOL,
   APP_ARTIFACT_SET_RATIONALE_TOOL,
   APP_ARTIFACT_SET_ACCESS_TOOL,
+  APP_ARTIFACT_SET_SIGNABLE_TOOL,
   APP_ARTIFACT_SIGN_TOOL,
   type AppMcpService
 } from "./services/appMcp";
@@ -222,8 +218,10 @@ export function wireArtifactToolHandler(
     // action stays with the member's own chat.
     const other = otherChatArtifactRead(toolName, request, actor.conversationId);
     if (other) {
+      const part = partAskedIn(args);
+      if (part && "problem" in part) return { ok: false, error: { code: "invalid_request", message: part.problem } };
       try {
-        return asMemberReads({ ok: true, value: await readOtherChatArtifactsViaServer(memoryAccessNow(access), actor, other) });
+        return asMemberReads({ ok: true, value: await readOtherChatArtifactsViaServer(memoryAccessNow(access), actor, other) }, part);
       } catch (error) {
         const code = error instanceof OtherChatReadError ? error.code : "server_unavailable";
         return { ok: false, error: { code: code === "not_found" || code === "access_denied" || code === "invalid_request" ? code : "server_unavailable", message: error instanceof Error ? error.message : String(error) } };
@@ -271,53 +269,24 @@ function isCollectingCreate(request: unknown): boolean {
   return Boolean(request) && typeof request === "object" && (request as Record<string, unknown>).initialState === "collecting_drafts";
 }
 
-/** What a member gets of a paper besides its text: the locked text itself with
- *  what it asked to change in it, each question with what the User answered,
- *  and its files by their names, with the pictures the text names and has not. */
-function asMemberReads(answer: unknown): unknown {
-  const read = answer as ArtifactResult<Partial<PublishedArtifactReadResult> & { result?: unknown } | undefined>;
-  if (!read.ok || !read.value) return answer;
-  // A paper of another chat stands inside the answer about that chat.
-  if (read.value.result) return { ...read, value: { ...read.value, result: (asMemberReads({ ok: true, value: read.value.result }) as { value: unknown }).value } };
-  if (!read.value.version) return answer;
-  const { locks, decisions, files, ...value } = read.value;
-  const { content } = read.value.version;
-  const document = locks && documentWords(content);
-  const asked = changesAsked(locks, decisions);
-  const inText = decisions?.filter(({ id }) => !askedLockOf(locks, { decisionId: id }));
-  const missing = missingPictures(content, files);
-  return { ok: true, value: {
-    ...value,
-    ...(document ? { lockedText: locks!.map((lock) => ({ id: lock.id, text: lockedTextOf(document, lock.passage) })) } : {}),
-    ...(asked.length ? { lockedTextRequests: asked } : {}),
-    ...(inText?.length ? { decisions: inText.map(({ id, question, answer }) => ({ id, question, ...questionState(answer) })) } : {}),
-    ...(files ? { files: files.map(paperFileForTool) } : {}),
-    ...(missing.length ? { missingPictures: { names: missing, note: `The text names these pictures and the paper does not have them, so the User sees an empty place: add each with ${APP_ARTIFACT_ADD_FILE_TOOL} under this name.` } } : {})
-  } };
-}
-
 /** The tools a member changes a paper with. */
-const WRITES: readonly string[] = [APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_SET_RATIONALE_TOOL];
-
-/** What a member gets once it changed a paper: how the paper stands now, without the text, which it has already. */
-function asMemberWrote(answer: unknown): unknown {
-  const wrote = asMemberReads(answer) as ArtifactResult<{ version?: { content?: string }; lockedText?: unknown } | undefined>;
-  if (!wrote.ok || !wrote.value?.version) return wrote;
-  const { version: { content: _content, ...version }, lockedText: _locked, ...value } = wrote.value;
-  return { ok: true, value: { ...value, version } };
-}
+const WRITES: readonly string[] = [APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_PUBLISH_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_SET_RATIONALE_TOOL];
+/** The tools after which the User may be the next to sign. */
+const SIGNERS: readonly string[] = [APP_ARTIFACT_SIGN_TOOL, APP_ARTIFACT_SET_ACCESS_TOOL];
 
 export function createArtifactToolDispatcher(artifactService: ArtifactOperations): ArtifactToolDispatcher {
   const dispatch = artifactToolCalls(artifactService);
   return async (member, conversationId, toolName, asked, context) => {
     const whole = toolName === APP_ARTIFACT_REVISE_TOOL ? await wholeRevision(artifactService, member, conversationId, asked) : { ok: true as const, value: asked };
     if (!whole.ok) return whole;
+    const part = toolName === APP_ARTIFACT_READ_TOOL ? partAskedIn((asked ?? {}) as Record<string, unknown>) : undefined;
+    if (part && "problem" in part) return { ok: false, error: { code: "invalid_request", message: part.problem } };
     const request = whole.value;
     const written = toolName === APP_ARTIFACT_CREATE_TOOL || toolName === APP_ARTIFACT_REVISE_TOOL ? artifactToolString((request as { content?: unknown } | null)?.content) ?? "" : "";
     const loose = looseOptionsProblem(written);
     if (loose) return { ok: false, error: { code: "invalid_request", message: loose } };
     const given = await dispatch(member, conversationId, toolName, request, context);
-    const answer = WRITES.includes(toolName) ? asMemberWrote(given) : asMemberReads(given);
+    const answer = WRITES.includes(toolName) ? asMemberWrote(given, member) : SIGNERS.includes(toolName) ? asMemberSigned(given, member) : asMemberReads(given, part);
     // Said when the paper is there, before its text: read long before, it was forgotten.
     const asks = toolName === APP_ARTIFACT_CREATE_TOOL && (answer as { ok?: boolean }).ok === true && decisionCards(written).length > 0;
     return asks ? { next: PAPER_NEXT_STEP, ...answer as object } : answer;
@@ -333,6 +302,9 @@ function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDis
       artifactId: artifactToolString(args.artifactId),
       name: artifactToolString(args.name)
     };
+    const problem = (toolName === APP_ARTIFACT_CREATE_TOOL ? validateArtifactCreateToolRequest(args) : undefined) ??
+      (toolName === APP_ARTIFACT_PUBLISH_TOOL || args.publish === true ? validateArtifactPublishToolRequest(args) : undefined);
+    if (problem) return { ok: false, error: { code: "invalid_request", message: problem } };
     switch (toolName) {
       case APP_ARTIFACT_LIST_TOOL:
         return artifactService.list(member, conversationId);
@@ -350,16 +322,13 @@ function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDis
           fromVersion: artifactToolNumber(args.fromVersion),
           toVersion: artifactToolNumber(args.toVersion)
         });
-      case APP_ARTIFACT_CREATE_TOOL: {
-        const validationError = validateArtifactCreateToolRequest(args);
-        if (validationError) {
-          return { ok: false, error: { code: "invalid_request", message: validationError } };
-        }
+      case APP_ARTIFACT_CREATE_TOOL:
         return artifactService.create(member, isCollectingCreate(args) ? {
           conversationId,
           name: typeof args.name === "string" ? args.name : "",
           initialState: "collecting_drafts",
           contributors: artifactToolStringArray(args.contributors),
+          requiredSigners: artifactToolStringArray(args.requiredSigners),
           labels: artifactToolStringArray(args.labels),
           allowedDraftAuthors: artifactToolStringArray(args.allowedDraftAuthors) ?? [],
           requiredDraftAuthors: artifactToolStringArray(args.requiredDraftAuthors) ?? [],
@@ -374,11 +343,12 @@ function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDis
           content: typeof args.content === "string" ? args.content : "",
           note: artifactToolString(args.note),
           contributors: artifactToolStringArray(args.contributors),
-          requiredSigners: artifactToolStringArray(args.requiredSigners),
+          requiredSigners: signersOfNewPaper(artifactToolStringArray(args.requiredSigners), member),
           labels: artifactToolStringArray(args.labels),
+          ...(typeof args.signable === "boolean" ? { signable: args.signable } : {}),
+          ...(args.publish === true ? { publish: true as const } : {}),
           ...artifactToolSubject(args.subject)
         });
-      }
       case APP_ARTIFACT_DRAFT_LIST_TOOL:
         return artifactService.listDrafts(member, { conversationId, ...ref });
       case APP_ARTIFACT_DRAFT_READ_TOOL:
@@ -432,6 +402,8 @@ function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDis
           operationId: typeof args.operationId === "string" ? args.operationId : ""
         });
       case APP_ARTIFACT_PUBLISH_TOOL:
+        // The first text from the collected proposals, written and published at once, as before Drafts.
+        if (args.content === undefined) return draftToPublish(artifactService, member, { conversationId, ...ref }, args);
         return artifactService.publish(member, {
           conversationId,
           ...ref,
@@ -449,8 +421,13 @@ function artifactToolCalls(artifactService: ArtifactOperations): ArtifactToolDis
           baseVersionEventId: artifactToolString(args.baseVersionEventId),
           baseContentHash: artifactToolString(args.baseContentHash),
           content: typeof args.content === "string" ? args.content : "",
-          note: artifactToolString(args.note)
+          note: artifactToolString(args.note),
+          ...(args.publish === true ? { publish: true as const } : {})
         });
+      case APP_ARTIFACT_SET_SIGNABLE_TOOL:
+        return artifactService.setSignable(member, { conversationId, ...ref, signable: args.signable as boolean, ...(args.askedByUser === true ? { askedByUser: true } : {}) });
+      case APP_ARTIFACT_REQUEST_SIGNATURE_TOOL:
+        return artifactService.askSignature(member, { conversationId, ...ref, version: artifactToolOptionalNumber(args.version) });
       case APP_ARTIFACT_REQUEST_CHANGE_TOOL:
         return askedChangeFromTool(artifactService, member, { conversationId, ...ref }, args);
       case APP_ARTIFACT_RENAME_TOOL:

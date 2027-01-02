@@ -37,9 +37,9 @@ export function MemberChipName(props: { handle: string; participants?: ChatParti
 
 export const memberChipClassName = (state?: "given" | "waiting"): string => `member-chip${state ? ` is-${state}` : ""}`;
 
-/** What a chip holds, in a span or a button of `memberChipClassName`; `name` replaces the member's own. */
+/** What a chip holds, in a span or a button of `memberChipClassName`; `name` replaces the member's own, `plain` leaves its mark out. */
 export function MemberChipContent(props: {
-  handle: string; participants?: ChatParticipant[]; machines: MachineListResult; done: boolean; name?: ReactNode;
+  handle: string; participants?: ChatParticipant[]; machines: MachineListResult; done: boolean; name?: ReactNode; plain?: boolean;
 }): JSX.Element {
   useLocale();
   const label = `@${props.handle}`;
@@ -47,15 +47,18 @@ export function MemberChipContent(props: {
   const avatar = participant ? avatarForChatParticipant(participant, label) : avatarForParticipant(label);
   return (
     <>
-      <span aria-hidden="true" className="member-chip-avatar-slot">
-        <ChatMemberMark className="member-chip-avatar" markClassName="is-chip" avatar={avatar} member={participant} tooltip={null} />
-      </span>
+      {!props.plain && (
+        <span aria-hidden="true" className="member-chip-avatar-slot">
+          <ChatMemberMark className="member-chip-avatar" markClassName="is-chip" avatar={avatar} member={participant} tooltip={null} />
+        </span>
+      )}
       <span className="member-chip-name">{props.name ?? <MemberChipName handle={props.handle} participants={props.participants} machines={props.machines} />}</span>
       {props.done && <CheckIcon className="member-chip-check" size={12} aria-label={t("done")} />}
     </>
   );
 }
 
-export function StatusPill(props: { complete?: boolean; children: ReactNode }): JSX.Element {
-  return <span className={`status-pill${props.complete ? " is-complete" : ""}`}>{props.children}</span>;
+/** `quiet`: nothing has come of it yet. */
+export function StatusPill(props: { complete?: boolean; quiet?: boolean; children: ReactNode }): JSX.Element {
+  return <span className={`status-pill${props.complete ? " is-complete" : props.quiet ? " is-quiet" : ""}`}>{props.children}</span>;
 }

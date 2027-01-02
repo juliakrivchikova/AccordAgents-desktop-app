@@ -25,7 +25,7 @@ import { useCommentRemoval } from "./comment-card";
 import { CommentImages, CommentPicture } from "./comment-picture";
 import { commentWords, placeLabel } from "./comment-words";
 import { goToPlace } from "./drawn-places";
-import { canSend, draftedComment, draftPictures, readKeptPictures, useCommentDrafts, wordsToEdit } from "./use-comment-drafts";
+import { useCommentDrafts, wordsToEdit } from "./use-comment-drafts";
 import { hasUnsent, type WaitingRow } from "./waiting-rows-model";
 
 interface WaitingRowsProps {
@@ -105,21 +105,7 @@ const Batch = ({ head, state: { open = false, sending = false, problem }, change
   const sendAll = async (): Promise<void> => {
     changeState({ sending: true, problem: undefined });
     try {
-      // One being edited goes as it reads now.
-      for (const { id, to } of waiting) {
-        const edit = drafts.find((draft) => draft.id === id);
-        await readKeptPictures(chat.conversationId, id);
-        const pictures = draftPictures(chat.conversationId, id);
-        // One that cannot go holds them all until she takes it off, as in the composer.
-        const held = pictures.find(({ status }) => status !== "ready");
-        if (held) throw new Error(held.error ?? "Could not read this image.");
-        // She took all of it out: the old one is not what she means to send.
-        if (edit && edit.place.kind !== "decision" && !canSend(edit, pictures)) throw new Error("A comment is empty. Write it or delete it.");
-        if (edit && canSend(edit, pictures)) await chat.save(draftedComment(edit, edit.to ?? to));
-        if (edit) close(id);
-      }
-      await chat.send();
-      onSent?.();
+      if (await chat.send({ papers: [...chat.signs] })) onSent?.();
       changeState({ sending: false });
     } catch (cause) {
       changeState({ sending: false, problem: cleanIpcError(cause) });
@@ -131,7 +117,7 @@ const Batch = ({ head, state: { open = false, sending = false, problem }, change
         {head}
         <Button type="button" variant="ghost" size="xs" className="relative text-ui-link" disabled={sending} onClick={() => void sendAll()}>
           {/* In the place of the words: nothing beside them moves. */}
-          <span className={cn(isSlow && "opacity-0")}>{t("Send all")}</span>{isSlow && <Spinner size={14} className="absolute" />}
+          <span className={cn(isSlow && "opacity-0")}>{t(chat.signs.length ? "Send and sign" : "Send all")}</span>{isSlow && <Spinner size={14} className="absolute" />}
         </Button>
         <IconButton size="xs" icon={open ? CaretDownIcon : CaretUpIcon} label={t(open ? "Hide the comments" : "Show the comments")} aria-expanded={open} onClick={() => changeState({ open: !open })} />
       </div>

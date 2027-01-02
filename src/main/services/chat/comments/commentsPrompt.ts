@@ -1,8 +1,10 @@
 import type { ChatComment, ChatMessageMetadata, CommentPlace, DecisionPlace } from "../../../../shared/types";
 import { commentImages, commentQuote, isDecisionComment } from "../../../../shared/chatComments";
-import { APP_ARTIFACT_READ_FILE_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL, APP_CHAT_READ_MESSAGES_TOOL, APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
+import {
+  APP_ARTIFACT_PUBLISH_TOOL, APP_ARTIFACT_READ_FILE_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL, APP_CHAT_READ_MESSAGES_TOOL, APP_COMMENT_DONE_TOOL
+} from "../../../../shared/appMcpToolContracts";
 import { isLockedChange } from "../../../../shared/lockedChange";
-import { paperAnswersNote, paperOf, requestedChange } from "../../../../shared/paperAnswerNote";
+import { paperAnswersNote, paperOf, paperSentNote, requestedChange } from "../../../../shared/paperAnswerNote";
 
 /** What a comment is on, as its member `to` can find it. */
 function placeSentence(place: Exclude<CommentPlace, DecisionPlace>, to: string): string {
@@ -30,6 +32,9 @@ function quoted({ id, place, to }: ChatComment): string {
   return `Question "${place.decisionId}" in ${paperOf(place)}:\n\n${place.question}${meaning}`;
 }
 
+/** What her server says came of her message, and whether it was all she had. */
+type CameOfIt = Pick<ChatMessageMetadata, "lockedChanges" | "paperOutcomes" | "sentAll">;
+
 /** Which of the message's pictures User attached to this comment: they come beside the text, those of the comments above (`before`) first. */
 function attachedPictures({ id, text, images = [] }: ChatComment, before: number, all: number): string {
   const [whose, which] = images.length === 1 ? ["this picture", "It is"] : [`these ${images.length} pictures`, "They are"];
@@ -39,9 +44,14 @@ function attachedPictures({ id, text, images = [] }: ChatComment, before: number
   ].join("\n");
 }
 
+const PAPER_ROUND_DONE = ` Make every change this calls for in one call of \`${APP_ARTIFACT_REVISE_TOOL}\` with publish: true; with nothing to change, publish the Draft as it is with \`${APP_ARTIFACT_PUBLISH_TOOL}\`. Then do what the answer of that call names as next, before you reply. When only your reply was asked for, the paper stays as it is.`;
+const PAPER_COMMENT_ALONE = "User sent this by itself, so more may follow. If it asks for a change, make it in the Draft and do not publish yet. Once you have dealt with everything she sent and no question of the paper is open, ask her in the chat whether that is all, and publish when she says so.";
+
 /** The app's note on what to do with the comments and answers above it. */
-function whatNext(comments: readonly ChatComment[], lockedChanges: ChatMessageMetadata["lockedChanges"]): string {
+function whatNext(comments: readonly ChatComment[], { lockedChanges, paperOutcomes = {}, sentAll }: CameOfIt): string {
   const [decided, asked] = [comments.filter(isDecisionComment), comments.filter((comment) => !isDecisionComment(comment))];
+  // One her message published already has a note of its own (paperSentNote).
+  const onPaper = comments.some(({ place }) => "artifactId" in place && !paperOutcomes[place.artifactId]);
   const lines: string[] = [];
   if (asked.length > 0) {
     const [one, many] = [asked.length === 1, asked.map(({ id }) => id).join(", ")];
@@ -50,6 +60,11 @@ function whatNext(comments: readonly ChatComment[], lockedChanges: ChatMessageMe
       `Once ${one ? "it is" : "each is"} done, or its question answered in your reply, take ${one ? "it" : "them"} off with \`${APP_COMMENT_DONE_TOOL}\` (${one ? "id" : "ids"} ${many}): until then User sees ${one ? "it" : "them"} on its place as waiting for you.`);
   }
   lines.push(...paperAnswersNote(decided.map(({ id, place }) => ({ ...place, ...(lockedChanges?.[id] ? { outcome: lockedChanges[id] } : {}) }))));
+  const nameOf = (artifactId: string): string | undefined => comments.flatMap(({ place }) => ("artifactId" in place && place.artifactId === artifactId ? [place.name] : []))[0];
+  lines.push(...Object.entries(paperOutcomes).map(([artifactId, outcome]) => paperSentNote({ artifactId, name: nameOf(artifactId) }, outcome)));
+  if (sentAll === "goes-on") lines.push("This is the first part of what User sent you at once (Send all): the rest comes in her next message. Publish nothing until you have read it; if it does not come, ask her in the chat whether that is all.");
+  else if (sentAll) lines.push(`User sent you all she had at once (Send all): she is done with this round.${onPaper ? PAPER_ROUND_DONE : " Go on with your work."}`);
+  else if (onPaper && asked.length > 0) lines.push(PAPER_COMMENT_ALONE);
   return lines.join("\n");
 }
 
@@ -59,9 +74,8 @@ function whatNext(comments: readonly ChatComment[], lockedChanges: ChatMessageMe
  * then her own words outside any block; last, the app's note on what to do
  * with them. An answer to a question of a paper reads the same way. Under a
  * comment with pictures the app says which of the message's they are.
- * `lockedChanges`: what came of the changes of locked text they let through.
  */
-export function commentsPromptText(comments: readonly ChatComment[], nonce: string, lockedChanges?: ChatMessageMetadata["lockedChanges"]): string {
+export function commentsPromptText(comments: readonly ChatComment[], nonce: string, cameOfIt: CameOfIt = {}): string {
   const note = (words: string): string => `<<<APP ${nonce}>>>\n${words}\n<<<END APP ${nonce}>>>`;
   const all = commentImages(comments).length;
   return [
@@ -69,6 +83,6 @@ export function commentsPromptText(comments: readonly ChatComment[], nonce: stri
       [`<<<QUOTE ${nonce}>>>\n${quoted(comment)}\n<<<END QUOTE ${nonce}>>>`, comment.text].filter(Boolean).join("\n"),
       ...(comment.images?.length ? [note(attachedPictures(comment, commentImages(comments.slice(0, index)).length, all))] : [])
     ]),
-    note(whatNext(comments, lockedChanges))
+    note(whatNext(comments, cameOfIt))
   ].join("\n\n");
 }

@@ -22,7 +22,7 @@ export class ParticipantBatch {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "agentEnvironment" | "appQuit" | "approvalDecisions" | "chatHistory" | "members" | "messageSending"
+      | "activeRuns" | "agentEnvironment" | "appQuit" | "approvalDecisions" | "chatHistory" | "comments" | "members" | "messageSending"
       | "participantRequests" | "pendingReplies" | "promptContext" | "queueEdits" | "remoteTurns" | "serverLink" | "serverPlaceholders"
       | "serverTurns" | "store" | "titles" | "turnQueue" | "workingMembers"
     >
@@ -106,7 +106,8 @@ export class ParticipantBatch {
         this.chat.activeRuns.registerTargetRun(targetRunId, targetController, {
           conversationId: conversation.id,
           participantId: participant.id,
-          participantHandle: participant.handle
+          participantHandle: participant.handle,
+          message: triggerMessage
         });
         memberClaims.get(participant.id)?.();
         const skillBlock = await this.chat.messageSending.skillRunBlockForParticipant(conversation, participant, triggerMessage);
@@ -297,12 +298,13 @@ export class ParticipantBatch {
     stopReason?: unknown
   ): Promise<void> {
     const withdrawn = isRequestWithdrawal(stopReason);
-    const memberStop = stopReason === MEMBER_STOP;
+    const memberStop = stopReason === MEMBER_STOP || this.chat.activeRuns.memberStoppedWaitingRunIds.has(runId);
     // Not by the archive, a member Stop, nor by a quit: its message is not
     // given to the member's later turns, and if it was taken back as it
     // waited (ActiveRuns.takenBackRunIds) nothing says it was stopped.
     const marks = stopReason !== ARCHIVE_STOP && !memberStop && !this.chat.appQuit.endsByQuit(runId);
     const takesBack = marks && this.chat.activeRuns.takenBackRunIds.has(runId);
+    let left: ChatMessage | undefined;
     let droppedWaitingByMemberStop = memberStop && this.chat.activeRuns.memberStoppedWaitingRunIds.has(runId);
     const meta = this.chat.activeRuns.chatRunMeta.get(runId);
     const pendingMessageId = pendingMessageIdOverride ?? meta?.pendingMessageId;
@@ -358,17 +360,19 @@ export class ParticipantBatch {
           ? takenBackLine(participant.handle, takenBack.takenBack, { threadId, chatThreadRootId })
           : createChatMessage("system", memberStoppedText(participant.handle, conversation.metadata.archived === true), undefined, { threadId, chatThreadRootId, ...takenBack }));
       }
-      if (takesBack && sourceMessageId) removeTakenBackMessage(conversation, sourceMessageId);
+      if (takesBack && sourceMessageId) left = removeTakenBackMessage(conversation, sourceMessageId);
       conversation.updatedAt = new Date().toISOString();
       this.chat.store.queueSnapshot(conversation);
     });
+    if (left) await this.chat.comments.giveBack(conversation.id, left);
   }
 
   ensureChatTurnController(
     conversation: Conversation,
     participant: ChatParticipant,
     runId: string,
-    parentSignal: AbortSignal | undefined
+    parentSignal: AbortSignal | undefined,
+    message?: ChatMessage
   ): { signal: AbortSignal; cleanup: () => void } {
     const existingController = this.chat.activeRuns.firstChatRunController(runId);
     if (existingController && parentSignal === existingController.signal) {
@@ -397,7 +401,8 @@ export class ParticipantBatch {
     this.chat.activeRuns.registerTargetRun(runId, controller, {
       conversationId: conversation.id,
       participantId: participant.id,
-      participantHandle: participant.handle
+      participantHandle: participant.handle,
+      message
     });
     return {
       signal: controller.signal,

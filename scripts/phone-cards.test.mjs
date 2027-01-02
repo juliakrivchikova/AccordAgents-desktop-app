@@ -248,7 +248,7 @@ test("CARD-10: the questions of a paper are one line that opens it; what she ans
   await eventually(async () => assert.match(await line() ?? "", /^The plan 2 decisions needed · waits \S+ Open$/));
   await page.tap((see) => see.all("button", see.front()).find((node) => see.words(node).endsWith("Open")));
   await page.tap((see) => see.all("[role=radio]").find((node) => see.words(node).startsWith("Yes")));
-  await page.tap((see) => see.control("Send 1 answer"));
+  await page.tap((see) => see.control("Send all"));
   await eventually(async () => assert.deepEqual((await hub.storage.getConversation("cards")).messages.at(-1).metadata.deliveryTargets, [DREW.id]));
   await phone.back();
   await eventually(async () => assert.match(await line() ?? "", /The plan 1 decision needed/));

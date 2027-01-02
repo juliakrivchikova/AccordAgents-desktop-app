@@ -25,8 +25,8 @@ interface SetLock {
 
 /** The locks that went by a change, as the server tells. One of an older
  *  program does not: then as this computer's copy shows, which may be behind. */
-const goneBy = (after: PublishedArtifactReadResult, { version: { version }, locks = [], decisions }: PublishedArtifactReadResult): LocksBefore =>
-  after.replaced ?? { version, locks: locks.filter(({ id }) => !after.locks?.some((lock) => lock.id === id)).map((lock) => lockToPutBack(lock, decisions)) };
+const goneBy = (after: PublishedArtifactReadResult, { version: { version, versionEventId }, locks = [], decisions }: PublishedArtifactReadResult): LocksBefore =>
+  after.replaced ?? { version, versionEventId, locks: locks.filter(({ id }) => !after.locks?.some((lock) => lock.id === id)).map((lock) => lockToPutBack(lock, decisions)) };
 
 export interface UserLocksDeps {
   artifacts(): Pick<ArtifactOperations, "read" | "lock" | "unlock">;
@@ -81,7 +81,11 @@ export class UserLocks {
     const read = await this.read(at);
     if (!read.ok) return read;
     const isPart = "from" in what;
-    if (isPart && read.value.lifecycle === "published" && read.value.version.versionEventId !== what.versionEventId) return selectAgain(read.value.summary, "unlock");
+    if (isPart && read.value.lifecycle === "published" && read.value.version.versionEventId !== what.versionEventId) {
+      // The words may be the same still: a Draft can begin with a request or an answer alone.
+      const selected = await this.deps.artifacts().read(ARTIFACT_USER_MEMBER, { ...at, versionEventId: what.versionEventId });
+      if (!selected.ok || selected.value.lifecycle !== "published" || selected.value.version.content !== read.value.version.content) return selectAgain(read.value.summary, "unlock");
+    }
     const refused = await this.refusal(read.value, isPart);
     if (refused) return refused;
     const answer = await this.deps.artifacts().unlock(ARTIFACT_USER_MEMBER, { ...at, ...what });

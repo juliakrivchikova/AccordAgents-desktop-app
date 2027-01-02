@@ -6,13 +6,14 @@ import type {
 import { APP_CHAT_ASK_USER_TOOL, APP_TOOL_PERMISSION_TOOL } from "../../../../shared/appMcpToolContracts";
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import {
-  chatUserQuestionSet, claudeUserQuestionFromToolInput, keptUserQuestionAnswers, normalizeUserQuestionAnswers, questionAnsweredAsMessage,
+  chatUserQuestionSet, claudeUserQuestionFromToolInput, keepsWorking, keptUserQuestionAnswers, normalizeUserQuestionAnswers, questionAnsweredAsMessage,
   userQuestionAnswersSummary, userQuestionAnswerText, userQuestionSummary
 } from "../../../../shared/userQuestions";
 import { asRecord } from "../../../../shared/stableJson";
 import { proposalFromInput, taskBlockOf } from "../../../../shared/taskCards";
 import { CODEX_APPROVAL_TOOL_NAME } from "../../codexApprovals";
 import { QUESTION_CLOSED_ON_ARCHIVE, chatAppToolApprovals, newAppToolApproval, upsertAppToolApproval } from "./approvalRecords";
+import { signedPaperAnswered, signedPaperQuestion, SIGNED_PAPER_ASKED, SIGNED_PAPER_ASKS_ALREADY } from "./signedPaperQuestion";
 import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor, ChatApprovalExecutionGuard, ProgressCallback } from "../types";
@@ -68,8 +69,10 @@ export class QuestionMessages {
   /** app_chat_ask_user: raises the card and returns at once. */
   async askUserFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
     const proposes = asRecord(rawRequest)?.proposal !== undefined;
-    if (!proposes && !hasChatAppToolCapability(actor.capabilities, "questions.ask")) {
-      return { ok: false, status: "rejected", error: "Your CLI asks User with its own question tool here; use it instead. This tool takes a proposal with buttons from you (proposal)." };
+    // A CLI's own question holds its turn: this one its member works on without, whatever its CLI.
+    const aboutSignedPaper = !proposes && asRecord(rawRequest)?.signedPaperChanges === true;
+    if (!proposes && !aboutSignedPaper && !hasChatAppToolCapability(actor.capabilities, "questions.ask")) {
+      return { ok: false, status: "rejected", error: "Your CLI asks User with its own question tool here; use it instead. This tool takes from you a proposal with buttons (proposal), and the one question about changes of a paper she signed (signedPaperChanges)." };
     }
     let set: ChatUserQuestionSet;
     try {
@@ -78,6 +81,9 @@ export class QuestionMessages {
       return { ok: false, status: "invalid_request", error: error instanceof Error ? error.message : String(error) };
     }
     const conversation = await this.chat.store.requireChat(actor.conversationId);
+    if (aboutSignedPaper && chatAppToolApprovals(conversation).some((one) => one.status === "pending" && one.requesterParticipantId === actor.participantId && keepsWorking(one))) {
+      return { ok: false, status: "rejected", error: SIGNED_PAPER_ASKS_ALREADY };
+    }
     const approval = await this.raise(conversation, actor.participantId, set, "app", {
       runId: actor.runId, triggerMessageId: actor.triggerMessageId, participantRequestBatchId: actor.participantRequestBatchId
     });
@@ -88,7 +94,9 @@ export class QuestionMessages {
       approvalId: approval.id,
       next: proposes
         ? "User has your proposal on a card. End your turn now: her answer comes as your next message, and if she writes to you instead, the card closes: do not propose the same again."
-        : "User has your questions on a card. End your turn now: her answers come as your next message."
+        : aboutSignedPaper
+          ? SIGNED_PAPER_ASKED
+          : "User has your questions on a card. End your turn now: her answers come as your next message."
     };
   }
 
@@ -412,14 +420,15 @@ export class QuestionMessages {
    * member's turn waits on is declined through the User's server, where the
    * first answer counts (hers on the phone, say); a question answered as the
    * next message is closed, her message being that message. One that blocks
-   * a task stays until it is answered (the User, 2026-12-26): it folds.
+   * a task, or that its member works on without, stays until it is answered
+   * (the User, 2026-12-26): it folds.
    */
   async declineForMessage(conversationId: string, participant: ChatParticipant, messageId: string, runId: string): Promise<number> {
     if (!this.chat.host.runsHere(participant)) return 0;
     const conversation = await this.chat.store.requireChat(conversationId).catch(() => undefined);
     if (!conversation) return 0;
     const cards = chatAppToolApprovals(conversation).filter((approval) => approval.status === "pending" && !approval.machineDecisionPending &&
-      approval.requesterParticipantId === participant.id && approval.resumeContext?.runId !== runId && chatUserQuestionSet(approval.request) !== undefined && !taskBlockOf(approval) &&
+      approval.requesterParticipantId === participant.id && approval.resumeContext?.runId !== runId && chatUserQuestionSet(approval.request) !== undefined && !keepsWorking(approval) && !taskBlockOf(approval) &&
       (approval.toolName === APP_TOOL_PERMISSION_TOOL || approval.toolName === CODEX_APPROVAL_TOOL_NAME || approval.toolName === APP_CHAT_ASK_USER_TOOL) &&
       (!approval.homeMachineId || approval.homeMachineId === this.chat.host.hostMachineId));
     let declined = 0;
@@ -456,9 +465,11 @@ export class QuestionMessages {
   }
 }
 
-/** What an app_chat_ask_user call asks: a proposal with buttons, or one to
- *  four questions. Throws with what is wrong with it. */
+/** What an app_chat_ask_user call asks: the question about a signed paper, a
+ *  proposal with buttons, or one to four questions. Throws with what is wrong with it. */
 function askedSet(raw: unknown): ChatUserQuestionSet {
+  const aboutSignedPaper = signedPaperQuestion(raw);
+  if (aboutSignedPaper) return aboutSignedPaper;
   const proposal = asRecord(raw)?.proposal;
   if (proposal !== undefined) return proposalFromInput(asRecord(proposal) ?? {}, "The proposal", false);
   const set = claudeUserQuestionFromToolInput(raw);
@@ -500,6 +511,7 @@ export function userQuestionAnswerMessage(set: ChatUserQuestionSet, answers: Cha
     `${who} your ${set.proposal ? "proposal" : "questions"}:`,
     ...lines,
     ...(unanswered.length > 0 ? ["Not answered:", ...unanswered] : []),
+    ...(set.keepsWorking ? [signedPaperAnswered(answers)] : []),
     ...(hidden ? ["A secret answer was given but is not passed on in a message: if you need it, ask User for it again with your own question tool."] : [])
   ].join("\n");
 }

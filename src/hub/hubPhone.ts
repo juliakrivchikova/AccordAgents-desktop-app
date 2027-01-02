@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import type { AccordRecord, ArtifactFile, ChatAppToolApproval, ChatAttachment, ChatMessage, ChatParticipant, ChatSavedPromptConfig, Conversation, ConversationOpenResult, ConversationSummary, OpenDecisions } from "../shared/types";
+import type { AccordRecord, ArtifactFile, ChatAppToolApproval, ChatAttachment, ChatMessage, ChatParticipant, ChatSavedPromptConfig, Conversation, ConversationOpenResult, ConversationSummary, OpenDecisions, OpenSignRequest, PaperOnPage } from "../shared/types";
 import { CHAT_DELIVERY_POLICY_OPTIONS, resolveChatDeliveryTargets } from "../shared/chatDeliveryPolicy";
 import { matchingChatSavedPrompts } from "../shared/chatSavedPrompts";
 import { compactsByHerAnswer } from "../shared/forkToNewChat";
@@ -133,6 +133,10 @@ export interface HubPhoneOptions {
   machineNames: () => Promise<Map<string, string>>;
   /** A chat's documents with questions that wait for the User. */
   openDecisions: (conversationId: string) => Promise<OpenDecisions[]>;
+  /** The papers she is asked to sign, of one chat or of all. */
+  signRequests: (conversationId?: string) => Promise<(OpenSignRequest & { conversationId: string })[]>;
+  /** Where its papers stand. */
+  papers: (conversationId: string) => Promise<PaperOnPage[]>;
   /** Where its Accords stand. */
   accords: (conversationId: string) => Promise<AccordRecord[]>;
   /** The files of its papers. */
@@ -352,8 +356,12 @@ export class HubPhoneApi {
         include: (summary: ConversationSummary) => stale.has(summary.id) && include(summary)
       });
       const updatedAt = new Map(listed.map((summary) => [summary.id, summary.updatedAt]));
+      // A paper that asks for her signature has no card where no task has it.
+      const asks = new Map<string, OpenSignRequest[]>();
+      for (const { conversationId, ...request } of await this.options.signRequests()) asks.set(conversationId, [...asks.get(conversationId) ?? [], request]);
       for (const row of built) {
-        const served = catalog ? row : { ...row, members: row.members?.map((member) => ({ ...member, roleLabel: roleLabelFor(member.roleLabel) })) };
+        const signs = asks.get(row.id);
+        const served = { ...row, ...(catalog ? {} : { members: row.members?.map((member) => ({ ...member, roleLabel: roleLabelFor(member.roleLabel) })) }), ...(signs ? { signRequests: signs, waitsForUser: true } : {}) };
         if (turnsReadFailed || unsettled.has(row.id)) {
           this.rowCache.delete(row.id);
           builtUncached.set(row.id, served);
@@ -449,7 +457,7 @@ export class HubPhoneApi {
           conversationId, TURN_FINISHED_NOTE_ID_PREFIX, TURN_FINISHED_NOTE_REMOVALS_PER_PAGE) }),
         // How many questions of the chat's documents wait for the User: a
         // document's note says so.
-        ...(before ? {} : { openDecisions: await this.options.openDecisions(conversationId) }),
+        ...(before ? {} : { openDecisions: await this.options.openDecisions(conversationId), signRequests: await this.options.signRequests(conversationId), papers: await this.options.papers(conversationId) }),
         // Where each Accord stands, also one whose lines are above this page.
         ...(before ? {} : { accords: await this.options.accords(conversationId) }),
         page: {

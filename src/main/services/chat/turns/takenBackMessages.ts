@@ -81,11 +81,11 @@ export function takenBackMessageIds(messages: readonly ChatMessage[], participan
  *  it leaves the chat, as Claude Code desktop's "Remove from queue" deletes
  *  it (the User, 2026-12-18: «сделай как в десктопе claude code»): from every
  *  device and every member's reading, through her server as any removal.
- *  One a member took stays. */
-export function removeTakenBackMessage(conversation: Conversation, messageId: string): boolean {
+ *  One a member took stays. Returns the message that left. */
+export function removeTakenBackMessage(conversation: Conversation, messageId: string): ChatMessage | undefined {
   const index = conversation.messages.findIndex((message) => message.id === messageId);
-  if (index < 0 || !userQueueOf(conversation.messages).removed.has(messageId)) return false;
-  conversation.messages.splice(index, 1);
+  if (index < 0 || !userQueueOf(conversation.messages).removed.has(messageId)) return undefined;
+  const [left] = conversation.messages.splice(index, 1);
   markChatMessageRemoved(conversation, messageId);
-  return true;
+  return left;
 }

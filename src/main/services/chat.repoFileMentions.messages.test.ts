@@ -182,7 +182,8 @@ test("buildPromptParts: a resumed session's message is User's text alone; its in
     // 18,853): when each message was sent, a task is blocked with cards, and a
     // suggestion goes on a proposal card (2026-12-26); 20,000 (measured
     // 19,757): what has to be agreed with User goes into a paper on its task
-    // (the User, 2026-12-30).
+    // (the User, 2026-12-30); measured 19,968 with papers' statuses and
+    // signatures, the rest of which is in the papers skill (2027-01-02).
     assert.ok(parts.sections.staticEnvelope < 20000, `staticEnvelope too large: ${parts.sections.staticEnvelope}`);
   }
   assert.match(fullRepoRead.prompt, /Repository: \/repo \(repoRead allowed\)/);

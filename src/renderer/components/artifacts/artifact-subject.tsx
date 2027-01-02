@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { SealCheckIcon } from "@phosphor-icons/react";
+import { Button } from "@/components/ui/button";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import { versionSigners } from "../../../shared/artifacts";
@@ -23,19 +25,30 @@ export function ArtifactSubject(props: {
   subject?: string;
   approval: ArtifactApproval;
   participants?: ChatParticipant[];
+  /** Who signs it stands in a row of its own (SignableRow). */
+  hidesSigners?: boolean;
   /** While the document is edited its links open nothing (the edit would go). */
   linksInert?: boolean;
+  /** The version on screen, when the User can sign it. */
+  sign?: { version: number; isBusy: boolean; onSign: () => void };
 }): JSX.Element | null {
   useLocale();
-  const { approval } = props;
-  const signers = versionSigners(approval);
+  const { approval, sign } = props;
+  const signers = props.hidesSigners ? [] : versionSigners(approval);
   const subject = props.subject && !subjectRepeatsName(props.subject, props.name) ? props.subject.replace(/\n\s*\n+/g, "\n") : undefined;
   const complete = approval.state === "approved";
   const machines = useMachineList();
   if (!subject && signers.length === 0) return null;
-  const pill = signers.length > 0
-    ? <StatusPill complete={complete}>{t("Signed {signed}/{required}", { signed: signers.filter(({ signed }) => signed).length, required: signers.length })}</StatusPill>
-    : null;
+  const pill = signers.length > 0 ? (
+    <span className="artifact-subject-signed">
+      <StatusPill complete={complete}>{t("Signed {signed}/{required}", { signed: signers.filter(({ signed }) => signed).length, required: signers.length })}</StatusPill>
+      {sign && (
+        <Button type="button" variant="ghost" size="xs" className="border-0 bg-ui-elevated text-ui-text-2 shadow-ui-sm" aria-label={t("Sign v{version}", { version: sign.version })} disabled={sign.isBusy} data-testid="artifact-sign-shortcut" onClick={sign.onSign}>
+          <SealCheckIcon aria-hidden />{t("Sign")}
+        </Button>
+      )}
+    </span>
+  ) : null;
   const chips = signers.length > 0 ? (
     <span className="member-chips artifact-subject-signers" aria-label={t("Signers")}>
       {signers.map(({ handle, signed }) => {

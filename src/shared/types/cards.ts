@@ -2,6 +2,7 @@ import type { ChatScriptChangeRequest } from "../scripts";
 import type { ChatEnvironmentSaveRequest } from "../environmentSave";
 import type { ChatToolPermissionScope } from "../toolPermissionScope";
 import type { DecisionPlace } from "./chatComments";
+import type { PaperToSign } from "./papers";
 import type { ChatCodexApprovalRequest } from "./codexApprovals";
 import type { ChatParticipantRequestApprovalRequest } from "./memberRequests";
 import type { ChatAgentMode, ChatAppToolCapability, ChatShellPermissionRule } from "./members";
@@ -160,6 +161,10 @@ export interface ChatUserQuestionSet {
    *  that end with one question, and its options are the card's buttons, the
    *  first one recommended. */
   proposal?: true;
+  /** Its member works on meanwhile, as on what it asks once about a paper
+   *  she signed (the User, 2027-01-01): the card holds no turn and no task,
+   *  and waits until she answers it, whatever else she writes. */
+  keepsWorking?: true;
 }
 
 /** Her answer to one question: the options she picked, in the card's
@@ -307,6 +312,8 @@ export interface ChatTaskBlock {
   failure?: true;
   /** It asks a question of a paper attached to the task (src/shared/taskPapers.ts): only the User answers it. */
   paper?: DecisionPlace;
+  /** It asks her to sign a paper attached to the task. Apart from `paper`, which an app of before it takes for a question in the paper's text. */
+  signs?: PaperToSign;
 }
 
 export interface ChatSelfCompactionRequest {

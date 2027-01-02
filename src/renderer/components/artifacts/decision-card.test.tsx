@@ -9,6 +9,7 @@ import type { ArtifactDecision, ArtifactLock, ChatComment, PublishedArtifactRead
 import { draftKey, isEmptyDraftList, setStoredDraft } from "../../app/composer-draft-store";
 import "../files/code-editor.test-helpers";
 import { ChatCommentsContext, type ChatCommentsView } from "../comments/chat-comments-context";
+import { useArtifactChanges } from "./artifact-changes";
 import { ArtifactDecisionsContext, useArtifactDecisions } from "./artifact-decisions";
 import { PaperText, usePaperParts } from "./decision-card";
 import { LockRequestView } from "./lock-request";
@@ -19,16 +20,16 @@ const members = [{ id: "main", handle: "main", name: "Main session", provider: {
 let chats = 0;
 
 /** The paper beside its chat's batch: `save`, `remove` and `send` do what the chat does. */
-async function mount(decisions?: ArtifactDecision[], paper: { version?: number; archivedAt?: string; locks?: ArtifactLock[]; owner?: string } = {}) {
+async function mount(decisions?: ArtifactDecision[], paper: { version?: number; archivedAt?: string; locks?: ArtifactLock[]; owner?: string; keeps?: boolean } = {}) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const state = { waiting: [] as ChatComment[], sent: [] as SentComment[], decisions, open: 0 };
+  const state = { waiting: [] as ChatComment[], sent: [] as SentComment[], taken: [] as string[], decisions, open: 0 };
   const conversationId = `decisions-${chats += 1}`;
   const Paper = (): JSX.Element => {
-    const { version = 2, archivedAt, locks, owner = "ann" } = paper;
+    const { version = 2, archivedAt, locks, owner = "ann", keeps } = paper;
     const value = useArtifactDecisions({
-      summary: { id: "paper", name: "Export", headVersion: 2, archivedAt, owner }, version: { version, content: CONTENT, author: "main" }, decisions: state.decisions, locks
+      summary: { id: "paper", name: "Export", headVersion: 2, archivedAt, owner, ...(keeps ? { paper: { status: "draft", signable: false } } : {}) }, version: { version, content: CONTENT, author: "main" }, decisions: state.decisions, locks
     } as PublishedArtifactReadResult);
     state.open = value.open;
     const parts = usePaperParts();
@@ -43,8 +44,8 @@ async function mount(decisions?: ArtifactDecision[], paper: { version?: number; 
     const chat: ChatCommentsView = {
       conversationId, members, ...state, recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
       save: async (item) => { state.waiting = withWaitingComment(state.waiting, item); draw(); },
-      remove: async (id) => { state.waiting = state.waiting.filter((item) => item.id !== id); draw(); },
-      send: async (item) => { state.sent = [{ ...item!, messageId: `m${state.sent.length + 1}` }]; state.waiting = []; draw(); }
+      remove: async (id) => { state.taken.push(id); state.waiting = state.waiting.filter((item) => item.id !== id); draw(); },
+      send: async ({ comment } = {}) => { state.sent = [{ ...comment!, messageId: `m${state.sent.length + 1}` }]; state.waiting = []; draw(); return true; }
     };
     root.render(<ChatCommentsContext.Provider value={chat}><Paper /></ChatCommentsContext.Provider>);
   };
@@ -79,6 +80,22 @@ async function mount(decisions?: ArtifactDecision[], paper: { version?: number; 
   const field = () => card().querySelector("textarea");
   return { conversationId, state, card, press, write, sendAll, waiting, line, field, render, unmount: () => act(async () => { root.unmount(); host.remove(); }) };
 }
+
+test("an answer that the paper keeps asks no more before it is sent", async () => {
+  const question = "Which format?";
+  const { state, card, unmount } = await mount([{ id: "format", question, answer: { option: "PDF", at: "2027-01-01T10:00:00.000Z", messageId: "", unsent: true } }], { keeps: true });
+  assert.deepEqual([state.open, card().dataset.mark], [0, undefined]);
+  await unmount();
+});
+
+test("back at the answer she sent, one picked just before is taken back though the paper does not show it yet", async () => {
+  const { state, press, unmount } = await mount([{ id: "format", question: "Which format?", answer: { option: "PDF", at: "2027-01-01T10:00:00.000Z", messageId: "m1" } }], { keeps: true });
+  await press("Which format?");
+  await press("Write your own answer");
+  await press("PDF");
+  assert.deepEqual([state.waiting, [...new Set(state.taken)]], [[], ["answer paper format"]]);
+  await unmount();
+});
 
 test("what is chosen on a card waits with the comments, one answer to a question, for the paper's owner", async () => {
   const { state, press, write, waiting, field, unmount } = await mount();
@@ -205,4 +222,23 @@ test("an answer of her own begun without a word before refuses nothing", async (
   await press("Keep as it is");
   assert.deepEqual(waiting(), [["main", "Keep as it is", "Keep as it is"]]);
   await unmount();
+});
+
+test("a question asked instead of another and an answer she changed are changes of the paper, what stayed is not", async () => {
+  const newSince = async (content: string, had = "PDF"): Promise<unknown[]> => {
+    const answered = (option: string): ArtifactDecision[] => [{ id: "format", question: "Which format?", answer: { option, at: "", messageId: "m" } }];
+    let seen: unknown[] = [];
+    const Paper = (): null => {
+      const changes = useArtifactChanges({ summary: { id: "paper" }, version: { versionEventId: "draft", content }, decisions: answered("PDF"), read: { id: "version:1", content: CONTENT, decisions: answered(had) } } as never, () => undefined)!;
+      seen = [changes.count, ...changes.questions, ...[...changes.answers].map(([id, { option }]) => `${id} was ${option}`)];
+      return null;
+    };
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(<Paper />));
+    await act(async () => root.unmount());
+    return seen;
+  };
+  assert.deepEqual(await newSince(CONTENT), [0]);
+  assert.deepEqual(await newSince(CONTENT.replace("id: format", "id: format-2")), [1, "format-2"]);
+  assert.deepEqual(await newSince(CONTENT, "Markdown"), [1, "format was Markdown"]);
 });

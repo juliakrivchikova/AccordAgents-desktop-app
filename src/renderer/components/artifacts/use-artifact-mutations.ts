@@ -1,11 +1,11 @@
 import { useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { flushSync } from "react-dom";
 import type { ArtifactError, ArtifactReadResult, ArtifactReferenceRequest, ArtifactResult, ArtifactVersionContent, PublishedArtifactReadResult } from "../../../shared/types";
-import { markArtifactSeen } from "./artifact-changes";
 import type { ArtifactCompareState } from "./artifact-detail";
 import type { ArtifactAccessValues } from "./artifact-forms";
 import type { ArtifactListStatus } from "./artifact-list-tabs";
 import type { ArtifactLocking } from "./artifact-locks";
+import { markPaperWritten } from "./paper-memory";
 import { addPaperStep, doing, forgetPaperSteps } from "./paper-steps";
 import type { PaperEditing } from "./use-words-edit";
 
@@ -48,6 +48,7 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
   const viewed = useRef(viewVersion);
   viewed.current = viewVersion;
   const [reviseAt, setReviseAt] = useState<{ from: number; to: number }>();
+  const [isRewording, setRewording] = useState(false);
   function run<T>(action: () => Promise<ArtifactResult<T>>): Promise<T | undefined> {
     setBusy(true);
     return doing(attempt(action).then((answer) => {
@@ -106,14 +107,18 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
     if (!detail || detail.lifecycle !== "published" || detail.summary.archivedAt) {
       return false;
     }
+    // The same text under another number is the Draft that a file of this very edit began.
+    const base = detail.version.contentHash === reviseIdentity?.contentHash ? detail.version : { ...reviseIdentity, version: reviseBase };
     const value = await run(() => window.consensus.reviseArtifact({
       conversationId: args.conversationId,
       artifactId: detail.summary.id,
-      baseVersion: reviseBase,
-      baseVersionEventId: reviseIdentity?.versionEventId,
-      baseContentHash: reviseIdentity?.contentHash,
+      baseVersion: base.version,
+      baseVersionEventId: base.versionEventId,
+      baseContentHash: base.contentHash,
       content,
-      note
+      note,
+      // Into the Draft, which wakes nobody: she publishes it herself once she is done (the User, 2027-01-01).
+      ...(detail.summary.paper ? { draft: true } : {})
     }));
     if (value) {
       setMode("view");
@@ -122,7 +127,7 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
       setShowDiff(false);
       setCompare(undefined);
       compareGeneration.current += 1;
-      markArtifactSeen(value.summary.id, value.summary.headVersion);
+      if (value.lifecycle === "published") markPaperWritten(value);
       setDetail((current) => (current?.summary.id === value.summary.id ? value : current));
       void loadDetail(value.summary.id);
     }
@@ -136,7 +141,7 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
       if (answer.ok) {
         const { value } = answer;
         forgetPaperSteps(id);
-        markArtifactSeen(id, value.summary.headVersion);
+        if (value.lifecycle === "published") markPaperWritten(value);
         // At once: between the field gone and the new text the old one would flash.
         flushSync(() => {
           onSaved();
@@ -148,7 +153,8 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
       }
       await loadDetail(id, viewed.current);
     })()),
-    openWhole: (at) => void startRevise(at)
+    openWhole: (at) => void startRevise(at),
+    onField: setRewording
   } : undefined;
   async function changeLocks(change: (at: ArtifactReferenceRequest) => Promise<ArtifactResult<ArtifactReadResult>>): Promise<ArtifactResult<Pick<PublishedArtifactReadResult, "locks" | "replaced">>> {
     const { id } = detail!.summary;
@@ -257,5 +263,5 @@ export function useArtifactMutations(args: ArtifactMutationsArgs) {
       void loadDetail(detail.summary.id, viewVersion);
     }
   }
-  return { run, startRevise, submitRevise, reviseAt, locking, editing, undoLock, submitRename, submitSign, submitAccess, submitArchived };
+  return { run, attempt, startRevise, submitRevise, reviseAt, isRewording, locking, editing, undoLock, submitRename, submitSign, submitAccess, submitArchived };
 }

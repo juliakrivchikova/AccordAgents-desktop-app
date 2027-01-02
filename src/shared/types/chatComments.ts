@@ -1,5 +1,6 @@
 import type { DecisionOption, LockedChangeOutcome, PhoneConfirmation } from "./artifacts";
 import type { ChatImageAttachment, ChatImageInput } from "./messages";
+import type { PaperSent } from "./papers";
 
 /** One line a comment is about, as it stood when the User wrote it. */
 export interface CommentedLine {
@@ -53,6 +54,8 @@ export interface ArtifactCommentPlace {
   /** Its name when the comment was written. */
   name: string;
   version: number;
+  /** That was the Draft then: nobody is told its number. */
+  draft?: true;
   passage: Passage;
   /** On this picture of the artifact: `passage` is where it stands in the text. */
   picture?: CommentedPicture;
@@ -82,6 +85,8 @@ export interface DecisionPlace {
   /** Its name when she answered. */
   name: string;
   version: number;
+  /** As ArtifactCommentPlace.draft. */
+  draft?: true;
   /** The question's card (DecisionCard.id). */
   decisionId: string;
   question: string;
@@ -91,10 +96,15 @@ export interface DecisionPlace {
   wording?: string;
   /** With `wording`: the piece of the locked text it takes the place of; absent, all of that text. */
   replaces?: string;
+  /** What she had answered and sent before this, when she changed it. */
+  before?: string;
   /** She allowed that, and what came of it, as her server says it. */
   outcome?: LockedChangeOutcome;
   /** The chat the paper was written in, where a task of another chat asks its question. */
   conversationId?: string;
+  /** No question of its text: a member asks the User to sign this version (PaperSignRequest), and the task's card stands for that.
+   *  `by`: who asked, by handle, also once it has left the chat and the card is another's. */
+  sign?: { requestId: string; version: number; by: string };
 }
 
 /** What a comment is about. */
@@ -112,6 +122,8 @@ export interface ChatComment {
   place: CommentPlace;
   /** The pictures she attached to it, kept with the chat's other files. Once it is sent they are among its message's own (ChatMessageMetadata.imageAttachments). */
   images?: ChatImageAttachment[];
+  /** Of an answer that was sent: when she picked it, by the clock of the paper that kept it. `createdAt` is when it went. */
+  pickedAt?: string;
   /** With an answer that allows a change of locked text, from her phone. */
   confirmation?: PhoneConfirmation;
 }
@@ -130,8 +142,9 @@ export type ChatCommentsRequest = { conversationId: string } & (
   /** Into the batch, or a waiting one's new text, member or pictures. `images`: all it has now; absent, it keeps its own. */
   | { action: "save"; comment: ChatComment; images?: ChatImageInput[] }
   | { action: "remove"; id: string }
-  /** One comment at once, or the whole batch. */
-  | { action: "send"; runId: string; comment?: ChatComment; images?: ChatImageInput[] }
+  /** One comment at once, or the whole batch with her unsent answers in the chat's papers: of one paper alone with
+   *  `onlyPaper`. `papers` are published, and signed, with it (Send and sign, or Publish with something to send). */
+  | { action: "send"; runId: string; comment?: ChatComment; images?: ChatImageInput[]; onlyPaper?: string; papers?: PaperSent[] }
 );
 
 export interface ChatCommentsResult {
@@ -140,5 +153,7 @@ export interface ChatCommentsResult {
   /** The answer to the others: the batch and the sent comments after it. */
   waiting?: readonly ChatComment[];
   sent?: readonly SentComment[];
+  /** She did not confirm a change of locked text: nothing was sent. */
+  declined?: true;
   warnings?: string[];
 }

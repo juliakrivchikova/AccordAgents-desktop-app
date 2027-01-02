@@ -5,10 +5,10 @@ import test from "node:test";
 import ts from "typescript";
 import { sourceParts } from "./source-parts.mjs";
 
+// "Proposal" is not among them: so the User calls the text a signer proposes for any paper (2026-12-31).
 const forbidden = [
   { label: "Accord", pattern: /\baccord\b/i },
   { label: "facilitator", pattern: /\bfacilitator\b/i },
-  { label: "proposal", pattern: /\bproposals?\b/i },
   { label: "synthesis", pattern: /\bsynthesi(?:s|ze|zed|zing)\b/i },
   { label: "consensus", pattern: /\bconsensus\b/i },
   { label: "canonical", pattern: /\bcanonical\b/i },
@@ -31,12 +31,12 @@ function between(path, start, end) {
   return value.slice(from, to);
 }
 
-function assertGeneric(path, value) {
+function assertGeneric(path, value, words = forbidden) {
   // `window.consensus` is the existing application-wide preload namespace,
   // not artifact vocabulary. Keep that compatibility identifier out of this
   // narrowly scoped terminology contract.
   const inspected = value.replaceAll("window.consensus", "window.appBridge");
-  for (const entry of forbidden) {
+  for (const entry of words) {
     const match = inspected.match(entry.pattern);
     assert.equal(match, null, `${path}: generic artifact surface contains ${entry.label}: ${match?.[0] ?? ""}`);
   }
@@ -83,8 +83,10 @@ test("generic artifact surfaces contain no workflow-specific terminology", () =>
         ts.isPropertyAssignment(property) && property.name.getText(parsed) === "name" && /^APP_ARTIFACT_/.test(property.initializer.getText(parsed))))
       .map(element => ({ contractsPath, text: element.getText(parsed) }));
   });
-  assert.equal(artifactContracts.length, 21, "Every artifact tool must remain in the terminology check");
-  for (const contract of artifactContracts) assertGeneric(contract.contractsPath, contract.text);
+  assert.equal(artifactContracts.length, 23, "Every artifact tool must remain in the terminology check");
+  // A tool tells its agent what is otherwise for an Accord's paper, such as who signs it.
+  const toolWords = forbidden.filter(({ label }) => label !== "Accord");
+  for (const contract of artifactContracts) assertGeneric(contract.contractsPath, contract.text, toolWords);
   assertGeneric("src/shared/types/artifacts.ts", source("src/shared/types/artifacts.ts"));
   assertGeneric(
     "src/shared/types/appBridge.ts#artifactBridge",

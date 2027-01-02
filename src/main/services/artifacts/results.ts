@@ -18,14 +18,14 @@ export function invalid<T>(message: string): ArtifactResult<T> {
 export function artifactCreateMixedFieldError(request: CreateArtifactRequest): string | undefined {
   const input = request as unknown as Record<string, unknown>;
   const forbidden = request.initialState === "collecting_drafts"
-    ? ["content", "note", "requiredSigners"]
+    ? ["content", "note"]
     : ["allowedDraftAuthors", "requiredDraftAuthors", "audiencePolicyByAuthor", "operationId"];
   const mixedField = forbidden.find((field) => Object.prototype.hasOwnProperty.call(input, field));
   return mixedField ? `Field "${mixedField}" is not valid for initialState "${request.initialState ?? "published"}".` : undefined;
 }
 
 export const SUBMIT_OWN_DRAFT_FIRST_MESSAGE =
-  "Submit your own draft to this collection before reading other authors' drafts.";
+  "Submit your own proposal for this paper before reading the others'.";
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

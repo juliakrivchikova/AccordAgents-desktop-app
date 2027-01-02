@@ -15,6 +15,9 @@ import type {
   HubOpEffect,
   HubOpResult
 } from "../shared/hubOps";
+import { openComments } from "../shared/chatComments";
+import { paperSummary } from "../shared/paperSummary";
+import { paperEffectKind, type HubPaperOpKind } from "../shared/hubOps";
 import {
   ARTIFACT_USER_MEMBER,
   type AddArtifactFileRequest,
@@ -38,7 +41,14 @@ import {
   type UnlockArtifactTextRequest,
   type UpdateArtifactAccessRequest,
   type UpdateArtifactDraftRosterRequest,
-  type WithdrawArtifactDraftRequest
+  type WithdrawArtifactDraftRequest,
+  type AnswerDecisionRequest,
+  type AskPaperSignatureRequest,
+  type DecidePaperChangeRequest,
+  type DeclinePaperSignatureRequest,
+  type PaperOnPage,
+  type PublishPaperRequest,
+  type SetPaperSignableRequest
 } from "../shared/types";
 
 type ArtifactOp = Extract<HubOp, { kind: HubArtifactOpKind }>;
@@ -83,10 +93,12 @@ export class HubArtifacts {
   constructor(
     private readonly storage: StorageService,
     private readonly log: (event: string, payload: Record<string, unknown>) => void,
-    private readonly now: () => Date
+    private readonly now: () => Date,
+    /** Of the server around it: a chat with its messages, and what the User has of a paper on a screen. */
+    private readonly around: { chat(conversationId: string): Promise<Conversation | undefined>; viewOf(artifactId: string): "reading" | "editing" | undefined }
   ) {
     const database = storage.sqlExecutor();
-    this.store = new ArtifactStore(database.path, "sqlite3", database);
+    this.store = new ArtifactStore(database.path, "sqlite3", database, true);
     this.rules = new ArtifactService({
       store: this.store,
       getMembers: async (conversationId) => {
@@ -94,6 +106,12 @@ export class HubArtifacts {
         return conversation ? artifactMembersForConversation(conversation) : undefined;
       },
       now: () => this.now().toISOString(),
+      viewOf: (artifactId) => this.viewOf(artifactId),
+      openComments: async (conversationId, artifactId) => {
+        const chat = await this.around.chat(conversationId);
+        const members = (chat?.metadata?.participants ?? []) as ChatParticipant[];
+        return openComments(chat?.messages ?? [], members).filter(({ place }) => place.kind === "artifact" && place.artifactId === artifactId).length;
+      },
       logger: (event, payload) => this.log(event, payload),
       commitWithChange: (change, write) => this.commitWithChange(change, write)
     });
@@ -101,6 +119,10 @@ export class HubArtifacts {
 
   init(): Promise<void> {
     return this.store.init();
+  }
+
+  viewOf(artifactId: string): "reading" | "editing" | undefined {
+    return this.around.viewOf(artifactId);
   }
 
   /** A chat's fields and members, without its messages. */
@@ -216,6 +238,12 @@ export class HubArtifacts {
       case "artifact.file.remove": return this.rules.removeFile(actor, request as unknown as RemoveArtifactFileRequest);
       case "artifact.restore": return this.rules.restore(actor, request as unknown as HubArtifactRestore);
       case "artifact.rationale": return this.rules.setRationale(actor, request as unknown as SetArtifactRationaleRequest);
+      case "artifact.answer": return this.rules.answerDecision(actor, request as unknown as AnswerDecisionRequest);
+      case "artifact.publishDraft": return this.rules.publishDraft(actor, request as unknown as PublishPaperRequest);
+      case "artifact.signable": return this.rules.setSignable(actor, request as unknown as SetPaperSignableRequest);
+      case "artifact.askSign": return this.rules.askSignature(actor, request as unknown as AskPaperSignatureRequest);
+      case "artifact.declineSign": return this.rules.declineSignature(actor, request as unknown as DeclinePaperSignatureRequest);
+      case "artifact.decide": return this.rules.decideChange(actor, request as unknown as DecidePaperChangeRequest);
     }
   }
 
@@ -233,18 +261,21 @@ export class HubArtifacts {
     const current = this.current;
     if (!current) throw new Error("A document changed outside an operation on the server.");
     if (current.change) throw new Error("A document action commits once.");
+    const kind = paperEffectKind(current.kind);
     const effect: HubOpEffect = {
-      kind: current.kind,
+      kind,
+      ...(kind === current.kind ? {} : { did: current.kind as HubPaperOpKind }),
       artifactId: change.artifactId,
       ...(change.event ? { note: { eventId: change.event.id, content: change.event.content } } : {}),
-      ...(change.unasked ? { unasked: change.unasked } : {})
+      ...(change.unasked ? { unasked: change.unasked } : {}),
+      ...(change.tell ? { tell: change.tell } : {})
     };
     current.change = change;
     current.effect = effect;
     const result: HubOpResult = { opId: current.opId, status: "accepted", seq: current.seq,
       artifact: { artifactId: change.artifactId, ...(change.draftId ? { draftId: change.draftId } : {}) } };
     const ops = this.storage.hubOps();
-    const entry = { seq: current.seq, opId: current.opId, deviceId: current.deviceId, conversationId: current.conversationId, kind: current.kind,
+    const entry = { seq: current.seq, opId: current.opId, deviceId: current.deviceId, conversationId: current.conversationId, kind,
       effect, result, acceptedAt: current.acceptedAt };
     const noted = change.event ? `exists(select 1 from artifact_event_outbox where id = ${sqlText(change.event.id)})` : undefined;
     const taken = change.event ? `delete from artifact_event_outbox where id = ${sqlText(change.event.id)};` : "";
@@ -282,6 +313,15 @@ export class HubArtifacts {
   }
 
   // --- reading ---------------------------------------------------------------
+
+  /** Where the papers of a chat stand, for its page on the phone. */
+  async onPage(conversationId: string): Promise<PaperOnPage[]> {
+    const [records, standings] = [await this.store.listByConversation(conversationId), await this.store.standings({ conversationId })];
+    return records.flatMap((record) => {
+      const paper = paperSummary(record, standings.get(record.id) ?? { signatures: [] });
+      return paper ? [{ artifactId: record.id, headVersion: record.headVersion, status: paper.status, ...(paper.removed ? { removed: paper.removed } : {}) }] : [];
+    });
+  }
 
   state(artifactId: string): Promise<HubArtifactState | undefined> {
     return this.store.serverState(artifactId);

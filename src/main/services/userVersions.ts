@@ -30,10 +30,10 @@ export class UserVersions {
   async revise({ changesLocked: _, ...request }: ReviseArtifactRequest): Answer {
     const read = await this.read(request);
     const head = read.ok && read.value.lifecycle === "published" ? read.value : undefined;
-    // Another version came meanwhile: the server says so, and nothing is asked for it.
-    const isCurrent = head?.version.version === request.baseVersion && (request.baseVersionEventId ?? head.version.versionEventId) === head.version.versionEventId;
-    if (!isCurrent || !this.changesLocked(head, request.content)) return this.deps.artifacts().revise(ARTIFACT_USER_MEMBER, request);
-    return await this.refusal(head) ?? this.deps.artifacts().revise(ARTIFACT_USER_MEMBER, { ...request, artifactId: head.summary.id, changesLocked: true });
+    // Another text came meanwhile: the server says so, and nothing is asked for it.
+    if (!head || !await this.isCurrent(request, head.version) || !this.changesLocked(head, request.content)) return this.deps.artifacts().revise(ARTIFACT_USER_MEMBER, request);
+    return await this.refusal(head) ??
+      this.deps.artifacts().revise(ARTIFACT_USER_MEMBER, { ...request, artifactId: head.summary.id, baseContentHash: head.version.contentHash, changesLocked: true });
   }
 
   /** Words she changed: into the version that is the current one by now, where the same words still stand. Asked for her finger once, however often that is tried. */
@@ -63,6 +63,13 @@ export class UserVersions {
       if (tried === TRIES) return invalid("The paper keeps changing, so this was not saved. Try again.");
       await this.deps.artifacts().refresh(at.conversationId, artifactId);
     }
+  }
+
+  /** Whether she wrote it on what the paper says now: a Draft beside the version she had open may have begun with the same words. */
+  private async isCurrent({ baseVersion, baseVersionEventId, ...at }: ReviseArtifactRequest, now: PublishedArtifactReadResult["version"]): Promise<boolean> {
+    if (baseVersionEventId === undefined || baseVersionEventId === now.versionEventId) return baseVersion === now.version;
+    const then = await this.deps.artifacts().read(ARTIFACT_USER_MEMBER, { conversationId: at.conversationId, artifactId: at.artifactId, name: at.name, versionEventId: baseVersionEventId });
+    return then.ok && then.value.lifecycle === "published" && then.value.version.contentHash === now.contentHash;
   }
 
   private read({ conversationId, artifactId, name }: Pick<ReviseArtifactRequest, "conversationId" | "artifactId" | "name">): Answer {

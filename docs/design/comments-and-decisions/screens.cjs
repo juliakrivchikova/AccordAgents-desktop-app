@@ -406,7 +406,7 @@ const scenes = {
     await ev(`(() => { const copy = [...document.querySelectorAll(".artifact-detail")].pop(); copy.querySelector(".markdown-text").innerHTML = ${js(`<h4 class="markdown-heading markdown-heading-1">Отзывы о черновике</h4><p>Черновик посмотрели двое коллег. Оба нашли экспорт в меню чата без подсказки.</p><div class="cad-slot in-text">${picture()}</div><p>Оба попросили дату в имени файла. Подробности в записи встречи, ниже.</p>${files(false)}`)}; return 1; })()`);
     const reading = await panel();
     await openChat(); await click("button.chat-artifact-note-card"); await sleep(1200); await ev(title);
-    await click(".artifact-content-fabs button"); await sleep(700); await away();
+    await click('button[aria-label="Revise"]'); await sleep(700); await away();
     await ev(`(() => {
       const live = document.querySelector(".artifact-detail"), copy = live.cloneNode(true); live.after(copy); live.style.setProperty("display", "none", "important");
       const text = copy.querySelector("textarea");

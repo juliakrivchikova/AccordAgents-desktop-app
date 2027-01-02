@@ -5,7 +5,7 @@ import { chatAwaitingItems, openAwaitingIds, withFoldPressed, type CardFoldChoic
 import type { TaskCard } from "./taskCards";
 import { taskMemberStatus, taskStatus } from "./taskView";
 import type { TaskLive, TaskSummary } from "./tasks";
-import type { ChatAppToolApproval, ChatMessage } from "./types";
+import type { ArtifactSummary, ChatAppToolApproval, ChatMessage, ChatTaskBlock } from "./types";
 import { proposalParts } from "./userQuestions";
 
 /** Cards that block a task, as the windows show them (the User, 2026-12-26). */
@@ -38,6 +38,18 @@ test("of the cards that wait one stands open; a message without an answer folds 
   assert.deepEqual(open(wrote, withFoldPressed("two", items, wrote, again)), ["two"], "opened after it, it stays");
 });
 
+test("a request to sign a paper is one card, the one its task raised for it as well, and folds with a task or without", () => {
+  const paper = (id: string, requestId: string, minute: number): ArtifactSummary => ({ id, name: id, paper: { status: "published", signable: true, signRequest: { id: requestId, version: 2, versionEventId: "e", by: "nora", at: at(minute) } } }) as unknown as ArtifactSummary;
+  const raised = card("raised", 2, "asks");
+  (raised.request as { blocksTask?: ChatTaskBlock }).blocksTask!.signs = { artifactId: "plan", name: "plan", version: 2, requestId: "r1" };
+  const items = chatAwaitingItems([], [raised], [paper("plan", "r1", 2), paper("report", "r2", 3)]);
+  assert.deepEqual(items.map((item) => item.kind === "sign" && [item.sign.artifactId, item.sign.taskId]), [["plan", "t"], ["report", undefined]]);
+  assert.deepEqual(chatAwaitingItems([], [raised]).map(({ id }) => id), [items[0]!.id], "the paper is another chat's");
+  const asks = says("asks", "participant", 1);
+  assert.deepEqual([...openAwaitingIds(items, [asks], new Map())], [items[0]!.id]);
+  assert.deepEqual([...openAwaitingIds(items, [asks, says("hers", "user", 5)], new Map())], []);
+});
+
 test("a proposal's question is its last sentence or line that asks, else its last one", () => {
   for (const [text, about, ask] of [
     ["The run costs $12.50. Start it?", "The run costs $12.50.", "Start it?"],
@@ -61,10 +73,12 @@ test("a task with cards says what it waits for and that its member works meanwhi
   // A paper's questions are one wait, in the words of its row on the task.
   const inPaper = (decisionId: string, artifactId = "plan", state: TaskCard["state"] = "open"): TaskCard => ({ ...taskCard(`${artifactId} ${decisionId}?`, 10, state),
     paper: { kind: "decision", artifactId, name: artifactId === "plan" ? "Meeting plan" : "Draft", version: 1, decisionId, question: "?" } });
+  const signature = { ...inPaper("sign"), paper: { ...inPaper("sign").paper!, sign: { requestId: "r", version: 2, by: "taylor" } } };
   for (const [cards, says] of [
     [[inPaper("day"), inPaper("place"), inPaper("size")], "Meeting plan: 3 decisions needed"],
     [[inPaper("day"), inPaper("place", "plan", "answered"), inPaper("size", "draft")], "Meeting plan: 1 decision needed (+1 more)"],
-    [[taskCard("Which?", 10), inPaper("day"), inPaper("place")], "Which? (+1 more)"]
+    [[taskCard("Which?", 10), inPaper("day"), inPaper("place")], "Which? (+1 more)"],
+    [[signature], "Meeting plan v2"]
   ] as const) assert.equal(taskStatus(held([...cards]), undefined, now, "board").question, says);
   assert.equal(taskStatus(held([inPaper("day", "plan", "answered")]), undefined, now, "board").question, "Meeting plan");
   const answered = held([taskCard("Which?", 10, "answered")]);

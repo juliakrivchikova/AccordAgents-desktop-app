@@ -1,0 +1,126 @@
+import { type AppText, appSentence } from "./i18n/appText";
+import { answerText, decisionCards, DECISION_CARD_LANGUAGE } from "./decisionCards";
+import { askedLockOf, askedLocks, changeOfPlace, isUnanswered, letsPieceChange } from "./lockedChange";
+import { ALLOW_LOCKED_CHANGE } from "./lockedChangeWords";
+import { missingPictures } from "./paperFiles";
+import type {
+  ArtifactDecision, ArtifactFile, ArtifactLock, ArtifactSummary, ChatComment, ChatMessage, DecisionAnswer, DecisionComment, PaperBlocker, PaperChange
+} from "./types";
+
+/** Where a paper stands and what can be done with it (types/papers.ts): the
+ *  same rules on the server, on her computer and on her phone. */
+
+export const isDraft = ({ paper }: Pick<ArtifactSummary, "paper">): boolean => paper?.status === "draft";
+
+/** A version as people read it: a Draft has no number. */
+export const versionName = (version: number, draft: boolean | undefined): string => (draft ? "Draft" : `v${version}`);
+
+/** The head version's name, and where it stands: "Draft", "v1 · Published", "v1 · Signed". */
+export function paperStatusLabel({ headVersion, paper }: Pick<ArtifactSummary, "headVersion" | "paper">): AppText {
+  if (!paper) return appSentence(`v${headVersion}`);
+  return paper.status === "draft" ? appSentence("Draft") : appSentence(`v${headVersion} · ${paper.status === "signed" ? "Signed" : "Published"}`);
+}
+
+/** The answers she picked and has not sent. */
+export const unsentDecisions = (decisions: readonly ArtifactDecision[] | undefined): (ArtifactDecision & { answer: DecisionAnswer })[] =>
+  (decisions ?? []).filter((decision): decision is ArtifactDecision & { answer: DecisionAnswer } => decision.answer?.unsent === true);
+
+const ENDS = /[\p{Terminal_Punctuation}…]$/u;
+/** Notes of several changes as one; each said once. */
+export function joinedNotes(all: readonly string[]): string {
+  const notes = [...new Set(all.map((note) => note.trim()).filter(Boolean))];
+  return notes.length > 1 ? notes.map((note) => (ENDS.test(note) ? note : `${note}.`)).join(" ") : notes[0] ?? "";
+}
+/** A question with what is said of it after it: one that ends in a mark of its own needs no colon. */
+export const withQuestion = (question: string, said: string): string => `${question.trim()}${ENDS.test(question.trim()) ? "" : ":"} ${said}`;
+
+/** What a rule about a paper looks at. */
+export interface PaperAsRead {
+  content: string;
+  decisions?: readonly ArtifactDecision[];
+  locks?: readonly ArtifactLock[];
+  files?: readonly ArtifactFile[];
+  change?: Pick<PaperChange, "id">;
+}
+
+/** What keeps a Draft from being published; nothing, it can be. `by` a member: while she is still choosing, it waits. */
+export function publishBlockers({ content, decisions, locks, files, change }: PaperAsRead, by: "user" | "member"): PaperBlocker[] {
+  const requests = askedLocks(locks);
+  return [
+    ...(change ? [{ kind: "change" as const, changeId: change.id }] : []),
+    ...decisionCards(content).flatMap(({ id, question }): PaperBlocker[] => (decisions?.find((decision) => decision.id === id)?.answer ? [] : [{ kind: "question", id, question }])),
+    ...requests.filter((lock) => isUnanswered(lock, decisions)).map(({ asked }) => ({ kind: "locked-text" as const, requestId: asked.id })),
+    ...missingPictures(content, files as ArtifactFile[] | undefined).map((name) => ({ kind: "picture" as const, name })),
+    ...(by === "member" ? unsentDecisions(decisions).map(({ id, question }) => ({ kind: "unsent-answer" as const, id, question })) : [])
+  ];
+}
+
+const CARD = new RegExp(`^(\`{3,}|~{3,})${DECISION_CARD_LANGUAGE}[^\\n]*\\n[\\s\\S]*?\\n\\1[ \\t]*$`, "gm");
+
+/** The lines of a text, each with what stands before it: nothing, an empty line, or a question to her. */
+function linesOf(content: string): { words: string; after: "" | "gap" | "question" }[] {
+  const question = "\0", lines: ReturnType<typeof linesOf> = [];
+  let after: (typeof lines)[number]["after"] = "";
+  for (const words of content.replace(/\r\n/g, "\n").trim().replace(CARD, question).split("\n")) {
+    if (words === question) after = "question";
+    else if (!words.trim()) after ||= "gap";
+    else {
+      lines.push({ words, after });
+      after = "";
+    }
+  }
+  return lines;
+}
+
+/** Whether nothing but the questions to her differs. Taken out from between two lines, a question leaves an empty one there, or none. */
+function isSameBesideQuestions(one: string, other: string): boolean {
+  const [lines, others] = [linesOf(one), linesOf(other)];
+  return lines.length === others.length && lines.every(({ words, after }, at) => {
+    const beside = others[at]!;
+    return words === beside.words && (at === 0 || after === beside.after || after === "question" || beside.after === "question");
+  });
+}
+
+const fileIds = (files: readonly ArtifactFile[] | undefined): string => (files ?? []).map(({ id }) => id).sort().join(" ");
+
+/**
+ * Whether her button sends her answers and signs at once ("Send and sign"), or
+ * only sends ("Send all"). It signs when she signed this paper before, answers
+ * everything it asks, sends no comment with it, and nobody changed anything
+ * but its questions since the version she signed: then she has read all of
+ * what she signs. `signed`: that version. `batch`: the comments that go with
+ * it. A refusal to let locked text change leaves, by itself, nothing to sign.
+ */
+export function sendsAndSigns(draft: PaperAsRead & { signable: boolean }, signed: Pick<PaperAsRead, "content" | "files"> | undefined, batch: readonly ChatComment[]): boolean {
+  const unsent = unsentDecisions(draft.decisions);
+  return draft.signable && signed !== undefined && unsent.some(({ id, answer }) => !askedLockOf(draft.locks, { decisionId: id }) || answer.option === ALLOW_LOCKED_CHANGE) &&
+    batch.every(({ place }) => place.kind === "decision") && publishBlockers(draft, "user").length === 0 &&
+    isSameBesideQuestions(draft.content, signed.content) && fileIds(draft.files) === fileIds(signed.files);
+}
+
+/** Whether "Remove from queue" can still take a message of hers back: what it publishes, signs or lets change in locked text is done as the server takes it in. */
+export const canTakeBack = ({ metadata }: Pick<ChatMessage, "metadata">): boolean =>
+  !metadata?.papersSent?.length && !(metadata?.comments ?? []).some((comment) => {
+    const outcome = metadata?.lockedChanges?.[comment.id];
+    return outcome ? "version" in outcome : letsPieceChange(comment);
+  });
+
+/** Her unsent answers as the message that carries them has them. `to`: the member each goes to. */
+export function answersToSend(
+  paper: { artifactId: string; name: string; version: number; draft?: true } & Pick<PaperAsRead, "content" | "decisions" | "locks">, to: (asker: string | undefined) => string | undefined, newId: () => string
+): DecisionComment[] {
+  const cards = decisionCards(paper.content);
+  return unsentDecisions(paper.decisions).flatMap(({ id, question, answer, sent }) => {
+    const lock = askedLockOf(paper.locks, { decisionId: id });
+    const recipient = to(lock?.asked.by);
+    if (!recipient) return [];
+    const option = answer.option === undefined ? undefined : cards.find((card) => card.id === id)?.options.find(({ label }) => label === answer.option) ?? { label: answer.option };
+    return [{
+      id: newId(), to: recipient, text: answerText(answer), createdAt: answer.at,
+      place: {
+        kind: "decision", artifactId: paper.artifactId, name: paper.name, version: paper.version, ...(paper.draft ? { draft: true as const } : {}), decisionId: id, question,
+        ...(option ? { option } : {}), ...(lock ? changeOfPlace(lock) : {}), ...(sent ? { before: answerText(sent) } : {})
+      }
+    }];
+  });
+}

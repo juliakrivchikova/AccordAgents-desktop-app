@@ -16,7 +16,7 @@
 
 import type {
   ChatAppToolApproval, ChatChoiceOption, ChatCodexApprovalRequest, ChatMessage, ChatParticipantChangeRequest, ChatParticipantRemovalRequest, ChatPendingChoice, ChatUserQuestion,
-  ChatTaskBlock, ChatUserQuestionAnswers, Conversation, DecisionPlace
+  ChatTaskBlock, ChatUserQuestionAnswers, Conversation, DecisionPlace, PaperToSign
 } from "./types";
 import { chatUserQuestionSet, detachedQuestionNote, userQuestionAnswersSummary, userQuestionCardTitle } from "./userQuestions";
 import { APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts/toolNames";
@@ -141,6 +141,8 @@ export type MobileCardTaskBlock = Pick<ChatTaskBlock, "taskId" | "title" | "part
   paper?: MobileAskingPaper;
   /** The same of another chat's paper. Apart from `paper`: a phone app before this field looks for that one in the card's own chat, and answers such a question on its card. */
   otherChatPaper?: MobileAskingPaper & { conversationId: string };
+  /** It asks her to sign this paper. */
+  signs?: PaperToSign;
 };
 
 export type MobileAskingPaper = Pick<DecisionPlace, "artifactId" | "name" | "decisionId">;
@@ -409,7 +411,7 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
       createdAt: approval.createdAt,
       questions: question.questions,
       ...(question.proposal ? { proposal: true as const } : {}),
-      ...(block ? { blocksTask: { taskId: block.taskId, title: block.title, participantId: block.participantId, handle: block.handle, ...(block.failure ? { failure: true as const } : {}), ...(lockedChange ? { lockedChange } : {}), ...(block.paper ? mobilePaper(block.paper) : {}) } } : {})
+      ...(block ? { blocksTask: { taskId: block.taskId, title: block.title, participantId: block.participantId, handle: block.handle, ...(block.failure ? { failure: true as const } : {}), ...(lockedChange ? { lockedChange } : {}), ...(block.paper ? mobilePaper(block.paper) : {}), ...(block.signs ? { signs: block.signs } : {}) } } : {})
     };
   }
   if (isClaudePlanApprovalRequest(approval.request)) {

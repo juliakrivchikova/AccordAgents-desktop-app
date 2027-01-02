@@ -36,6 +36,9 @@ async function startHub({ owner, machines = [] } = {}) {
       store: storage, feed, progress: new HubProgress(),
       machineNames: async () => new Map((await storage.hub().devices()).filter((device) => device.machineId).map((device) => [device.machineId, device.name])),
       openDecisions: async () => [],
+      signRequests: async () => [],
+      papers: async () => [],
+      paperFiles: async () => [],
       accords: async () => []
     })
   });

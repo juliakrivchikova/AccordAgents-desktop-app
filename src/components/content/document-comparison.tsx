@@ -25,6 +25,8 @@ const NO_MARKS: OwnMarks = { marks: [], removed: [] };
 const CUT_OVER = 440;
 const CUT_TO = 400;
 
+export type ComparisonQuestion = (card: DecisionCard, side: Side) => JSX.Element;
+
 /** What the arrows through a comparison stop at: each place that changed. */
 export const PLACE_ID = "place:";
 
@@ -42,7 +44,7 @@ interface DocumentComparisonViewProps {
   /** Opens it whole: then a long one is cut. */
   onOpen?: () => void;
   /** Draws a question to the User that one of the texts has; without it, its words alone. */
-  question?: (card: DecisionCard, side: Side) => JSX.Element;
+  question?: ComparisonQuestion;
 }
 
 /**
@@ -208,7 +210,7 @@ const Cell = ({ side, row, isSame, marks = [], own, parts, whole, hasHeads }: Ce
       {whole && <span className="comparison-line" aria-hidden>{row.line}</span>}
       <span className="comparison-sign" aria-hidden>{isSame ? null : isGone ? "−" : "+"}</span>
       <div className="comparison-text" data-no-heads={(row.kind === "table" && !hasHeads) || undefined}>
-        {hasHeads && block.type === "code" && block.language && <span className="comparison-language">{block.language}</span>}
+        {hasHeads && row.kind === "code" && block.type === "code" && block.language && <span className="comparison-language">{block.language}</span>}
         <Block block={block} parts={parts} placed={row.placed} notes={notes} />
       </div>
     </div>

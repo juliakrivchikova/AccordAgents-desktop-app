@@ -2,7 +2,7 @@ import { approvedMessageId, keptApproval } from "../hubMachineScope";
 import type { HubDevice } from "../../shared/hubProtocol";
 import { HUB_CARD_ANSWERED_FIRST, isApprovalAnsweredBy, isServerCard, type HubCardOutcome } from "../../shared/hubCards";
 import { chatMessageAddressees, mainSessionParticipantId } from "../../shared/mainSession";
-import { isMemberCliApproval } from "../../shared/memberApprovalChoices";
+import { holdsItsMember } from "../../shared/memberApprovalChoices";
 import type { ChatAppToolApproval, Conversation, PhoneConfirmation } from "../../shared/types";
 import { withChangeOutcome } from "../../shared/taskCards";
 import { chatUserQuestionSet } from "../../shared/userQuestions";
@@ -147,7 +147,7 @@ export class Cards {
  *  the app raised (rights, the roster, a scheduled task, a sign-in). */
 function mainAnswersCard(card: HubCard): boolean {
   const approval = (card.card as { approval?: ChatAppToolApproval } | undefined)?.approval;
-  return card.cardKind === "permission" && Boolean(approval) && typeof approval === "object" && isMemberCliApproval(approval!);
+  return card.cardKind === "permission" && Boolean(approval) && typeof approval === "object" && holdsItsMember(approval!);
 }
 
 /** A No to its member's question card, as her computer gives one (questionMessages.ts), citing

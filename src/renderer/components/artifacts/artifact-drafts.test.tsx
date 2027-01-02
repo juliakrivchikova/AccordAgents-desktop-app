@@ -23,7 +23,7 @@ test("one selector contains every version and draft with author labels", () => {
     drafts: [publishedDraft()]
   });
   assert.deepEqual(entries.versions.map((entry) => entry.value), ["version:5", "version:1"]);
-  assert.equal(entries.drafts[0]?.title, "Draft by @author-two");
+  assert.equal(entries.drafts[0]?.title, "Proposal by Author-two");
   selectArtifactPickerEntry("version:1", (version) => selected.push(version), (draftId) => shownDrafts.push(draftId));
   selectArtifactPickerEntry("draft:draft-a", (version) => selected.push(version), (draftId) => shownDrafts.push(draftId));
   assert.deepEqual(selected, [1]);
@@ -114,8 +114,9 @@ test("the version note is shown with the version content", () => {
 
 test("show diff replaces the version content and offers the way back", () => {
   const shown: boolean[] = [];
-  const compare = { fromVersion: 1, toVersion: 1, diff: "+added line" };
-  const renderer = renderDetail(detailProps({ showDiff: true, compare, onShowDiffChange: (next) => shown.push(next) }));
+  const detail = publishedDetail("artifact-a", "Artifact A", "BODY", false);
+  const compare = { fromVersion: 1, toVersion: 1, toRevision: detail.version.versionEventId, diff: "+added line" };
+  const renderer = renderDetail(detailProps({ detail, showDiff: true, compare, onShowDiffChange: (next) => shown.push(next) }));
   const ids = testIds(renderer);
   assert.ok(ids.includes("artifact-version-diff"));
   assert.ok(!ids.includes("artifact-version-content"));
@@ -130,7 +131,7 @@ test("a drafts load error is shown with a retry", () => {
     drafts: [], draftError: { code: "invalid_request", message: "archive unreadable" }, onReload: () => { retries += 1; }
   }));
   const alert = renderer.root.findByProps({ role: "alert" });
-  assert.match(textOf(alert), /Drafts could not be loaded: archive unreadable/);
+  assert.match(textOf(alert), /Proposals could not be loaded: archive unreadable/);
   act(() => alert.findByType("button").props.onClick());
   assert.equal(retries, 1);
   renderer.unmount();

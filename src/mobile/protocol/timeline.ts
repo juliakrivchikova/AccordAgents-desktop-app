@@ -138,6 +138,7 @@ const readEventFields = shape<TimelineEvent>({
     attachmentIds: list(name),
     picture: shape<NonNullable<MobileComment["picture"]>>({ id: name, filename: name }, { messageId: name, paper: name, width: count, height: count })
   })),
+  staysSent: yes,
   participantRequest: shape<MobileTaskBatch>({
     id: name,
     requesterParticipantId: name,

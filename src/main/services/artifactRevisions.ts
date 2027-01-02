@@ -4,6 +4,8 @@ import type { ArtifactVersionRecord } from "./artifactStore";
 export interface ArtifactRevision extends ArtifactVersionRecord {
   versionEventId: string;
   contentHash: string;
+  /** Written as an edit of a Draft: once it shows no number and a later version is out, nobody needs it. */
+  draft?: boolean;
 }
 
 export const ARTIFACT_REVISION_SCHEMA = `
@@ -16,7 +18,8 @@ export const ARTIFACT_REVISION_SCHEMA = `
     content text not null,
     author text not null,
     note text,
-    created_at text not null
+    created_at text not null,
+    draft integer
   );
   create index if not exists idx_artifact_revisions_artifact on artifact_revisions(artifact_id);
   create trigger if not exists artifact_revision_immutable before update on artifact_revisions
@@ -47,10 +50,17 @@ export const ARTIFACT_REVISION_SCHEMA = `
     exclusion_rationale text,
     primary key(artifact_id, version_event_id, draft_id)
   );
+  create table if not exists artifact_revision_marks (
+    version_event_id text primary key,
+    artifact_id text not null,
+    marks_json text not null,
+    marks_hash text not null
+  );
+  create index if not exists idx_artifact_revision_marks_artifact on artifact_revision_marks(artifact_id);
   create table if not exists artifact_revision_migration (id integer primary key check(id = 1));
 `;
 
-export function artifactRevision(record: ArtifactVersionRecord, eventId?: string): ArtifactRevision {
+export function artifactRevision(record: ArtifactVersionRecord & Pick<Partial<ArtifactRevision>, "draft">, eventId?: string): ArtifactRevision {
   const contentHash = createHash("sha256").update(record.content, "utf8").digest("hex");
   if (record.contentHash && record.contentHash !== contentHash) throw new Error("Paper content does not match its immutable hash.");
   return { ...record, baseVersionEventId: record.baseVersionEventId ?? undefined,
@@ -68,15 +78,10 @@ export function artifactRevisionExistsSql(artifactId: string, versionEventId: st
   return `exists(select 1 from artifact_revisions where artifact_id = ${q(artifactId)} and version_event_id = ${q(versionEventId)})`;
 }
 
-/** True once the signature row exists, for the same reason. */
-export function artifactSignatureExistsSql(artifactId: string, versionEventId: string, signer: string): string {
-  return `exists(select 1 from artifact_bound_signatures where artifact_id = ${q(artifactId)} and version_event_id = ${q(versionEventId)} and signer = ${q(signer)})`;
-}
-
 export function revisionInsertSql(record: ArtifactRevision, predicate = "1"): string {
-  return `insert into artifact_revisions(version_event_id, artifact_id, original_version, base_version_event_id, content_hash, content, author, note, created_at)
+  return `insert into artifact_revisions(version_event_id, artifact_id, original_version, base_version_event_id, content_hash, content, author, note, created_at, draft)
     select ${q(record.versionEventId)}, ${q(record.artifactId)}, ${Math.floor(record.version)}, ${q(record.baseVersionEventId)}, ${q(record.contentHash)}, ${q(record.content)},
-      ${q(record.author)}, ${q(record.note)}, ${q(record.createdAt)} where ${predicate};`;
+      ${q(record.author)}, ${q(record.note)}, ${q(record.createdAt)}, ${record.draft ? 1 : "NULL"} where ${predicate};`;
 }
 
 export function revisionProjectionInsertSql(record: ArtifactRevision): string {
@@ -85,11 +90,27 @@ export function revisionProjectionInsertSql(record: ArtifactRevision): string {
     where version_event_id = ${q(record.versionEventId)} and artifact_id = ${q(record.artifactId)};`;
 }
 
+interface RevisionDatabase { query<T>(sql: string): Promise<T[]>; execute(sql: string): Promise<void> }
+
+export async function ensureColumn(database: RevisionDatabase, table: string, name: string, sql: string): Promise<void> {
+  const hasColumn = async (): Promise<boolean> =>
+    (await database.query<{ name: string }>(`pragma table_info(${table});`)).some((column) => column.name === name);
+  if (await hasColumn()) return;
+  try {
+    await database.execute(sql);
+  } catch (error) {
+    // Another app process may have added the column after our PRAGMA read.
+    // SQLite has no `add column if not exists`, so re-read before failing.
+    if (!(await hasColumn())) throw error;
+  }
+}
+
 /** Upgrade a drained legacy store in bounded reads. Each copied revision is
  * restartable; signatures/sources and the completion marker commit together.
  * The old tables are retained read-only for recovery, never used for new writes. */
-export async function migrateArtifactRevisions(database: { query<T>(sql: string): Promise<T[]>; execute(sql: string): Promise<void> }): Promise<void> {
+export async function migrateArtifactRevisions(database: RevisionDatabase): Promise<void> {
   await database.execute(ARTIFACT_REVISION_SCHEMA);
+  await ensureColumn(database, "artifact_revisions", "draft", "alter table artifact_revisions add column draft integer;");
   if ((await database.query<{ id: number }>("select id from artifact_revision_migration where id = 1;")).length) return;
   for (;;) {
     if ((await database.query<{ id: number }>("select id from artifact_revision_migration where id = 1;")).length) return;

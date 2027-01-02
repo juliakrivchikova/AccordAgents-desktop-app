@@ -6,6 +6,7 @@ import { asked, eventually, member, minutesAgo, withPhone, writes } from "./phon
 
 const require = createRequire(import.meta.url);
 const { createDeviceIdentity } = require("../dist/main/main/services/deviceIdentity.js");
+const { documentText } = require("../dist/main/shared/documentText.js");
 
 const TAYLOR = member("taylor");
 const DREW = member("drew");
@@ -57,9 +58,9 @@ test("DET-1: an Accord starts as a card, shows how far it is above the composer,
       // Of an Accord whose start is not on this page of the chat.
       step("n-away", "@taylor created draft collection [Elsewhere](#artifact:art-7) · Drafts 0/2", 48, "u-not-loaded")
     ]);
-    await eventually(async () => assert.match((await phone.accord.pinned()).says, /^Launch shape .*Drafts 1\/2/));
+    await eventually(async () => assert.match((await phone.accord.pinned()).says, /^Launch shape .*Draft, 1 of 2 proposals/));
     const stages = async () => (await phone.accord.stages()).map(({ label, state }) => [label, state]);
-    assert.deepEqual(await stages(), [["Drafts", "active"], ["Publish", "todo"], ["Signatures", "todo"], ["Accord reached", "todo"]]);
+    assert.deepEqual(await stages(), [["Proposals", "active"], ["Publish", "todo"], ["Signatures", "todo"], ["Accord reached", "todo"]]);
     assert.deepEqual((await phone.accord.stages())[0].who, [["@taylor", true], ["@drew", false]], "who has drafted and who has not");
     assert.doesNotMatch((await phone.chat.message("Old wording")).words, /Drafts|Publish/, "its steps stand above the composer, not on its start too");
     const onlyTheOther = () => eventually(async () =>
@@ -72,7 +73,7 @@ test("DET-1: an Accord starts as a card, shows how far it is above the composer,
       step("n-5", `@taylor published ${SHAPE} · v1 — One short round, then ship.`, 45), step("n-6", `@taylor signed ${SHAPE} v1 (1/3 signed)`, 44)
     ]);
     await eventually(async () => assert.match((await phone.accord.pinned()).says, /v1, 1\/3 signed .*One short round, then ship\. Open paper$/));
-    assert.deepEqual(await stages(), [["Drafts", "done"], ["v1 published", "done"], ["Signatures", "active"], ["Accord reached", "todo"]]);
+    assert.deepEqual(await stages(), [["Proposals", "done"], ["v1 published", "done"], ["Signatures", "active"], ["Accord reached", "todo"]]);
     await onlyTheOther();
     await phone.accord.fold();
     await eventually(async () => assert.equal((await phone.accord.pinned()).says, "Launch shape v1, 1/3 signed", "folded, one line"));
@@ -171,7 +172,7 @@ test("DET-2: a document opens from its link and from its note at its current ver
     note("m-note", `User revised [Plan](#artifact:${artifactId}) · v2`, 4),
     reply("m-plain", TAYLOR, `Also [Notes](#artifact:${unsigned})`, 3), reply("m-pointing", TAYLOR, `Then [Second round](#artifact:${pointing})`, 2)
   ]);
-  const now = { title: "Plan", state: "v2 by User, 0/1 signed", subject: "Review PR #41 at abc123", stage: "Signed 0/1", signers: ["@taylor"], words: "Plan v2 Step one", details: "Because of the logs." };
+  const now = { title: "Plan", state: "v2 · Published", subject: "Review PR #41 at abc123", stage: "Signed 0/1", signers: ["@taylor"], words: "Plan v2 Step one", details: "Because of the logs." };
   const reads = (expected, why) => eventually(async () => assert.deepEqual(await phone.documents.read(), expected, why));
 
   await phone.openChat("Docs");
@@ -186,7 +187,7 @@ test("DET-2: a document opens from its link and from its note at its current ver
   await reads(now);
   await sign(artifactId, (await hub.call("GET", `/v3/artifact?artifactId=${artifactId}`)).artifact.revisions[1]);
   await hub.addMessages("conv-doc", [note("m-signed", `@taylor signed [Plan](#artifact:${artifactId}) v2 (fully approved)`, 1)]);
-  const approved = { ...now, state: "v2 by User, fully approved", stage: "Signed 1/1" };
+  const approved = { ...now, state: "v2 · Signed", stage: "Signed 1/1" };
   await reads(approved, "signed while it is open");
   await act("artifact.rationale", "user", { artifactId, rationale: "Checked again." });
   await reads({ ...approved, details: "Checked again." }, "no note is written of this, the open document follows it all the same");
@@ -221,6 +222,49 @@ test("DET-2: a document opens from its link and from its note at its current ver
   await phone.goToChats();
   await phone.openChat("Docs");
   assert.equal(await phone.screen(), "chat", "left with the chat, it does not come back with it");
+}));
+
+test("DET-7: text approved on the computer is one line here, opens as she left it, and by itself when a member asks to change it", () => withPhone({ async seed(hub) {
+  await hub.createChat("conv-lock", { title: "Locked", participants: [TAYLOR] });
+} }, async ({ phone, hub, page }) => {
+  const act = async (kind, actor, request) => {
+    const { results } = await hub.ops([{ opId: hub.nextOpId(), kind, conversationId: "conv-lock", actor, request: { conversationId: "conv-lock", ...request } }]);
+    return results[0].artifact.result.value;
+  };
+  const content = "# Plan\n\nFirst step.\n\nSecond step.\n\n## Later\n\nOne thing. Another thing.\n\nThe end.";
+  const { text } = documentText(content);
+  const { summary: { id: artifactId }, version: { versionEventId } } = await act("artifact.create", "taylor", { name: "Plan", content });
+  const lock = (from, to) => act("artifact.lock", "user", { artifactId, versionEventId, from: text.indexOf(from), to: text.indexOf(to) + to.length });
+  const { locks: [{ id: lockId }] } = await lock("Plan", "Second step.");
+  await lock("Another", "thing.\n");
+  await hub.addMessages("conv-lock", [reply("m-plan", TAYLOR, `See [the plan](#artifact:${artifactId})`, 2)]);
+  const seen = () => page.run((see) => {
+    const buttons = see.all("button[aria-expanded]", see.front());
+    return { lines: buttons.filter((node) => node.ariaExpanded === "false").map((node) => see.words(node)), folds: buttons.filter((node) => node.ariaLabel === "Collapse").length,
+      locks: see.all("[role=img]", see.front()).filter((node) => see.name(node) === "Approved and locked").length, first: see.words(see.front()).includes("First step."), rest: see.words(see.front()).includes("Another thing.") };
+  });
+  const stands = (expected, why) => eventually(async () => assert.deepEqual(await seen(), expected, why));
+  const [folded, open] = [{ lines: ["Plan 2 paragraphs"], folds: 0, locks: 2, first: false, rest: true }, { lines: [], folds: 1, locks: 2, first: true, rest: true }];
+
+  const openPlan = async () => {
+    await phone.openChat("Locked");
+    await phone.documents.open("See the plan");
+  };
+  await openPlan();
+  await stands(folded, "a part of a paragraph only has its lock");
+  await page.tap((see) => see.control("Plan 2 paragraphs"));
+  await stands(open);
+  await phone.relaunch();
+  await openPlan();
+  await stands(open, "as she left it");
+  await page.tap((see) => see.control("Collapse"));
+  await stands(folded);
+  await act("artifact.ask", "taylor", { artifactId, lockId, piece: { oldText: "First step.", newText: "The very first step." } });
+  // It is asked in the next Draft, beside the version she reads.
+  await page.tap((see) => see.control("Open draft", see.layer()));
+  await stands({ ...open, folds: 0 }, "what waits for her is not folded away: it stands in the place of its text, in the same frame");
+  await act("artifact.ask", "taylor", { artifactId, lockId, withdraw: true });
+  await stands(open);
 }));
 
 test("DET-3: a reference to a chat is that chat's title now, wherever it stands in a message, and opens the chat", () => {

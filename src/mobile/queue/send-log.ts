@@ -1,10 +1,11 @@
+import { answerText } from "../../shared/decisionCards";
 import type { Chat } from "../protocol/chats";
 import type { Failure } from "../protocol/failures";
 import type { Database } from "../storage/database";
 import type { LocalStore } from "../storage/local";
 import { createStore, type ReadableStore } from "../data/store";
 import { actorIn, namesIn } from "../view/names";
-import { isOwed, type EntryKind, type NewEntry, type QueueEntry } from "./entry";
+import { isOwed, type EntryKind, type NewEntry, type PaperAct, type QueueEntry } from "./entry";
 import { isPicture } from "./message";
 
 /** The log keeps so many, the newest. */
@@ -105,6 +106,23 @@ const withTry = (rows: readonly SendFailure[], failed: SendFailure): SendFailure
   return rows.map((row) => row === same ? joined : row);
 };
 
+const paperActText = (act: PaperAct): string => {
+  switch (act.op) {
+    case "artifact.answer":
+      return act.request.answer ? `Answer in a paper: ${answerText(act.request.answer)}` : "Take back an answer in a paper";
+    case "artifact.publishDraft":
+      return "Publish a paper";
+    case "artifact.sign":
+      return "Sign a paper";
+    case "artifact.signable":
+      return `Turn Signable ${act.request.signable ? "on" : "off"}`;
+    case "artifact.declineSign":
+      return "Not now, to a request to sign";
+    case "artifact.decide":
+      return `${act.request.accept ? "Accept" : "Decline"} a change of a paper`;
+  }
+};
+
 const textOf = (entry: NewEntry, chat: ReturnType<ChatOf>): string => {
   const title = chat?.title ? `“${chat.title}”` : "a chat";
   switch (entry.kind) {
@@ -130,6 +148,8 @@ const textOf = (entry: NewEntry, chat: ReturnType<ChatOf>): string => {
       return entry.payload.conversation.title;
     case "message.remove":
       return "Dismiss a finished-answering note";
+    case "paper.act":
+      return paperActText(entry.payload);
     case "conversation.pin":
       return `${entry.payload.pinned ? "Pin" : "Unpin"} ${title}`;
     case "conversation.view":

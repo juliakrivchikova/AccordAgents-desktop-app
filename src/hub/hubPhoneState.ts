@@ -238,6 +238,11 @@ export function replyNotice(conversation: Conversation, message: ChatMessage): O
   };
 }
 
+/** A member asks her to sign a paper, and no task's card says it: the notice a phone is shown. */
+export function signNotice(conversation: Conversation, by: string): Omit<HubNotice, "seq"> {
+  return { conversationId: conversation.id, kind: "approval", title: conversation.title || "Chat", body: `@${by} asks you to sign a paper.`, createdAt: new Date().toISOString(), ...noticeLanding(conversation, undefined) };
+}
+
 /** A card raised on the server for the User: the notice a phone is shown.
  *  Who asks, not what: the card is read in the app. */
 export function cardNotice(conversation: Conversation, card: HubCard): Omit<HubNotice, "seq"> {

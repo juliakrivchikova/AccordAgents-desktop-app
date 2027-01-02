@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { DEFAULT_CHAT_PROMPT_CONTEXT } from "../../shared/chatPromptContext";
-import { fileCommentPlace } from "../../shared/chatComments";
+import { fileCommentPlace, waitingCommentsOf } from "../../shared/chatComments";
 import { refusal } from "../../shared/lockedChange";
-import type { ChatComment, ChatMessage, ChatParticipant, ChatRoleConfig, Conversation, ParticipantConfig } from "../../shared/types";
+import type { ChatComment, ChatMessage, ChatMessageMetadata, ChatParticipant, ChatRoleConfig, Conversation, ParticipantConfig, SendChatMessageRequest } from "../../shared/types";
+import { waitingMessagesOfAll } from "../../shared/waitingMessages";
 import { ChatService } from "./chat";
+import type { AnsweredPaper } from "./chat/comments/batch";
 import { chatParts } from "./chat/test/chatParts";
 import type { CliAgentTurnImages } from "./cliAgents";
 
@@ -27,13 +29,14 @@ const ann = member("ann-id", "ann");
 const bob = member("bob-id", "bob");
 const comment = (id: string, to: string, text: string): ChatComment =>
   ({ id, to, text, createdAt: NOW, place: fileCommentPlace(FILE, [{ new: 8, text: "await all(); // @bob /compact" }]) });
-const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+const clone = <T>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)) as T);
 
 function harness(messages: ChatMessage[] = [], onRun?: (participant: ParticipantConfig, prompt: string, service: ChatService) => Promise<void>) {
   const storage = {
     current: { id: CHAT, title: "Plans", kind: "chat", createdAt: NOW, updatedAt: NOW, messages, findings: [],
       metadata: { participants: [ann, bob], participantSessions: [] } } as Conversation,
     async getConversation(id: string) { return id === CHAT ? clone(this.current) : undefined; },
+    async conversationMessageById(_id: string, messageId: string) { return clone(this.current.messages.find(({ id }) => id === messageId)); },
     async saveConversation(saved: Conversation) { this.current = clone(saved); },
     async conversationIdsWithPendingChoices() { return []; },
     async attachmentMetadataById() { return undefined; }
@@ -67,6 +70,26 @@ function harness(messages: ChatMessage[] = [], onRun?: (participant: Participant
   return { storage, runs, change, settle, own, service };
 }
 
+const inQueue = async ({ storage }: ReturnType<typeof harness>, count: number) => {
+  for (let tries = 0; tries < 500 && waitingMessagesOfAll(storage.current.messages).size !== count; tries += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+};
+const png = (filename: string) => ({ filename, mimeType: "image/png", dataBase64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=" });
+const many = (count: number) => Array.from({ length: count }, (_, index) => png(`${index}.png`));
+/** The chat's pictures in a folder of the test's own; waits until `count` of them are there. */
+async function picturesOnDisk(t: TestContext, { service }: ReturnType<typeof harness>): Promise<(count: number) => Promise<string[]>> {
+  const disk = await mkdtemp(path.join(tmpdir(), "comment-pictures-"));
+  t.after(() => rm(disk, { recursive: true, force: true }));
+  (chatParts(service).attachments as unknown as { attachmentPath: (chat: string, key: string) => string }).attachmentPath = (_chat, key) => path.join(disk, key);
+  return async (count) => {
+    for (let tries = 0; tries < 200; tries += 1) {
+      const names = (await readdir(path.join(disk, "attachments"))).filter((name) => name.endsWith(".png"));
+      if (names.length === count) return names;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw new Error(`Not ${count} pictures`);
+  };
+}
+
 test("the batch waits with the chat; sent, each member gets its comments as one message and the batch is empty", async () => {
   const h = harness();
   await h.change({ action: "save", comment: comment("c1", ann.id, "In parts, please") });
@@ -91,7 +114,7 @@ test("the batch waits with the chat; sent, each member gets its comments as one 
   const { prompt } = h.runs.find(({ id }) => id === ann.id)!;
   assert.match(prompt, /<<<QUOTE (\w{8})>>>\nComment c1 is on line 8 of src\/hub\.ts \(\/p\/src\/hub\.ts\)[^]+8 {2}await all\(\);[^]+<<<END QUOTE \1>>>\nIn parts, please\n/);
   assert.match(prompt, /ids c1, c3/);
-  assert.match(h.runs.find(({ id }) => id === bob.id)!.prompt, /version 2 of the paper "Plan" \(artifactId a1\)[^]+The \[\[whole\]\] chat[^]+\nAll\?\n/);
+  assert.match(h.runs.find(({ id }) => id === bob.id)!.prompt, /v2 of the paper "Plan" \(artifactId a1\)[^]+The \[\[whole\]\] chat[^]+\nAll\?\n/);
   await assert.rejects(h.change({ action: "save", comment: comment("c1", ann.id, "Late edit") }), /already been sent/);
 });
 
@@ -116,7 +139,7 @@ test("a comment on a reply, on a picture in it or on one in a paper tells its me
   assert.match(prompt(ann.id), /Comment own is on text of your reply \(message r1\)\.[^]+\n\nThe \[\[whole\]\] @bob \/compact\n<<<END QUOTE \w{8}>>>\nown\n/);
   assert.match(prompt(ann.id), /Comment turn is on text of your reply[^\n]+`app_chat_read_messages` with the message's id and detail "turn" gives/, "its default answer leaves the turn's words out");
   assert.match(prompt(ann.id), /Comment shown is on the whole of the picture "chart\.png" in your reply \(message r1\)\. Open it with `app_chat_read_attachment` \(attachmentId pic-1\)\.\n<<<END QUOTE/);
-  assert.match(prompt(ann.id), /picture "chart\.png" in version 2 of the paper "Plan" \(artifactId a1\)\. Open it with `app_paper_read_file` \(artifactId a1, file pic-1\)\.[^]+The \[\[Chart\]\]/);
+  assert.match(prompt(ann.id), /picture "chart\.png" in v2 of the paper "Plan" \(artifactId a1\)\. Open it with `app_paper_read_file` \(artifactId a1, file pic-1\)\.[^]+The \[\[Chart\]\]/);
   assert.match(prompt(bob.id), /text of @ann's reply \(message r1\)/);
   assert.deepEqual(listed.comments.map(({ on, replyMessageId, pictureAttachmentId, pictureFileId }: Record<string, string>) => [on, replyMessageId, pictureAttachmentId ?? pictureFileId]),
     [["“whole”", "r1", undefined], ["“whole”", "r1", undefined], ["chart.png", "r1", "pic-1"], ["Plan, chart.png", undefined, "pic-1"]]);
@@ -145,7 +168,7 @@ test("an answer goes with the comments as the User's decision, is made when it i
   assert.ok(sent![0]!.createdAt > NOW);
   await h.settle(1);
   const { prompt } = h.runs[0]!;
-  assert.match(prompt, /Question "format" in version 2 of the paper "Plan" \(artifactId a1\):\n\nWhich format\?\n\nThe option she picked means: Reads anywhere\n<<<END QUOTE \w{8}>>>\nMarkdown\n/);
+  assert.match(prompt, /Question "format" in v2 of the paper "Plan" \(artifactId a1\):\n\nWhich format\?\n\nThe option she picked means: Reads anywhere\n<<<END QUOTE \w{8}>>>\nMarkdown\n/);
   assert.match(prompt, /User made the decision quoted above/);
   assert.doesNotMatch(prompt, /app_comment_done` \(id/);
 });
@@ -157,7 +180,8 @@ test("an answer that lets locked text change is sent only once the User confirme
   let confirmed = false;
   h.service.comments.confirmLockedChanges = async (answers) => { assert.equal(answers.length, 1); return confirmed; };
   for (const waiting of [comment("c1", ann.id, "One"), allow]) await h.change({ action: "save", comment: waiting });
-  assert.deepEqual((await h.change({ action: "send", runId: "run-1", comment: allow })).waiting?.map(({ id }) => id), ["c1", "d1"], "nothing sent, both wait");
+  const kept = await h.change({ action: "send", runId: "run-1", comment: allow });
+  assert.deepEqual([kept.declined, kept.waiting?.map(({ id }) => id)], [true, ["c1", "d1"]], "nothing sent, both wait");
   assert.equal(h.own().length, 0);
   confirmed = true;
   await h.change({ action: "send", runId: "run-2" });
@@ -190,6 +214,109 @@ test("what is wrong with a change she keeps out goes to its member with the refu
   assert.equal(h.own().length, 1);
 });
 
+/** A paper of @ann's that asks for a day, with what she picked: `[now, sent before]`. */
+const paperAnswered = (artifactId: string, now: string, sent?: string): AnsweredPaper => ({
+  artifactId, name: "Plan", owner: "ann", version: 1, draft: true, content: "Meet.\n\n```decision\nid: day\nquestion: Which day?\noption: Friday | Soon\noption: Saturday | Later\n```",
+  decisions: [{ id: "day", question: "Which day?", answer: { option: now, at: NOW, messageId: "", unsent: true }, ...(sent ? { sent: { option: sent, at: NOW, messageId: "m0" } } : {}) }]
+});
+const onPaper = (id: string, artifactId: string): ChatComment =>
+  ({ ...comment(id, ann.id, id), place: { kind: "artifact", artifactId, name: "Plan", version: 1, draft: true, passage: { from: 0, to: 4, quote: "Meet", before: "", after: "" } } });
+
+test("Send all takes what she picked in the papers; of one paper, only that paper's, and it says what to publish", async () => {
+  const h = harness();
+  h.service.comments.answeredPapers = async () => [paperAnswered("a1", "Saturday", "Friday"), paperAnswered("a2", "Friday")];
+  for (const waiting of [comment("file", bob.id, "Why?"), onPaper("c1", "a1"), onPaper("c2", "a2")]) await h.change({ action: "save", comment: waiting });
+  const papers = [{ artifactId: "a1", versionEventId: "v", sign: true }];
+  const { waiting } = await h.change({ action: "send", runId: "run-1", onlyPaper: "a1", papers });
+  assert.deepEqual(waiting?.map(({ id }) => id), ["file", "c2"]);
+  await h.settle(1);
+  const [message] = h.own();
+  assert.deepEqual([message!.metadata?.sentAll, message!.metadata?.papersSent, message!.metadata?.comments?.map(({ text }) => text)], [true, papers, ["c1", "Saturday"]]);
+  assert.match(h.runs[0]!.prompt, /Comment c1 is on text of the Draft of the paper "Plan" \(artifactId a1\)[^]+User made the decision quoted above[^]+She changed her answer to "Which day\?": it was "Friday"[^]+Send all/);
+  // One comment by its own button is no sign that she is done.
+  await h.change({ action: "send", runId: "run-2", comment: comment("file", bob.id, "Why?") });
+  await h.settle(2);
+  assert.equal(h.own()[1]!.metadata?.sentAll, undefined);
+});
+
+test("pressed again before her server has the message, Send and sign sends nothing twice; another answer meanwhile goes", async () => {
+  const h = harness();
+  const pick = (option: string) => { h.service.comments.answeredPapers = async () => [paperAnswered("a1", option)]; };
+  const papers = [{ artifactId: "a1", versionEventId: "v", sign: true }];
+  pick("Friday");
+  for (const runId of ["run-1", "run-2"]) await h.change({ action: "send", runId, papers });
+  await h.settle(1);
+  pick("Saturday");
+  await h.change({ action: "send", runId: "run-3" });
+  await h.settle(2);
+  // Publish after Send all publishes, though the answers went out with the other.
+  await h.change({ action: "send", runId: "run-4", papers: [{ artifactId: "a1", versionEventId: "v-2" }] });
+  await h.settle(3);
+  assert.deepEqual(h.own().map(({ metadata }) => [metadata?.comments?.map(({ text }) => text), metadata?.papersSent]),
+    [[["Friday"], papers], [["Saturday"], undefined], [["Saturday"], [{ artifactId: "a1", versionEventId: "v-2" }]]]);
+});
+
+test("pressed again while her message waits in the queue, Send all leaves one message with her last answers; the cross gives her comments back", async () => {
+  let finish = () => {};
+  const busy = new Promise<void>((resolve) => { finish = resolve; });
+  const h = harness([], async (_member, prompt) => { if (prompt.includes("Start")) await busy; });
+  const texts = () => h.own().slice(1).map(({ metadata }) => metadata?.comments?.map(({ text, place }) => [text, place.kind === "decision" ? place.before : ""]));
+  const queued = (count: number) => inQueue(h, count);
+  await h.service.sendMessage({ conversationId: CHAT, content: "@ann Start", runId: "run-0" });
+  let answer = paperAnswered("a1", "Friday", "Sunday");
+  h.service.comments.answeredPapers = async () => [answer];
+  await h.change({ action: "save", comment: onPaper("c1", "a1") });
+  await h.change({ action: "send", runId: "run-1" });
+  await queued(1);
+  assert.deepEqual(texts(), [[["c1", ""], ["Friday", "Sunday"]]]);
+  answer = paperAnswered("a1", "Saturday", "Friday");
+  await h.change({ action: "send", runId: "run-2" });
+  await queued(1);
+  assert.deepEqual(texts(), [[["c1", ""], ["Saturday", "Sunday"]]], "one message, and its member never heard of Friday");
+  assert.equal(h.storage.current.metadata.waitingComments, undefined);
+
+  const [waits] = [...waitingMessagesOfAll(h.storage.current.messages).values()].flat();
+  h.service.cancelRun(waits!.runId);
+  await queued(0);
+  await h.service.settleChatSaves();
+  assert.deepEqual([texts(), waitingCommentsOf(h.storage.current.metadata).map(({ id }) => id)], [[], ["c1"]]);
+  // Back at what its member knows: nothing is left to say of it.
+  await h.change({ action: "send", runId: "run-3" });
+  await queued(1);
+  answer = { ...paperAnswered("a1", "Sunday"), decisions: [] };
+  finish();
+  await h.settle(2);
+});
+
+test("a message that publishes a paper stays when an older phone takes it out of the queue, and its member reads it later; back at the answer that was sent, there is nothing to send it with", async () => {
+  let finish = () => {};
+  const busy = new Promise<void>((resolve) => { finish = resolve; });
+  const h = harness([], async (_member, prompt) => { if (prompt.includes("Start")) await busy; });
+  const queued = (count: number) => inQueue(h, count);
+  await h.service.sendMessage({ conversationId: CHAT, content: "@ann Start", runId: "run-0" });
+  let answer = paperAnswered("a1", "Friday", "Sunday");
+  h.service.comments.answeredPapers = async () => [answer];
+  const papers = [{ artifactId: "a1", versionEventId: "v", sign: true }];
+  await h.change({ action: "send", runId: "run-1" });
+  await queued(1);
+  answer = paperAnswered("a1", "Sunday", "Friday");
+  await assert.rejects(h.change({ action: "send", runId: "run-2", papers }), /your answers are the ones already sent/);
+  assert.equal(h.own().length, 1);
+
+  answer = paperAnswered("a1", "Saturday", "Friday");
+  await h.change({ action: "send", runId: "run-3", papers });
+  await queued(1);
+  const [waits] = [...waitingMessagesOfAll(h.storage.current.messages).values()].flat();
+  h.service.cancelRun(waits!.runId);
+  await queued(0);
+  finish();
+  await h.settle(1);
+  assert.equal(h.own().at(-1)!.metadata?.papersSent?.length, 1);
+  await h.service.sendMessage({ conversationId: CHAT, content: "@ann Next", runId: "run-4" });
+  await h.settle(2);
+  assert.match(h.runs.at(-1)!.prompt, /Saturday/);
+});
+
 test("a comment sent at once that could not be sent waits with the others", async () => {
   const h = harness();
   chatParts(h.service).messageSending.sendMessage = async () => { throw new Error("Codex is turned off."); };
@@ -198,19 +325,8 @@ test("a comment sent at once that could not be sent waits with the others", asyn
 });
 
 test("pictures on a comment wait with it as files, go to its member with its message, and leave the disk with a comment that is deleted", async (t) => {
-  const disk = await mkdtemp(path.join(tmpdir(), "comment-pictures-"));
-  t.after(() => rm(disk, { recursive: true, force: true }));
   const h = harness();
-  (chatParts(h.service).attachments as unknown as { attachmentPath: (chat: string, key: string) => string }).attachmentPath = (_chat, key) => path.join(disk, key);
-  const files = async (count: number) => {
-    for (let tries = 0; tries < 200; tries += 1) {
-      const names = (await readdir(path.join(disk, "attachments"))).filter((name) => name.endsWith(".png"));
-      if (names.length === count) return names;
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-    throw new Error(`Not ${count} pictures`);
-  };
-  const png = (filename: string) => ({ filename, mimeType: "image/png", dataBase64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=" });
+  const files = await picturesOnDisk(t, h);
   const onPaper: ChatComment = { ...comment("p", ann.id, "Like this"), place: { kind: "artifact", artifactId: "a1", name: "Plan", version: 2, passage: { from: 0, to: 1, quote: "x", before: "", after: "" } } };
 
   const { waiting } = await h.change({ action: "save", comment: onPaper, images: [png("image.png")] });
@@ -258,12 +374,80 @@ test("pictures on a comment wait with it as files, go to its member with its mes
   assert.equal((await files(4)).some((name) => name.startsWith(h.own()[1]!.metadata!.imageAttachments![0]!.id)), true);
 
   // More pictures than a message takes: the next comment begins another message to the same member.
-  const many = (count: number) => Array.from({ length: count }, (_, index) => png(`${index}.png`));
   for (const [id, count] of [["x", 6], ["y", 4], ["z", 1]] as const) await h.change({ action: "save", comment: comment(id, ann.id, id), images: many(count) });
   await h.change({ action: "save", comment: comment("words", ann.id, "And this") });
   await h.change({ action: "send", runId: "run-4" });
   await h.settle(4);
   assert.deepEqual(h.own().slice(2).map(({ metadata }) => [metadata?.comments?.map(({ id }) => id), metadata?.imageAttachments?.length]), [[["x", "y"], 10], [["z", "words"], 1]]);
+  assert.deepEqual(h.runs.slice(2).map((run) => /the rest comes in her next message/.test(run.prompt)), [true, false]);
+});
+
+test("taken out of the queue, a comment waits again with its pictures; of a batch more than one message takes, her answers go in the first with the paper it publishes", async (t) => {
+  let finish = () => {};
+  const busy = new Promise<void>((resolve) => { finish = resolve; });
+  const h = harness([], async (_member, prompt) => { if (prompt.includes("Start")) await busy; });
+  const files = await picturesOnDisk(t, h);
+  const sent = () => h.own().slice(1).map(({ metadata }) => [metadata?.comments?.map(({ text }) => text), metadata?.imageAttachments?.length, metadata?.sentAll, metadata?.papersSent?.length]);
+  const waiting = () => waitingCommentsOf(h.storage.current.metadata);
+  const takeOut = async (index: number, left: number) => {
+    h.service.cancelRun([...waitingMessagesOfAll(h.storage.current.messages).values()].flat()[index]!.runId);
+    await inQueue(h, left);
+    await h.service.settleChatSaves();
+  };
+  await h.service.sendMessage({ conversationId: CHAT, content: "@ann Start", runId: "run-0" });
+  const [{ images }] = (await h.change({ action: "save", comment: onPaper("c1", "a1"), images: many(2) })).waiting as [ChatComment];
+  await h.change({ action: "send", runId: "run-1" });
+  await inQueue(h, 1);
+  await takeOut(0, 0);
+  assert.deepEqual([sent(), waiting().map((one) => [one.id, one.images])], [[], [["c1", images]]]);
+  await files(2);
+  assert.equal((await h.service.readChatAttachment({ conversationId: CHAT, attachmentId: images![1]!.id })).dataBase64, png("").dataBase64);
+
+  h.service.comments.answeredPapers = async () => [paperAnswered("a1", "Friday")];
+  await h.change({ action: "send", runId: "run-1-again" });
+  await inQueue(h, 1);
+  assert.deepEqual(sent(), [[["c1", "Friday"], 2, true, undefined]]);
+  await h.change({ action: "save", comment: onPaper("c2", "a1"), images: many(9) });
+  await h.change({ action: "send", runId: "run-2", papers: [{ artifactId: "a1", versionEventId: "v", sign: true }] });
+  await inQueue(h, 2);
+  const published = [["c1", "Friday"], 2, "goes-on", 1];
+  assert.deepEqual(sent(), [published, [["c2"], 9, true, undefined]]);
+  // The rest is taken back, what the first did to the paper stays.
+  await takeOut(1, 1);
+  assert.deepEqual([sent(), waiting().map((one) => [one.id, one.images?.length])], [[published], [["c2", 9]]]);
+  h.service.comments.answeredPapers = async () => [];
+  await h.change({ action: "send", runId: "run-3" });
+  await inQueue(h, 2);
+  assert.deepEqual(sent(), [published, [["c2"], 9, true, undefined]]);
+  finish();
+  await h.settle(3);
+  await files(11);
+  assert.deepEqual(h.runs.slice(1).map((run) => run.images?.length), [2, 9]);
+});
+
+test("what publishes a paper goes before all else; refused by her server, the rest stays with her", async () => {
+  const h = harness();
+  h.service.comments.answeredPapers = async () => [paperAnswered("a1", "Friday")];
+  for (const waiting of [comment("file", bob.id, "Why?"), onPaper("c1", "a1")]) await h.change({ action: "save", comment: waiting });
+  const { messageSending, serverLink } = chatParts(h.service);
+  const { sendMessage } = messageSending;
+  const asked: string[] = [];
+  let says: Partial<ChatMessageMetadata> = { serverRejected: "Changed since you opened it" };
+  messageSending.sendMessage = async ({ targetParticipantIds, comments, papersSent }: SendChatMessageRequest) => {
+    asked.push(targetParticipantIds![0]!);
+    const message = { id: `m-${asked.length}`, role: "user", content: "", createdAt: NOW, status: "done", metadata: { comments, papersSent } } as ChatMessage;
+    const conversation = { ...h.storage.current, messages: [...h.storage.current.messages, message] };
+    setTimeout(() => { h.storage.current = { ...conversation, messages: conversation.messages.map((one) => (one === message ? { ...one, metadata: { ...one.metadata, ...says } } : one)) }; }, 20);
+    return { conversation, warnings: [] };
+  };
+  (serverLink as { current?: unknown }).current = {};
+  const papers = [{ artifactId: "a1", versionEventId: "v", sign: true as const }];
+  const { waiting } = await h.change({ action: "send", runId: "run-1", papers });
+  assert.deepEqual([asked, waiting!.some(({ id }) => id === "file")], [[ann.id], true]);
+  says = { serverSeq: 7 };
+  await h.change({ action: "send", runId: "run-2", papers });
+  assert.deepEqual(asked, [ann.id, ann.id, bob.id]);
+  messageSending.sendMessage = sendMessage;
 });
 
 test("the comments of a member who left go to a present one, and a new one is for the file's last author", async () => {

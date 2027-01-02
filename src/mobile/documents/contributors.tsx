@@ -8,13 +8,13 @@ import { memberNamed, nameIn } from "../view/names";
 interface ContributorsProps {
   chat: Chat;
   members: ReadonlyArray<{ handle: string; given: boolean }>;
-  /** What they give: "Signed", "Draft in". */
+  /** What they give: "Signed", "Proposal in". */
   label: string;
   /** Everything is in: the marks are green. */
   complete: boolean;
 }
 
-/** Whose draft or signature a document waits for, and who has given it. The main session is its provider's mark alone. */
+/** Whose proposal or signature a paper waits for, and who has given it. The main session is its provider's mark alone. */
 export const Contributors = ({ chat, members, label, complete }: ContributorsProps): JSX.Element => {
   const names = useNames();
   return (

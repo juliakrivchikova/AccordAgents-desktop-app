@@ -1,12 +1,11 @@
 import { cloneElement, Fragment, isValidElement, memo, useMemo, type ReactElement, type ReactNode } from "react";
 import { decisionCardOf } from "../../shared/decisionCards";
-import type { ShownPart } from "../../shared/documentRows";
-import { documentText, tableCellText, type DocumentText, type PlacedBlock } from "../../shared/documentText";
+import { tableCellText, type PlacedBlock } from "../../shared/documentText";
 import type { SessionsMentionPiece } from "../../shared/mainSessionView";
 import { markdownBlocks, sameMarkdownBlock, type MarkdownBlock } from "../../shared/markdownBlocks";
 import { chipEdges, inlineNodeText, parseMarkdownInline, type MarkdownInlineNode, type MarkdownInlineOptions } from "../../shared/markdownInline";
 import type { DecisionCard } from "../../shared/types";
-import { editedWords, markedPiece, markedText, notesWithin, sameNotes, type MarkdownNotes } from "./markdown-notes";
+import { editedWords, markedPiece, markedText, sameNotes, type MarkdownNotes } from "./markdown-notes";
 
 /** What a line holds besides words, bold and italic: code, a mention, a link, a reference. */
 export type MarkdownPiece = Exclude<MarkdownInlineNode, { type: "text" | "strong" | "emphasis" }>;
@@ -28,10 +27,7 @@ export interface MarkdownParts {
   dir?: "auto";
 }
 
-const hasVisualizations = (content: string, parts: MarkdownParts): boolean => Boolean(parts.visualization && content.includes("\ue200visualize"));
-
-/** A message's text as `Markdown` draws it with these parts, for its notes. */
-export const drawnText = (content: string, parts: MarkdownParts): DocumentText => documentText(content, parts.inline ?? {}, hasVisualizations(content, parts));
+export const hasVisualizations = (content: string, parts: MarkdownParts): boolean => Boolean(parts.visualization && content.includes("\ue200visualize"));
 
 /** Markdown as both apps read it. The look is each app's own, by the classes `markdown-*`. */
 export const Markdown = ({ content, parts }: { content: string; parts: MarkdownParts }): JSX.Element => {
@@ -40,49 +36,7 @@ export const Markdown = ({ content, parts }: { content: string; parts: MarkdownP
   return <div className="markdown-text">{blocks.map((block, index) => <Block key={index} block={block} parts={parts} />)}</div>;
 };
 
-/** A document's markdown with notes on it: marks on its words, frames around
- *  its blocks, and what stands under a block or a list item. Every word knows
- *  its place in the document's text (`data-at`), so a selection can be read
- *  back (markdown-notes.tsx). `read`: a message's text (drawnText); none, a paper's. */
-export const NotedMarkdown = ({ content, parts, notes, read }: { content: string; parts: MarkdownParts; notes: MarkdownNotes; read?: DocumentText }): JSX.Element => {
-  const { blocks } = useMemo(() => read ?? documentText(content), [content, read]);
-  const shown = useMemo(() => notes.parts ?? blocks.map(wholeBlock), [blocks, notes.parts]);
-  const drawUnder = (id: string): JSX.Element => <Fragment key={id}>{notes.drawUnder(id)}</Fragment>;
-  const drawn: ReactNode[] = [];
-  for (let index = 0; index < shown.length; index += 1) {
-    const { key, placed: first, at, end } = shown[index]!;
-    if (first?.card) {
-      // By its own name: it stays the same one, with what is being typed in it, when a new version moves it.
-      drawn.push(<Block key={`card ${first.card.id}`} block={first.block} parts={parts} />);
-      continue;
-    }
-    const box = notes.boxes.find(({ from, to }) => from <= at && to >= end);
-    const inBox: ReactNode[] = [];
-    let under: ReactNode[];
-    // What stands under a framed block, or a card, is never inside the frame: it goes on below.
-    for (;; index += 1) {
-      const part = shown[index]!;
-      const here = notesWithin(notes, part);
-      if (part.placed) inBox.push(<Block key={part.key} block={part.placed.block} parts={parts} placed={part.placed} notes={here} />);
-      else inBox.push(...part.ids!.map(drawUnder));
-      under = part.placed && isList(part.placed.block) ? [] : here.under.map(({ id }) => drawUnder(id));
-      const next = shown[index + 1];
-      if (under.length || !box || !next || next.placed?.card || next.end > box.to) break;
-    }
-    drawn.push(
-      <Fragment key={key}>
-        {box ? <div className={box.className} data-mark={box.id}>{inBox}{notes.drawIn(box.id)}</div> : inBox}
-        {under}
-      </Fragment>
-    );
-  }
-  return <div className="markdown-text">{drawn}</div>;
-};
-
-/** The place between two blocks is the end of the first. */
-const wholeBlock = (placed: PlacedBlock, index: number): ShownPart => ({ key: `${index}`, at: placed.at, end: placed.end, until: placed.end + 1, placed });
-
-const isList = ({ type }: MarkdownBlock): boolean => type === "ol" || type === "ul";
+export const isList = ({ type }: MarkdownBlock): boolean => type === "ol" || type === "ul";
 
 /** Where a text of a document with notes stands. */
 interface Noted {

@@ -263,7 +263,7 @@ export class MessageSending {
         chatThreadRootId,
         ...(isMobileOriginRun(runId) ? { appMessageSource: "mobile-relay" } : {}),
         ...(mobileEventId ? { mobileEventId } : {}),
-        ...(comments ? { comments } : {}),
+        ...(comments ? { comments, ...(request.sentAll ? { sentAll: request.sentAll } : {}), ...(request.papersSent?.length ? { papersSent: request.papersSent } : {}) } : {}),
         ...(skillValidation.skillMentions.length > 0 ? { skillMentions: skillValidation.skillMentions } : {}),
         ...(repoFileMentions.length > 0 ? { repoFileMentions } : {}),
         ...(pictures.length > 0 ? { imageAttachments: pictures } : {}),

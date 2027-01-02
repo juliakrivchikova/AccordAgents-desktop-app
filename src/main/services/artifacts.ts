@@ -5,7 +5,8 @@ import type {
   ReplaceArtifactDraftRequest, ReviseArtifactRequest, SaveArtifactDraftRequest, SetArtifactArchivedRequest, SetArtifactRationaleRequest,
   SignArtifactRequest,
   AddArtifactFileRequest, AddedArtifactFile, AskLockedChangeRequest, LockArtifactTextRequest, RemoveArtifactFileRequest, SubmitArtifactDraftRequest, UnlockArtifactTextRequest, UpdateArtifactDraftRosterRequest, UpdateArtifactAccessRequest,
-  WithdrawArtifactDraftRequest
+  WithdrawArtifactDraftRequest,
+  AnswerDecisionRequest, AskPaperSignatureRequest, DecidePaperChangeRequest, DeclinePaperSignatureRequest, PublishPaperRequest, SetPaperSignableRequest
 } from "../../shared/types";
 import type { HubArtifactRestore } from "../../shared/hubOps";
 import type { ArtifactServiceDeps } from "./artifacts/dependencies";
@@ -152,6 +153,31 @@ export class ArtifactService {
     request: PublishArtifactRequest
   ): Promise<ArtifactResult<PublishedArtifactReadResult>> {
     return this.modules.artifactPublishing.publish(actorRaw, request);
+  }
+
+  /** Where a paper stands (shared/types/papers.ts): her answers, publishing, what it asks signatures for. */
+  answerDecision(actorRaw: string, request: AnswerDecisionRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.modules.paperActs.answerDecision(actorRaw, request);
+  }
+
+  publishDraft(actorRaw: string, request: PublishPaperRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.modules.paperPublishing.publishDraft(actorRaw, request);
+  }
+
+  setSignable(actorRaw: string, request: SetPaperSignableRequest): Promise<ArtifactResult<ArtifactSummary>> {
+    return this.modules.paperActs.setSignable(actorRaw, request);
+  }
+
+  askSignature(actorRaw: string, request: AskPaperSignatureRequest): Promise<ArtifactResult<ArtifactSummary>> {
+    return this.modules.paperActs.askSignature(actorRaw, request);
+  }
+
+  declineSignature(actorRaw: string, request: DeclinePaperSignatureRequest): Promise<ArtifactResult<ArtifactSummary>> {
+    return this.modules.paperActs.declineSignature(actorRaw, request);
+  }
+
+  decideChange(actorRaw: string, request: DecidePaperChangeRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.modules.paperActs.decideChange(actorRaw, request);
   }
 
   flushPendingArtifactEvents(): Promise<void> {

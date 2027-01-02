@@ -1,5 +1,6 @@
 import { URGENT_ALERT_SERVER_TOO_OLD, type HubAlertRequest, type HubAlertResult } from "../../shared/urgentAlerts";
 import { accordClosedLaunchId } from "../../shared/accordProgress";
+import { papersAnsweredIn } from "../../shared/chatComments";
 import { HubClient, HubIdentityError, HubHttpError } from "./hubClient";
 import { HubOpsClient, HUB_FEED_CURSOR_KEY, type HubOpOutcome } from "./hubOpsClient";
 import { chatImportOps, newOpId, type ChatServerLink, type ChatServerQueue } from "./chatServerOps";
@@ -134,7 +135,8 @@ export class ServerChatLink {
       // request that failed (a server without this route answers 404) is an
       // error, tried again, and never taken to mean the document is gone.
       artifact: async (artifactId) => (await this.requireClient().artifact(artifactId)).artifact,
-      revision: async (artifactId, versionEventId) => (await this.requireClient().artifactRevision(artifactId, versionEventId)).revision
+      revision: async (artifactId, versionEventId) => (await this.requireClient().artifactRevision(artifactId, versionEventId)).revision,
+      view: (request) => this.requireClient().paperView(request)
     };
   }
 
@@ -457,6 +459,7 @@ export class ServerChatLink {
       client: () => this.ready ? this.client : undefined,
       apply: (entries: HubFeedEntry[]) => this.applyEntries(entries),
       resync: () => this.resync(),
+      onBack: () => this.readStatuses(),
       readPaused: () => this.feedPauses > 0 || this.options.readPaused?.() === true,
       beforeSend: (ops, sendingTo) => this.putPictures(ops, sendingTo),
       onAnswered: (row, outcome: HubOpOutcome) => {
@@ -488,20 +491,18 @@ export class ServerChatLink {
         // (or left taken) are taken up, cards answered meanwhile are
         // applied, and cards raised meanwhile go up.
         if (back && this.ready) {
-          void this.options.chat.resumeServerTurns().catch((error) => {
-            this.options.log("chat.server.resume-error", { message: error instanceof Error ? error.message : String(error) });
-          });
-          void this.options.chat.resumeServerCards({ messages: false }).catch((error) => {
-            this.options.log("chat.server.cards-resume-error", { message: error instanceof Error ? error.message : String(error) });
-          });
+          void this.options.chat.resumeServerTurns().catch(this.failed("chat.server.resume-error"));
+          void this.options.chat.resumeServerCards({ messages: false }).catch(this.failed("chat.server.cards-resume-error"));
         }
       });
     });
     this.ops.start();
     this.options.log("chat.server.link-started", { embedded: !own, url: own ? url : "loopback" });
-    void this.prepare(client).catch((error) => {
-      this.options.log("chat.server.prepare-error", { message: error instanceof Error ? error.message : String(error) });
-    });
+    void this.prepare(client).catch(this.failed("chat.server.prepare-error"));
+  }
+
+  private failed(event: string): (error: unknown) => void {
+    return (error) => this.options.log(event, { message: error instanceof Error ? error.message : String(error) });
   }
 
   /** Whether `client` is still this link's, and the link is not stopping. */
@@ -548,12 +549,9 @@ export class ServerChatLink {
     this.ops?.wakeReader();
     this.dropLegacyTables();
     this.copies.keep(this.copyLink(client), async () => (await client.health()).hubId, () => this.linked(client));
-    await this.options.chat.resumeServerTurns().catch((error) => {
-      this.options.log("chat.server.resume-error", { message: error instanceof Error ? error.message : String(error) });
-    });
-    await this.options.chat.resumeServerCards().catch((error) => {
-      this.options.log("chat.server.cards-resume-error", { message: error instanceof Error ? error.message : String(error) });
-    });
+    this.readStatuses();
+    await this.options.chat.resumeServerTurns().catch(this.failed("chat.server.resume-error"));
+    await this.options.chat.resumeServerCards().catch(this.failed("chat.server.cards-resume-error"));
     void announceTaskCards(() => this.tasksVia(client, { action: "cards-ready" }), () => this.linked(client), this.options.log).catch(() => undefined);
   }
 
@@ -622,9 +620,7 @@ export class ServerChatLink {
       }
       if (abort.signal.aborted) return;
       await this.options.storage.dropLegacyEventTables({ keepBodies: false, signal: abort.signal, log: this.options.log });
-    })().catch((error: unknown) => {
-      this.options.log("storage.legacy-tables.error", { message: error instanceof Error ? error.message : String(error) });
-    }).finally(() => {
+    })().catch(this.failed("storage.legacy-tables.error")).finally(() => {
       if (this.legacyDrop?.abort === abort) this.legacyDrop = undefined;
     });
     this.legacyDrop = { abort, done };
@@ -742,9 +738,7 @@ export class ServerChatLink {
     // Cards changed while this device's place was forgotten: read them again
     // (once the feed continues from `head`).
     setTimeout(() => {
-      void this.options.chat.resumeServerCards().catch((error) => {
-        this.options.log("chat.server.cards-resume-error", { message: error instanceof Error ? error.message : String(error) });
-      });
+      void this.options.chat.resumeServerCards().catch(this.failed("chat.server.cards-resume-error"));
     }, 0).unref?.();
     return head;
   }
@@ -753,19 +747,30 @@ export class ServerChatLink {
   private async applyEntries(entries: HubFeedEntry[]): Promise<void> {
     const documents = entries.filter((entry) => entry.effect.kind.startsWith("artifact."));
     const chats = documents.length ? entries.filter((entry) => !entry.effect.kind.startsWith("artifact.")) : entries;
+    // Her answers are in the papers here before her message reads as taken: they never look unsent in between.
+    for (const { conversationId, effect } of chats) {
+      if (effect.kind === "message.create" && this.papersMoved(conversationId)) await this.options.artifacts?.readAnswered(conversationId, papersAnsweredIn(effect.message));
+    }
     if (chats.length) await this.options.chat.applyServerEntries(chats);
     if (documents.length) await this.options.artifacts?.applyServerEntries(documents);
   }
 
-  /** This device's copy of these chats' documents becomes the server's
-   *  (except chats whose documents this computer has not moved yet). */
+  /** Whether the server has this chat's documents: one whose documents this
+   *  computer has not moved yet holds the only copy of them. */
+  private papersMoved(conversationId: string): boolean {
+    return !this.artifactMovesUnknown && !this.pendingArtifactMoves.has(conversationId);
+  }
+
+  /** This device's copy of these chats' documents becomes the server's. */
   private async reloadArtifacts(conversationIds: string[]): Promise<void> {
-    const documents = this.options.artifacts;
-    if (!documents || this.artifactMovesUnknown) return;
     for (const conversationId of conversationIds) {
-      if (this.pendingArtifactMoves.has(conversationId)) continue;
-      await documents.reloadConversation(conversationId);
+      if (this.papersMoved(conversationId)) await this.options.artifacts?.reloadConversation(conversationId);
     }
+  }
+
+  /** In the background: a paper held from before statuses gets its own as soon as the server has one for it. */
+  private readStatuses(): void {
+    void this.options.artifacts?.readStatuses((conversationId) => this.papersMoved(conversationId)).catch(this.failed("artifact.server.statuses-unread"));
   }
 
   /** Moves (the computer) and reads this device's documents; false while
@@ -786,6 +791,7 @@ export class ServerChatLink {
         try {
           if (await this.prepareDocuments(client)) {
             this.options.log("artifact.server.prepared", { attempt });
+            this.readStatuses();
             return;
           }
         } catch (error) {

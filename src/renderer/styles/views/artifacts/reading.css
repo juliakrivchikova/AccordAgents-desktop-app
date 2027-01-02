@@ -23,7 +23,9 @@
 }
 
 .artifact-content-surface > .artifact-content-markdown {
-  padding: 18px 48px 28px 22px;
+  /* The scrollbar's room is always there: text that folds to a line may need none, and nothing gets wider then. */
+  padding: 18px 32px 28px 22px;
+  scrollbar-gutter: stable;
   border: 0;
   border-radius: 0;
   background: var(--app-surface);
@@ -149,23 +151,33 @@
   color: var(--app-muted);
 }
 
-/* Keep the first block clear of the floating Revise / Copy buttons. */
-.artifact-content-surface .markdown-text > :first-child {
-  margin-right: 32px;
+/* What stands at the top keeps clear of the buttons over the text: two, or three with Sign or Publish. */
+.artifact-content-fabs ~ .artifact-content-markdown {
+  --buttons-width: 40px;
 }
 
-/* A third floating button (Sign) needs a little more room. */
-.artifact-content-surface.has-sign .markdown-text > :first-child {
-  margin-right: 64px;
+.artifact-content-fabs:has(> :nth-child(3)) ~ .artifact-content-markdown {
+  --buttons-width: 72px;
 }
 
-/* The lock of a frame that stands there stays beside its first line, left of the buttons (the User, 2026-12-31). */
-.artifact-content-surface .markdown-text > .locked-box:first-child > .text-lock {
-  right: -2px;
+.artifact-content-fabs:has(> .paper-act) ~ .artifact-content-markdown {
+  --buttons-width: 134px;
 }
 
-.artifact-content-surface .markdown-text > .locked-box:first-child > :first-child {
-  margin-right: 20px;
+.artifact-content-fabs ~ .artifact-content-markdown :is(.artifact-text-over, .markdown-text > :first-child) {
+  margin-right: var(--buttons-width);
+}
+
+/* Words go around them: only the first line is shorter. */
+.artifact-content-fabs ~ .artifact-content-markdown .markdown-text > :is(p, ul, ol, .markdown-heading):first-child {
+  margin-right: 0;
+}
+
+.artifact-content-fabs ~ .artifact-content-markdown .markdown-text > :is(p, ul, ol, .markdown-heading):first-child::before {
+  float: right;
+  width: var(--buttons-width);
+  height: 1lh;
+  content: "";
 }
 
 .artifact-content-markdown .markdown-heading {
@@ -213,15 +225,15 @@
   margin-top: 20px;
 }
 
-.artifact-content-markdown .markdown-text > .locked-box:not(:first-child):has(> .markdown-heading-1:first-child) {
+.artifact-content-markdown .markdown-text > .locked-box:not(:first-child, .locked-box + *):has(> .markdown-heading-1:first-child) {
   margin-top: 32px;
 }
 
-.artifact-content-markdown .markdown-text > .locked-box:not(:first-child):has(> .markdown-heading-2:first-child) {
+.artifact-content-markdown .markdown-text > .locked-box:not(:first-child, .locked-box + *):has(> .markdown-heading-2:first-child) {
   margin-top: 28px;
 }
 
-.artifact-content-markdown .markdown-text > .locked-box:not(:first-child):has(> .markdown-heading-3:first-child) {
+.artifact-content-markdown .markdown-text > .locked-box:not(:first-child, .locked-box + *):has(> .markdown-heading-3:first-child) {
   margin-top: 20px;
 }
 

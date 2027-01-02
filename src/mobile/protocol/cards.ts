@@ -1,5 +1,5 @@
 import type { MobileAskingPaper, MobileCardTaskBlock, MobileControlCard, MobileLockedChange } from "../../shared/mobileControlCards";
-import type { ChatChoiceOption, ChatUserQuestion, ChatUserQuestionOption } from "../../shared/types";
+import type { ChatChoiceOption, ChatUserQuestion, ChatUserQuestionOption, PaperToSign } from "../../shared/types";
 import { asSent, count, list, moment, name, oneOf, or, shape, words, yes, yesOrNo, type Reader } from "./read";
 
 /** A card a member waits on, or one she answered. */
@@ -65,6 +65,7 @@ export const readCard = shape<Card>({
   blocksTask: shape<MobileCardTaskBlock>({ taskId: name, title: or(words, ""), participantId: name, handle: name }, {
     failure: yes, lockedChange: shape<MobileLockedChange>({ artifactId: name, id: name, to: words, option: words }, { from: words }),
     paper: shape<MobileAskingPaper>({ artifactId: name, name: words, decisionId: name }, {}),
+    signs: shape<PaperToSign>({ artifactId: name, name: words, version: count, requestId: name }, { conversationId: name }),
     otherChatPaper: shape<NonNullable<MobileCardTaskBlock["otherChatPaper"]>>({ artifactId: name, name: words, decisionId: name, conversationId: name }, {})
   }),
   used: asSent(),

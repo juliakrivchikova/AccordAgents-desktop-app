@@ -1,5 +1,6 @@
 import type { Passage } from "./chatComments";
 import type { ChatFileAttachment, ChatFileInput } from "./messages";
+import type { PaperSummary } from "./papers";
 
 // --- Artifacts -------------------------------------------------------------
 // Named, versioned, signable work products scoped to one chat. Artifacts live
@@ -39,6 +40,10 @@ export interface ArtifactVersionMeta {
   note?: string;
   createdAt: string;
   signatures: ArtifactSignature[];
+  /** It is the Draft: shown as "Draft", without its number. */
+  draft?: true;
+  /** Who made it a version, where that is known: a member by handle, or the User. */
+  publishedBy?: string;
 }
 
 export interface ArtifactVersionContent extends ArtifactVersionMeta {
@@ -96,12 +101,14 @@ export interface LockedPieceAsked extends LockedChangeAsked {
 /** A change of a piece of locked text, in its place since `version`: who allowed it, when and with what (DecisionAnswer). */
 export interface LockedPieceMade extends Pick<LockedPieceAsked, "id" | "from" | "to">, Pick<DecisionAnswer, "at" | "messageId" | "confirmation"> {
   version: number;
+  /** The text it was made in, by its id; absent, the version before. */
+  base?: string;
   /** Where the piece began: words of the locked text before it. */
   start: number;
 }
 
-/** What came of a change of a piece of locked text the User allowed: the version it is in, or why it is in none. */
-export type LockedChangeOutcome = { version: number } | { problem: string };
+/** What came of a change of a piece of locked text the User allowed: the version it is in (`draft`: that one is not out yet), or why it is in none. */
+export type LockedChangeOutcome = { version: number; draft?: true } | { problem: string };
 
 export interface LockedChangeAllowed {
   /** The change it was (LockedChangeAsked.id), and the text it made. */
@@ -149,8 +156,10 @@ export interface DecisionAnswer {
   /** What she wrote about the option, where it asks for that (asksWhy, lockedChange.ts). */
   why?: string;
   at: string;
-  /** Her message that carried it: taken back with that message. */
+  /** Her message that carried it; empty while `unsent`. */
   messageId: string;
+  /** Picked and not sent: the paper has it, its member was not told. */
+  unsent?: true;
   /** Where it allows a change of locked text and came from her phone. */
   confirmation?: PhoneConfirmation;
 }
@@ -171,6 +180,8 @@ export interface ArtifactDecision {
   id: string;
   question: string;
   answer?: DecisionAnswer;
+  /** Beside an `unsent` answer: the one her last message carried, which its member goes by. */
+  sent?: DecisionAnswer;
 }
 
 /** An artifact of a chat with questions that wait for the User, on its current version. */
@@ -254,6 +265,8 @@ export interface ArtifactSummary {
   /** Questions of the current version that wait for the User, and which they are (DecisionCard.id). */
   openDecisions?: number;
   openDecisionIds?: string[];
+  /** Where the paper stands; absent from a server of before that, whose papers are shown as they were. */
+  paper?: PaperSummary;
   /** On the User's computer only. */
   restored?: RestoredLockedText;
   /** Of a document of the chat's Accords, for the User's screens only. */
@@ -274,11 +287,11 @@ export interface PublishedArtifactReadResult {
   sources?: ArtifactVersionSource[];
   /** The locked text; only with the current version. */
   locks?: ArtifactLock[];
-  /** Its questions and what the User answered; only with the current version. */
+  /** Its questions and what the User answered; of an earlier version, as they stood when it was published (none known of one published before papers had a status). */
   decisions?: ArtifactDecision[];
   /** Only the answer to locking and unlocking has it: the locks that went by that, taken off, split or made one with another. */
   replaced?: LocksBefore;
-  /** Its files, the same with every version. */
+  /** Its files; of an earlier version, those it was published with. */
   files?: ArtifactFile[];
 }
 
@@ -292,6 +305,8 @@ export interface ArtifactDraftSummary {
   updatedAt: string;
   submittedAt?: string;
   supersedesDraftId?: string;
+  /** The version it was proposed for; absent: the first. */
+  forVersion?: number;
   hasContent: boolean;
 }
 
@@ -367,6 +382,8 @@ export interface ReadArtifactRequest {
   artifactId?: string;
   name?: string;
   version?: number;
+  /** One revision by its id: a Draft as it stood before its last changes, or the text a change would make (PaperChange). */
+  versionEventId?: string;
   includeHistory?: boolean;
 }
 
@@ -385,10 +402,16 @@ export interface CreatePublishedArtifactRequest {
   content: string;
   note?: string;
   contributors?: string[];
+  /** Who signs it; absent with `signable`, the User and its owner. */
   requiredSigners?: string[];
   labels?: string[];
   /** What the document answers or is about (PublishedArtifactReadResult.subject). */
   subject?: string;
+  /** It starts as a Draft. Absent, from a program of before Drafts: published at once, unless it asks something. */
+  draft?: true;
+  /** Published as soon as it is written. */
+  publish?: true;
+  signable?: boolean;
 }
 
 export interface CreateCollectingArtifactRequest {
@@ -398,7 +421,7 @@ export interface CreateCollectingArtifactRequest {
   content?: never;
   note?: never;
   contributors?: string[];
-  requiredSigners?: never;
+  requiredSigners?: string[];
   labels?: string[];
   allowedDraftAuthors: string[];
   requiredDraftAuthors: string[];
@@ -422,6 +445,10 @@ export interface ReviseArtifactRequest {
   baseContentHash?: string;
   content: string;
   note?: string;
+  /** It goes into the Draft. Absent, from a program of before Drafts: published at once, unless the paper asks something. */
+  draft?: true;
+  /** Published as soon as it is written. */
+  publish?: true;
   /** Text the User locked changes in it, and her computer made sure that it is she who changes it: the server takes that from her computer alone. */
   changesLocked?: true;
 }
@@ -475,11 +502,15 @@ export interface UndoArtifactLockRequest extends ArtifactReferenceRequest {
 /** Locks as they stood in an earlier version, for ⌘Z to put back. */
 export interface LocksBefore {
   version: number;
+  /** The text itself: of a Draft's edits all have one number. */
+  versionEventId?: string;
   locks: ArtifactLock[];
 }
 
 /** Puts a file whose bytes this device holds into a paper. */
 export interface AddArtifactFileRequest extends ArtifactReferenceRequest {
+  /** As ReviseArtifactRequest.draft. */
+  draft?: true;
   file: ChatFileAttachment & Pick<ArtifactFile, "width" | "height">;
 }
 
@@ -495,6 +526,7 @@ export interface AddedArtifactFile {
 }
 
 export interface RemoveArtifactFileRequest extends ArtifactReferenceRequest {
+  draft?: true;
   fileId: string;
 }
 
@@ -504,6 +536,8 @@ export interface AskLockedChangeRequest extends ArtifactReferenceRequest {
   to?: string;
   /** Instead of `to`: the piece of the locked text that would change. */
   piece?: PaperEdit;
+  /** Instead of `piece`: several, each a request of its own. One that cannot be asked, and none is. */
+  pieces?: (PaperEdit & { why?: string })[];
   why?: string;
   /** Takes back what is not answered: what is asked about this lock, or `askedId` alone. */
   withdraw?: boolean;

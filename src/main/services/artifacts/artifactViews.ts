@@ -3,7 +3,8 @@ import type {
 } from "../../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../../shared/types";
 import { computeArtifactApproval, normalizeArtifactMemberList } from "../../../shared/artifacts";
-import type { ArtifactDraftRecord, ArtifactRecord, ArtifactSignatureRecord } from "../artifactStore";
+import { paperSummary, type PaperStanding, signaturesOf } from "../../../shared/paperSummary";
+import type { ArtifactDraftRecord, ArtifactRecord } from "../artifactStore";
 
 export function collectingValue(
   actor: string,
@@ -12,7 +13,7 @@ export function collectingValue(
 ): CollectingArtifactReadResult {
   const submittedAuthors = new Set(drafts.filter((draft) => draft.state === "submitted").map((draft) => draft.author));
   const missingRequiredAuthors = record.requiredDraftAuthors.filter((author) => !submittedAuthors.has(author));
-  const summary = summaryFromRecord(record, [], drafts);
+  const summary = summaryFromRecord(record, undefined, drafts);
   return {
     lifecycle: "collecting_drafts",
     summary,
@@ -78,6 +79,7 @@ export function draftSummary(draft: ArtifactDraftRecord, hasContent: boolean): A
     updatedAt: draft.updatedAt,
     submittedAt: draft.submittedAt,
     supersedesDraftId: draft.supersedesDraftId,
+    ...(draft.forVersion ? { forVersion: draft.forVersion } : {}),
     hasContent
   };
 }
@@ -94,9 +96,10 @@ export function draftContent(draft: ArtifactDraftRecord): ArtifactDraftContent {
 
 export function summaryFromRecord(
   record: ArtifactRecord,
-  headSignatures: ArtifactSignatureRecord[],
+  standing: PaperStanding = { signatures: [] },
   drafts: ArtifactDraftRecord[] = []
 ): ArtifactSummary {
+  const paper = paperSummary(record, standing);
   const submittedAuthors = new Set(drafts.filter((draft) => draft.state === "submitted").map((draft) => draft.author));
   const openDecisionIds = (record.decisions ?? []).filter(({ answer }) => !answer).map(({ id }) => id);
   return {
@@ -115,10 +118,10 @@ export function summaryFromRecord(
     updatedAt: record.updatedAt,
     archivedAt: record.archivedAt,
     ...(record.originMessageId ? { originMessageId: record.originMessageId } : {}),
-    approval: computeArtifactApproval(
-      record.requiredSigners,
-      headSignatures.map((signature) => ({ signer: signature.signer, signedAt: signature.signedAt }))
-    ),
+    // Of the head version: nobody signed a Draft.
+    approval: paper && paper.status !== "draft" && paper.inForce ? paper.inForce.approval
+      : computeArtifactApproval(paper?.signable === false ? [] : record.requiredSigners, paper ? [] : signaturesOf(standing.signatures, standing.inForce?.versionEventId)),
+    ...(paper ? { paper } : {}),
     ...(openDecisionIds.length ? { openDecisions: openDecisionIds.length, openDecisionIds } : {})
   };
 }

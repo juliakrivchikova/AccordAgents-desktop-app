@@ -116,11 +116,14 @@ export const decisionsNeeded = (open: number): AppText => appSentence(`${open} $
 /** How much of a paper's text the User approved and locked (approvedPercent). */
 export const textApproved = (percent: number): AppText => appSentence(`${percent}% approved & locked`);
 
+/** A paper that collects proposals for its first text: how many of its members' are in. */
+export const proposalsIn = (submitted: number, required: number): AppText => appSentence(`Draft · ${submitted} of ${required} proposals`);
+
 export function artifactSummaryStatusLabel(
   summary: Pick<ArtifactSummary, "lifecycle" | "submittedDraftCount" | "requiredDraftCount" | "headVersion" | "approval">
 ): AppText {
   if (summary.lifecycle === "collecting_drafts") {
-    return appSentence(`Collecting drafts · ${summary.submittedDraftCount}/${summary.requiredDraftCount} submitted`);
+    return proposalsIn(summary.submittedDraftCount, summary.requiredDraftCount);
   }
   return appSentence(`v${summary.headVersion} · ${artifactApprovalShortLabel(summary.approval)}`);
 }

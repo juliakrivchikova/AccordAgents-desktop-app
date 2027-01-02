@@ -17,7 +17,7 @@ import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import { sentence } from "../protocol/failures";
 import type { CardAnswer } from "../queue/card-answer";
-import { answerLabel, approves, askerOf, cardLabel, proposalOf, requesterOf, type Standing, startingOption, textOf } from "../view/cards";
+import { answerLabel, approves, askedLabel, askerOf, proposalOf, requesterOf, type Standing, startingOption, textOf } from "../view/cards";
 import { givenBy, picksOf } from "../view/picks";
 import { clockOf } from "../view/time";
 import { visible } from "../view/visible";
@@ -222,7 +222,7 @@ interface NextRequestProps {
 /** On to what else waits: in this chat, else in the one with the newest activity, which takes the place of this one. */
 const NextRequest = ({ id, requests: { asking, elsewhere }, names, isReady, room }: NextRequestProps): JSX.Element | null => {
   const nav = useNav();
-  const here = asking.find(({ card }) => card.id !== id);
+  const here = asking.find((asked) => asked.id !== id);
   const there = here ? undefined : elsewhere[0];
   const next = here ?? there?.asked;
   if (!next) return null;
@@ -234,7 +234,7 @@ const NextRequest = ({ id, requests: { asking, elsewhere }, names, isReady, room
   return (
     <div className={isReady ? undefined : "invisible"} style={{ paddingBottom: room }}>
       <Button variant="text" className="w-full min-w-0 justify-start px-0 text-ui-link" onClick={goOn}>
-        <span className="min-w-0 truncate">Next: {there ? there.chat.title : next.paper?.name ?? cardLabel(next.card, names)}</span><ArrowRightIcon />
+        <span className="min-w-0 truncate">Next: {there ? there.chat.title : next.paper?.name ?? askedLabel(next, names)}</span><ArrowRightIcon />
       </Button>
     </div>
   );

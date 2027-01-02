@@ -215,7 +215,7 @@ export class TurnQueue {
       return messages;
     };
     try {
-      turnController = this.chat.participantBatch.ensureChatTurnController(conversation, participant, runId, signal);
+      turnController = this.chat.participantBatch.ensureChatTurnController(conversation, participant, runId, signal, triggerMessage);
       // She wrote to a member whose question waits for her: the question is
       // declined, as its CLI's Esc declines it, and her message goes to the
       // member (the User, 2026-12-01). On the device the member runs on.

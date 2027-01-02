@@ -49,15 +49,25 @@ import type {
   RemoveArtifactFileRequest,
   UpdateArtifactAccessRequest,
   UpdateArtifactDraftRosterRequest,
-  WithdrawArtifactDraftRequest
+  WithdrawArtifactDraftRequest,
+  AnswerDecisionRequest,
+  AskPaperSignatureRequest,
+  DecidePaperChangeRequest,
+  DeclinePaperSignatureRequest,
+  PaperViewRequest,
+  PublishPaperRequest,
+  SetPaperSignableRequest
 } from "../../shared/types";
 import { ARTIFACT_USER_MEMBER } from "../../shared/types";
 import { allowsLockedChange, askedLockOf } from "../../shared/lockedChange";
+import { unsentDecisions } from "../../shared/paperStatus";
 import { lockedWithin } from "../../shared/lockedPieces";
 import { CHAT_NOT_HERE } from "../../shared/tasks";
 import { ArtifactService, artifactCreateMixedFieldError } from "./artifacts";
 import { serverStateProblem, type ArtifactStore } from "./artifactStore";
+import type { AnsweredPaper } from "./chat/comments/batch";
 import { newOpId } from "./chatServerOps";
+import { HubTransientError } from "./hubClient";
 import { type AgreedTextFile, LockedTextGuard, type Releasing } from "./lockedTextGuard";
 import type { HubOpOutcome } from "./hubOpsClient";
 
@@ -94,13 +104,16 @@ export interface ArtifactServerLink {
   artifact(artifactId: string): Promise<HubArtifactState | undefined>;
   /** One revision's body (undefined: the server has none). */
   revision(artifactId: string, versionEventId: string): Promise<HubArtifactRevision | undefined>;
+  /** Tells the server what the User has open. */
+  view(request: PaperViewRequest): Promise<void>;
 }
 
 /** The document actions the tools and the window call. The same on the
  *  computer and on every machine (parity requirement 1). */
 export type ArtifactOperations = Pick<ArtifactService,
   "list" | "read" | "diff" | "create" | "revise" | "rename" | "sign" | "updateAccess" | "setArchived" | "setRationale" | "lock" | "unlock" | "askLockedChange" | "addFile" | "removeFile" |
-  "listDrafts" | "readDraft" | "saveDraft" | "submitDraft" | "replaceDraft" | "withdrawDraft" | "updateDraftRoster" | "publish">;
+  "listDrafts" | "readDraft" | "saveDraft" | "submitDraft" | "replaceDraft" | "withdrawDraft" | "updateDraftRoster" | "publish" |
+  "answerDecision" | "publishDraft" | "setSignable" | "askSignature" | "declineSignature" | "decideChange">;
 
 /** What a document's chat note is filed under besides its own text. */
 export interface ArtifactNoteLinks {
@@ -253,13 +266,13 @@ export class ArtifactClient implements ArtifactOperations {
       const mixed = artifactCreateMixedFieldError(request);
       if (mixed) return Promise.resolve(invalid(mixed));
     }
-    return this.write("artifact.create", actor, request, (answer, member) => this.readBack(member, request, answer));
+    return this.write("artifact.create", actor, inDraft(request), (answer, member) => this.readBack(member, request, answer));
   }
 
   async revise(actor: string, request: ReviseArtifactRequest): Promise<ArtifactResult<ArtifactReadResult>> {
     const { artifactId, changesLocked } = request;
     const own = changesLocked && artifactId && normalizeArtifactMember(actor) === ARTIFACT_USER_MEMBER ? await this.guard?.rewording({ ...request, artifactId }) : undefined;
-    const answer = await this.write("artifact.revise", actor, request, (kept, member) => this.readBack(member, request, kept)).catch(async (error: unknown) => {
+    const answer = await this.write("artifact.revise", actor, inDraft(request), (kept, member) => this.readBack(member, request, kept)).catch(async (error: unknown) => {
       if (own) await this.guard?.notReworded(own, true);
       throw error;
     });
@@ -322,19 +335,28 @@ export class ArtifactClient implements ArtifactOperations {
 
   /** Its bytes, kept on this device, go to the server first (serverFiles.ts). */
   addFile(actor: string, request: AddArtifactFileRequest): Promise<ArtifactResult<AddedArtifactFile>> {
-    return this.write("artifact.file.add", actor, request, async (answer) => {
+    return this.write("artifact.file.add", actor, inDraft(request), async (answer) => {
       const file = await this.file(request.conversationId, request.file.id);
       return file && answer?.artifactId ? { ok: true, value: { artifactId: answer.artifactId, file } } : notFound("The file is not in the paper.");
     }, normalizeArtifactMember(actor) === ARTIFACT_USER_MEMBER ? USER_FILE_WAIT_MS : undefined);
   }
 
   removeFile(actor: string, request: RemoveArtifactFileRequest): Promise<ArtifactResult<ArtifactReadResult>> {
-    return this.write("artifact.file.remove", actor, request, (answer, member) => this.readBack(member, request, answer));
+    return this.write("artifact.file.remove", actor, inDraft(request), (answer, member) => this.readBack(member, request, answer));
   }
 
   /** A file of any of a chat's papers. */
   async file(conversationId: string, fileId: string): Promise<ArtifactFile | undefined> {
     return (await this.deps.store.files(conversationId)).find(({ id }) => id === fileId);
+  }
+
+  /** The papers of a chat she answered questions of and has not sent, for her Send all. */
+  async answeredPapers(conversationId: string): Promise<AnsweredPaper[]> {
+    const answered = (await this.deps.store.listByConversation(conversationId)).filter(({ archivedAt, decisions }) => !archivedAt && unsentDecisions(decisions).length > 0);
+    return Promise.all(answered.map(async ({ id, name, owner, headVersion, paper, decisions, locks }) => ({
+      artifactId: id, name, owner, version: headVersion, ...(paper?.head === "draft" ? { draft: true as const } : {}), decisions, locks,
+      content: (await this.deps.store.getVersion(id, headVersion))?.content ?? ""
+    })));
   }
 
   /**
@@ -393,6 +415,39 @@ export class ArtifactClient implements ArtifactOperations {
       const read = await this.readBack(member, request, answer);
       if (!read.ok) return read;
       return read.value.lifecycle === "published" ? { ok: true, value: read.value } : invalid("Published paper could not be read.");
+    });
+  }
+
+  // --- where a paper stands --------------------------------------------------
+
+  answerDecision(actor: string, request: AnswerDecisionRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.write("artifact.answer", actor, request, (answer, member) => this.readBack(member, request, answer));
+  }
+
+  publishDraft(actor: string, request: PublishPaperRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.write("artifact.publishDraft", actor, request, (answer, member) => this.readBack(member, request, answer));
+  }
+
+  setSignable(actor: string, request: SetPaperSignableRequest): Promise<ArtifactResult<ArtifactSummary>> {
+    return this.write("artifact.signable", actor, request, (answer, member) => this.summaryBack(member, request, answer));
+  }
+
+  askSignature(actor: string, request: AskPaperSignatureRequest): Promise<ArtifactResult<ArtifactSummary>> {
+    return this.write("artifact.askSign", actor, request, (answer, member) => this.summaryBack(member, request, answer));
+  }
+
+  declineSignature(actor: string, request: DeclinePaperSignatureRequest): Promise<ArtifactResult<ArtifactSummary>> {
+    return this.write("artifact.declineSign", actor, request, (answer, member) => this.summaryBack(member, request, answer));
+  }
+
+  decideChange(actor: string, request: DecidePaperChangeRequest): Promise<ArtifactResult<ArtifactReadResult>> {
+    return this.write("artifact.decide", actor, request, (answer, member) => this.readBack(member, request, answer));
+  }
+
+  /** What the User has open. Nothing waits for it: one that was not told is told again while the paper stays open. */
+  async view(request: PaperViewRequest): Promise<void> {
+    await this.link?.view(request).catch((error: unknown) => {
+      this.log("artifact.view-not-told", { artifactId: request.artifactId, view: request.view, message: error instanceof Error ? error.message : String(error) });
     });
   }
 
@@ -528,6 +583,7 @@ export class ArtifactClient implements ArtifactOperations {
       const link = this.requireLink();
       const state = await link.artifact(artifactId);
       const bodies = state ? await this.bodiesFor(link, [state]) : new Map<string, HubArtifactRevision>();
+      this.assertLinked(link);
       try {
         if (state) await this.deps.store.applyServerStates(state.record.conversationId, [state], bodies);
         else await this.deps.store.forgetArtifact(artifactId);
@@ -542,9 +598,40 @@ export class ArtifactClient implements ArtifactOperations {
     });
   }
 
-  /** Replaces this copy of a chat's documents with the server's: what the
-   *  server does not have goes. */
-  reloadConversation(conversationId: string): Promise<void> {
+  /** Her message that answers these papers is about to read as taken: they are read first. One that cannot be read
+   *  never holds the message back; a server that is gone does, and both are read again together. */
+  async readAnswered(conversationId: string, artifactIds: readonly string[]): Promise<void> {
+    for (const artifactId of artifactIds) {
+      await this.refresh(conversationId, artifactId).catch((error: unknown) => this.unread("artifact.server.answered-unread", { conversationId, artifactId }, error));
+    }
+  }
+
+  private unread(event: string, what: Record<string, string>, error: unknown): void {
+    if (error instanceof HubTransientError) throw error;
+    this.log(event, { ...what, message: error instanceof Error ? error.message : String(error) });
+  }
+
+  /** Reads again the chats whose papers this copy holds from before statuses: this program, or the server, was updated
+   *  after the other, and no change of a paper tells of it. Stops at a server that has no statuses yet, or is not there.
+   *  `mayRead`: not a chat whose papers are still to move to the server. */
+  async readStatuses(mayRead: (conversationId: string) => boolean): Promise<void> {
+    const { link } = this;
+    for (const conversationId of await this.deps.store.chatsWithoutStatuses()) {
+      const still = (): boolean => this.link === link && mayRead(conversationId);
+      if (!still()) continue;
+      try {
+        const states = await this.reloadConversation(conversationId, still);
+        if (states.length > 0 && !states.some(({ record }) => record.paper)) return;
+      } catch (error) {
+        this.unread("artifact.server.statuses-unread", { conversationId }, error);
+      }
+    }
+  }
+
+  /** Replaces this copy of a chat's documents with the server's, which it
+   *  answers: what the server does not have goes. `still`: whether that is
+   *  still asked once the server answered. */
+  reloadConversation(conversationId: string, still = (): boolean => true): Promise<HubArtifactState[]> {
     return this.serially(async () => {
       const link = this.requireLink();
       const all = await link.conversationArtifacts(conversationId);
@@ -556,20 +643,30 @@ export class ArtifactClient implements ArtifactOperations {
         this.log("artifact.server.copy-failed", { conversationId, artifactId, message: serverStateProblem(all.find((state) => state.record.id === artifactId)!) });
       }
       const bodies = await this.bodiesFor(link, held);
+      this.assertLinked(link);
+      if (!still()) return [];
       await this.deps.store.applyServerStates(conversationId, held, bodies, { replaceConversation: true, keep: kept });
       void this.settleLocks(conversationId);
       this.notify(conversationId);
+      return all;
     });
   }
 
-  /** The bodies of the revisions this copy does not hold yet (each read once:
-   *  a revision never changes). */
+  /** The User may have moved to another server while this one answered: what
+   *  it has, or has not, says nothing of the documents here any more. */
+  private assertLinked(link: ArtifactServerLink): void {
+    if (this.link !== link) throw new Error("This device is linked to another server now.");
+  }
+
+  /** The bodies of the revisions this copy does not hold yet, or holds without what
+   *  stood with them when they stopped being the current version. */
   private async bodiesFor(link: ArtifactServerLink, states: HubArtifactState[]): Promise<Map<string, HubArtifactRevision>> {
     const metas = states.flatMap((state) => state.revisions);
     const held = await this.deps.store.heldRevisions(metas.map((meta) => meta.versionEventId));
     const bodies = new Map<string, HubArtifactRevision>();
     for (const meta of metas) {
-      if (held.get(meta.versionEventId) === meta.contentHash) continue;
+      const own = held.get(meta.versionEventId);
+      if (own?.contentHash === meta.contentHash && own.marksHash === meta.marksHash) continue;
       const revision = await link.revision(meta.artifactId, meta.versionEventId);
       if (!revision || revision.contentHash !== meta.contentHash) {
         throw new Error(`The server could not give revision ${meta.versionEventId} of paper ${meta.artifactId}.`);
@@ -609,6 +706,11 @@ export class ArtifactClient implements ArtifactOperations {
 
 function isRequest(value: unknown): value is { conversationId?: unknown } & Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/** This program knows Drafts: what it writes goes into one, until it is published (a program of before publishes with each change). */
+function inDraft<T>(request: T): T | T & { draft: true } {
+  return isRequest(request) ? { ...request, draft: true } : request;
 }
 
 /**

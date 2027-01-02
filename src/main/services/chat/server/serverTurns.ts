@@ -24,7 +24,7 @@ import { deliveryTargetsOf } from "../turns/deliveryTargets";
 import type { ServerTurnOpen } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
-import { takeLockedChangeOutcomes } from "./lockedChangeOutcomes";
+import { takePaperOutcomes } from "./paperOutcomes";
 
 /** How long the end of a turn run here waits for the save that writes its
  *  member's last bubble before it is sent anyway. */
@@ -653,10 +653,14 @@ export class ServerTurns {
       let seq = serverSeqOf(stored);
       if (seq === undefined) {
         const answer = await link.messageAccepted(conversation.id, triggerMessage.id, signal);
-        if (answer?.status === "rejected") throw new Error(`The server did not accept the message this turn answers: ${answer.reason}`);
+        if (answer?.status === "rejected") {
+          // A message of hers that is shown says it itself, with the reason (messageDelivery.ts).
+          if (triggerMessage.role === "user" && !triggerMessage.metadata?.hiddenFromTimeline) return { kind: "skip", serverRunId, reason: answer.reason };
+          throw new Error(`The server did not accept the message this turn answers: ${answer.reason}`);
+        }
         seq = answer?.seq;
       }
-      await takeLockedChangeOutcomes(conversation.id, triggerMessage, seq, link, this.deps.storage);
+      await takePaperOutcomes(conversation.id, triggerMessage, seq, link, this.deps.storage);
       if (!this.chat.host.runsHere(participant)) return { kind: "remote", serverRunId, canonical };
       const opId = newOpId();
       claimOpId = opId;

@@ -2,7 +2,7 @@
  *  whose turn begins, and in what order (TurnQueue.takeTogether). */
 
 import type { ChatMessage, ChatParticipantRequestItem, Conversation } from "../../../../shared/types";
-import { isMemberCliApproval } from "../../../../shared/memberApprovalChoices";
+import { holdsItsMember } from "../../../../shared/memberApprovalChoices";
 import { MERGED_MESSAGE_MAX_CHARS } from "../../scripts/constants";
 import { chatAppToolApprovals } from "../approvals/approvalRecords";
 import type { HeldTurn } from "./heldTurn";
@@ -77,7 +77,7 @@ export function otherPosts(post: ChatMessage, participantId: string, runs: Itera
  *  being offered to them. */
 export function turnWaitsOnCard(conversation: Conversation, participantId: string, runIds: readonly string[]): boolean {
   return chatAppToolApprovals(conversation).some((approval) => approval.status === "pending" && approval.requesterParticipantId === participantId &&
-    runIds.includes(approval.resumeContext?.runId ?? "") && isMemberCliApproval(approval));
+    runIds.includes(approval.resumeContext?.runId ?? "") && holdsItsMember(approval));
 }
 
 const sentAtMs = (message: ChatMessage): number => Date.parse(message.createdAt) || 0;

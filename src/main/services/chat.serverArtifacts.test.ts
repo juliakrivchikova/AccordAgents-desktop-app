@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import test from "node:test";
 import type { ArtifactReadResult, ArtifactResult, ArtifactSummary, PublishedArtifactReadResult } from "../../shared/types";
 import { PAPER_NEXT_STEP } from "../../shared/taskPapers";
 import { wireArtifactToolHandler } from "../appToolWiring";
 import {
-  APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_DRAFT_SAVE_TOOL, APP_ARTIFACT_DRAFT_SUBMIT_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SET_RATIONALE_TOOL, APP_ARTIFACT_SIGN_TOOL
+  APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_DRAFT_SAVE_TOOL, APP_ARTIFACT_DRAFT_SUBMIT_TOOL, APP_ARTIFACT_PUBLISH_TOOL, APP_ARTIFACT_REVISE_TOOL, APP_ARTIFACT_SET_RATIONALE_TOOL, APP_ARTIFACT_SIGN_TOOL
 } from "./appMcp";
 import { ArtifactStore } from "./artifactStore";
-import { desk, remote, documents, localChat, save, until, value, published, setup } from "./chat/test/serverArtifactsFixtures";
+import { runCommand } from "./command";
+import { signHubRequest } from "./hubAuth";
+import { HubTransientError } from "./hubClient";
+import { desk, remote, localChat, save, until, value, published, setup } from "./chat/test/serverArtifactsFixtures";
+
+const ASK = "```decision\nid: day\nquestion: Which day?\noption: Friday | Friday it is\noption: Saturday | Saturday it is\n```";
 
 test("a member on the computer creates and revises a document, a member on a machine signs it, and the computer sees the signature under the version signed", async (t) => {
   const h = await setup(t, localChat("chat-a"));
@@ -17,16 +23,20 @@ test("a member on the computer creates and revises a document, a member on a mac
     name: "Spec", content: "Version one", requiredSigners: ["drew", "user"], contributors: ["drew"]
   }));
   const artifactId = created.summary.id;
+  const publish = (versionEventId: string) => h.desktopTool("taylor", "chat-a", APP_ARTIFACT_PUBLISH_TOOL, { artifactId, versionEventId, note: "As agreed" }).then(published);
+  await publish(created.version.versionEventId);
   // The computer's own next read sees its change at once.
   assert.equal(value<ArtifactSummary[]>(await h.desktopArtifacts.list("taylor", "chat-a")).length, 1);
-  const revised = published(await h.desktopTool("taylor", "chat-a", APP_ARTIFACT_REVISE_TOOL, {
-    artifactId, baseVersion: 1, baseVersionEventId: created.version.versionEventId, content: "Version two"
+  const draft = published(await h.desktopTool("taylor", "chat-a", APP_ARTIFACT_REVISE_TOOL, {
+    artifactId, baseVersionEventId: created.version.versionEventId, content: "Version two"
   }));
+  assert.equal(draft.version.version, undefined, "a Draft has no number");
+  const revised = await publish(draft.version.versionEventId);
   assert.equal(revised.version.version, 2);
 
   // The machine's copy follows the server; @drew reads v2 there and signs it.
   const onMachine = await until(() => h.machineArtifacts.read("drew", { conversationId: "chat-a", artifactId }),
-    (read) => read.ok && read.value.summary.headVersion === 2);
+    (read) => read.ok && read.value.summary.headVersion === 2 && read.value.summary.paper?.status === "published");
   const v2 = (onMachine as { ok: true; value: PublishedArtifactReadResult }).value.version;
   assert.equal(v2.content, "Version two");
   assert.equal(v2.versionEventId, revised.version.versionEventId, "the same revision identity on every device");
@@ -47,23 +57,23 @@ test("a member on the computer creates and revises a document, a member on a mac
 
   // The rationale goes through the server to every copy, with no version and
   // no note, and @drew's signature stays.
-  const reasoned = published(await h.desktopTool("taylor", "chat-a", APP_ARTIFACT_SET_RATIONALE_TOOL, { artifactId, rationale: "Because of the logs." }));
-  assert.equal(reasoned.rationale, "Because of the logs.");
+  published(await h.desktopTool("taylor", "chat-a", APP_ARTIFACT_SET_RATIONALE_TOOL, { artifactId, rationale: "Because of the logs." }));
   const onMachineToo = await until(() => h.machineArtifacts.read("drew", { conversationId: "chat-a", artifactId }),
     (current) => current.ok && current.value.lifecycle === "published" && current.value.rationale === "Because of the logs.");
   assert.ok(onMachineToo.ok && onMachineToo.value.summary.headVersion === 2 && onMachineToo.value.summary.approval.signedCurrent.includes("drew"));
 
   // Each change's chat note was written by the device that acted.
-  const notes = await until(() => h.page("chat-a"), (current) => current.messages.filter((message) => message.metadata?.artifactEventId).length === 3);
+  const notes = await until(() => h.page("chat-a"), (current) => current.messages.filter((message) => message.metadata?.artifactEventId).length === 5);
   const byText = (pattern: RegExp) => notes.messages.find((message) => message.metadata?.artifactEventId && pattern.test(message.content));
   assert.equal(byText(/created paper/)?.metadata?.serverWriter, h.desktopIdentity.originId);
-  assert.equal(byText(/revised .*v2/)?.metadata?.serverWriter, h.desktopIdentity.originId);
+  assert.equal(byText(/revised .*Draft/)?.metadata?.serverWriter, h.desktopIdentity.originId);
+  assert.equal(byText(/published .*v2/)?.metadata?.serverWriter, h.desktopIdentity.originId);
   assert.equal(byText(/@drew signed .*v2/)?.metadata?.serverWriter, h.machineIdentity.originId);
   // And every device shows each note once.
   for (const storage of [h.desktopStorage, h.machineStorage]) {
     const chat = await until(() => storage.getConversation("chat-a"), (current) =>
-      (current?.messages.filter((message) => message.metadata?.artifactEventId).length ?? 0) === 3);
-    assert.equal(new Set(chat!.messages.map((message) => message.metadata?.artifactEventId).filter(Boolean)).size, 3);
+      (current?.messages.filter((message) => message.metadata?.artifactEventId).length ?? 0) === 5);
+    assert.equal(new Set(chat!.messages.map((message) => message.metadata?.artifactEventId).filter(Boolean)).size, 5);
   }
 });
 
@@ -75,9 +85,9 @@ test("a member that writes a paper with a question is told, before all else, to 
     assert.match(JSON.stringify(await create(question)), /"code":"invalid_request","message":"The options of a question stand in the paper as plain text/);
     const created = await create(`Text.\n\n\`\`\`decision\n${question}\n\`\`\``);
     assert.deepEqual([Object.keys(created)[0], created.next, created.ok], ["next", PAPER_NEXT_STEP, true]);
-    const { summary } = published(created);
-    const loose = await tool(member, "chat-a", APP_ARTIFACT_REVISE_TOOL, { artifactId: summary.id, baseVersion: 1, content: question }) as { ok: boolean };
-    const plain = await tool(member, "chat-a", APP_ARTIFACT_REVISE_TOOL, { artifactId: summary.id, baseVersion: 1, content: "Text." }) as Record<string, unknown>;
+    const { summary, version: { versionEventId: baseVersionEventId } } = published(created);
+    const loose = await tool(member, "chat-a", APP_ARTIFACT_REVISE_TOOL, { artifactId: summary.id, baseVersionEventId, content: question }) as { ok: boolean };
+    const plain = await tool(member, "chat-a", APP_ARTIFACT_REVISE_TOOL, { artifactId: summary.id, baseVersionEventId, content: "Text." }) as Record<string, unknown>;
     assert.deepEqual([loose.ok, plain.ok, plain.next], [false, true, undefined]);
   }
 });
@@ -91,24 +101,25 @@ test("a member changes pieces of a paper, on the computer and on a machine: the 
   const revise = (tool: typeof h.desktopTool, member: string, request: Record<string, unknown>) => tool(member, "chat-a", APP_ARTIFACT_REVISE_TOOL, { artifactId, ...request }) as Promise<ArtifactResult<PublishedArtifactReadResult>>;
   const problem = async (answer: Promise<ArtifactResult<unknown>>) => { const { ok, ...rest } = await answer as { ok: boolean; error?: { code: string; message: string } }; return ok ? "accepted" : `${rest.error!.code}: ${rest.error!.message}`; };
 
-  const second = await revise(h.desktopTool, "taylor", { baseVersion: 1, baseVersionEventId: created.version.versionEventId, edits: [...edits("Monday", "Friday"), ...edits("the office", "the garden")] });
+  published(await h.desktopTool("taylor", "chat-a", APP_ARTIFACT_PUBLISH_TOOL, { artifactId, note: "As agreed" }));
+  const second = await revise(h.desktopTool, "taylor", { publish: true, note: "Friday", baseVersion: 1, baseVersionEventId: created.version.versionEventId, edits: [...edits("Monday", "Friday"), ...edits("the office", "the garden")] });
   assert.ok(JSON.stringify(created).length + JSON.stringify(second).length < 4_000, "no answer repeats the text");
   assert.deepEqual([published(second).version.version, published(second).version.content], [2, undefined]);
   const onMachine = await until(() => h.machineArtifacts.read("drew", { conversationId: "chat-a", artifactId }), (read) => read.ok && read.value.summary.headVersion === 2);
   const { version } = published(onMachine);
   assert.equal(version.content, text.replace("Monday", "Friday").replace("the office", "the garden"));
-  published(await revise(h.machineTool, "drew", { baseVersion: "2", edits: edits("Friday", "Sunday") }));
+  published(await revise(h.machineTool, "drew", { publish: true, note: "Sunday", baseVersion: "2", edits: edits("Friday", "Sunday") }));
 
   // The version it names is not the current one any more, or not the text it read.
   await until(() => h.desktopArtifacts.read("taylor", { conversationId: "chat-a", artifactId }), (read) => read.ok && read.value.summary.headVersion === 3);
-  assert.match(await problem(revise(h.desktopTool, "taylor", { baseVersion: 2, edits: edits("Friday", "Tuesday") })), /^stale_version: .*now at v3/);
+  assert.match(await problem(revise(h.desktopTool, "taylor", { baseVersion: 2, edits: edits("Friday", "Tuesday") })), /^stale_version: .*v3 is the version in force now/);
   assert.match(await problem(revise(h.desktopTool, "taylor", { baseVersion: 3, baseContentHash: version.contentHash, edits: edits("Sunday", "Tuesday") })), /^stale_version: Version 3 is not the text you read/);
   assert.match(await problem(revise(h.desktopTool, "taylor", { baseVersion: 3, edits: edits("Friday", "Tuesday") })), /^invalid_request: Nothing was saved.*version 3:\n- Edit 1: "Friday" is not in the text/);
   assert.match(await problem(revise(h.desktopTool, "taylor", { baseVersion: 9, edits: edits("a", "b") })), /^not_found: Version 9 /);
   for (const wrong of [{ edits: [] }, { edits: [{ oldText: "a" }] }, { edits: "a" }, { edits: edits("Sunday", "Friday"), content: "All of it" }, {}]) {
     assert.match(await problem(revise(h.desktopTool, "taylor", { baseVersion: 3, ...wrong })), /^invalid_request/);
   }
-  assert.match(await problem(revise(h.desktopTool, "taylor", { edits: edits("Sunday", "Friday") })), /^invalid_request: baseVersion must be/);
+  assert.match(await problem(revise(h.desktopTool, "taylor", { edits: edits("Sunday", "Friday") })), /^invalid_request: Name the text your edits are based on: baseVersionEventId/);
 });
 
 test("an Accord's collection records its launch: every device's copy and every note of it name the launch, and a member cannot set it", async (t) => {
@@ -195,34 +206,35 @@ test("an Accord's collection records its launch: every device's copy and every n
     (read) => read.ok && read.value.subject === "Sell now or hold?");
   const publishedDoc = value<ArtifactReadResult>(await handler!(facilitatorTurn, APP_ARTIFACT_CREATE_TOOL, { name: "Plain", content: "Text", subject: "PR #7" }));
   assert.equal(publishedDoc.summary.originMessageId, undefined);
-  assert.equal(publishedDoc.subject, "PR #7");
+  assert.equal(value<ArtifactReadResult>(await h.desktopArtifacts.read("taylor", { conversationId: "chat-accord", artifactId: publishedDoc.summary.id })).subject, "PR #7");
 });
 
-test("a stale revision is refused on both devices, with the current version to redo it on", async (t) => {
+test("a stale revision is refused on both devices, with the current text to redo it on", async (t) => {
   const h = await setup(t, localChat("chat-b"));
   const created = published(await h.desktopArtifacts.create("user", {
     conversationId: "chat-b", name: "Plan", content: "Base", contributors: ["taylor", "drew"]
   }));
   const artifactId = created.summary.id;
+  const revise = (tool: typeof h.desktopTool, member: string, content: string, baseVersionEventId?: string) =>
+    tool(member, "chat-b", APP_ARTIFACT_REVISE_TOOL, { artifactId, content, ...(baseVersionEventId ? { baseVersionEventId } : { baseVersion: 1 }) }) as Promise<ArtifactResult<PublishedArtifactReadResult>>;
   await until(() => h.machineArtifacts.read("drew", { conversationId: "chat-b", artifactId }), (read) => read.ok);
-  // Both hold v1. The machine's member revises first.
-  published(await h.machineTool("drew", "chat-b", APP_ARTIFACT_REVISE_TOOL, { artifactId, baseVersion: 1, content: "Machine edit" }));
-  // The computer's member, still on v1, is refused by the server.
-  const stale = await h.desktopTool("taylor", "chat-b", APP_ARTIFACT_REVISE_TOOL, { artifactId, baseVersion: 1, content: "Desk edit" }) as ArtifactResult<unknown>;
-  assert.equal(stale.ok, false);
-  assert.equal(!stale.ok && stale.error.code, "stale_version");
-  assert.equal(!stale.ok && stale.error.currentVersion, 2);
-  assert.equal(!stale.ok && stale.error.current?.content, "Machine edit");
-  // And the machine's member, asking again on v1, is refused the same way.
-  const again = await h.machineTool("drew", "chat-b", APP_ARTIFACT_REVISE_TOOL, { artifactId, baseVersion: 1, content: "Second machine edit" }) as ArtifactResult<unknown>;
-  assert.equal(!again.ok && again.error.code, "stale_version");
-  // Nothing of either refused edit is anywhere.
-  const head = await until(() => h.desktopArtifacts.read("user", { conversationId: "chat-b", artifactId }), (read) => read.ok && read.value.summary.headVersion === 2);
-  assert.equal((head as { ok: true; value: PublishedArtifactReadResult }).value.version.content, "Machine edit");
-  assert.equal((await h.ops.artifacts.store.getById(artifactId))?.headVersion, 2);
-  // Redone on v2, the computer's edit is v3 everywhere.
-  published(await h.desktopTool("taylor", "chat-b", APP_ARTIFACT_REVISE_TOOL, { artifactId, baseVersion: 2, content: "Desk edit on v2" }));
-  await until(() => h.machineArtifacts.read("drew", { conversationId: "chat-b", artifactId }), (read) => read.ok && read.value.summary.headVersion === 3);
+  // Both hold the Draft. The machine's member revises first.
+  const first = published(await revise(h.machineTool, "drew", "Machine edit", created.version.versionEventId));
+  // The computer's member, still on the text before, is refused by the server; so is the machine's, asking again on it.
+  for (const [tool, member] of [[h.desktopTool, "taylor"], [h.machineTool, "drew"]] as const) {
+    const stale = await revise(tool, member, "Late edit", created.version.versionEventId);
+    assert.ok(!stale.ok);
+    assert.deepEqual([stale.error.code, stale.error.current?.content], ["stale_version", "Machine edit"]);
+    // Every edit of a Draft has the number of the one before it: a number alone could be any of them.
+    const unnamed = await revise(tool, member, "Late edit");
+    assert.match(unnamed.ok ? "" : unnamed.error.message, /pass its versionEventId as baseVersionEventId/);
+  }
+  // Nothing of the refused edits is anywhere.
+  const head = await until(() => h.desktopArtifacts.read("user", { conversationId: "chat-b", artifactId }), (read) => read.ok && published(read).version.versionEventId === first.version.versionEventId);
+  assert.equal(published(head).version.content, "Machine edit");
+  // Redone on it, the computer's edit is the text everywhere.
+  published(await revise(h.desktopTool, "taylor", "Desk edit", first.version.versionEventId));
+  await until(() => h.machineArtifacts.read("drew", { conversationId: "chat-b", artifactId }), (read) => read.ok && published(read).version.content === "Desk edit");
 });
 
 test("a machine never acts as the User or for a member of the computer", async (t) => {
@@ -342,7 +354,7 @@ test("a device that lost its place in the feed reads every chat's documents agai
   await until(() => h.machineArtifacts.read("drew", { conversationId: "chat-g", artifactId: created.summary.id }), (read) => read.ok);
   await h.machineLink.stop();
   // Meanwhile the document changes, and the machine's copy is damaged.
-  published(await h.desktopArtifacts.revise("user", { conversationId: "chat-g", artifactId: created.summary.id, baseVersion: 1, content: "Two" }));
+  published(await h.desktopArtifacts.revise("user", { conversationId: "chat-g", artifactId: created.summary.id, baseVersion: 1, baseVersionEventId: created.version.versionEventId, content: "Two" }));
   const machineStore = new ArtifactStore(path.join(h.dir, "machine.sqlite3"));
   await machineStore.applyServerStates("chat-g", [], new Map(), { replaceConversation: true });
   assert.equal(await machineStore.getById(created.summary.id), undefined);
@@ -350,8 +362,88 @@ test("a device that lost its place in the feed reads every chat's documents agai
   await h.machineStorage.hub().setClientState("ops-cursor", "not-a-number");
   await h.machineLink.start();
   const read = await until(() => h.machineArtifacts.read("drew", { conversationId: "chat-g", artifactId: created.summary.id }),
-    (current) => current.ok && current.value.summary.headVersion === 2);
-  assert.equal((read as { ok: true; value: PublishedArtifactReadResult }).value.version.content, "Two");
+    (current) => current.ok);
+  assert.equal(published(read).version.content, "Two");
+});
+
+const DAY_ASKED = { decisionId: "day", question: "Which day?" };
+/** Her answer as a message of hers, as this computer sends it. */
+const answerFrom = async ({ hubUrl, desktopIdentity }: Awaited<ReturnType<typeof setup>>, conversationId: string, artifactId: string): Promise<string> => {
+  const createdAt = new Date().toISOString(), id = randomUUID(), pathWithQuery = "/v3/ops";
+  const comment = { id: randomUUID(), to: desk.id, text: "Friday", createdAt, place: { kind: "decision", artifactId, name: "Plan", version: 1, draft: true, ...DAY_ASKED, option: { label: "Friday" } } };
+  const body = JSON.stringify({ ops: [{ opId: randomUUID(), kind: "message.create", conversationId, message: { id, role: "user", content: "", createdAt, status: "done", metadata: { comments: [comment] } } }] });
+  const answer = await fetch(`${hubUrl}${pathWithQuery}`, { method: "POST", body, headers: { "content-type": "application/json", authorization: signHubRequest(desktopIdentity, { method: "POST", pathWithQuery, body }) } });
+  assert.equal(answer.status, 200);
+  return id;
+};
+const sql = (dbPath: string, input: string) => runCommand("sqlite3", ["-bail", "-cmd", ".timeout 10000", dbPath], { input, primeLoginShellEnv: false });
+
+test("her answer is in this computer's copy of the paper before her message reads as taken by the server", async (t) => {
+  const h = await setup(t, localChat("chat-t"));
+  const { summary: { id: artifactId } } = published(await h.desktopArtifacts.create("user", { conversationId: "chat-t", name: "Plan", content: ASK }));
+  const at = { conversationId: "chat-t", artifactId };
+  const picked = published(await h.desktopArtifacts.answerDecision("user", { ...at, ...DAY_ASKED, answer: { option: "Friday" } }));
+  assert.equal(picked.decisions?.[0]?.answer?.unsent, true);
+  const taken = async () => (await h.desktopStorage.getConversation("chat-t"))?.messages.some(({ metadata }) => metadata?.comments?.length && metadata.serverSeq !== undefined) ?? false;
+  // The paper is read again, for the first time, while the message is not here yet.
+  const refresh = h.desktopArtifacts.refresh.bind(h.desktopArtifacts), wasHere: boolean[] = [];
+  // The server is gone just then: both are read again together.
+  h.desktopArtifacts.refresh = async (...paper) => { wasHere.push(await taken()); if (wasHere.length === 1) throw new HubTransientError("Gone."); return refresh(...paper); };
+  await answerFrom(h, "chat-t", artifactId);
+  await until(taken, (is) => is);
+  assert.deepEqual(wasHere.slice(0, 2), [false, false]);
+  const [answered] = published(await h.desktopArtifacts.read("user", at)).decisions ?? [];
+  assert.deepEqual([answered?.answer?.option, answered?.answer?.unsent], ["Friday", undefined]);
+  // A paper that cannot be read holds no message back, and one the server does not have yet stays here.
+  h.desktopArtifacts.refresh = async () => { throw new Error("Could not be read."); };
+  const messageHere = async (id: string) => until(() => h.desktopStorage.conversationMessageById("chat-t", id), (one) => one?.metadata?.serverSeq !== undefined);
+  await messageHere(await answerFrom(h, "chat-t", artifactId));
+  h.desktopArtifacts.refresh = refresh;
+  // All the server had so far is here.
+  assert.ok((await h.desktopArtifacts.rename("user", { ...at, newName: "The plan" })).ok);
+  (h.desktopLink as unknown as { pendingArtifactMoves: Set<string> }).pendingArtifactMoves.add("chat-t");
+  await sql(h.hubDb, `update artifacts set id = 'another', name_key = 'another' where id = '${artifactId}';`);
+  await messageHere(await answerFrom(h, "chat-t", artifactId));
+  assert.ok((await h.desktopArtifacts.read("user", at)).ok);
+});
+
+test("papers held from before statuses get theirs when the program is updated after the server, and when the server is updated under it", async (t) => {
+  const h = await setup(t, localChat("chat-s"));
+  await save(h.desktopChat, { ...localChat("chat-u"), updatedAt: new Date().toISOString() });
+  const paper = async (conversationId: string) => published(await h.desktopArtifacts.create("user", { conversationId, name: "Plan", content: ASK })).summary.id;
+  await until(() => h.machineStorage.getConversation("chat-u"), Boolean);
+  const at = [{ conversationId: "chat-s", artifactId: await paper("chat-s") }, { conversationId: "chat-u", artifactId: await paper("chat-u") }];
+  const statuses = (papers: typeof h.desktopArtifacts) => () => Promise.all(at.map(async (one) => { const read = await papers.read("user", one); return read.ok ? read.value.summary.paper?.status : undefined; }));
+  const areDrafts = (is: unknown[]) => is.every((status) => status === "draft");
+  await until(statuses(h.machineArtifacts), areDrafts);
+  const forget = (dbPath: string) => sql(dbPath, "update artifacts set paper_json = null;");
+  await h.machineLink.stop();
+  await forget(path.join(h.dir, "machine.sqlite3"));
+  assert.deepEqual(await statuses(h.machineArtifacts)(), [undefined, undefined]);
+  await h.machineLink.start();
+  await until(statuses(h.machineArtifacts), areDrafts);
+  // A chat whose papers cannot be read holds no other one back; nor is one read before its papers moved to the server.
+  await forget(h.desktopDb);
+  const { link } = h.desktopArtifacts as unknown as { link: { conversationArtifacts: (id: string) => Promise<unknown> } }, ask = link.conversationArtifacts;
+  link.conversationArtifacts = (id) => (id === "chat-u" ? Promise.reject(new Error("Could not be read.")) : ask(id));
+  await h.desktopArtifacts.readStatuses((id) => id !== "chat-s");
+  assert.deepEqual(await statuses(h.desktopArtifacts)(), [undefined, undefined]);
+  await h.desktopArtifacts.readStatuses(() => true);
+  assert.deepEqual(await statuses(h.desktopArtifacts)(), ["draft", undefined]);
+  // She moved to another server while this one answered: what it lacks stays here.
+  link.conversationArtifacts = async () => { h.desktopArtifacts.setServerLink({ ...link } as never); return []; };
+  await h.desktopArtifacts.readStatuses(() => true);
+  for (const one of at) assert.ok((await h.desktopArtifacts.read("user", one)).ok);
+  link.conversationArtifacts = ask;
+  h.desktopArtifacts.setServerLink(link as never);
+  // An older server has none to give: the computer shows the papers as they were.
+  for (const dbPath of [h.hubDb, h.desktopDb]) await forget(dbPath);
+  await h.desktopArtifacts.readStatuses(() => true);
+  assert.deepEqual(await statuses(h.desktopArtifacts)(), [undefined, undefined]);
+  await h.stopHub();
+  await new ArtifactStore(h.hubDb, "sqlite3", undefined, true).init();
+  await h.startHub();
+  await until(statuses(h.desktopArtifacts), areDrafts);
 });
 
 test("a server not updated yet never makes the computer lose its documents: the chats link, and the documents move once it is", async (t) => {

@@ -126,7 +126,7 @@ test("documents: a chat deleted on the server takes its documents with it, and n
   assert.deepEqual((await h.call<{ artifacts: unknown[] }>(h.owner, "GET", `/v3/artifacts?conversationId=${chat}`)).body.artifacts, []);
 });
 
-test("documents: a message of the User answers a paper's questions in its own commit, and taking it back gives the question back", async (t) => {
+test("documents: a message of the User answers a paper's questions in its own commit, and taking it back leaves them picked and not sent", async (t) => {
   const h = await hub(t);
   const chat = id("chat");
   await h.write(h.owner, createChat(chat));
@@ -151,11 +151,15 @@ test("documents: a message of the User answers a paper's questions in its own co
   // Every device is told to read the paper again, right after the message.
   const fed = await h.call<HubFeedResponse>(h.machine, "GET", "/v3/feed?after=0&wait=0");
   assert.deepEqual(fed.body.entries.slice(-2).map(({ effect }) => effect.kind), ["message.create", "artifact.import"]);
-  // The User changes her mind; the member cannot, nor with a version of its own.
+  // The User changes her mind; the member cannot, nor with a text of its own.
+  const revise = async (content: string) => {
+    const { versionEventId } = (await h.ops.artifacts.store.getVersion(paper.id, 1))!;
+    return answerOf(await h.write(h.machine, artifactOp("artifact.revise", chat, "box", { artifactId: paper.id, baseVersion: 1, baseVersionEventId: versionEventId, draft: true, content })));
+  };
   const second = await answer(h.owner, "HTML");
   assert.deepEqual(await decisions(), made("HTML", second.messageId));
   await answer(h.machine, "Markdown");
-  const revised = answerOf(await h.write(h.machine, artifactOp("artifact.revise", chat, "box", { artifactId: paper.id, baseVersion: 1, content: "Saved." })));
+  const revised = await revise(`Kept.\n\n${card.replace("HTML", "PDF")}`);
   assert.equal(revised.error?.code, "decision_made");
   assert.match(revised.error?.message ?? "", /"Which format\?"/);
   // An answer to a question asked otherwise by now reaches its member and leaves the paper as it is.
@@ -163,12 +167,13 @@ test("documents: a message of the User answers a paper's questions in its own co
   assert.deepEqual(await decisions(), made("HTML", second.messageId));
   const remove = (messageId: string) => h.write(h.owner, { opId: id("op"), kind: "message.remove", conversationId: chat, messageId } as HubOp);
   await remove(second.messageId);
-  assert.deepEqual(await decisions(), made("Markdown", first.messageId), "her answer before it stands again");
+  const unsent = { option: "HTML", at: "2026-12-30T09:14:00.000Z", messageId: "", unsent: true };
+  assert.deepEqual(await decisions(), [{ id: "format", question: "Which format?", answer: unsent, sent: made("Markdown", first.messageId)[0]!.answer }], "her member knows the answer before it");
   await remove(first.messageId);
-  assert.deepEqual(await decisions(), [{ id: "format", question: "Which format?" }]);
-  // The words around an open question, and the question itself, are the member's to change.
-  const reworded = answerOf(await h.write(h.machine, artifactOp("artifact.revise", chat, "box", { artifactId: paper.id, baseVersion: 1, content: `Kept.\n\n${card.replace("HTML", "PDF")}` })));
-  assert.equal(reworded.value!.summary!.openDecisions, 1);
+  assert.deepEqual(await decisions(), [{ id: "format", question: "Which format?", answer: unsent }]);
+  // A question is the member's to take out, and another one to ask.
+  const replaced = await revise(`Kept.\n\n${card.replace("format", "file").replace("HTML", "PDF")}`);
+  assert.deepEqual([replaced.value!.summary!.openDecisions, replaced.value!.summary!.paper?.removed?.map(({ id: gone, answer: said }) => [gone, said])], [1, [["format", "HTML"]]]);
 });
 
 test("documents: from a phone, locked text is let change only with the phone's word that it was the User", async (t) => {
@@ -180,15 +185,15 @@ test("documents: from a phone, locked text is let change only with the phone's w
   const artifactId = created.summary!.id;
   await h.write(h.owner, artifactOp("artifact.lock", chat, "user", { artifactId, versionEventId: created.version!.versionEventId, from: 0, to: 11 }));
   await h.write(h.machine, artifactOp("artifact.ask", chat, "box", { artifactId, lockId: (await head()).record.locks![0].id, to: "Two steps." }));
-  assert.deepEqual(await h.ops.artifacts.store.openDecisions(chat), [{ artifactId, version: 1, open: 1 }], "a phone counts it");
-  const { record: { decisions, locks } } = await head();
-  const [asked, [{ id: decisionId, question }]] = [locks![0].asked!, decisions!];
+  assert.deepEqual(await h.ops.artifacts.store.openDecisions(chat), [{ artifactId, version: 2, open: 1 }], "a phone counts it, in the Draft");
+  const now = async () => { const { record: { decisions, locks } } = await head(); return { asked: locks![0].asked!, decisionId: decisions![0].id, question: decisions![0].question }; };
+  let { asked, decisionId, question } = await now();
   const answer = async (device: Identity, label: string, confirmation?: unknown) => {
     const message = userMessage(id("answer"), label);
     const place = { kind: "decision", artifactId, name: "Plan", version: 1, decisionId, question, option: { label }, wording: asked.to };
     message.metadata = { ...message.metadata, comments: [{ id: id("comment"), to: "box-id", text: label, createdAt: "2026-12-31T01:00:00.000Z", place, confirmation }] } as never;
     const [{ status }] = (await h.write(device, { opId: id("op"), kind: "message.create", conversationId: chat, message } as HubOp)).body.results;
-    return [status, (await head()).record.decisions![0].answer?.option];
+    return [status, (await head()).record.decisions?.[0]?.answer?.option];
   };
   const allow = "Allow this change";
   const wrong = [
@@ -196,7 +201,10 @@ test("documents: from a phone, locked text is let change only with the phone's w
     phoneConfirmed(h.phone, artifactId, asked, { challenge: "another" }), { ...phoneConfirmed(h.machine, artifactId, asked), deviceId: h.phone.originId }
   ];
   for (const confirmation of wrong) assert.deepEqual(await answer(h.phone, allow, confirmation), ["rejected", undefined]);
-  assert.deepEqual(await answer(h.phone, "Keep as it is"), ["accepted", "Keep as it is"]);
+  assert.deepEqual(await answer(h.phone, "Keep as it is"), ["accepted", undefined]);
+  assert.deepEqual([(await head()).record.headVersion, (await head()).record.locks![0].asked], [1, undefined], "the request is over, and the Draft it stood in is gone");
+  await h.write(h.machine, artifactOp("artifact.ask", chat, "box", { artifactId, lockId: (await head()).record.locks![0].id, to: "Two more steps." }));
+  ({ asked, decisionId, question } = await now());
   assert.deepEqual(await answer(h.phone, allow, phoneConfirmed(h.phone, artifactId, asked)), ["accepted", allow]);
 });
 
@@ -231,7 +239,7 @@ test("documents: a member whose request goes with the lock is told at once, once
   const { decisions, locks } = await head();
   await h.write(h.owner, { opId: id("op"), kind: "message.create", conversationId: chat, message: { ...userMessage(id("answer"), "No"), metadata: { comments: [{ id: id("comment"), to: "box-id", text: "", createdAt: "2027-01-01T01:00:00.000Z",
     place: { kind: "decision", artifactId, name: "Plan", version: 1, decisionId: decisions![0].id, question: decisions![0].question, option: { label: "Keep as it is" }, wording: "Three steps, at most." } }] } } } as unknown as HubOp);
-  assert.equal((await head()).decisions![0].answer?.option, "Keep as it is");
+  assert.deepEqual((await head()).decisions ?? [], []);
   await h.write(h.owner, artifactOp("artifact.unlock", chat, "user", { artifactId, lockId: locks![0].id }));
   assert.equal((await head()).locks?.length ?? 0, 0);
   assert.equal((await written()).length, 1);

@@ -128,7 +128,7 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Ask User Questions",
-      "description": "Put a card in front of User in this chat and on her phone. questions: one to four questions when you must have her answer to go on and your CLI has no question tool of its own here, each with your options (one answer, or several with multiSelect), her own words always allowed; use your CLI's own question tool instead whenever it has one (Claude Code's AskUserQuestion, Codex's request_user_input in Plan mode, Grok's ask_user_question, Antigravity's ask_question). proposal: something you suggest doing next, that User accepts with one press, whatever your CLI; not for what she already asked you to do, and one she passed over is not repeated. Give questions or proposal, not both. When a task of the board cannot go on without the answer, block it with app_tasks_block instead. The call returns at once: end your turn after it, and her answer comes as your next message.",
+      "description": "Put a card in front of User in this chat and on her phone. questions: one to four questions when you must have her answer to go on and your CLI has no question tool of its own here, each with your options (one answer, or several with multiSelect), her own words always allowed; use your CLI's own question tool instead whenever it has one (Claude Code's AskUserQuestion, Codex's request_user_input in Plan mode, Grok's ask_user_question, Antigravity's ask_question). signedPaperChanges: the one question that does not hold your work, about a paper User has signed. proposal: something you suggest doing next, that User accepts with one press, whatever your CLI; not for what she already asked you to do, and one she passed over is not repeated. Give one of them in a call. When a task of the board cannot go on without the answer, block it with app_tasks_block instead. The call returns at once: end your turn after it, unless you asked with signedPaperChanges, and her answer comes as your next message.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -136,6 +136,10 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
           "title": {
             "type": "string",
             "description": "Optional: a short heading above the questions."
+          },
+          "signedPaperChanges": {
+            "type": "boolean",
+            "description": "true, alone, whatever your CLI: asks User which changes of a paper she signed need her approval first. The app writes the card. Ask it once, when she first signs a paper you will work by and nothing you were told answers it (the papers skill, \"A signed paper has to change\"). You go on working: the card stays until she answers, also when she writes to you about something else, and the answer comes as a message."
           },
           "proposal": {
             "type": "object",

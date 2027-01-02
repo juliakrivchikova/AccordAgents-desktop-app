@@ -1,14 +1,18 @@
 import { randomUUID } from "node:crypto";
-import type { ArtifactLock, ArtifactResult, AskLockedChangeRequest, Passage } from "../../../shared/types";
+import type { ArtifactLock, ArtifactResult, AskLockedChangeRequest, PaperEdit, Passage } from "../../../shared/types";
 import { pieceOfLock, withoutAsks } from "../../../shared/askedPiece";
 import { decisionCards, decisionCardsProblem } from "../../../shared/decisionCards";
-import { askedLocks, askedWording, isUnanswered } from "../../../shared/lockedChange";
+import { askedLocks, askedWording, isUnsettled } from "../../../shared/lockedChange";
 import { wordingChange } from "../../../shared/lockedText";
 import type { ArtifactRecord } from "../artifactStore";
 import { fail, invalid, ok } from "./results";
 
 /** What a member may ask for: the User reads it on a card. */
 const [WORDING_MAX, WHY_MAX] = [8_000, 1_000];
+
+const LONG_WHY = `Keep reason within ${WHY_MAX} characters.`;
+/** How many pieces one call asks about: each is a card she reads. */
+const PIECES_MAX = 20;
 
 const trimmed = (text: unknown): string => (typeof text === "string" ? text.trim() : "");
 
@@ -22,8 +26,9 @@ export function locksAsked(
   const locks = record.locks ?? [];
   if (locks.length === 0) return invalid(`"${record.name}" has no locked text now: change it with a new version.`);
   if (request.withdraw === true) return withdrawn(record, request);
+  if (request.pieces !== undefined) return piecesAsked(locks, content, request.pieces, asker);
   const why = trimmed(request.why);
-  if (why.length > WHY_MAX) return invalid(`Keep reason within ${WHY_MAX} characters.`);
+  if (why.length > WHY_MAX) return invalid(LONG_WHY);
   const asked = { id: randomUUID(), ...(why ? { why } : {}), ...asker };
   return request.piece ? pieceAsked(locks, content, request.piece, asked) : wholeAsked(record, content, request, asked);
 }
@@ -38,6 +43,32 @@ function pieceAsked(locks: readonly ArtifactLock[], content: string, { oldText, 
   if ("problem" in found) return invalid(found.problem);
   const { lock, passage, others } = found;
   return ok(locks.map((one) => (one === lock ? withAsks(withoutAsked(one), [...others, { ...asked, from: oldText, to: newText, passage }]) : one)));
+}
+
+/** Several requests at once, each about a piece of its own: all of them, or none with what is wrong with each. */
+function piecesAsked(locks: readonly ArtifactLock[], content: string, pieces: NonNullable<AskLockedChangeRequest["pieces"]>, asker: Pick<Asked, "by" | "at">): ArtifactResult<ArtifactLock[]> {
+  if (!Array.isArray(pieces) || pieces.length === 0 || pieces.length > PIECES_MAX) return invalid(`edits is a list of 1 to ${PIECES_MAX} pieces, each with oldText and newText.`);
+  const problems: string[] = [];
+  const places: { number: number; from: number; to: number }[] = [];
+  let asked = [...locks];
+  pieces.forEach((piece, index) => {
+    const number = index + 1;
+    const why = trimmed(piece?.why);
+    const one = why.length > WHY_MAX ? invalid<ArtifactLock[]>(LONG_WHY)
+      : pieceAsked(asked, content, piece ?? {} as PaperEdit, { id: randomUUID(), ...(why ? { why } : {}), ...asker });
+    if (!one.ok) {
+      problems.push(`- Edit ${number}: ${one.error.message}`);
+      return;
+    }
+    asked = one.value;
+    const from = content.indexOf(piece.oldText);
+    places.push({ number, from, to: from + piece.oldText.length });
+  });
+  places.sort((one, other) => one.from - other.from).forEach((place, index) => {
+    const before = places[index - 1];
+    if (before && before.to > place.from) problems.push(`- Edits ${before.number} and ${place.number} change the same text: make them one edit.`);
+  });
+  return problems.length ? invalid(`Nothing was asked. These edits cannot be asked about:\n${problems.join("\n")}`) : ok(asked);
 }
 
 /** A request about all of a locked text, as programs before requests about pieces ask. */
@@ -62,7 +93,7 @@ function withdrawn(record: ArtifactRecord, { lockId, askedId }: AskLockedChangeR
     return askedId ? invalid(`"${record.name}" has no request with the id "${askedId}". Read it again: lockedText names what is asked about each locked text.`)
       : locks.some(({ id }) => id === lockId) ? ok(undefined) : unknownLock(record, lockId);
   }
-  const open = new Set(requests.filter((lock) => isUnanswered(lock, record.decisions)).map(({ asked }) => asked.id));
+  const open = new Set(requests.filter((lock) => isUnsettled(lock, record.decisions)).map(({ asked }) => asked.id));
   if (open.size === 0) return fail({ code: "decision_made", message: "The User has answered this request: her decision stays." });
   return ok(locks.map((lock) => withAsks(lock.asked && open.has(lock.asked.id) ? withoutAsked(lock) : lock, (lock.asks ?? []).filter(({ id }) => !open.has(id)))));
 }

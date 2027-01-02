@@ -29,9 +29,9 @@ async function mount(locks: ArtifactLock[], waiting: ChatComment[] = []) {
   };
   const draw = (): void => {
     const chat: ChatCommentsView = {
-      conversationId: "requests", members, sent: state.sent, sending: state.sending, waiting: state.waiting, recipient: () => members[0],
+      conversationId: "requests", members, sent: state.sent, sending: state.sending, signs: [], keepsAnswers: () => false, waiting: state.waiting, recipient: () => members[0],
       save: async (item) => { state.waiting = [...state.waiting.filter(({ id }) => id !== item.id), item]; draw(); },
-      remove: async (id) => { state.waiting = state.waiting.filter((item) => item.id !== id); draw(); }, send: async () => undefined
+      remove: async (id) => { state.waiting = state.waiting.filter((item) => item.id !== id); draw(); }, send: async () => true
     };
     root.render(<TooltipProvider><ChatCommentsContext.Provider value={chat}><Paper /></ChatCommentsContext.Provider></TooltipProvider>);
   };

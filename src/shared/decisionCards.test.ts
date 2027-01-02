@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { answerText, answerWords, decisionCards, decisionCardsProblem, decisionsOf, decisionsWith, looseOptionsProblem, madeDecisionsTouched } from "./decisionCards";
+import { answerText, answerWords, decisionCards, decisionCardsProblem, decisionsOf, decisionsWith, looseOptionsProblem, questionsReworded } from "./decisionCards";
 import { documentText } from "./documentText";
 import { documentWords, sameWords } from "./documentWords";
 
@@ -45,11 +45,10 @@ test("an answer stays with its question while that is asked the same way and sti
   assert.equal(decisionsWith(cards, undefined, { ...asked, question: "Which one?" }, ANSWER), undefined);
   assert.equal(decisionsWith(cards, undefined, asked, { ...ANSWER, option: "PDF" }), undefined);
   assert.equal(decisionsWith(cards, made, asked, undefined)![0]!.answer, undefined);
-  // What an agent's version may not do to it, and may do to an open one.
-  assert.deepEqual(madeDecisionsTouched(card(FORMAT), made, []), ["Which format?"]);
-  assert.deepEqual(madeDecisionsTouched(card(FORMAT), made, decisionCards(card(FORMAT.replace("| Reads anywhere", "")))), ["Which format?"]);
-  assert.deepEqual(madeDecisionsTouched(card(FORMAT), made, decisionCards(card(FORMAT.replace("recommended: 1", "")))), []);
-  assert.deepEqual(madeDecisionsTouched(card(FORMAT), decisionsOf(cards, undefined), []), []);
+  // No member rewords a question, answered or not; it may take one out.
+  assert.deepEqual(questionsReworded(card(FORMAT), []), []);
+  assert.deepEqual(questionsReworded(card(FORMAT), decisionCards(card(FORMAT.replace("| Reads anywhere", "")))), ["Which format?"]);
+  assert.deepEqual(questionsReworded(card(FORMAT), decisionCards(card(FORMAT.replace("recommended: 1", "")))), []);
 });
 
 test("what she wrote about an option is one text with it, and read from that text again", () => {
