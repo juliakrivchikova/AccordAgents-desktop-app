@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
+import { useOnScreenSince } from "@/components/content/use-on-screen-since";
 import { isDraft } from "../../../shared/paperStatus";
 import type { ArtifactError, ArtifactSummary, ArtifactVersionContent, PublishedArtifactReadResult } from "../../../shared/types";
 import type { ArtifactCompareState, ArtifactDetailViewProps } from "./artifact-detail";
@@ -63,7 +64,7 @@ export function useOpenPaper({ conversationId, selectedId, summary, focus, takeF
 
   const show = useRef<(version: number) => void>(() => undefined);
   const { detail, setDetail, drafts, draftsFor, draftError, loadDetail, dropReads, forgetDrafts, newerText } = useOpenedPaper({
-    conversationId, selectedId, isRead: mode === "view" && !selectedDraftId, offered: comparesAll ? offered : undefined,
+    conversationId, selectedId, isRead: mode === "view" && !selectedDraftId, since: useOnScreenSince(!isHidden), offered: comparesAll ? offered : undefined,
     showVersion: (version) => show.current(version), setViewVersion, setError
   });
   const { edit, change: changeEdit } = useTextEdit(detail, editBase);
@@ -188,7 +189,7 @@ export function useOpenPaper({ conversationId, selectedId, summary, focus, takeF
   /** What its text is drawn with. */
   const text: Omit<ArtifactDetailViewProps, "detail"> = {
     drafts, selectedDraftId, draftError, mode: isArchived || mode === "create" ? "view" : mode, busy: busy || diffBusy, canEdit: view.canEdit, signVersion: view.signVersion, base, edited: edit?.content, compare, showDiff,
-    locking, editing, reviseAt, files, publish: acts.publish, newerText, compareOlderWith: comparesAll ? compareOlderWith : undefined, onStartRevise: () => void startRevise(), onSubmitRevise: submitRevise, onCancelForm: cancelRevise,
+    locking, editing, reviseAt, files, publish: acts.publish, newerText, isHidden, compareOlderWith: comparesAll ? compareOlderWith : undefined, onStartRevise: () => void startRevise(), onSubmitRevise: submitRevise, onCancelForm: cancelRevise,
     onSign: sign, onShowVersion: comparesAll ? showVersionAs : showVersion, onShowDiffChange: changeShowDiff, onReload: () => void reload()
   };
   return {

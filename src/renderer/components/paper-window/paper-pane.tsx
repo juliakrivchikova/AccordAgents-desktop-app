@@ -110,7 +110,7 @@ export const PaperPane = ({ tab, slot, isActive, isAlone, others, chat, summary,
         {isActive && <PaperSearch panel={area} />}
         {!detail ? <div className="artifacts-panel-body artifacts-empty">{!paper.error && <Delayed>{t("Loading paper…")}</Delayed>}</div>
           : !publishedDetail ? <ArtifactDraftInbox detail={detail as Exclude<typeof detail, { lifecycle: "published" }>} selectedDraftId={selectedDraft?.id} />
-            : <ArtifactDetailView detail={publishedDetail} {...paper.text} isAskedElsewhere={!isActive} wide={{ acts, isNarrow }} />}
+            : <ArtifactDetailView detail={publishedDetail} {...paper.text} wide={{ acts, isNarrow }} />}
         <PaperSendBar artifactId={artifactId} summary={summary} />
       </div>
     </section>

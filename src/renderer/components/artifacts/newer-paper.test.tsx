@@ -31,7 +31,7 @@ function server() {
     };
   };
   const meta = (index: number) => ({
-    version: index + 1, versionEventId: texts[index]!.id, contentHash: texts[index]!.id, author: texts[index]!.author, createdAt: NOW, signatures: [],
+    version: index + 1, versionEventId: texts[index]!.id, contentHash: texts[index]!.id, author: texts[index]!.author, createdAt: new Date().toISOString(), signatures: [],
     ...(at.isDraft && index === texts.length - 1 ? { draft: true as const } : {})
   });
   const read = ({ version = texts.length, versionEventId }: { version?: number; versionEventId?: string }): PublishedArtifactReadResult => ({
@@ -53,6 +53,12 @@ function server() {
   });
   return { texts, at, summary };
 }
+
+/** Her window is minimized or covered, or is on her screen again. */
+const turn = (visibilityState: DocumentVisibilityState): Promise<void> => act(async () => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: visibilityState });
+  document.dispatchEvent(new Event("visibilitychange"));
+});
 
 const settled = (ms = 0): Promise<void> => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 
@@ -113,6 +119,33 @@ test("a version stays on screen while the next one is written, and each kind of 
   await panel.changed();
   assert.deepEqual([panel.text(), panel.window()], ["Third", "v4 has just been published"], "told anew of the one she opened");
   await panel.close();
+});
+
+test("what comes out while her window is not on her screen asks nothing: it is there when she is back, and over a version she stayed on is the line", async () => {
+  const paper = server();
+  const panel = await open(paper);
+  const comesAway = async (id: string, isDraft: boolean): Promise<void> => {
+    await turn("hidden");
+    paper.texts.splice(paper.texts.length - (paper.at.isDraft ? 1 : 0), 1, { id, author: "main", content: id });
+    paper.at.isDraft = isDraft;
+    await panel.changed();
+    await turn("visible");
+  };
+  try {
+    await comesAway("d2", true);
+    assert.deepEqual([panel.text(), panel.window(), panel.line()], ["d2", undefined, undefined]);
+    await comesAway("v2", false);
+    paper.texts.push({ id: "d3", author: "main", content: "d3" });
+    paper.at.isDraft = true;
+    await panel.changed();
+    assert.deepEqual([panel.text(), panel.window()], ["v2", "A new draft has just been created"], "she reads again");
+    await panel.press("Stay on v2");
+    await comesAway("v3", false);
+    assert.deepEqual([panel.text(), panel.window(), panel.line()], ["v2", undefined, "v2 is outdatedOpen v3"]);
+  } finally {
+    await turn("visible");
+    await panel.close();
+  }
 });
 
 test("the next version is compared with the one she stayed on, also beside a Draft after it, and only her press moves Show changes", async () => {
