@@ -48,7 +48,13 @@
    sight, and what it asks scrolls under them. Not the Submit of a permission
    (.chat-approval-footer): it sends the option above it, seen first. */
 @media (height >= 340px) and ((width < 1080px) or (height < 720px)) {
-  .chat-awaiting-dock :is(.chat-choice-actions, .chat-app-tool-review-footer, .paper-sign-actions, .chat-compaction-card-foot) {
+  .chat-awaiting-dock :is(
+    .chat-choice-actions,
+    .chat-choice-card > .chat-card-field,
+    .chat-app-tool-review-footer,
+    .paper-sign-actions,
+    .chat-compaction-card-foot
+  ) {
     position: sticky;
     z-index: 1;
     bottom: 8px;
