@@ -7,9 +7,13 @@ interface StillTextOptions {
   clear?: number;
 }
 
-const blocksIn = (text: Element | null): Element[] => [...text?.querySelector(".markdown-text")?.children ?? []];
+/** One under another, or the rows of two texts side by side (ComparedText). */
+const blocksIn = (text: Element | null): Element[] => [...text?.querySelector(".compared-text, .markdown-text")?.children ?? []];
 
-const wordsOf = (block: Element): HTMLElement | undefined => block.querySelector<HTMLElement>("[data-at]") ?? undefined;
+/** Of the paper's own text: words beside it stand in another one. */
+const OWN_WORDS = "[data-at]:not([data-apart] *)";
+
+const wordsOf = (block: Element): HTMLElement | undefined => block.querySelector<HTMLElement>(OWN_WORDS) ?? undefined;
 
 /** Room under a text that became too short to be scrolled as far as it is: it goes as the User scrolls back. */
 function makeRoom(box: HTMLElement): { reach: (top: number) => void; drop: () => void } {
@@ -66,7 +70,7 @@ export const useStillText = (scroller: () => HTMLElement | null | undefined, tex
     const box = scroller();
     if (!anchor || !box || isAtStart) return;
     const isHere = anchor.isConnected;
-    const held = isHere ? anchor : at !== undefined && blocksIn(text.current).find((block) => block.querySelector(`[data-at="${at}"]`)?.textContent === read);
+    const held = isHere ? anchor : at !== undefined && blocksIn(text.current).find((block) => block.querySelector(`[data-at="${at}"]${OWN_WORDS}`)?.textContent === read);
     const before = isHere ? was : wordedWas;
     if (!held || !before) return;
     const from = before.top;

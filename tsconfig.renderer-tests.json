@@ -37,6 +37,8 @@
     "src/renderer/components/artifacts/artifact-navigation.test.ts",
     "src/renderer/components/artifacts/artifact-revise-preview.test.tsx",
     "src/renderer/components/artifacts/paper-files.test.tsx",
+    "src/renderer/components/artifacts/compared-text.test.tsx",
+    "src/renderer/components/paper-window/paper-window.test.tsx",
     "src/renderer/components/artifacts/artifact-draft-inbox.test.tsx",
     "src/renderer/components/artifacts/artifact-access-status.test.tsx",
     "src/renderer/components/artifacts/artifact-header-menus.test.tsx",

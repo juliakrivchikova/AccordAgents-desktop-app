@@ -61,3 +61,8 @@ function showBehind(window: BrowserWindow): void {
   if (!window.isVisible()) window.showInactive();
   window.blur();
 }
+
+/** How much of a window shows; a background copy's never does. */
+export function fadeWindow(window: BrowserWindow, opacity: number): void {
+  if (!backgroundTestCopy() && window.getOpacity() !== opacity) window.setOpacity(opacity);
+}

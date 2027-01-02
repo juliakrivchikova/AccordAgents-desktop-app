@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { ArtifactSummary } from "../../../shared/types";
+import type { ArtifactFocus, ArtifactSummary } from "../../../shared/types";
 import {
   closeChatSlotPanelIf,
   getChatSlotPanel,
@@ -11,7 +11,7 @@ import {
   touchChatSlotPanel,
   type ChatSlotPanel
 } from "../chat/chat-right-panel-store";
-import type { ArtifactFocus, ArtifactsContextValue } from "./artifacts-context";
+import type { ArtifactsContextValue } from "./artifacts-context";
 
 /** A local file the panel shows (a link from a local member's message). */
 export interface PanelFileTarget {

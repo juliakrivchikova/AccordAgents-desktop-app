@@ -27,7 +27,8 @@ import { machineDoctorReport } from "../services/awsWorkerSetup";
 import { forgetReadyProviders } from "./awsJoinedMachine";
 import { machineLoader } from "./awsMachineJoin";
 import { machineRuntimePayload } from "./machines";
-import { sendToMainWindow } from "./windowState";
+import { PaperWindows } from "./paperWindows";
+import { sendToAppWindows, sendToMainWindow } from "./windowState";
 import { openExternalUrl } from "./windows";
 import type { DesktopApp } from "./desktopApp";
 
@@ -63,6 +64,7 @@ export function createChatServices(desktopApp: DesktopApp): void {
     // newest window — because on a chat with thousands of messages the full
     // snapshot is tens of megabytes per update.
     desktopApp.chatWindowUpdates.queue(conversation, update, packet => sendToMainWindow(desktopApp, "conversations:updated", packet));
+    desktopApp.paperWindows?.chatChanged(conversation);
     // Which members live on machines (their live progress is theirs to publish).
     desktopApp.hubPhonePublisher.noteConversation(conversation);
     // Its tasks' assignees' live state on the board.
@@ -139,7 +141,7 @@ export function createChatServices(desktopApp: DesktopApp): void {
     postNote: (conversationId, eventId, content, links) => desktopApp.chatService.postArtifactChatNote(conversationId, eventId, content, links),
     hasChat: async (conversationId) => (await desktopApp.storageService.openConversation(conversationId, 1))?.conversation.kind === "chat",
     onChanged: (conversationId) => {
-      sendToMainWindow(desktopApp, "artifacts:updated", { conversationId });
+      sendToAppWindows(desktopApp, "artifacts:updated", { conversationId });
       desktopApp.usageMilestones?.observeDocuments();
     },
     logger: (event, payload) => {
@@ -147,6 +149,7 @@ export function createChatServices(desktopApp: DesktopApp): void {
     }
   });
 
+  desktopApp.paperWindows = new PaperWindows(desktopApp);
   desktopApp.chatService.comments.answeredPapers = (conversationId) => desktopApp.artifactService.answeredPapers(conversationId);
   desktopApp.chatService.comments.confirmLockedChanges = (answers) => desktopApp.artifactService.answerLockedChanges(answers, confirmLockedChanges);
   desktopApp.chatService.setArtifactCleanup((conversationId) => desktopApp.artifactService.deleteConversationArtifacts(conversationId));

@@ -59,7 +59,7 @@ export function listenToQuit(desktopApp: DesktopApp): void {
     let cleanupDone = false;
     const cleanup = Promise.allSettled([
       // The file panel saves first; its unsaved text is also in userData if it cannot.
-      flushRendererFileEdits(desktopApp),
+      flushRendererFileEdits(desktopApp, "all"),
       stopMembersThenServerLink(desktopApp),
       desktopApp.scriptService.stop().then(() => desktopApp.appMcpService.stop())
     ]).then(() => { cleanupDone = true; });
@@ -285,6 +285,7 @@ export function quitWasCancelled(desktopApp: DesktopApp, reason: string): void {
   }
   // Its composers take typing again.
   desktopApp.fileEditFlusher.cancel();
+  desktopApp.paperWindows.flushCancelled();
   // The next quit asks about the terminal's commands again.
   desktopApp.quitConfirmation.revoke();
   // Once the quit's own steps have really ended (they may outlast its time

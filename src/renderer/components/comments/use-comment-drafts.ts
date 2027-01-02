@@ -1,4 +1,4 @@
-import { useCallback, type SetStateAction } from "react";
+import { useCallback, useEffect, type SetStateAction } from "react";
 
 import { draftKey, isEmptyDraftList, setStoredDraft, storedDraft, useStoredDraft } from "../../app/composer-draft-store";
 import { answerWords, type AnswerWords } from "../../../shared/decisionCards";
@@ -118,15 +118,24 @@ export async function keepEdits(conversationId: string, waiting: readonly ChatCo
   }
 }
 
+/** Boxes opened in this window, by id, each with its chat, until they close; what is written in another one is drawn here too, and leaves the keys where they are. */
+const openedHere = new Map<string, string>();
+export const isOpenedHere = (id: string): boolean => openedHere.has(id);
+
 /** The comments being written in a chat, kept as every unsent draft is:
  *  another file, another chat or a restart leaves them where they were. */
 export function useCommentDrafts(conversationId: string | undefined) {
   const [drafts, setDrafts] = useStoredDraft<readonly CommentDraft[]>(
     conversationId === undefined ? undefined : draftsKey(conversationId), NONE, isEmptyDraftList
   );
+  // Closed in another window too.
+  useEffect(() => {
+    for (const [id, chat] of openedHere) if (chat === conversationId && !drafts.some((draft) => draft.id === id)) openedHere.delete(id);
+  }, [drafts, conversationId]);
   /** Opens a box; a new one nobody has written in closes, as it holds nothing. `pictures`: those of `draft`, where they are read already. */
   const open = useCallback(({ images = [], ...draft }: CommentDraft, pictures = images.map(unreadPicture)) => {
     if (conversationId === undefined) return;
+    openedHere.set(draft.id, conversationId);
     keepPictures(conversationId, draft.id, pictures);
     setDrafts((current) => [...current.filter((item) => item.id !== draft.id && (item.editing || item.text.trim() || draftPictures(conversationId, item.id).length > 0)), draft]);
   }, [conversationId, setDrafts]);

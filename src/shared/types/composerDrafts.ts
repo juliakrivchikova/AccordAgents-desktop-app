@@ -4,6 +4,9 @@ export interface ComposerDraftEntry {
   value: unknown;
 }
 
+/** What one window tells the others of a draft. */
+export type SharedDraft = ComposerDraftEntry | { key: string; remove: true };
+
 /** A change to one draft: its new value, or `remove` for an emptied draft.
  *  `browser`, from an Electron 31 window: IndexedDB took this change too
  *  (`committed`), or holds a value of this draft the profile has not heard
@@ -11,7 +14,7 @@ export interface ComposerDraftEntry {
  *  `unseen`: made before the window showed the saved drafts, so it may
  *  replace one the User never saw; the composer's saved version is kept
  *  aside whole, once per page (its id). */
-export type ComposerDraftWrite = (ComposerDraftEntry | { key: string; remove: true }) & { browser?: DraftBrowserState; unseen?: string };
+export type ComposerDraftWrite = SharedDraft & { browser?: DraftBrowserState; unseen?: string };
 
 export type DraftBrowserState = "committed" | "unknown";
 

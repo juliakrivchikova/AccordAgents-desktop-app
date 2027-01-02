@@ -22,5 +22,8 @@ export function registerFilesIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("files:unsaved-save", (_event, edit: UnsavedFileEdit) => desktopApp.filePreviewService.saveUnsaved(edit));
   ipcMain.handle("files:unsaved-clear", (_event, realPath: unknown) => desktopApp.filePreviewService.clearUnsaved(realPath));
   ipcMain.handle("files:unsaved-list", () => desktopApp.filePreviewService.listUnsaved());
-  ipcMain.on("files:flush-done", (_event, requestId: unknown) => desktopApp.fileEditFlusher.acknowledge(requestId));
+  ipcMain.on("files:flush-done", (_event, requestId: unknown) => {
+    desktopApp.fileEditFlusher.acknowledge(requestId);
+    desktopApp.paperWindows.flushed(requestId);
+  });
 }

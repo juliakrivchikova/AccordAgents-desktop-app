@@ -22,10 +22,12 @@ interface SignableRowProps {
   busy?: boolean;
   /** Signs the version on screen; absent where the User has signed it, and where nobody does. */
   onSign?: () => void;
+  /** Of the button. */
+  size?: "sm" | "xs";
 }
 
 /** Whether the paper is there to be signed, which the User switches herself, who signs it, and her own Sign. Off, nothing else of signatures is on screen (2027-01-01). */
-export const SignableRow = ({ signable, hasText, approval, participants, onChange, busy, onSign }: SignableRowProps): JSX.Element => {
+export const SignableRow = ({ signable, hasText, approval, participants, onChange, busy, onSign, size = "xs" }: SignableRowProps): JSX.Element => {
   useLocale();
   const id = useId();
   const machines = useMachineList();
@@ -44,7 +46,7 @@ export const SignableRow = ({ signable, hasText, approval, participants, onChang
       {signers.length > 0 && (
         <div className="signable-row-signed">
           <StatusPill complete={approval.state === "approved"}>{t("Signed {signed}/{required}", { signed: signers.filter(({ signed }) => signed).length, required: signers.length })}</StatusPill>
-          {onSign && <PaperActButton icon={SealCheckIcon} name={t("Sign")} size="xs" disabled={busy} testId="paper-sign" onPress={onSign} />}
+          {onSign && <PaperActButton icon={SealCheckIcon} name={t("Sign")} size={size} disabled={busy} testId="paper-sign" onPress={onSign} />}
         </div>
       )}
       {signers.length > 0 && (

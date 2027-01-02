@@ -1,7 +1,7 @@
 import { SealCheckIcon } from "@phosphor-icons/react";
 
 import { artifactMemberLabel, computeArtifactApproval } from "../../../shared/artifacts";
-import { ARTIFACT_USER_MEMBER, type ArtifactDraftView, type ArtifactSummary, type ArtifactVersionMeta } from "../../../shared/types";
+import { ARTIFACT_USER_MEMBER, type ArtifactDraftView, type ArtifactSummary, type ArtifactVersionMeta, type PublishedArtifactReadResult } from "../../../shared/types";
 import { t, tc, tOwn, useLocale } from "../../lib/i18n";
 import type { AppSelectOption } from "../primitives/app-select";
 import type { PaperTextId } from "./paper-memory";
@@ -9,11 +9,12 @@ import type { PaperTextId } from "./paper-memory";
 // The versions of a paper and its members' proposals as its lists name them:
 // the Version menu, and the texts the one on screen is compared with.
 
+// One for all: a paper has a hundred versions, and each new one of these takes as long as they all do with it.
+const WHEN = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
 export function formatWhen(value: string): string {
   const timestamp = Date.parse(value);
-  return Number.isFinite(timestamp)
-    ? new Date(timestamp).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
-    : value;
+  return Number.isFinite(timestamp) ? WHEN.format(timestamp) : value;
 }
 
 /** Who wrote a version and when. */
@@ -69,8 +70,15 @@ export function comparedOptions({ headVersion, approval, paper }: Pick<ArtifactS
   ];
 }
 
-/** What a text is called within a line: "2 changes since v1". */
-export function comparedName(id: PaperTextId, options: readonly ComparedOption[]): string {
+/** The versions of a paper, newest first, for the one that is read beside an earlier text. */
+export const versionOptions = ({ summary: { headVersion, approval, paper }, history = [] }: Pick<PublishedArtifactReadResult, "summary" | "history">): AppSelectOption[] =>
+  [...history].sort((left, right) => right.version - left.version).map((version) => ({
+    value: `version:${version.version}`, label: version.draft && version.version === headVersion ? t("Draft") : `v${version.version}`, description: artifactVersionMeta(version),
+    mark: paper && !version.draft ? <VersionMark version={version} signers={approval.requiredSigners} /> : undefined
+  }));
+
+/** What a text is called within a line: "2 changes since v1". `lastSeen` is the one that is no version. */
+export function comparedName(id: PaperTextId, options: readonly ComparedOption[], lastSeen = t("you last looked")): string {
   const option = options.find(({ value }) => value === id);
-  return option?.label ?? (id.startsWith("version:") ? `v${id.slice("version:".length)}` : t("you last looked"));
+  return option?.label ?? (id.startsWith("version:") ? `v${id.slice("version:".length)}` : lastSeen);
 }

@@ -5,6 +5,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { decisionsNeeded, textApproved } from "../../../shared/artifacts";
+import { FileChangeCounts } from "../files/file-change-parts";
 import { AppSelect } from "../primitives/app-select";
 import { useStopsInSight, type ArtifactChanges, type TextStops } from "./artifact-changes";
 import { comparedName, type ComparedOption } from "./paper-versions";
@@ -36,6 +37,14 @@ const ChangesSince = ({ changes: { count, since, compareWith }, earlier }: { cha
   );
 };
 
+/** "7 changes +8 −5", where both texts are on screen with their names over them. */
+const ChangesBeside = ({ count, lines }: { count: number; lines: Lines }): JSX.Element => (
+  <span className="artifact-text-strip-since">
+    <span role="status">{count === 0 ? t("No changes") : t(count === 1 ? "{count} change" : "{count} changes", { count })}</span>
+    <FileChangeCounts additions={lines.additions} deletions={lines.deletions} isBrief />
+  </span>
+);
+
 /** How much of the text she approved: the words are in its hint (the User, 2027-01-01). */
 const Approved = ({ percent }: { percent: number }): JSX.Element => (
   <Tooltip>
@@ -45,6 +54,8 @@ const Approved = ({ percent }: { percent: number }): JSX.Element => (
     <TooltipContent side="bottom">{t("Approved & locked")}</TooltipContent>
   </Tooltip>
 );
+
+interface Lines { additions: number; deletions: number }
 
 interface TextStripProps {
   decisions: number;
@@ -60,11 +71,15 @@ interface TextStripProps {
   foldSlot: Ref<HTMLSpanElement>;
   /** With something asked or locked; else they lie over the text. */
   actions: ReactNode;
+  /** The lines that changed, where the two texts stand side by side. */
+  beside?: Lines;
+  /** How the changes are shown, where there is room to pick. */
+  view?: ReactNode;
 }
 
 /** What the text under it asks of the User and how much of it she approved, and what is new in it, each with a way
  *  of its own through it (the User, 2027-01-01); and what she does with the text. */
-export const TextStrip = ({ decisions, hasLocks, approved, changes, earlier, cardStops, changeStops, foldSlot, actions }: TextStripProps): JSX.Element => {
+export const TextStrip = ({ decisions, hasLocks, approved, changes, earlier, cardStops, changeStops, foldSlot, actions, beside, view }: TextStripProps): JSX.Element => {
   useLocale();
   const switchId = useId();
   const { standing, ...cards } = useStopsInSight(cardStops);
@@ -86,7 +101,8 @@ export const TextStrip = ({ decisions, hasLocks, approved, changes, earlier, car
         {changes && (
           <div className="artifact-text-strip-changes" data-long={!changes.since.startsWith("version:") || undefined}>
             <StepArrows size="xs" previous={t("Previous change")} next={t("Next change")} hasPrevious={hasPrevious} hasNext={hasNext} onStep={changeStops.step} />
-            <ChangesSince changes={changes} earlier={earlier} />
+            {beside ? <ChangesBeside count={changes.count} lines={beside} /> : <ChangesSince changes={changes} earlier={earlier} />}
+            {view}
             <label htmlFor={switchId}>{t("Show changes")}</label>
             <Switch id={switchId} aria-label={t("Show changes")} title={t("Show changes")} checked={!changes.isHidden} disabled={!hasChanges} onChange={changes.toggle} />
           </div>

@@ -5,10 +5,10 @@ import { pressesCommandLetter } from "../../lib/pressed-letter";
 import { cancelTrailingFrames, createTrailingFrames, runInNextFrames } from "../../lib/trailing-frames";
 import { foldedPieceOf, openPieceOf, type OpenedPiece } from "./folded-piece";
 import { drawnText, hitsIn, rangesOf, readPaper } from "./paper-hits";
+import { REVISED_TEXT } from "./use-text-edit";
 
 /** Their colours are in search.css. */
 const [ALL, CURRENT] = ["paper-hit", "paper-hit-current"];
-const EDITOR = "#artifact-revise-content";
 /** Nearer than this to an edge of the text a hit is hard to see. */
 const EDGE = 24;
 /** Folded text does not open at every letter typed, only once she stops for so long. */
@@ -101,7 +101,7 @@ export function usePaperSearch(panel: RefObject<HTMLElement>): PaperSearch {
     const root = readPaper(panel.current);
     if (!root) {
       // In its editor the text is not read; otherwise another version of it is on its way.
-      if (panel.current?.querySelector(EDITOR)) return setOpen(false);
+      if (panel.current?.querySelector(`.${REVISED_TEXT}`)) return setOpen(false);
       [hits.current, current.current, isAwaited.current] = [[], undefined, true];
       return go(0);
     }

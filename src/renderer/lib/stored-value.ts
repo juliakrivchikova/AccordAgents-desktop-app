@@ -1,11 +1,18 @@
 import { useSyncExternalStore } from "react";
 
-/** Something the window keeps on this computer, the same for everything that shows it. */
+/** Something the window keeps on this computer, the same for everything that shows it, in another window of the app too. */
 export interface StoredValue<Value> {
   read: () => Value;
   write: (next: Value) => void;
   use: () => Value;
 }
+
+/** What another window wrote is read anew, by its key. */
+const written = new Map<string, () => void>();
+globalThis.window?.addEventListener?.("storage", ({ key }) => {
+  if (key === null) written.forEach((forget) => forget());
+  else written.get(key)?.();
+});
 
 /** `parse` makes the value of what was kept, or of nothing (`null`). */
 export function storedValue<Value>(key: string, parse: (kept: unknown) => Value): StoredValue<Value> {
@@ -19,10 +26,15 @@ export function storedValue<Value>(key: string, parse: (kept: unknown) => Value)
     }
   };
   const read = (): Value => (current ??= { value: parse(kept()) }).value;
+  const tell = (): void => { for (const listener of listeners) listener(); };
   const subscribe = (listener: () => void): (() => void) => {
     listeners.add(listener);
     return () => listeners.delete(listener);
   };
+  written.set(key, () => {
+    current = undefined;
+    tell();
+  });
   return {
     read,
     write: (value) => {
@@ -32,7 +44,7 @@ export function storedValue<Value>(key: string, parse: (kept: unknown) => Value)
       } catch {
         // A full or blocked storage only forgets it after a restart.
       }
-      for (const listener of listeners) listener();
+      tell();
     },
     use: () => useSyncExternalStore(subscribe, read)
   };
