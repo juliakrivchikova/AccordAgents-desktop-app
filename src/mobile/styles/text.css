@@ -280,22 +280,37 @@ ul.markdown-list {
   vertical-align: -0.1875em;
 }
 
-/* A long title leaves room for a second column on a screen of 375 px. */
-.markdown-table .phone-way {
-  max-width: 13em;
+/* A paper's (documents/paper-chip.tsx): the computer's chip, in the color of the words around it and seen on a bubble too. */
+.paper-chip {
+  border-radius: var(--ui-radius-8);
+  background: color-mix(in srgb, var(--ui-text) 5%, transparent);
+  padding-inline: 0.25em 0.4em;
+  color: var(--ui-text);
+  font-weight: inherit;
 }
 
-/* With the marks beside it: a full stop never starts the next line. */
+.paper-chip > svg {
+  color: var(--ui-text-3);
+}
+
+/* In the title of what she signs: its whole name, and room for a finger above and below what is seen of it. */
+[role="dialog"] h2 .paper-chip {
+  margin-block: -8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-block: 8px solid transparent;
+  border-radius: 8px / 16px;
+  background-clip: padding-box;
+}
+
+/* With the marks beside it: a full stop never starts the next line. In the line, as on the computer: a flex box would break the line there in copied text. */
 .chat-chip-line:has(.phone-way) {
-  display: inline-flex;
-  max-width: 100%;
-  vertical-align: bottom;
   white-space: nowrap;
 }
 
-/* In a document it stands inside its place (data-at). */
-.chat-chip-line > :is(.phone-way, :has(.phone-way)) {
-  min-width: 0;
+/* A long title leaves room for a second column on a screen of 375 px. */
+.markdown-table .phone-way {
+  max-width: 13em;
 }
 
 /* Two texts compared (components/content/document-comparison.tsx), in the phone's sizes. */
