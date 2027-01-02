@@ -1,6 +1,7 @@
 import { APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REQUEST_SIGNATURE_TOOL } from "../../../../shared/appMcpToolContracts";
-import type { ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../../shared/types";
-import { EVERY_CHANGE, NO_CHANGES, ONLY_LOCKED_CHANGES } from "../../../../shared/signedPaperWords";
+import { artifactNameKey } from "../../../../shared/artifacts";
+import type { ArtifactSummary, ChatUserQuestion, ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../../shared/types";
+import { EVERY_CHANGE, NO_CHANGES, ONLY_LOCKED_CHANGES, signedPaperAsks } from "../../../../shared/signedPaperWords";
 import { asRecord } from "../../../../shared/stableJson";
 import { RECOMMENDED } from "../../../../shared/taskPapers";
 
@@ -10,11 +11,13 @@ const ONLY_LOCKED = `${ONLY_LOCKED_CHANGES}${RECOMMENDED}`;
 /** What a paper's author asks once the User signed it (scenario 8 of papers'
  *  statuses, 2027-01-01), in the words she approved: the app keeps them, for
  *  the cheaper models translated them or left a line out. Its member works on
- *  meanwhile, as the card says. */
-const SIGNED_PAPER_QUESTION: ChatUserQuestionSet = {
+ *  meanwhile, as the card says. It names the paper, for without it she did not
+ *  know what the card was about (2027-01-02). */
+const questionAbout = (paper: ChatUserQuestion["paper"]): ChatUserQuestionSet => ({
   questions: [{
     id: QUESTION_ID,
-    question: "If the signed paper has to change, which changes need your approval first?\n\nWhile you decide, I keep working on everything else.",
+    question: paper ? signedPaperAsks(paper.name) : "If the signed paper has to change, which changes need your approval first?\n\nWhile you decide, I keep working on everything else.",
+    ...(paper ? { paper } : {}),
     options: [
       { label: ONLY_LOCKED, description: "I make other changes and keep working. You sign them once, at the end." },
       { label: EVERY_CHANGE, description: "I publish a new version and do that part after you sign." },
@@ -24,14 +27,27 @@ const SIGNED_PAPER_QUESTION: ChatUserQuestionSet = {
     allowsOther: true
   }],
   keepsWorking: true
-};
+});
 
-/** The card an app_chat_ask_user call asks for with signedPaperChanges, alone; undefined for any other call. */
-export function signedPaperQuestion(raw: unknown): ChatUserQuestionSet | undefined {
+/** The paper the card names: the one its member gave (by its id or its name), else the one she signed last of those
+ *  this member writes or signs. None when she signed no paper of this chat. Throws, with those she signed, when it is none of them. */
+function signedPaper(papers: readonly ArtifactSummary[], member: string, given: unknown): ChatUserQuestion["paper"] {
+  const signed = papers.filter(({ paper }) => paper?.signedByUser).sort((left, right) => right.paper!.signedByUser!.at.localeCompare(left.paper!.signedByUser!.at));
+  if (signed.length === 0) return undefined;
+  const asked = typeof given === "string" ? given.trim() : "";
+  const found = asked ? signed.find(({ id, name }) => id === asked || artifactNameKey(name) === artifactNameKey(asked))
+    : signed.find(({ archivedAt, owner, contributors, approval }) => !archivedAt && [owner, ...contributors, ...approval.requiredSigners].includes(member));
+  if (!found) {
+    throw new Error(`Pass artifactId, the paper of this chat that User signed and you will work by.${asked ? ` She has not signed "${asked}".` : ""} She signed: ${signed.map(({ id, name }) => `"${name}" (artifactId ${id})`).join(", ")}.`);
+  }
+  return { artifactId: found.id, name: found.name };
+}
+
+/** The card an app_chat_ask_user call asks for with signedPaperChanges, and the paper it is about; `papers` are those of the chat. */
+export function signedPaperQuestion(raw: unknown, papers: readonly ArtifactSummary[], member: string): ChatUserQuestionSet {
   const asked = asRecord(raw);
-  if (asked?.signedPaperChanges !== true) return undefined;
-  if (asked.questions !== undefined || asked.proposal !== undefined) throw new Error("Pass signedPaperChanges alone: the app writes this card. Ask anything else in a call of its own.");
-  return SIGNED_PAPER_QUESTION;
+  if (asked?.questions !== undefined || asked?.proposal !== undefined) throw new Error("Pass signedPaperChanges without questions or a proposal: the app writes this card. Ask anything else in a call of its own.");
+  return questionAbout(signedPaper(papers, member, asked?.artifactId));
 }
 
 const LOCKED = `locked text with \`${APP_ARTIFACT_REQUEST_CHANGE_TOOL}\`, a decision only she can make with a decision block in the paper`;

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Draft, Pick } from "../data/drafts";
-import type { Card } from "../protocol/cards";
+import { signedPaperAsks } from "../../shared/signedPaperWords";
+import { readCard, type Card } from "../protocol/cards";
 import type { CardAnswer } from "../queue/card-answer";
 import { givenBy, picksOf, questionsOf, takesNote, withPick } from "./picks";
 
@@ -60,4 +61,12 @@ test("a note opens only where it goes with an answer", () => {
   const can = [takesNote(many!, { options: [] }), takesNote(many!, { options: ["Blue"] }), takesNote(many!, { options: [], isOwn: true }), takesNote(open!, { options: [] }), takesNote(token!, { options: [], own: "x" })];
   assert.deepEqual(can, [false, true, true, false, true]);
   assert.equal(questionsOf(locked)[0]!.takesOwn, false, "yes or no, whatever an older server offers");
+});
+
+test("a question about a signed paper links it by name; one raised without it, or in other words, is read as it came", () => {
+  const paper = { artifactId: "a-1", name: "Plan" };
+  const linkedOf = (question: string, named?: object): string | undefined =>
+    questionsOf(readCard({ ...questions, questions: [{ id: "q1", question, options: colors, ...(named ? { paper: named } : {}) }] })!)[0]!.linked;
+  assert.equal(linkedOf(signedPaperAsks("Plan"), paper), signedPaperAsks("[Plan](#artifact:a-1)"));
+  assert.deepEqual([linkedOf(signedPaperAsks("Plan")), linkedOf("About Plan?", paper), linkedOf(signedPaperAsks("Plan"), { name: "Plan" })], [undefined, undefined, undefined]);
 });

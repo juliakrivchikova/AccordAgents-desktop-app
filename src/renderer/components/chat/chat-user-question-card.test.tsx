@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { act, create, type ReactTestInstance } from "react-test-renderer";
 
-import type { ChatAppToolApproval, ChatParticipant, ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../shared/types";
+import { setActiveLocale } from "../../../shared/i18n";
+import { signedPaperAsks } from "../../../shared/signedPaperWords";
+import type { ArtifactSummary, ChatAppToolApproval, ChatParticipant, ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../shared/types";
+import { ArtifactsContext, PaperLinkContext } from "../artifacts/artifacts-context";
 import { ChatAppToolApprovalCard } from "./chat-app-tool-approval-card";
 import { chatAppToolApprovals } from "./chat-app-tool-data";
 
@@ -154,4 +157,39 @@ test("a question whose member's turn is gone stays answerable and says where her
   card.submit();
   assert.deepEqual(card.answers, [{ approve: true, questionAnswers: { q1: { selected: ["Red"] } } }]);
   card.unmount();
+});
+
+test("the app's question about a signed paper links its name to it, in the User's language; a card raised without a paper reads as it came", () => {
+  const ask = (question: ChatUserQuestionSet["questions"][number]): ReturnType<typeof create> => {
+    let drawn!: ReturnType<typeof create>;
+    act(() => {
+      drawn = create(
+        <ArtifactsContext.Provider value={{ byId: new Map([["p-1", { id: "p-1", name: "Plan [v2]", approval: { state: "approved", requiredSigners: [], signedCurrent: [] } } as unknown as ArtifactSummary]]), openArtifact: () => undefined }}>
+          <PaperLinkContext.Provider value={(id) => opened.push(id)}>
+            <ChatAppToolApprovalCard approval={questionCard({ toolName: "app_chat_ask_user", request: { kind: "userQuestion", via: "app", userQuestion: { questions: [question], keepsWorking: true } } as never })}
+              participants={participants} savedParticipants={[]} roles={[]} submitting={false} onRespond={async () => undefined} />
+          </PaperLinkContext.Provider>
+        </ArtifactsContext.Provider>
+      );
+    });
+    return drawn;
+  };
+  const opened: string[] = [];
+  const question = { id: "q1", options: [{ label: "None" }], multiSelect: false, allowsOther: true };
+  const wordsOf = (drawn: ReturnType<typeof create>): string => textOf(drawn.root.find((node) => node.props.className === "chat-choice-question chat-question-text"));
+  const named = { ...question, question: signedPaperAsks("Plan [v1]"), paper: { artifactId: "p-1", name: "Plan [v1]" } };
+  const card = ask(named);
+  assert.match(wordsOf(card), /^You signed Plan \[v2\]\. If it has to change/, "called as it is now");
+  act(() => card.root.find((node) => node.props["data-testid"] === "artifact-link").props.onClick());
+  assert.deepEqual(opened, ["p-1"]);
+  act(() => card.unmount());
+  setActiveLocale("zh-CN");
+  const translated = ask(named);
+  assert.match(wordsOf(translated), /^你已签署“Plan \[v2\]”。/);
+  act(() => translated.unmount());
+  setActiveLocale("en");
+  const before = "If the signed paper has to change, which changes need your approval first?\n\nWhile you decide, I keep working on everything else.";
+  const old = ask({ ...question, question: before });
+  assert.equal(wordsOf(old), before);
+  act(() => old.unmount());
 });

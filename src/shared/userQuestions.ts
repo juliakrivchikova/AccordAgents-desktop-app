@@ -156,6 +156,8 @@ function optionalString(value: unknown): boolean {
   return value === undefined || typeof value === "string";
 }
 
+const isNamedPaper = (paper: Record<string, unknown> | undefined): boolean => typeof paper?.artifactId === "string" && typeof paper.name === "string";
+
 function isUserQuestionSet(value: unknown): value is ChatUserQuestionSet {
   const set = asRecord(value);
   if (!set || !optionalString(set.title) || !Array.isArray(set.questions) || set.questions.length === 0 || set.questions.length > MAX_QUESTIONS) return false;
@@ -166,6 +168,7 @@ function isUserQuestionSet(value: unknown): value is ChatUserQuestionSet {
     return Boolean(question) && typeof question!.id === "string" && typeof question!.question === "string" && optionalString(question!.header) &&
       typeof question!.multiSelect === "boolean" && typeof question!.allowsOther === "boolean" &&
       (question!.secret === undefined || typeof question!.secret === "boolean") &&
+      (question!.paper === undefined || isNamedPaper(asRecord(question!.paper))) &&
       Array.isArray(question!.options) && question!.options.length <= MAX_OPTIONS && question!.options.every((choice) => {
         const option = asRecord(choice);
         return Boolean(option) && typeof option!.label === "string" && optionalString(option!.description) && (option!.declines === undefined || option!.declines === true) &&

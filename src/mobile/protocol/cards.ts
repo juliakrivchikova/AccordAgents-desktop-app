@@ -11,7 +11,7 @@ const readQuestion = shape<ChatUserQuestion>({
   options: list(shape<ChatUserQuestionOption>({ label: words }, { description: words, picture: asSent<ChatImageAttachment>(), declines: yes })),
   multiSelect: or(yesOrNo, false),
   allowsOther: or(yesOrNo, false)
-}, { header: name, secret: yes });
+}, { header: name, secret: yes, paper: shape<NonNullable<ChatUserQuestion["paper"]>>({ artifactId: name, name: words }, {}) });
 
 /** They are answered together: with one of them unreadable the card has none. */
 const readQuestions: Reader<ChatUserQuestion[]> = (value) => {

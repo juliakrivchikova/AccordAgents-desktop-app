@@ -1,9 +1,9 @@
 import { isLockedChange } from "../../../shared/lockedChange";
 import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "../../../shared/lockedChangeWords";
-import { EVERY_CHANGE, NO_CHANGES, ONLY_LOCKED_CHANGES } from "../../../shared/signedPaperWords";
+import { EVERY_CHANGE, linkedQuestion, NO_CHANGES, ONLY_LOCKED_CHANGES } from "../../../shared/signedPaperWords";
 import { TASK_CONTINUE_BUTTON, TASK_STEP_BUTTON, TASK_STEP_DECLINE, taskBlockOf, taskCardKind, type TaskCardKind } from "../../../shared/taskCards";
 import { RECOMMENDED } from "../../../shared/taskPapers";
-import type { ChatAppToolApproval, ChatUserQuestionSet, DecisionPlace } from "../../../shared/types";
+import type { ChatAppToolApproval, ChatUserQuestion, ChatUserQuestionSet, DecisionPlace } from "../../../shared/types";
 import { appSentence, t, tOwn } from "../../lib/i18n";
 
 /** A card on a task, by its block in the chat or as the task keeps it, or one that holds no work (ChatUserQuestionSet). */
@@ -42,6 +42,12 @@ export function shownQuestionSet(approval: ChatAppToolApproval, set: ChatUserQue
       options: question.options.map((option) => ({ ...option, label: label(option.label), ...(option.description ? { description: say(option.description) } : {}) }))
     }))
   };
+}
+
+/** A question of the app's that names a paper, with a link in the name's place (LinkedText); undefined for any other. */
+export function shownLinkedQuestion(question: ChatUserQuestion): string | undefined {
+  const linked = linkedQuestion(question);
+  return linked && t(appSentence(linked));
 }
 
 /** Its question in one line, and its answer. */

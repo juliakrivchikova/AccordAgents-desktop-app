@@ -97,7 +97,7 @@ test("a Draft is compared with the version she signed last, else with the Draft 
   markPaperShown(id, "first");
   assert.equal(await comparedWith(headOf(id, 2, "second", draft)), "revision:first", "the same number, another text");
   assert.equal(await comparedWith(headOf(id, 2, "second", draft), "first"), "version:1", "that text is gone: the version in force");
-  const signed: PaperSummary = { ...draft, signedByUser: { version: 1, versionEventId: "v1" } };
+  const signed: PaperSummary = { ...draft, signedByUser: { version: 1, versionEventId: "v1", at: "" } };
   assert.equal(await comparedWith(headOf(id, 2, "second", signed)), "version:1");
   comparePaperWith(id, "revision:first");
   assert.equal(await comparedWith(headOf(id, 2, "third", signed)), "revision:first", "her pick stays while the same Draft is written");

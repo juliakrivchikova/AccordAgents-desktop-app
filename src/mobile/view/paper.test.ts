@@ -79,7 +79,7 @@ test("one button: what it does follows the paper and her answers", () => {
     footOf({ paper: summary, version, headVersion: 2, content: TEXT, decisions: decisionsNow([DAY], now(known), draft) }, signed);
   const open = [{ id: "day", question: "Which day?" }];
   const made = [{ ...open[0]!, answer: sentAnswer("Friday") }];
-  const signedBefore = { signedByUser: { version: 1, versionEventId: "v1" } };
+  const signedBefore = { signedByUser: { version: 1, versionEventId: "v1", at: "" } };
   const saturday = picked({ options: ["Saturday"] });
 
   assert.deepEqual(foot(paper("draft"), open), { act: "publish", missing: [{ kind: "question", id: "day", question: "Which day?" }] });
@@ -88,7 +88,7 @@ test("one button: what it does follows the paper and her answers", () => {
   assert.deepEqual(foot(paper("draft", signedBefore), made, { content: TEXT }, saturday), { act: "send-and-sign" });
   assert.deepEqual(foot(paper("draft", signedBefore), made, { content: `${TEXT}\nMore.` }, saturday), { act: "send" });
   assert.deepEqual(foot(paper("published", signedBefore), made), { act: "sign" });
-  assert.equal(foot(paper("signed", { signedByUser: { version: 2, versionEventId: "v2" } }), made), undefined);
+  assert.equal(foot(paper("signed", { signedByUser: { version: 2, versionEventId: "v2", at: "" } }), made), undefined);
   assert.equal(foot(paper("published", { signable: false }), made), undefined);
   assert.deepEqual(foot(paper("draft"), made, undefined, undefined, 1), { act: "sign" }, "the version in force, beside the next Draft");
   assert.equal(foot(paper("published"), made, undefined, undefined, 1), undefined, "the next one is out");

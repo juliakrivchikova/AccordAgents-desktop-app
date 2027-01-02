@@ -16,6 +16,7 @@ import { taskBlockOf } from "../../../shared/taskCards";
 import { usedQuestionLine } from "../../../shared/usedCardView";
 import { USER_QUESTION_ANSWER_MAX_CHARS, USER_QUESTION_CARD_TITLE, userQuestionAsk, userQuestionCardTitle } from "../../../shared/userQuestions";
 import { avatarForParticipant } from "../avatar/avatar";
+import { LinkedText } from "../content/markdown-links";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
 import { avatarForChatParticipant } from "./chat-avatars";
 import { participantProviderLabel } from "./chat-conversation-data";
@@ -25,7 +26,7 @@ import { ChatTime } from "./chat-time";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
 import { useOptionPictures } from "./option-pictures";
-import { shownAnswer, shownQuestionSet } from "./question-words";
+import { shownAnswer, shownLinkedQuestion, shownQuestionSet } from "./question-words";
 
 /** What is picked and typed for one question before Submit. */
 export interface QuestionDraft {
@@ -194,6 +195,7 @@ export function ChatQuestionBlock(props: {
 }): JSX.Element {
   useLocale();
   const { question, draft, shown = question } = props;
+  const linked = shownLinkedQuestion(question);
   const wordsOnly = question.options.length === 0;
   const otherOpen = wordsOnly || draft.otherOn;
   // Its own radio group: the same card can be on screen twice (the chat and a task's box).
@@ -223,7 +225,7 @@ export function ChatQuestionBlock(props: {
   return (
     <div className="chat-question" data-question-id={question.id}>
       {props.label && <span className="chat-question-header">{props.label}</span>}
-      <p className="chat-choice-question chat-question-text">{shown.question}</p>
+      <p className="chat-choice-question chat-question-text">{linked ? <LinkedText text={linked} /> : shown.question}</p>
       {!wordsOnly && (
         <div className="chat-choice-options" role={question.multiSelect ? "group" : "radiogroup"} aria-label={shown.question} {...pictures.list}>
           {question.options.map((option, index) => {

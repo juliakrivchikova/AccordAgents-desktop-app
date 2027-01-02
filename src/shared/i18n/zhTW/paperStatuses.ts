@@ -42,6 +42,7 @@ export const zhTWPaperStatuses = {
   "Open draft": "開啟草稿",
   // Which changes of a signed paper need her approval first.
   "If the signed paper has to change, which changes need your approval first?\n\nWhile you decide, I keep working on everything else.": "如果已簽署的文件需要變更，哪些變更要先經你核准？\n\n在你決定期間，我會繼續處理其他所有工作。",
+  "You signed {name}. If it has to change while I work, which changes need your approval first?\n\nWhile you decide, I keep working on everything else.": "你已簽署「{name}」。如果在我工作期間需要變更它，哪些變更要先經你核准？\n\n在你決定期間，我會繼續處理其他所有工作。",
   "Only locked text and new decisions": "僅鎖定文字和新的決定",
   "I make other changes and keep working. You sign them once, at the end.": "其他變更我直接完成並繼續工作，最後由你統一簽署一次。",
   "Every change": "所有變更",

@@ -153,6 +153,9 @@ export interface ChatUserQuestion {
   /** Codex's secret question: her words are hidden as she types and never
    *  kept on the card. */
   secret?: boolean;
+  /** The paper the app's own question names in its words, as it was called
+   *  then: a card links that name to it (linkedQuestion). */
+  paper?: { artifactId: string; name: string };
 }
 
 /** What a question card asks: one or more questions, answered together. */
