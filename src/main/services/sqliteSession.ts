@@ -10,6 +10,16 @@ const OUTPUT_KEPT_FOR_ERRORS = 8192;
 const LONGEST_RESPONSE = 1024 * 1024 * 1024;
 const QUOTE = 0x22, COMMA = 0x2c, OPEN_ARRAY = 0x5b, BACKSLASH = 0x5c, CLOSE_ARRAY = 0x5d, OPEN_ROW = 0x7b, CLOSE_ROW = 0x7d;
 
+/** Ends the name of a column whose text travels as hex (`jsonColumn`). */
+const HEX_COLUMN = "#hex";
+
+/** A column of JSON text in a select read with `rows`, which gives it under
+ *  `name` as it is stored. The sqlite shell's own json output scans a text
+ *  again from each quote to the next line break, and JSON text has thousands
+ *  of quotes and no line break: 120 KB took it seconds, as hex no time at all. */
+export const jsonColumn = (column: string, name: string): string =>
+  `case when ${column} is not null then hex(${column}) end as "${name}${HEX_COLUMN}"`;
+
 /** Frames kept of the code that asked for an operation: enough to reach past
  *  the storage layer to the feature that asked. */
 const CALL_SITE_FRAMES = 30;
@@ -249,6 +259,8 @@ export class SqliteSession {
  *  pieces that may be cut anywhere, also inside a string or an escape. */
 export class JsonRowsReader<T> implements ResponseReader<T[]> {
   private readonly rows: T[] = [];
+  /** The columns that came as hex; every row of a result set has the same ones. */
+  private hexColumns?: string[];
   private place: "before" | "between" | "row" | "string" | "after" = "before";
   /** The row being read, while it spans pieces. */
   private row: string[] = [];
@@ -278,7 +290,7 @@ export class JsonRowsReader<T> implements ResponseReader<T[]> {
           this.place = "string";
         } else if (code === CLOSE_ROW) {
           this.row.push(text.slice(rowStart, index));
-          this.rows.push(JSON.parse(this.row.length === 1 ? this.row[0] : this.row.join("")) as T);
+          this.rows.push(this.decoded(JSON.parse(this.row.length === 1 ? this.row[0] : this.row.join("")) as Record<string, unknown>));
           this.row = [];
           this.place = "between";
         }
@@ -294,6 +306,16 @@ export class JsonRowsReader<T> implements ResponseReader<T[]> {
       }
     }
     if (this.place === "row" || this.place === "string") this.row.push(text.slice(rowStart));
+  }
+
+  private decoded(row: Record<string, unknown>): T {
+    this.hexColumns ??= Object.keys(row).filter((key) => key.endsWith(HEX_COLUMN));
+    for (const key of this.hexColumns) {
+      const hex = row[key];
+      row[key.slice(0, -HEX_COLUMN.length)] = typeof hex === "string" ? Buffer.from(hex, "hex").toString("utf8") : null;
+      delete row[key];
+    }
+    return row as T;
   }
 
   finish(): T[] {

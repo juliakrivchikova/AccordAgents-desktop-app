@@ -14,7 +14,7 @@ import {
   HUB_TURNS_PATH, type HubCardsResponse, type HubFeedGone, type HubLiveSettings, type HubMachineSettings,
   HUB_MACHINE_SETTINGS_MAX_BODIES, type HubMachineSettingsPut, type HubTurnsResponse
 } from "../../shared/hubOps";
-import { HubRequestError, json, parseJson } from "./httpAnswers";
+import { HubRequestError, json, packedJson, parseJson } from "./httpAnswers";
 import { BLOB_HASH, MACHINE_ID, MACHINE_SETTINGS_PIN_REASON, machineSettingsKey, planUsageKey, validPlanUsage } from "./requestChecks";
 import type { HubServerModules } from "./modules";
 import type { HubServerDependencies } from "./dependencies";
@@ -37,7 +37,7 @@ export class DeviceRequests {
   async handleOps(request: IncomingMessage, response: ServerResponse, url: URL, device: HubDevice, body: Buffer): Promise<number> {
     const ops = this.deps.options.ops as HubOps;
     if (request.method === "POST" && url.pathname === HUB_OPS_PATH) {
-      json(response, 200, await ops.apply(device, parseJson(body)));
+      await packedJson(request, response, 200, await ops.apply(device, parseJson(body)));
       return 200;
     }
     if (request.method === "GET" && url.pathname === HUB_FEED_PATH) {
@@ -45,13 +45,13 @@ export class DeviceRequests {
       const waitMs = Number(url.searchParams.get("waitMs") ?? "0");
       if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(waitMs) || waitMs < 0) throw new HubRequestError(400, "Invalid position.");
       const closed = new Promise<void>((resolve) => { request.once("close", () => resolve()); response.once("close", () => resolve()); });
-      const answer = await ops.feed(after, waitMs, closed, device.deviceId);
+      const answer = await ops.feed(after, waitMs, closed, device.deviceId, url.searchParams.get("papers") === "1");
       if ("gone" in answer) {
         this.deps.options.debugLog?.("hub.feed.gone", { deviceId: device.deviceId, after, head: answer.head });
         json(response, 410, { ok: false, error: "The server no longer holds what comes after this place; read the chats again.", gone: true, head: answer.head } satisfies HubFeedGone);
         return 410;
       }
-      json(response, 200, answer);
+      await packedJson(request, response, 200, answer);
       return 200;
     }
     if (request.method === "GET" && url.pathname === HUB_CHATS_PATH) {
@@ -77,13 +77,13 @@ export class DeviceRequests {
     // Documents, as the server owns them (Д9): a chat's (without revision
     // bodies), one whole, or one revision's body.
     if (request.method === "GET" && url.pathname === HUB_ARTIFACTS_PATH) {
-      json(response, 200, await ops.artifactStates(url.searchParams.get("conversationId") ?? ""));
+      await packedJson(request, response, 200, await ops.artifactStates(url.searchParams.get("conversationId") ?? ""));
       return 200;
     }
     if (request.method === "GET" && url.pathname === HUB_ARTIFACT_PATH) {
       const artifactId = url.searchParams.get("artifactId") ?? "";
       const revision = url.searchParams.get("revision");
-      json(response, 200, revision ? await ops.artifactRevision(artifactId, revision) : await ops.artifactState(artifactId));
+      await packedJson(request, response, 200, revision ? await ops.artifactRevision(artifactId, revision) : await ops.artifactState(artifactId));
       return 200;
     }
     if (request.method === "POST" && url.pathname === HUB_PAPER_VIEW_PATH) {

@@ -1,5 +1,6 @@
 import type { ChatMessage, ChatRunningMessageTarget, Conversation } from "../../../../shared/types";
 import { runningMessageForParticipant, runningMessageTarget } from "../../../../shared/chatRunningMessage";
+import { jsonColumn } from "../../sqliteSession";
 import { parseHexJson, parseHexText, sqlString, sqlStringList } from "../database/sqlText";
 import type { StorageModules } from "../modules";
 
@@ -46,7 +47,7 @@ export class ChatActivity {
     const target = `${JSON.stringify("targetParticipantId")}:${JSON.stringify(participantId)}`;
     const read = async (extra: string, count: number): Promise<ChatMessage[]> => {
       const rows = await this.storage.sqlite.queryJson<{ payloadJson: string }>(
-        `select payload_json as payloadJson from conversation_messages
+        `select ${jsonColumn("payload_json", "payloadJson")} from conversation_messages
          where conversation_id = ${sqlString(conversationId)}
            and instr(payload_json, '"participantRequest"') > 0
            and instr(payload_json, ${sqlString(target)}) > 0${extra}

@@ -37,6 +37,8 @@ import {
   type HubTurnsResponse
 } from "../../shared/hubOps";
 import { randomBytes } from "node:crypto";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import { hubProofVerifies, sha256Hex, signHubRequest, type HubSigningIdentity } from "./hubAuth";
 import {
   HUB_MACHINE_CHALLENGE_PATH, HUB_MACHINE_CLAIMS_PATH, HUB_MACHINE_ENROLL_PATH, HUB_MACHINE_INVITE_REVOKE_PATH, HUB_MACHINE_INVITES_PATH,
@@ -62,6 +64,9 @@ const READ_ADDRESS_MAX_CHARS = 8 * 1024;
  *  machine on another continent got a 1.4 GB agent setup at about 200 KB/s
  *  (QA, 2026-12-20). */
 const FRAGMENTS_AT_ONCE = 6;
+
+/** Operations longer than this go packed to a server that takes them so: a paper's whole text goes up in one round trip, not in three. */
+const PACKED_FROM_BYTES = 8 * 1024;
 
 /** The little of a WebSocket the live link uses. */
 interface LiveSocket {
@@ -139,6 +144,14 @@ async function eachFragment(count: number, work: (index: number, timeoutMs: numb
   if (failed) throw failed.error;
 }
 
+/** An answer's body. Its connection is free only a moment after the body ended: a request made in that very moment
+ *  (a write right after the server's proof) would open another one, two or three round trips more. */
+async function bodyOf<T>(response: Response): Promise<T> {
+  const body = await response.json() as T;
+  await new Promise((resolve) => { setImmediate(resolve); });
+  return body;
+}
+
 /** A fetch that did not get an answer becomes a HubTransientError; an answer,
  *  whatever it says, is returned. */
 
@@ -178,6 +191,8 @@ export class HubClient {
   }
 
   private proven?: { at: number; check: Promise<void> };
+  /** As the server said last: it is asked before each write. */
+  private takesPackedOps = false;
 
   /** The server at the address is the User's: its id, and its proof that it
    *  holds the key learned at setup. Checked once in a while, and again after
@@ -200,6 +215,12 @@ export class HubClient {
       check.then(done, done);
     }
     return check;
+  }
+
+  /** The User is confirming, with a finger say, what is written to the server next: a connection is open by then
+   *  (making one takes two or three more round trips). The write still waits for a proof of its own. */
+  prepareWrite(): void {
+    void this.verified(true).catch(() => undefined);
   }
 
   private async verifyNow(): Promise<void> {
@@ -231,7 +252,9 @@ export class HubClient {
   private async rawHealth(challenge?: string): Promise<HubHealth> {
     const response = await reach(this.options.fetchImpl ?? fetch, `${this.base}/v1/health${challenge ? `?proof=${challenge}` : ""}`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     if (!response.ok) throw new HubHttpError(response.status, `The hub answered ${response.status}.`);
-    return await response.json() as HubHealth;
+    const health = await bodyOf<HubHealth>(response);
+    this.takesPackedOps = health.packedOpsSupported === true;
+    return health;
   }
 
   private async request<T>(
@@ -251,13 +274,15 @@ export class HubClient {
     }
   }
 
-  private async requestProven<T>(method: string, pathWithQuery: string, body: Buffer | string | undefined, contentType: string | undefined, timeoutMs: number, cancel?: AbortSignal): Promise<T> {
+  private async requestProven<T>(method: string, pathWithQuery: string, sent: Buffer | string | undefined, contentType: string | undefined, timeoutMs: number, cancel?: AbortSignal): Promise<T> {
     const identity = await this.options.identity();
+    const isPacked = pathWithQuery === HUB_OPS_PATH && this.takesPackedOps && sent !== undefined && Buffer.byteLength(sent) > PACKED_FROM_BYTES;
+    const body = isPacked ? await promisify(gzip)(sent) : sent;
     const response = await this.reachServer(`${this.base}${pathWithQuery}`, {
       method,
       headers: {
         authorization: signHubRequest(identity, { method, pathWithQuery, body: body ?? "" }),
-        ...(contentType ? { "content-type": contentType } : {})
+        ...(contentType ? { "content-type": contentType } : {}), ...(isPacked ? { "content-encoding": "gzip" } : {})
       },
       ...(body !== undefined ? { body } : {}),
       signal: cancel ? AbortSignal.any([AbortSignal.timeout(timeoutMs), cancel]) : AbortSignal.timeout(timeoutMs)
@@ -267,7 +292,7 @@ export class HubClient {
       const detail = await response.json().catch(() => ({})) as { error?: string } & Record<string, unknown>;
       throw new HubHttpError(response.status, detail.error || `The hub answered ${response.status}.`, detail);
     }
-    return await response.json() as T;
+    return bodyOf<T>(response);
   }
 
   /** What the server says of itself, once it proved it is the User's. */
@@ -283,10 +308,11 @@ export class HubClient {
     return this.request<HubOpsResponse>("POST", HUB_OPS_PATH, JSON.stringify({ ops }), "application/json", OPS_TIMEOUT_MS);
   }
 
-  /** What the server accepted after `after`, waiting up to `waitMs` for news.
+  /** What the server accepted after `after`, with what the papers it names
+   *  are now (HubFeedResponse.papers), waiting up to `waitMs` for news.
    *  A HubHttpError with status 410 says it was forgotten (read the chats). */
   feed(after: number, waitMs: number, cancel?: AbortSignal): Promise<HubFeedResponse> {
-    return this.request<HubFeedResponse>("GET", `${HUB_FEED_PATH}?after=${Math.max(0, Math.floor(after))}&waitMs=${Math.max(0, Math.floor(waitMs))}`,
+    return this.request<HubFeedResponse>("GET", `${HUB_FEED_PATH}?after=${Math.max(0, Math.floor(after))}&waitMs=${Math.max(0, Math.floor(waitMs))}&papers=1`,
       undefined, undefined, waitMs + REQUEST_TIMEOUT_MS, cancel);
   }
 

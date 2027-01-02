@@ -1,4 +1,5 @@
 import type { HubCard, HubCardKind, HubUserApproval, HubClaimOutcome, HubFeedEntry, HubOpEffect, HubOpResult, HubTurn, HubTurnOutcome, HubTurnState } from "../../shared/hubOps";
+import { jsonColumn } from "./sqliteSession";
 
 /**
  * The server's own record of what it accepted (agreements Д1, Д3): every
@@ -133,7 +134,7 @@ interface TurnRow {
 }
 
 const TURN_COLUMNS = `run_id as runId, conversation_id as conversationId, message_id as messageId, participant_id as participantId,
-  state, requested_at as requestedAt, requested_by as requestedBy, pending_message_id as pendingMessageId, request_json as requestJson,
+  state, requested_at as requestedAt, requested_by as requestedBy, pending_message_id as pendingMessageId, ${jsonColumn("request_json", "requestJson")},
   executor_device_id as executorDeviceId, claimed_at as claimedAt, stop_requested_at as stopRequestedAt,
   member_stop as memberStop, finished_at as finishedAt, outcome`;
 
@@ -193,7 +194,7 @@ export class HubOpsStore {
     if (opIds.length === 0) return found;
     await this.init();
     const rows = await this.database.query<{ opId: string; seq: number; deviceId: string; resultJson: string }>(
-      `select op_id as opId, seq, device_id as deviceId, result_json as resultJson from hub_ops where op_id in (${opIds.map(quote).join(", ")});`);
+      `select op_id as opId, seq, device_id as deviceId, ${jsonColumn("result_json", "resultJson")} from hub_ops where op_id in (${opIds.map(quote).join(", ")});`);
     for (const row of rows) found.set(row.opId, { seq: Number(row.seq), deviceId: row.deviceId, result: JSON.parse(row.resultJson) as HubOpResult });
     return found;
   }
@@ -226,7 +227,7 @@ export class HubOpsStore {
     await this.init();
     const rows = await this.database.query<{ seq: number; opId: string; deviceId: string; conversationId: string; acceptedAt: string; effectJson: string; size: number }>(`
       select seq, op_id as opId, device_id as deviceId, conversation_id as conversationId, accepted_at as acceptedAt,
-        effect_json as effectJson, length(effect_json) as size
+        ${jsonColumn("effect_json", "effectJson")}, length(effect_json) as size
       from hub_ops where seq > ${Math.max(0, Math.floor(after))} order by seq limit ${Math.max(1, Math.floor(limit)) + 1};`);
     const entries: HubFeedEntry[] = [];
     let bytes = 0;
@@ -243,7 +244,7 @@ export class HubOpsStore {
   async endedRequests(): Promise<HubFeedEntry[]> {
     await this.init();
     const rows = await this.database.query<Omit<HubFeedEntry, "effect"> & { effectJson: string }>(`
-      select seq, op_id as opId, device_id as deviceId, conversation_id as conversationId, accepted_at as acceptedAt, effect_json as effectJson
+      select seq, op_id as opId, device_id as deviceId, conversation_id as conversationId, accepted_at as acceptedAt, ${jsonColumn("effect_json", "effectJson")}
       from hub_ops where kind in ('artifact.unlock', 'artifact.revise') and json_extract(effect_json, '$.unasked') is not null order by seq;`);
     return rows.map(({ effectJson, ...entry }) => ({ ...entry, seq: Number(entry.seq), effect: JSON.parse(effectJson) as HubOpEffect }));
   }
@@ -252,7 +253,7 @@ export class HubOpsStore {
   async lastNews(): Promise<HubFeedEntry[]> {
     await this.init();
     const rows = await this.database.query<Omit<HubFeedEntry, "effect"> & { effectJson: string }>(`
-      select seq, op_id as opId, device_id as deviceId, conversation_id as conversationId, accepted_at as acceptedAt, effect_json as effectJson
+      select seq, op_id as opId, device_id as deviceId, conversation_id as conversationId, accepted_at as acceptedAt, ${jsonColumn("effect_json", "effectJson")}
       from hub_ops where kind like 'artifact.%' and json_extract(effect_json, '$.tell') is not null order by seq desc limit 20;`);
     return rows.map(({ effectJson, ...entry }) => ({ ...entry, seq: Number(entry.seq), effect: JSON.parse(effectJson) as HubOpEffect })).reverse();
   }
@@ -454,7 +455,7 @@ export class HubOpsStore {
    *  first (the newest USER_APPROVALS_READ of them). */
   async userApprovals(conversationId: string, raisedBy: string, limit = USER_APPROVALS_READ): Promise<HubUserApproval[]> {
     await this.init();
-    const rows = await this.database.query<{ cardJson: string; messageHash: string | null; supersededAt: string | null }>(`select card_json as cardJson,
+    const rows = await this.database.query<{ cardJson: string; messageHash: string | null; supersededAt: string | null }>(`select ${jsonColumn("card_json", "cardJson")},
       message_hash as messageHash, superseded_at as supersededAt from hub_user_approvals
       where conversation_id = ${quote(conversationId)} and raised_by = ${quote(raisedBy)}
       order by answered_at desc limit ${Math.max(1, Math.floor(limit))};`);
@@ -548,8 +549,8 @@ interface CardRow {
 }
 
 const CARD_COLUMNS = `card_id as cardId, conversation_id as conversationId, card_kind as cardKind, participant_id as participantId,
-  message_id as messageId, raised_by as raisedBy, raised_at as raisedAt, card_json as cardJson, state, answer_json as answerJson,
-  answered_by as answeredBy, answered_at as answeredAt, outcome_json as outcomeJson, settled_at as settledAt, answer_op_id as answerOpId`;
+  message_id as messageId, raised_by as raisedBy, raised_at as raisedAt, ${jsonColumn("card_json", "cardJson")}, state, ${jsonColumn("answer_json", "answerJson")},
+  answered_by as answeredBy, answered_at as answeredAt, ${jsonColumn("outcome_json", "outcomeJson")}, settled_at as settledAt, answer_op_id as answerOpId`;
 
 function cardFromRow(row: CardRow): HubCard {
   return {

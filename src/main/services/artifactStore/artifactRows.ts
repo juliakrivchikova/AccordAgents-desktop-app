@@ -1,6 +1,7 @@
 import { isArtifactDecision, isArtifactLock } from "../../../shared/hubOps";
 import { isArtifactFile } from "../../../shared/paperFiles";
 import type { ArtifactDecision, ArtifactFile, ArtifactLock } from "../../../shared/types";
+import { jsonColumn } from "../sqliteSession";
 import type { ArtifactDraftRecord, ArtifactEventRecord, ArtifactRecord, ArtifactVersionSourceRecord, StoredPaper } from "./types";
 
 export interface ArtifactRow {
@@ -140,10 +141,10 @@ export const ARTIFACT_SELECT = `
     origin_message_id as originMessageId,
     rationale,
     subject,
-    locks_json as locksJson,
-    decisions_json as decisionsJson,
-    files_json as filesJson,
-    paper_json as paperJson
+    ${jsonColumn("locks_json", "locksJson")},
+    ${jsonColumn("decisions_json", "decisionsJson")},
+    ${jsonColumn("files_json", "filesJson")},
+    ${jsonColumn("paper_json", "paperJson")}
   from artifacts
 `;
 

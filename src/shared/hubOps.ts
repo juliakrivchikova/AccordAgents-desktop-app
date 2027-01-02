@@ -17,6 +17,7 @@ import type {
   ArtifactDecision, ArtifactFile, ArtifactLock, ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor, LockedChangeAsked, PaperNews, PaperPublished, PaperState, PhoneConfirmation, VersionMarks
 } from "./types";
 import { MAX_AGENT_TOOL_SURFACE_JSON } from "./agentToolSurface";
+import type { JsonDelta } from "./jsonDelta";
 import { isArtifactFile } from "./paperFiles";
 import { isRecord } from "./stableJson";
 
@@ -247,8 +248,9 @@ export type HubOpBody =
   | { kind: "card.settle"; cardId: string; outcome: Record<string, unknown> }
   /** A document action, as the acting member (or "user") asked it: the same
    *  request a tool call or the User's window makes. The server decides it
-   *  and answers with the result the tool returns. */
-  | { kind: HubArtifactOpKind; actor: string; request: Record<string, unknown> }
+   *  and answers with the result the tool returns; `brief`, without it: the
+   *  device reads the paper in its own copy, which the feed brought by then. */
+  | { kind: HubArtifactOpKind; actor: string; request: Record<string, unknown>; brief?: true }
   /** Moving documents to the server (one time, by the computer that held
    *  them): a page of one chat's document rows, kept as they are. */
   | { kind: "artifact.import"; rows: HubArtifactImportRows };
@@ -427,6 +429,27 @@ export interface HubFeedResponse {
   head: number;
   /** More entries wait after the last one returned. */
   more: boolean;
+  /** To a device that asks for them: what the papers these entries name are now. */
+  papers?: HubPaperUpdate[];
+}
+
+/** What a change made of a paper, for a device whose copy of it is the one before (`from`; absent, any): told with the change,
+ *  so that the device need not ask for the paper. Copies are named by paperPrint. */
+export interface HubPaperUpdate {
+  artifactId: string;
+  from?: string;
+  to: string;
+  /** Of a HubArtifactState. */
+  state: JsonDelta;
+  bodies: HubPaperBody[];
+}
+
+/** A revision the device has not got: its text, from that of a revision it has, or of an earlier one here (`of`; absent, from nothing), and its marks, from what the paper had before. */
+export interface HubPaperBody {
+  versionEventId: string;
+  of?: string;
+  content: JsonDelta;
+  marks?: JsonDelta;
 }
 
 /** The feed no longer holds what comes right after `after`: the device reads

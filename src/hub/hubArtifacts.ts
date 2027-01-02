@@ -170,12 +170,12 @@ export class HubArtifacts {
       const artifact: HubArtifactAnswer = {
         artifactId: decided.change.artifactId,
         ...(decided.change.draftId ? { draftId: decided.change.draftId } : {}),
-        result: answer
+        ...(op.brief ? {} : { result: answer })
       };
       const result: HubOpResult = { opId, status: "accepted", seq: placed.seq, artifact };
       // Kept with the operation for a device that sends it again (the
       // operation itself was placed with its change).
-      await ops.setResult(opId, result).catch((error: unknown) => {
+      if (!op.brief) await ops.setResult(opId, result).catch((error: unknown) => {
         this.log("hub.artifact.answer-not-kept", { opId, message: error instanceof Error ? error.message : String(error) });
       });
       const entry: HubFeedEntry = { seq: placed.seq, opId, deviceId: device.deviceId, conversationId: op.conversationId, acceptedAt: place.acceptedAt,

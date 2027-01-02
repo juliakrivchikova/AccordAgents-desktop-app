@@ -19,7 +19,7 @@ import { HUB_FEED_PATH, HUB_MACHINE_SETTINGS_PATH, HUB_ME_PATH, HUB_OPS_PATH, ty
 import {
   BLOB_PATH, CONTROL_CHARACTER, ENROLL_MAX_BODY_BYTES, PHONE_UPLOAD_PIN_MS, SLOW_REQUEST_MS, UPLOAD_PIN_MS
 } from "./constants";
-import { cors, HubRequestError, json, parseJson, readBody } from "./httpAnswers";
+import { cors, HubRequestError, json, parseJson, readBody, unpackedBody } from "./httpAnswers";
 import { blobReference, validInviteIds, validMachineWake, validMemberRules, validRoster } from "./requestChecks";
 import {
   HUB_MACHINE_CHALLENGE_PATH, HUB_MACHINE_CLAIMS_PATH, HUB_MACHINE_ENROLL_PATH, HUB_MACHINE_INVITE_REVOKE_PATH, HUB_MACHINE_INVITES_PATH, HUB_MACHINE_JOIN_PATH,
@@ -62,7 +62,7 @@ export class RequestRouter {
           : undefined;
         return json(response, 200, {
           ok: true, protocol: HUB_PROTOCOL_VERSION, hubId: this.deps.options.hubId, version: this.deps.options.version, head: await this.deps.options.ops?.head() ?? 0,
-          fileAttachmentsSupported: true,
+          fileAttachmentsSupported: true, packedOpsSupported: true,
           ...(proof ? { proof } : {})
         } satisfies HubHealth);
       }
@@ -162,7 +162,7 @@ export class RequestRouter {
         return json(response, 200, await this.deps.options.alerts.handle(device, parseJson(body)));
       }
       if (this.deps.options.ops && url.pathname.startsWith("/v3/")) {
-        status = await this.server.deviceRequests.handleOps(request, response, url, device, body);
+        status = await this.server.deviceRequests.handleOps(request, response, url, device, await unpackedBody(request, body, HUB_MAX_BODY_BYTES));
         return;
       }
       const blob = BLOB_PATH.exec(url.pathname);

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { jsonColumn } from "../main/services/sqliteSession";
 import type { StorageService } from "../main/services/storage";
 import type { HubDevice } from "../shared/hubProtocol";
 import type { ChatImageAttachment, ChatParticipant } from "../shared/types";
@@ -691,7 +692,7 @@ export class HubTasks {
     const kept = new Set(next.columns.map((column) => column.id));
     for (const removed of board.columns.filter((column) => !kept.has(column.id))) {
       const target = next.columns.find((column) => column.kind === removed.kind) ?? next.columns.find((column) => column.kind === "backlog") ?? next.columns[0]!;
-      const rows = await this.query<{ id: string; historyJson: string }>(`select id, history_json as historyJson from hub_tasks
+      const rows = await this.query<{ id: string; historyJson: string }>(`select id, ${jsonColumn("history_json", "historyJson")} from hub_tasks
         where project = ${quote(project)} and column_id = ${quote(removed.id)};`);
       for (const row of rows) {
         const task = touch(row);
@@ -703,7 +704,7 @@ export class HubTasks {
     for (const removed of removedTypes) {
       const target = moves.get(removed.id);
       if (!target || !use.get(removed.id)) continue;
-      const rows = await this.query<{ id: string; historyJson: string }>(`select id, history_json as historyJson from hub_tasks
+      const rows = await this.query<{ id: string; historyJson: string }>(`select id, ${jsonColumn("history_json", "historyJson")} from hub_tasks
         where project = ${quote(project)} and type = ${quote(removed.id)};`);
       for (const row of rows) {
         const task = touch(row);
@@ -716,7 +717,7 @@ export class HubTasks {
     const keptPriorities = new Set(next.priorities.map((entry) => entry.id));
     const removedPriorities = board.priorities.filter((entry) => !keptPriorities.has(entry.id)).map((entry) => entry.id);
     if (removedPriorities.length) {
-      const rows = await this.query<{ id: string; historyJson: string }>(`select id, history_json as historyJson from hub_tasks
+      const rows = await this.query<{ id: string; historyJson: string }>(`select id, ${jsonColumn("history_json", "historyJson")} from hub_tasks
         where project = ${quote(project)} and priority in (${removedPriorities.map(quote).join(", ")});`);
       for (const row of rows) touch(row).sets.push("priority = null");
     }
@@ -747,8 +748,8 @@ export class HubTasks {
     if (!Array.isArray(entries) || entries.length > TASK_SYNC_MAX) return invalid(`A sync gives at most ${TASK_SYNC_MAX} tasks.`);
     const ids = entries.map((entry) => (entry as { taskId?: unknown } | null)?.taskId).filter((id): id is string => typeof id === "string" && TASK_ID.test(id));
     if (!ids.length) return { ok: true, value: { updated: 0 } };
-    const rows = await this.query<TaskRow & { noteAt: string | null }>(`select id, project, assignee_id as assigneeId, plan_json as planJson, live_json as liveJson, members_json as membersJson, column_id as columnId,
-      column_note as columnNote, moved_by as movedBy, history_json as historyJson, cards_json as cardsJson, column_note_at as noteAt from hub_tasks where id in (${ids.map(quote).join(", ")});`);
+    const rows = await this.query<TaskRow & { noteAt: string | null }>(`select id, project, assignee_id as assigneeId, ${jsonColumn("plan_json", "planJson")}, ${jsonColumn("live_json", "liveJson")}, ${jsonColumn("members_json", "membersJson")}, column_id as columnId,
+      column_note as columnNote, moved_by as movedBy, ${jsonColumn("history_json", "historyJson")}, ${jsonColumn("cards_json", "cardsJson")}, column_note_at as noteAt from hub_tasks where id in (${ids.map(quote).join(", ")});`);
     const boards = await this.boards(rows.map((row) => row.project));
     const at = this.now().toISOString();
     const known = new Map(rows.map((row) => [row.id, row]));

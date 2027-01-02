@@ -145,6 +145,8 @@ interface Released {
   rest: ArtifactLock[];
   /** No answer came, so the server's copy tells. */
   unsure?: boolean;
+  /** What she had left of it the time before, when that was not seen in the copy yet: it may show that first. */
+  before?: Released;
 }
 
 /** The locks that go by one unlocking, each with what was released of it before. */
@@ -221,8 +223,9 @@ export class LockedTextGuard {
     const { artifactId, conversationId } = request;
     const going = new Map<string, Released | undefined>();
     const release = (lockId: string, rest: ArtifactLock[]): void => {
-      going.set(lockId, this.released.get(lockId));
-      this.released.set(lockId, { artifactId, rest });
+      const before = this.released.get(lockId);
+      going.set(lockId, before);
+      this.released.set(lockId, { artifactId, rest, before });
     };
     const head = "lockId" in request && !request.back ? undefined : await this.standsHere(conversationId, artifactId);
     if ("lockId" in request) release(request.lockId, head && request.back ? placedIn(head.revision.content, request.back.locks) : []);
@@ -358,6 +361,8 @@ export class LockedTextGuard {
       void this.checkServer();
       return false;
     }
+    // She unlocked more of it since: that comes next.
+    if (now && locksOf(held).some((lock) => this.isBehind(lock.id, now))) return false;
     const agreed = this.standing(held, now);
     const allowed = await this.following(agreed, now, await this.allowedIn(id, now), {
       textOf: async ({ base, version }) => (await (base ? this.deps.store.getRevision(id, base) : this.deps.store.getVersion(id, version - 1)))?.content,
@@ -405,7 +410,9 @@ export class LockedTextGuard {
   private async learn(artifactId: string, conversationId: string): Promise<void> {
     const link = this.deps.link();
     if (!link) return;
-    const { now } = await this.onServer(link, artifactId);
+    const { state, now } = await this.onServer(link, artifactId);
+    // A server this computer has just linked to gets the papers chat by chat: until it has this one, the copy here is the only one.
+    if (!state) return;
     await this.deps.refresh(conversationId, artifactId);
     await this.serially(async () => {
       this.lost.delete(artifactId);
@@ -447,8 +454,10 @@ export class LockedTextGuard {
     }
     // Still there: taking it off never reached the server.
     for (const { id } of unsure) {
+      const released = this.released.get(id)!;
       if (hasLock(now, id)) this.released.delete(id);
-      else this.released.get(id)!.unsure = false;
+      else if (this.isBehind(id, now)) this.released.set(id, released.before!);
+      else released.unsure = false;
     }
     if (unsure.length) {
       await this.serially(() => this.save());
@@ -456,6 +465,8 @@ export class LockedTextGuard {
       this.askAgain = true;
       return;
     }
+    // What she unlocked last is on its way there.
+    if (locksOf(held).some(({ id }) => this.isBehind(id, now))) return;
     const agreed = this.standing(held, now);
     if (locksOf(agreed).length === 0 || isKept(agreed, now, allowed)) {
       if (this.unread.delete(artifactId)) await this.deps.refresh(conversationId, artifactId);
@@ -512,6 +523,16 @@ export class LockedTextGuard {
     if (!locksOf(agreed).some(isGoing)) return agreed;
     const locks = locksOf(agreed).flatMap((lock) => (isGoing(lock) ? this.released.get(lock.id)!.rest : [lock]));
     return { ...agreed, record: { ...agreed.record, locks } };
+  }
+
+  /** Whether `now` still has under a lock what she left of this one the time before, and unlocked since. */
+  private isBehind(lockId: string, now: HubArtifactHead | undefined): boolean {
+    const { rest = [], before } = this.released.get(lockId) ?? {};
+    const earlier: ArtifactLock[] = [];
+    for (let one = before; one; one = one.before) earlier.push(...one.rest);
+    const placed = ({ passage: { quote, before: left, after } }: ArtifactLock): string => JSON.stringify([quote, left, after]);
+    const held = new Set(locksOf(now).map(placed));
+    return earlier.some((lock) => !rest.includes(lock) && held.has(placed(lock)));
   }
 
   private keep(head: HubArtifactHead): true {
