@@ -1,3 +1,5 @@
+import { codePieces } from "./codeFence";
+
 // What the desktop hides from a member's message and shows as its own control
 // instead: the `User choice:` block the chat turns into a card, and an empty
 // `Participant requests:` list. Shared because the phone shows the same
@@ -29,17 +31,16 @@ function stripNoParticipantRequests(content: string): string {
 }
 
 function stripUserChoiceBlocks(content: string): string {
-  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  const text = content.replace(/\r\n/g, "\n");
+  const lines = text.split("\n");
   const nextLines: string[] = [];
-  let inFence = false;
+  // What is no choice here makes no card either (choiceRecords.ts reads the text without its code).
+  const code = codePieces(text);
+  let length = 0;
+  const starts = lines.map((line) => (length += line.length + 1) - line.length - 1);
   for (let index = 0; index < lines.length; index += 1) {
-    const trimmed = lines[index].trim();
-    if (/^```/.test(trimmed)) {
-      inFence = !inFence;
-      nextLines.push(lines[index]);
-      continue;
-    }
-    if (inFence || !/^user choice\s*:/i.test(trimmed)) {
+    const isChoice = /^user choice\s*:/i.test(lines[index].trim());
+    if (!isChoice || code.some(({ from, to }) => from <= starts[index]! && to > starts[index]!)) {
       nextLines.push(lines[index]);
       continue;
     }

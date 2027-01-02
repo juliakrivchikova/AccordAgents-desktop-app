@@ -3,7 +3,8 @@ import type {
   ChatChoiceOption, ChatMessage, ChatParticipant, ChatPendingChoice, ChatPendingMention, Conversation
 } from "../../../../shared/types";
 import { choiceOptionText } from "../../../../shared/decisionCards";
-import { participantForMentionHandle, withoutFencedCode } from "./mentions";
+import { withoutFencedCode } from "../../../../shared/codeFence";
+import { participantForMentionHandle } from "./mentions";
 import { chatParticipants } from "../members/identity";
 import { extractParticipantRequestMentions } from "../requests/inferredRequestText";
 

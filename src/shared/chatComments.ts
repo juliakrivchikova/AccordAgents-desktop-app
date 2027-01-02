@@ -1,3 +1,4 @@
+import { inCodeBlock } from "./codeFence";
 import { PASSAGE_AROUND } from "./documentText";
 import { fileBasename } from "./filePreview";
 import { mainSessionMemberOf } from "./mainSession";
@@ -113,9 +114,7 @@ function placeTitle(place: CommentPlace): string {
  *  command or file in one. */
 export function commentsText(comments: readonly ChatComment[]): string {
   return comments.map(({ place, text, images = [] }) => {
-    const quote = commentQuote(place);
-    const fence = "`".repeat(Math.max(3, ...[...quote.matchAll(/`+/g)].map((run) => run[0].length + 1)));
-    return [`${placeTitle(place)}:\n${fence}\n${quote}\n${fence}`, text, picturesWords(images)].filter(Boolean).join("\n");
+    return [`${placeTitle(place)}:\n${inCodeBlock(commentQuote(place))}`, text, picturesWords(images)].filter(Boolean).join("\n");
   }).join("\n\n");
 }
 

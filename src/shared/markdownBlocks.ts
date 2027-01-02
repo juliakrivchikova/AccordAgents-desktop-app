@@ -1,3 +1,5 @@
+import { fenceEnd, fenceLeftOpen, openingFence } from "./codeFence";
+
 export type MarkdownBlock =
   | { type: "paragraph"; lines: string[] }
   | { type: "heading"; level: MarkdownHeadingLevel; text: string }
@@ -56,18 +58,11 @@ export function markdownBlocks(content: string, depth = 0, visualizations = fals
       continue;
     }
 
-    const fence = trimmed.match(/^```(\S*)/);
+    const fence = openingFence(line);
     if (fence) {
-      const codeLines: string[] = [];
-      index += 1;
-      while (index < lines.length && !lines[index].trim().startsWith("```")) {
-        codeLines.push(lines[index]);
-        index += 1;
-      }
-      if (index < lines.length) {
-        index += 1;
-      }
-      blocks.push({ type: "code", language: fence[1] || undefined, content: codeLines.join("\n") });
+      const end = fenceEnd(lines, index + 1, fence);
+      blocks.push({ type: "code", language: fence.language || undefined, content: lines.slice(index + 1, end).join("\n") });
+      index = end + 1;
       continue;
     }
 
@@ -185,18 +180,19 @@ function normalizeOrderedListStarts(blocks: MarkdownBlock[]): MarkdownBlock[] {
 function endsParagraph(lines: string[], index: number, quotes = true): boolean {
   const line = lines[index];
   const trimmed = line.trim();
-  return !trimmed || trimmed.startsWith("```") || (quotes && QUOTE_LINE_RE.test(line)) || HEADING_RE.test(trimmed) || isMarkdownTableStart(lines, index) || LIST_ITEM_RE.test(line);
+  return !trimmed || openingFence(line) !== undefined || (quotes && QUOTE_LINE_RE.test(line)) || HEADING_RE.test(trimmed) || isMarkdownTableStart(lines, index) || LIST_ITEM_RE.test(line);
 }
 
 /** Whether a line without ">" still belongs to the quote above it: the
  *  quote's last line is text (not a heading, a table row or code) and this
  *  line starts no block of its own. */
 function continuesQuotedParagraph(quoted: string[], lines: string[], index: number): boolean {
-  const last = (quoted[quoted.length - 1] ?? "").replace(/^(?: {0,3}> ?)+/, "");
+  const texts = quoted.map((entry) => entry.replace(/^(?: {0,3}> ?)+/, ""));
+  const last = texts.at(-1) ?? "";
   if (!last.trim() || !lines[index].trim()) return false;
-  // Inside a quoted code block a line without ">" ends the quote.
-  if (quoted.filter((entry) => entry.replace(/^(?: {0,3}> ?)+/, "").trim().startsWith("```")).length % 2 === 1) return false;
-  return !last.trim().startsWith("```") && !HEADING_RE.test(last.trim()) && !isMarkdownTableRow(last) && !endsParagraph(lines, index);
+  // Inside a quoted code block, or right under one, a line without ">" ends the quote.
+  if (fenceLeftOpen(texts) || fenceLeftOpen(texts.slice(0, -1))) return false;
+  return !HEADING_RE.test(last.trim()) && !isMarkdownTableRow(last) && !endsParagraph(lines, index);
 }
 
 function markdownIndent(value: string): number {

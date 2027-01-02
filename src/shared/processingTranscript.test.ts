@@ -40,7 +40,8 @@ function oracleFences(content: string): Array<[number, number]> {
   while (lineStart <= content.length) {
     const newline = content.indexOf("\n", lineStart);
     const lineEnd = newline < 0 ? content.length : newline;
-    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(content.slice(lineStart, lineEnd))?.[1];
+    // "```x```" is code within a line and opens no block; one ends at any indent, as on screen.
+    const fence = (open ? /^\s*(`{3,}|~{3,})/ : /^ {0,3}(`{3,}(?![^`]*`)|~{3,})/).exec(content.slice(lineStart, lineEnd))?.[1];
     if (fence && !open) {
       open = { start: lineStart, fence };
     } else if (fence && open && fence[0] === open.fence[0] && fence.length >= open.fence.length

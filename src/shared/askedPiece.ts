@@ -1,7 +1,7 @@
 import { APP_ARTIFACT_REVISE_TOOL } from "./appMcpToolContracts/toolNames";
 import { decisionCards, decisionCardsProblem } from "./decisionCards";
 import { documentWords, type WordedDocument } from "./documentWords";
-import { asksMoved, changedPieces, isApart, lockedTextIn, placeOf, rangeOf, wordingChange, type Range } from "./lockedText";
+import { asksMoved, changedPieces, codeAround, isApart, lockedTextIn, placeOf, rangeOf, wordingChange, type Range } from "./lockedText";
 import { pieceIn, placesOf, quoted } from "./paperEdits";
 import type { ArtifactLock, ChangedPiece, LockedPieceAsked, LockedPieceMade, PaperEdit, Passage } from "./types";
 
@@ -87,10 +87,14 @@ export interface PieceOfLock { lock: ArtifactLock; passage: Passage; others: Loc
 export function pieceOfLock(content: string, locks: readonly ArtifactLock[], { oldText: from, newText: to }: PaperEdit): PieceOfLock | { problem: string } {
   const found = from ? pieceIn(content, from) : { problem: "oldText is empty. To add text, take the words it goes next to and repeat them in newText." };
   if ("problem" in found) return found;
-  if (decisionCardsProblem(to) || decisionCards(to).length > 0) return { problem: "A question to User cannot stand in locked text: leave it out of newText." };
-  if (questionsIn(replaced(content, found.at, { from, to: inOtherWords(from) })) !== questionsIn(content)) return { problem: "A question to User is no part of locked text: leave it out of oldText and ask for the words alone." };
   const document = documentWords(content);
   const words = wordsOfPiece(content, document, found.at, from);
+  // In a block of code its lines are words of an example, unless the piece takes the block's own fences with it.
+  const isInCode = words !== undefined && codeAround(document, placeOf(document, words)!) !== undefined;
+  const next = replaced(content, found.at, { from, to });
+  const asks = isInCode ? questionsIn(next) !== questionsIn(content) || decisionCardsProblem(next) !== decisionCardsProblem(content) : decisionCardsProblem(to) !== undefined || decisionCards(to).length > 0;
+  if (asks) return { problem: "A question to User cannot stand in locked text: leave it out of newText." };
+  if (questionsIn(replaced(content, found.at, { from, to: inOtherWords(from) })) !== questionsIn(content)) return { problem: "A question to User is no part of locked text: leave it out of oldText and ask for the words alone." };
   if (!words) return { problem: `${quoted(from)} has no words, only marks: take the words next to it too.` };
   const ranges = locks.flatMap((lock) => {
     const range = rangeOf(document, lock.passage);
@@ -105,7 +109,7 @@ export function pieceOfLock(content: string, locks: readonly ArtifactLock[], { o
   const changed = changedAt(content, document, over.range, found.at, { from, to });
   const isLeft = document.words.slice(over.range.start, over.range.end).some((word, index) =>
     !isWithin({ start: over.range.start + index, end: over.range.start + index + 1 }, words) && /[\p{L}\p{N}]/u.test(document.text.slice(word.from, word.to)));
-  if ((!isLeft && !documentWords(to).text.trim()) || (changed && !placeOfWords(changed))) return { problem: "Nothing would be left of the locked text. Ask User to unlock it instead, then take it out yourself." };
+  if ((!isLeft && !(isInCode ? to : documentWords(to).text).trim()) || (changed && !placeOfWords(changed))) return { problem: "Nothing would be left of the locked text. Ask User to unlock it instead, then take it out yourself." };
   if (!changed) return { problem: "With newText in its place, text outside the locked text would change too: take a larger piece of the locked text, or keep its Markdown marks as they are." };
   const isSame = changed.document.words.length === document.words.length && changed.document.words.every(({ key }, index) => key === document.words[index]!.key);
   if (isSame) return { problem: "newText reads the same as oldText: there is nothing to ask for." };

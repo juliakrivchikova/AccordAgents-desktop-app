@@ -1,3 +1,5 @@
+import { withoutFencedCode } from "./codeFence";
+
 /** An element the User picked on a page of the built-in browser, as her message carries it. */
 export interface PickedElement {
   url: string;
@@ -36,8 +38,8 @@ export function withPickedElements(text: string, elements: readonly PickedElemen
   if (elements.length === 0) return text;
   const own = text.trimEnd();
   // A code block she left open would end at the first element's.
-  const open = own.split("```").length % 2 === 0;
-  return [...(own ? [open ? `${own}\n\`\`\`` : own] : []), ...elements.map(elementBlock)].join("\n\n");
+  const open = /`{3,}/.exec(withoutFencedCode(own))?.[0];
+  return [...(own ? [open ? `${own}\n${open}` : own] : []), ...elements.map(elementBlock)].join("\n\n");
 }
 
 /** A message's own words, and the elements withPickedElements put after them. */

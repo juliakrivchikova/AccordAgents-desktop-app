@@ -1,3 +1,4 @@
+import { closesFence, openingFence, type CodeFence } from "./codeFence";
 import { endsAtSentenceOrParagraph, lowerBound, nextSentenceOrParagraphEnd, sentenceBreaks, type SentenceBreaks } from "./sentenceBreaks";
 import { isReplyCardEvent } from "./replyCards";
 import type { ChatAgentActivityEvent } from "./types";
@@ -346,16 +347,16 @@ function codeFenceRanges(content: string): CodeFences {
   if (!content.includes("```") && !content.includes("~~~")) {
     return ranges;
   }
-  let open: { start: number; fence: string } | undefined;
+  let open: { start: number; fence: CodeFence } | undefined;
   let lineStart = 0;
   while (lineStart <= content.length) {
     const newline = content.indexOf("\n", lineStart);
     const lineEnd = newline < 0 ? content.length : newline;
-    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(content.slice(lineStart, lineEnd))?.[1];
-    if (fence && !open) {
-      open = { start: lineStart, fence };
-    } else if (fence && open && fence[0] === open.fence[0] && fence.length >= open.fence.length
-      && !content.slice(lineStart, lineEnd).trim().slice(fence.length).trim()) {
+    const line = content.slice(lineStart, lineEnd);
+    if (!open) {
+      const fence = openingFence(line, { tildes: true, outsideLists: true });
+      if (fence) open = { start: lineStart, fence };
+    } else if (closesFence(line, open.fence)) {
       ranges.starts.push(open.start);
       ranges.ends.push(lineEnd);
       open = undefined;

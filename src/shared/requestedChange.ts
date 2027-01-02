@@ -1,4 +1,5 @@
 import { withPieceChanged } from "./askedPiece";
+import { inCodeBlock, leadingFence } from "./codeFence";
 import { compareDocuments, type ComparedTexts, type DocumentComparison } from "./documentComparison";
 import { documentRows, type DocumentRow, type InPlace } from "./documentRows";
 import { documentWords, type WordedDocument } from "./documentWords";
@@ -51,8 +52,6 @@ function withLines({ content, document, rows }: Paper, passage: Passage, to: str
   return over.every(({ key }, index) => now[index]?.key === key) && under.every(({ key }, index) => now[now.length - under.length + index]?.key === key) ? changed : undefined;
 }
 
-const isFenced = (text: string): boolean => /^\s*(```|~~~)/.test(text);
-
 function requestedChange(paper: Paper, { passage, asked: { from, to } }: AskedLock): RequestedChange {
   const { content, document } = paper;
   const text = lockedTextOf(document, passage);
@@ -62,7 +61,7 @@ function requestedChange(paper: Paper, { passage, asked: { from, to } }: AskedLo
     // Written differently since it was asked (an item has another number now), a piece is found by its words.
     : withPieceChanged(content, document, { from, to, passage }) ?? withLines(paper, passage, to);
   if (after !== undefined) return { before: content, after, isWording: from === undefined, isInPlace: true };
-  return { before: from ?? (isFenced(to) ? `\`\`\`\n${text}\n\`\`\`` : text), after: to, isWording: from === undefined, isInPlace: false };
+  return { before: from ?? (leadingFence(to) ? inCodeBlock(text) : text), after: to, isWording: from === undefined, isInPlace: false };
 }
 
 /** Which rows of the paper its comparison takes the place of; between two of them, it stands on the side where the locked text is. */

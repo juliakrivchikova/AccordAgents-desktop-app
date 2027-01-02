@@ -1,4 +1,5 @@
 import { type AppText, appSentence } from "./i18n/appText";
+import { fenceEnd, openingFence } from "./codeFence";
 import { answerText, decisionCards, DECISION_CARD_LANGUAGE } from "./decisionCards";
 import { askedLockOf, askedLocks, changeOfPlace, isUnanswered, letsPieceChange } from "./lockedChange";
 import { ALLOW_LOCKED_CHANGE } from "./lockedChangeWords";
@@ -55,15 +56,20 @@ export function publishBlockers({ content, decisions, locks, files, change }: Pa
   ];
 }
 
-const CARD = new RegExp(`^(\`{3,}|~{3,})${DECISION_CARD_LANGUAGE}[^\\n]*\\n[\\s\\S]*?\\n\\1[ \\t]*$`, "gm");
-
 /** The lines of a text, each with what stands before it: nothing, an empty line, or a question to her. */
 function linesOf(content: string): { words: string; after: "" | "gap" | "question" }[] {
-  const question = "\0", lines: ReturnType<typeof linesOf> = [];
+  const written = content.replace(/\r\n/g, "\n").trim().split("\n"), lines: ReturnType<typeof linesOf> = [];
   let after: (typeof lines)[number]["after"] = "";
-  for (const words of content.replace(/\r\n/g, "\n").trim().replace(CARD, question).split("\n")) {
-    if (words === question) after = "question";
-    else if (!words.trim()) after ||= "gap";
+  /** The line the last block of code ends on: what is in it is no block of its own. */
+  let codeEnd = -1;
+  for (let at = 0; at < written.length; at += 1) {
+    const words = written[at]!;
+    const fence = at > codeEnd ? openingFence(words) : undefined;
+    if (fence) codeEnd = fenceEnd(written, at + 1, fence);
+    if (fence?.language === DECISION_CARD_LANGUAGE && codeEnd < written.length) {
+      after = "question";
+      at = codeEnd;
+    } else if (!words.trim()) after ||= "gap";
     else {
       lines.push({ words, after });
       after = "";

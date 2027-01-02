@@ -82,7 +82,7 @@ export function agentMessageBoundarySeparator(
     chatTextEndsAtSentenceOrParagraphBoundary(previous) ||
     (
       options.fencedBlockEndsBlock === true &&
-      /(?:^|\n)```[ \t]*$/.test(previous.trimEnd())
+      /(?:^|\n)[ \t]*`{3,}[ \t]*$/.test(previous.trimEnd())
     )
   ) {
     return "\n\n";
