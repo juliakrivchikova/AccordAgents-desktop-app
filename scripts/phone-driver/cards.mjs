@@ -230,8 +230,8 @@ export function cards(page, { closeLayer, tapUntil, request }) {
         request.isLeft = false;
       },
       large: () => page.run((see) => ({ says: see.words(see.one("footer", see.layer())), width: see.one("img", see.layer())?.naturalWidth })),
-      /** A finger aside over it brings the next one. */
-      flip: async (points) => page.touch(await page.locate((see) => see.one("img", see.layer())?.parentElement), { move: { x: points } }),
+      /** A finger aside over it brings the next one. It rests before it is lifted: for some 160 ms after a flick Chrome takes a tap for the stop of what coasts, and presses nothing. */
+      flip: async (points) => page.touch(await page.locate((see) => see.one("img", see.layer())?.parentElement), { move: { x: points }, restMs: 150 }),
       /** Choose, or Chosen, under it. */
       async choose(name) {
         await atSheet((see, words) => see.control(words, see.layer()), name);
