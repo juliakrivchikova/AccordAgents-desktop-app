@@ -79,7 +79,7 @@ export class TaskChats {
     if (effect.kind === "chat.import") {
       return effect.last ? { does: async () => {
         if (cards.mayHold(entry.conversationId)) await cards.reconcile(entry.conversationId);
-        await papers.chatCame(entry.conversationId);
+        await papers.ofChat(entry.conversationId);
       }, failed: "hub.tasks.cards-error" } : undefined;
     }
     if (effect.kind === "conversation.delete") return { does: () => this.chatDeleted(entry.conversationId), failed: "hub.tasks.chat-changed-error" };
@@ -124,7 +124,11 @@ export class TaskChats {
     // A member out of the chat follows no task from it any more (an archived
     // chat's members keep following: it may be restored, and a comment says
     // it did not reach them meanwhile).
-    if (change.removed.length) await this.deps.unfollowRemoved(conversationId, change.removed);
+    if (change.removed.length) {
+      await this.deps.unfollowRemoved(conversationId, change.removed);
+      // What their papers still ask is asked of the task's assignee now.
+      await this.deps.papers.ofChat(conversationId, change.removed);
+    }
     return moved;
   }
 

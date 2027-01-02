@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { PAPER_VIEW_RENEW_MS } from "../../../shared/hubOps";
+import { PAPER_VIEW_RENEW_MS } from "../../../shared/paperView";
 import type { PaperViewRequest } from "../../../shared/types";
 
 /**

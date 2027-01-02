@@ -2,7 +2,7 @@ import { useCallback, useContext, useMemo } from "react";
 
 import type { SelectedText } from "@/components/content/markdown-notes";
 import { artifactAddressee, normalizeArtifactMember } from "../../../shared/artifacts";
-import { passageOf } from "../../../shared/documentText";
+import { locatePassage, passageOf } from "../../../shared/documentText";
 import { pictureNamed } from "../../../shared/paperFiles";
 import type { ArtifactCommentPlace, CommentPlace, PublishedArtifactReadResult } from "../../../shared/types";
 import { ChatCommentsContext } from "./chat-comments-context";
@@ -24,7 +24,7 @@ export interface ArtifactComments extends PlacedComments<ArtifactCommentPlace> {
 /** The comments of one artifact, on whichever version they were written, and
  *  the way to write one on the version on screen (`text`, as it reads), or on the earlier one beside it. */
 export function useArtifactComments(detail: PublishedArtifactReadResult, text: string, beside?: { version: number; text: string }): ArtifactComments | undefined {
-  const { summary: { id, name }, version: { version, draft }, files } = detail;
+  const { summary: { id, name, headVersion }, version: { version, draft }, files } = detail;
   const to = useArtifactAddressee(detail);
   const here = useCallback((place: CommentPlace): place is ArtifactCommentPlace => place.kind === "artifact" && place.artifactId === id, [id]);
   const comments = usePlacedComments(here, to);
@@ -35,8 +35,10 @@ export function useArtifactComments(detail: PublishedArtifactReadResult, text: s
     const on = isBefore ? { version: versionBefore! } : { version, ...(draft ? { draft } : {}) };
     const passage = passageOf(isBefore ? textBefore! : text, from, end);
     const picture = named === undefined ? undefined : pictureNamed(files, named);
-    if (passage) open?.({ kind: "artifact", artifactId: id, name, ...on, passage, ...(picture ? { picture: { id: picture.id, filename: picture.filename, width: picture.width, height: picture.height } } : {}) });
-  }, [open, text, id, name, version, draft, files, versionBefore, textBefore]);
+    // On the newest text, or on words it has too, it goes with them.
+    const isOnEarlier = isBefore ? passage !== undefined && !locatePassage(text, passage).found : version !== headVersion;
+    if (passage) open?.({ kind: "artifact", artifactId: id, name, ...on, passage, ...(picture ? { picture: { id: picture.id, filename: picture.filename, width: picture.width, height: picture.height } } : {}) }, isOnEarlier);
+  }, [open, text, id, name, version, headVersion, draft, files, versionBefore, textBefore]);
   const startOnPicture = useCallback((drawn: Element) => {
     // The words that stand for it in the text (markedPiece).
     const { at, length, picture } = drawn.closest<HTMLElement>("[data-at][data-length]")?.dataset ?? {};

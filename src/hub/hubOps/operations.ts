@@ -24,6 +24,9 @@ import type { ServerChatStart } from "./serverChats";
 import type { HubOpsModules } from "./modules";
 import type { HubOpsDependencies } from "./dependencies";
 
+const noteIn = ({ effect }: HubFeedEntry): HubArtifactNote & { artifactId: string } | undefined =>
+  ("note" in effect && effect.note ? { artifactId: effect.artifactId, ...effect.note } : undefined);
+
 /** Applies devices' operations, one after another. */
 export class Operations {
   private queue: Promise<unknown> = Promise.resolve();
@@ -47,6 +50,7 @@ export class Operations {
   private async applyAll(device: HubDevice, ops: unknown[]): Promise<HubOpsResponse> {
     const devices = await this.deps.storage.hub().devices();
     const results: HubOpResult[] = [];
+    let isFed = false;
     for (const op of ops) {
       const opId = isHubOpId((op as { opId?: unknown } | undefined)?.opId) ? (op as { opId: string }).opId : "";
       let outcome: Outcome;
@@ -74,9 +78,10 @@ export class Operations {
           ...(outcome.result.claim ? { claim: outcome.result.claim } : {})
         });
       }
+      isFed ||= outcome.result.status === "accepted" || outcome.applied !== undefined;
       this.tellListeners([outcome.applied ?? []].flat());
     }
-    if (results.some((result) => result.status === "accepted")) this.ops.feed.wake();
+    if (isFed) this.ops.feed.wake();
     return { results, head: await this.ops.feed.head() };
   }
 
@@ -220,10 +225,24 @@ export class Operations {
     return { applied: { deviceId: HUB_SERVER_WRITER, entry, conversation, ...(current ? { previous: current } : {}) } };
   }
 
+  /** What a phone did to a paper, sent again: the line about it could not be written, so the phone was not answered and nobody was told. */
+  private async unfinished(opId: string, seq: number): Promise<HubOpApplied[] | undefined> {
+    const [entry] = (await this.deps.storage.hubOps().after(seq - 1, 1, 0)).entries;
+    const note = entry?.opId === opId ? noteIn(entry) : undefined;
+    const chat = note && await this.ops.chatCache.load(entry!.conversationId);
+    return chat && !chat.messages.some(({ metadata }) => metadata?.artifactEventId === note.eventId) ? this.withNote(entry!) : undefined;
+  }
+
   /** The chat's line about what a phone did to a paper: a computer and a machine write their own. */
-  private async writeNote(conversationId: string, artifactId: string, { eventId, content }: HubArtifactNote, { seq, at }: { seq: number; at: string }): Promise<HubOpApplied | undefined> {
-    const loaded = await this.ops.chatCache.load(conversationId);
-    if (!loaded) return undefined;
+  private async withNote(done: HubFeedEntry): Promise<HubOpApplied[]> {
+    const applied: HubOpApplied[] = [{ deviceId: done.deviceId, entry: done }];
+    const { conversationId } = done;
+    const note = noteIn(done);
+    const loaded = note && await this.ops.chatCache.load(conversationId);
+    if (!loaded) return applied;
+    const { artifactId, eventId, content } = note;
+    const at = this.deps.now().toISOString();
+    const seq = (await this.deps.storage.hubOps().head()) + 1;
     const launchId = (await this.deps.artifacts.store.getById(artifactId))?.originMessageId;
     const line = paperNoteMessage({ id: randomUUID(), eventId, content, createdAt: at }, launchId, launchId === undefined ? undefined : loaded.messages.find(({ id }) => id === launchId));
     const message = storedMessage(line, { serverSeq: seq, serverWriter: HUB_SERVER_WRITER });
@@ -231,7 +250,7 @@ export class Operations {
     const opId = randomUUID();
     const entry: HubFeedEntry = { seq, opId, deviceId: HUB_SERVER_WRITER, conversationId, acceptedAt: at, effect: { kind: "message.create", message } };
     await this.ops.chatCache.save(conversation, { result: { opId, status: "accepted", seq }, entry });
-    return { deviceId: HUB_SERVER_WRITER, entry, conversation };
+    return [...applied, { deviceId: HUB_SERVER_WRITER, entry, conversation }];
   }
 
   private async applyOne(device: HubDevice, raw: unknown, devices: HubDevice[]): Promise<Outcome> {
@@ -244,7 +263,8 @@ export class Operations {
     const prior = (await store.accepted([op.opId])).get(op.opId);
     if (prior) {
       if (prior.deviceId !== device.deviceId) return reject(opId, "Another device already used this operation id.");
-      return { result: { ...prior.result, status: "duplicate" } as HubOpResult };
+      const applied = device.role === "phone" && isArtifactOp(op) ? await this.unfinished(opId, prior.seq) : undefined;
+      return { result: { ...prior.result, status: "duplicate" } as HubOpResult, ...(applied ? { applied } : {}) };
     }
     if (await this.deps.storage.conversationTombstones().isDeleted(op.conversationId)) return reject(opId, "This chat was deleted.");
     const acceptedAt = this.deps.now().toISOString();
@@ -287,10 +307,7 @@ export class Operations {
     if (isArtifactOp(op)) {
       const outcome = await this.deps.artifacts.apply(device, op, { opId, seq, acceptedAt }, (conversation, participantId) => homeDeviceId(conversation, participantId, devices));
       if (!outcome.entry) return { result: outcome.result };
-      const applied: HubOpApplied[] = [{ deviceId: device.deviceId, entry: outcome.entry }];
-      const note = device.role === "phone" && "note" in outcome.entry.effect ? outcome.entry.effect : undefined;
-      const noted = note?.note && await this.writeNote(op.conversationId, note.artifactId, note.note, { seq: outcome.entry.seq + 1, at: acceptedAt });
-      return { result: outcome.result, applied: noted ? [...applied, noted] : applied };
+      return { result: outcome.result, applied: device.role === "phone" ? await this.withNote(outcome.entry) : { deviceId: device.deviceId, entry: outcome.entry } };
     }
     if (op.kind === "card.raise" || op.kind === "card.answer" || op.kind === "card.settle") return this.ops.cards.applyCard(device, op, devices, { opId, seq, acceptedAt });
     if (op.kind === "turn.request" || op.kind === "turn.stop" || op.kind === "turn.withdraw" || op.kind === "turn.sendNow" || op.kind === "turn.edit" || op.kind === "turn.claim" ||

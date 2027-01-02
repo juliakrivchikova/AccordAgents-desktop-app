@@ -10,7 +10,7 @@ import { ChatCommentsContext } from "../comments/chat-comments-context";
 import type { ArtifactChanges } from "./artifact-changes";
 import { useArtifactAddressee } from "../comments/use-artifact-comments";
 import { answerId } from "../comments/use-paper-answers";
-import { addWords, asideId, canSend, draftedComment, draftNow, pickId, putAside, useCommentDrafts, type CommentDraft } from "../comments/use-comment-drafts";
+import { addWords, asideId, canSend, draftedComment, draftNow, pickId, putAside, useCommentDrafts, whileGoing, type CommentDraft } from "../comments/use-comment-drafts";
 
 /** How one question of an artifact stands for the User. */
 export interface CardAnswer {
@@ -197,7 +197,7 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
         // The same answer under the same id for as long as it waits.
         const answer = answerNow(card, waits?.id ?? (paper ? answerId(placeOf(card)) : crypto.randomUUID()));
         if (!answer) return;
-        await chat.save(answer);
+        await whileGoing((pick ?? answer).id, () => chat.save(answer));
         closeAll(pick);
       },
       takeOut: async (card) => {
@@ -220,7 +220,7 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
         const answer = answerNow(card, edit.id);
         // Nothing is left to say, or only what she has said already.
         if (!answer && !edit.text.trim()) openPick(card, "");
-        if (answer) await chat.save(answer);
+        if (answer) await whileGoing(edit.id, () => chat.save(answer));
         else await drop(card);
         // What she has written since stays in the field.
         if (!answer || draftNow(chat.conversationId, edit.id) === edit) close(edit.id);
@@ -230,13 +230,13 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
         const draft = edit ?? pick ?? field(card, typed);
         const now = addWords(chat.conversationId, draft.id, add, draft);
         if (!now || !isBatched || !canSend(now)) return;
-        await chat.save(written(card, now));
+        await whileGoing(now.id, () => chat.save(written(card, now)));
         close(now.id);
       },
       send: async (card) => {
         const { edit, pick, aside } = answerOfCard(card);
         const answer = answerNow(card, crypto.randomUUID());
-        if (answer && await chat.send({ comment: answer })) closeAll(edit, pick, aside);
+        if (answer && await whileGoing((edit ?? pick ?? answer).id, () => chat.send({ comment: answer }))) closeAll(edit, pick, aside);
       }
     };
     return { answerOf: answerOfCard, open, answering };

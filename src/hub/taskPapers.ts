@@ -98,9 +98,9 @@ export class TaskPapers {
     await this.changedWhere(`instr(t.papers_json, ${quote(`"conversationId":${JSON.stringify(conversationId)}`)}) > 0`);
   }
 
-  /** A chat came from another server: its tasks can ask in it now. */
-  async chatCame(conversationId: string): Promise<void> {
-    await this.changedWhere(`t.conversation_id = ${quote(conversationId)}`);
+  /** A chat came from another server: its tasks can ask in it now. Or members left it (`gone`): what was asked for them holds the assignee, unless that is one of them. */
+  async ofChat(conversationId: string, gone: readonly string[] = []): Promise<void> {
+    await this.changedWhere(`t.conversation_id = ${quote(conversationId)}${gone.length ? ` and t.assignee_id not in (${gone.map(quote).join(", ")})` : ""}`);
   }
 
   private async changedWhere(where: string): Promise<void> {

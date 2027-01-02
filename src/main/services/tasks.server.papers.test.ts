@@ -539,3 +539,19 @@ test("Not now and a signature given in the paper are what the task's card says, 
   assert.ok((await write("artifact.declineSign", "user", gone)).ok);
   assert.match((await until(told, (all) => all.length > 1)).at(-1)!, /Plan of drew[\s\S]*Not now/);
 });
+
+test("a member leaves the chat as its paper asks: the other papers' questions are asked all the same, and its own goes to the task's assignee", async (t) => {
+  const context = await stand(t);
+  const { ops, desktopLink, desktopChat, paper, update, read } = context;
+  const taskId = ok<TaskRecord>(await desktopLink.tasks({ action: "create", conversationId: CHAT_E, participantId: main.id, requestId: "split", title: "Split", type: "Feature", column: "In progress",
+    assignee: { participantId: taylor.id, handle: "taylor" }, addMember: { participantId: drew.id, handle: "drew" } } as never)).id;
+  const papers = [await paper(`Text.\n\n${FORMAT}`, "drew", CHAT_E, "Of drew"), await paper(`Text.\n\n${PLACE}`)];
+  const asked = async () => openTaskCards(await read(taskId)).map(({ to, question }) => `${to}: ${question}`).sort();
+  const change = ops.changeTaskCards.bind(ops);
+  ops.changeTaskCards = async (chat, cards) => (cards.raise?.some(({ participantId }) => participantId === drew.id) ? { refused: "the member that asks is no longer in its chat" } : change(chat, cards));
+  ok(await update(taskId, { addPapers: papers }));
+  assert.deepEqual(await asked(), ["taylor: Where does the button go?"]);
+  await desktopChat.removeParticipant({ conversationId: CHAT_E, participantId: drew.id });
+  await until(asked, (open) => open.length === 2);
+  assert.deepEqual(await asked(), ["main: Which format?", "taylor: Where does the button go?"]);
+});
