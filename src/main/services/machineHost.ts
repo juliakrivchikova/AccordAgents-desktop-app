@@ -596,6 +596,7 @@ export class MachineHostService {
       neverAskingModes: ["codex-cli", "claude-code", "grok-cli", "gemini-cli"],
       liveModeChangeSupported: true,
       fileAttachmentsSupported: true,
+      writtenFilesSupported: true,
       ...(this.options.plugins ? { pluginMirrorSupported: true } : {}),
       ...(this.options.browser?.supported() ? { browserSupported: true } : {}),
       ...(this.options.maintenance ? { maintenance: { operations: this.options.maintenance.operations, followsServer: this.options.maintenance.followsServer !== false,

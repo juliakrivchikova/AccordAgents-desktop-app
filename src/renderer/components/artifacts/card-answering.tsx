@@ -88,7 +88,7 @@ const CardButtons = ({ name, answer: { isBatched, isReady, isSending, isApplying
   const batch = useSendSpoken(name, () => {
     toggle();
     if (!isBatched) onBatched?.();
-  }, isBatched);
+  }, { isAnyway: isBatched });
   const send = useSendSpoken(name, apply);
   const canSend = isReady || send.isSpeaking;
   // As wide with its check as without, where half of that and its gap stand on either side.

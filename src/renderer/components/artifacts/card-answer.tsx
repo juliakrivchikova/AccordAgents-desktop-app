@@ -8,8 +8,8 @@ import type { DecisionAnswer, DecisionCard } from "../../../shared/types";
 import { t, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { ChatTime } from "../chat/chat-time";
-import { DictatedField } from "../chat/dictated-field";
 import { dropSpeaking } from "../chat/speaking-field";
+import { WritingField } from "../chat/writing-field";
 import { ArtifactDecisionsContext, type ArtifactDecisions } from "./artifact-decisions";
 
 /** How one question of a paper stands for the User, and what she does with it. */
@@ -102,7 +102,7 @@ export const AnswerField = ({ card, answer: { answering, typed, isBatched, start
     else toggle();
   };
   return (
-    <DictatedField ref={field} className="min-h-14" aria-label={t("Your answer")} placeholder={t("Your answer")} rows={2} value={typed} data-kept=""
+    <WritingField ref={field} aria-label={t("Your answer")} placeholder={t("Your answer")} rows={2} value={typed} data-kept=""
       names={[answerKey(answering.batch, card), answering.batch]} onSpoken={keep} onLate={(add) => void act(() => answering.late(card, typed, add))}
       onValueChange={(text) => answering.write(card, text)} onKeyDown={onKeyDown} onBlur={keep} />
   );

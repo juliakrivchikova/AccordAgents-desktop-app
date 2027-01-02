@@ -806,6 +806,14 @@ machines and members reach them through it; nothing keeps a copy.
   member waits for an answer, and back, wakes nobody (taskWaits). A member taken out of a chat follows none of
   its tasks from then on; an archived chat's members keep following (it may
   be restored), and a comment says it did not reach them.
+- **Files** (2027-01-02): the User attaches pictures and files to a task's
+  description and to a comment (`src/hub/taskFiles.ts`), as many as one message
+  takes. A task may have no chat, so their bytes are kept in one folder beside
+  the chats' (`TASK_FILES_CHAT`), on every device and on the server. Start puts
+  the description's files into the chat's first message, a comment's files go
+  with its notice; `app_tasks_read` lists the description's with their ids, and
+  `app_chat_read_attachment` opens them for a member that sees the task. Only
+  the User attaches. They go with the task when it is deleted.
 - **The server tells, not the commenter's device.** For each member it
   writes a system message with `metadata.taskNotice` into that member's
   chat and asks that member's turn there (`HubOps.writeServerNotice`); the

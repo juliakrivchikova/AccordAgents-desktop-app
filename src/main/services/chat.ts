@@ -12,6 +12,7 @@ import type { HubOpOutcome } from "./hubOpsClient";
 import type { MachineSessionMoveTarget } from "../../shared/memberSessionMove";
 import type { MachineSettingsDocument } from "../../shared/machineLink";
 import type { MemberPlace } from "../../shared/subagentReadiness";
+import type { FilesSupport } from "./chat/host/machineSupport";
 import type {
   AgentContextUsage, AddChatParticipantRequest, ChatAttachment, ChatBackgroundTask, ChatBackgroundTasksEvent, ChatMessage, ChatParticipant,
   ChatParticipantConfig, ChatParticipantInput, CliProviderHost, ChatPermissionRequestToolResult,
@@ -67,7 +68,7 @@ export class ChatService {
   /** Messages to members of other chats, and chats main sessions start. */
   readonly crossChat: ChatModules["crossChat"];
   /** Members' saves into Settings → Environment (app_environment_save) and their cards. */ readonly environmentSaves: ChatModules["environmentSaves"];
-  /** Members' scheduled tasks. */ readonly scheduledTasks: ChatModules["scheduledTasks"]; /** The User's comments on files and changes. */ readonly comments: ChatModules["comments"]; /** The bytes of papers' files. */ readonly paperFiles: ChatModules["paperFiles"]; /** The pictures of questions' options. */ readonly optionPictures: ChatModules["optionPictures"];
+  /** Members' scheduled tasks. */ readonly scheduledTasks: ChatModules["scheduledTasks"]; /** The User's comments on files and changes. */ readonly comments: ChatModules["comments"]; /** The bytes of papers' files. */ readonly paperFiles: ChatModules["paperFiles"]; /** What is attached to tasks. */ readonly taskFiles: ChatModules["taskFiles"]; /** The pictures of questions' options. */ readonly optionPictures: ChatModules["optionPictures"];
   /** Tasks on the board: a delegation's task, the main session told of moves. */ readonly tasks: ChatModules["tasks"]; /** A member's session moved to another provider. */ readonly providerSwitches: ChatModules["providerSwitches"]; /** Members the app's last end cut. */ readonly cutMembers: ChatModules["cutMembers"];
 
   constructor(
@@ -84,7 +85,7 @@ export class ChatService {
     this.modules = createChatModules({ storage, settings, cliRunner, debugLogs, appMcp, onConversationSnapshot, userSkills, onReviewProgress, onInterruptedRunsRecovered });
     this.requestSettling = this.modules.requestSettling;
     this.crossChat = this.modules.crossChat;
-    this.environmentSaves = this.modules.environmentSaves; this.scheduledTasks = this.modules.scheduledTasks; this.comments = this.modules.comments; this.paperFiles = this.modules.paperFiles; this.optionPictures = this.modules.optionPictures;
+    this.environmentSaves = this.modules.environmentSaves; this.scheduledTasks = this.modules.scheduledTasks; this.comments = this.modules.comments; this.paperFiles = this.modules.paperFiles; this.taskFiles = this.modules.taskFiles; this.optionPictures = this.modules.optionPictures;
     this.tasks = this.modules.tasks; this.providerSwitches = this.modules.providerSwitches; this.cutMembers = this.modules.cutMembers;
   }
 
@@ -212,8 +213,8 @@ export class ChatService {
   setMachineCliModesSupport(lookup: ((machineId: string) => CliModesMachineSupport) | undefined, neverAsking?: (machineId: string) => readonly ChatProviderKind[] | undefined): void {
     this.modules.machineSupport.setMachineCliModesSupport(lookup, neverAsking);
   }
-  setMachineFileAttachmentsSupport(lookup: ((machineId: string) => "supported" | "outdated" | "unknown") | undefined): void {
-    this.modules.machineSupport.setMachineFileAttachmentsSupport(lookup);
+  setMachineFileAttachmentsSupport(lookup: FilesSupport | undefined, answers?: FilesSupport): void {
+    this.modules.machineSupport.setMachineFileAttachmentsSupport(lookup, answers);
   }
 
   /** Desktop side: see beforeRemoteTurn and machineProjectReady. */
@@ -563,7 +564,7 @@ export class ChatService {
     return this.modules.chatPostTools.dismissTurnFinishedNote(request);
   }
 
-  editQueuedMessage(request: EditQueuedMessageRequest): Promise<EditQueuedMessageResult> { return this.modules.queueEdits.edit(request); }
+  editQueuedMessage(request: EditQueuedMessageRequest): Promise<EditQueuedMessageResult> { return this.modules.queueEdits.editHere(request); }
 
   /** The User's cross on the pinned Accord card: the card folds into a line
    *  at the end of the chat as it stands now (accordProgress.ts). The line

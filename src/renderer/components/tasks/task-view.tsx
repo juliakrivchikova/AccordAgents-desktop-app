@@ -1,14 +1,15 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { ArrowUpRightIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { t, useLocale, tMessage, type AppText } from "@/renderer/lib/i18n";
 import { leadWaits, taskStatus } from "../../../shared/taskView";
 import { TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, type TaskBoard, type TaskFieldValue, type TaskLive, type TaskRecord } from "../../../shared/tasks";
 import type { ChatProviderKind } from "../../../shared/types";
 import { ChatProviderMark } from "../chat/chat-member-mark";
+import { useSendSpoken } from "../chat/speaking-field";
+import { WritingField } from "../chat/writing-field";
 import { MarkdownText } from "../content/markdown-text";
 import { AppSelect, CopyButton, IconButton } from "../primitives";
 import { TaskChecklist } from "./task-checklist";
@@ -17,9 +18,11 @@ import { TaskComments, TaskSubscribers } from "./task-comments";
 import { TaskAnsweredCards } from "./task-answered-cards";
 import { TaskMembers, type TaskMembersProps } from "./task-members";
 import { AttachPaper, TaskPapers, type PapersNow } from "./task-papers";
+import { TaskFiles } from "./task-files";
 import { TaskHistory, TaskLinks, TaskPlan, TaskSectionHead } from "./task-sections";
 import { sayTask } from "./task-status-parts";
 import { TaskTextLinks } from "./task-text-links";
+import { useTaskFiles } from "./use-task-files";
 import { textChangedMeanwhile, type TaskRecordState } from "./use-tasks";
 
 export interface TaskViewProps {
@@ -133,11 +136,12 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
             heading (mockup v5, 06). Stored as its notes; the User renamed them
             Description (2026-12-03). */}
         {!editing && (notStarted
-          ? task.notes.trim() && <div className="task-description" data-testid="task-notes"><MarkdownText content={task.notes} /></div>
+          ? (task.notes.trim() || task.attached) && <div className="task-description" data-testid="task-notes"><MarkdownText content={task.notes} /><TaskFiles attached={task.attached} /></div>
           : (
             <section className="task-section" data-testid="task-notes">
               <TaskSectionHead title={t("Description")} />
-              {task.notes.trim() ? <MarkdownText content={task.notes} /> : <p className="task-muted">{t("No description yet.")}</p>}
+              {task.notes.trim() ? <MarkdownText content={task.notes} /> : !task.attached && <p className="task-muted">{t("No description yet.")}</p>}
+              <TaskFiles attached={task.attached} />
             </section>
           ))}
         {/* Nobody on it yet: who will be, under what it is (mockup v5, 06). */}
@@ -256,15 +260,16 @@ const TaskTextForm = ({ task, rewrite, onDone }: { task: TaskRecord; rewrite: Ta
   const [seen, setSeen] = useState({ title: task.title, notes: task.notes });
   const [title, setTitle] = useState(seen.title);
   const [notes, setNotes] = useState(seen.notes);
+  const { files, isReady, change } = useTaskFiles(task);
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const save = async (): Promise<void> => {
-    if (!title.trim() || saving) return;
+    if (!title.trim() || !isReady || saving) return;
     setSaving(true);
     let refusal: string | undefined;
-    for (const [field, text, label] of [["title", title.trim(), "Title"], ["notes", notes, "Description"]] as const) {
-      if (refusal || text === seen[field]) continue;
-      const refused = await rewrite(field, seen[field], text);
+    for (const [field, text, label, files] of [["title", title.trim(), "Title", undefined], ["notes", notes, "Description", change]] as const) {
+      if (refusal || (text === seen[field] && !files)) continue;
+      const refused = await rewrite(field, seen[field], text, files);
       if (!refused || "now" in refused) setSeen((last) => ({ ...last, [field]: refused?.now ?? text }));
       if (refused) refusal = "now" in refused ? textChangedMeanwhile(label) : refused.why;
     }
@@ -272,14 +277,17 @@ const TaskTextForm = ({ task, rewrite, onDone }: { task: TaskRecord; rewrite: Ta
     setError(refusal);
     if (!refusal) onDone();
   };
+  const name = useId();
+  const spoken = useSendSpoken(name, () => void save());
   return (
-    <form className="task-text-form" onSubmit={(event) => { event.preventDefault(); void save(); }} data-testid="task-text-form">
+    <form className="task-text-form" onSubmit={(event) => { event.preventDefault(); spoken.send(); }} data-testid="task-text-form">
       <Input autoFocus aria-label={t("Title")} value={title} data-unsaved={title !== seen.title || undefined} readOnly={saving} maxLength={TASK_TITLE_MAX_CHARS} onChange={(event) => setTitle(event.target.value)} />
-      <Textarea aria-label={t("Description")} value={notes} data-unsaved={notes !== seen.notes || undefined} readOnly={saving} rows={8} maxLength={TASK_NOTES_MAX_CHARS} placeholder={t("Description")} onChange={(event) => setNotes(event.target.value)} />
+      <WritingField className="min-h-16" aria-label={t("Description")} value={notes} data-unsaved={notes !== seen.notes || Boolean(change) || undefined} readOnly={saving} rows={8} maxLength={TASK_NOTES_MAX_CHARS} placeholder={t("Description")}
+        names={[name]} files={files} onValueChange={setNotes} />
       {error && <p className="task-error" role="alert">{tMessage(error)}</p>}
       <div className="task-form-actions">
         <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={onDone}>{t("Cancel")}</Button>
-        <Button type="submit" size="sm" disabled={!title.trim() || saving}>{t("Save")}</Button>
+        <Button type="submit" size="sm" disabled={!title.trim() || !isReady || saving}>{t("Save")}</Button>
       </div>
     </form>
   );

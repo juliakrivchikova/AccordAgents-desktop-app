@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import test from "node:test";
 import { chatParts } from "./chat/test/chatParts";
 import type { HubOp, HubTurn } from "../../shared/hubOps";
@@ -6,6 +7,8 @@ import type { ChatMessage } from "../../shared/types";
 import { CLAUDE_WARM_WITHDRAWN_MESSAGE } from "./cliAgents/claude/constants";
 import { chatConversation, chatParticipant, fakeServerLink, pendingParticipantMessage, testService, timelineMessage, waitFor } from "./chat/test/permissionFixtures";
 import { withoutSentTimes } from "./chat/test/sentTimes";
+
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=";
 
 test("her queued message held for an edit waits with what was sent after it; saved, it goes with the new text, in order", async () => {
   const participant = chatParticipant("codex-cli");
@@ -251,6 +254,8 @@ function claudeCli() {
     takeOnWithdraw: new Set<string>(),
     /** Messages her Send now asked the CLI to take now (its own send-now). */
     sentNow: [] as string[],
+    /** How many pictures each written message brought. */
+    pictures: [] as number[],
     /** Whether each written message went as the User's own (written as a person's, origin human). */
     byUser: [] as unknown[],
     /** The step running now ends; the CLI takes the next message. */
@@ -275,6 +280,7 @@ function claudeCli() {
         written.push(text);
         cli.prompts.push(withoutSentTimes(prompt));
         cli.byUser.push(options?.warm?.byUser);
+        cli.pictures.push(options?.images?.items.length ?? 0);
         options?.warm?.onWithdrawable?.(async () => {
           if (entry.started || !queue.includes(entry)) return false;
           if (cli.takeOnWithdraw.has(text)) {
@@ -302,6 +308,7 @@ test("a Claude Code member's queued message held for an edit: it and what follow
   const cli = claudeCli();
   const { service, storage, tempRoot } = testService({ conversation, run: cli.run });
   chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+  (chatParts(service).attachments as unknown as { attachmentPath: (chat: string, key: string) => string }).attachmentPath = (_chat, key) => path.join(tempRoot, key);
   const queued = (): ChatMessage[] => storage.current.messages.filter((message: ChatMessage) => message.role === "participant" && message.metadata?.turnQueued);
   const send = async (text: string): Promise<void> => {
     await service.sendMessage({ conversationId: conversation.id, runId: `send-${text}`, content: `@drew ${text}` });
@@ -319,8 +326,11 @@ test("a Claude Code member's queued message held for an edit: it and what follow
   cli.finishRunning();
   await new Promise((resolve) => setTimeout(resolve, 60));
   assert.deepEqual(cli.written, ["@drew first", "@drew second", "@drew third"], "held: nothing more is written, the fourth waits too");
-  assert.deepEqual(await service.editQueuedMessage({ conversationId: conversation.id, messageId: second, action: "save", content: "@drew second, edited" }), { ok: true });
+  assert.deepEqual(await service.editQueuedMessage({ conversationId: conversation.id, messageId: second, action: "save", content: "@drew second, edited", inputs: {
+    imageAttachments: [{ filename: "shot.png", mimeType: "image/png", dataBase64: PNG }]
+  } }), { ok: true });
   await waitFor(() => cli.written.length === 6);
+  assert.deepEqual(cli.pictures, [0, 0, 0, 1, 0, 0], "with the picture she added to it");
   assert.deepEqual(cli.written.slice(3), ["@drew second, edited", "@drew third", "@drew fourth"], "written again in the order she sent them");
   assert.ok(cli.prompts.slice(0, 3).every((prompt) => !prompt.split("\n").slice(0, -1).includes("@drew second")), "a later message does not repeat the ones its CLI has");
   assert.ok(cli.prompts.slice(3).every((prompt) => !prompt.split("\n").includes("@drew second")), "what is written again reads her saved text, never the old one");

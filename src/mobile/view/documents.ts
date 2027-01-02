@@ -32,11 +32,11 @@ export interface ChatDocuments {
   apart: Readonly<Record<string, true>>;
 }
 
-/** The start of an Accord. One with pictures is an ordinary message: the card would hide them. */
+/** The start of an Accord. */
 export const launchOf = (row: Row): AccordLaunchCard | undefined => row.role === "system" ? undefined : accordLaunchCardForMessage({
   role: row.role === "you" ? "user" : "participant",
   content: row.content,
-  metadata: { imageAttachments: row.attachments, accordLaunchByMainSession: row.accordLaunchByMainSession }
+  metadata: { accordLaunchByMainSession: row.accordLaunchByMainSession }
 });
 
 /** A line about a document. One this app cannot read is a line like any other. */

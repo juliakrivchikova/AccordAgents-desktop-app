@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { InfoIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,10 @@ import { userQueueOf, waitingMessagesOfAll } from "../../../shared/waitingMessag
 import type { ChatMessage } from "../../../shared/types";
 import { IconButton } from "../primitives";
 import { useStableMap } from "./chat-sessions-links";
+import { useSendSpoken } from "./speaking-field";
+import { useAttachedFiles } from "./use-attached-files";
 import { ChatQueueEditContext, type QueueEdit } from "./use-queued-message-edit";
+import { WritingField } from "./writing-field";
 
 /** One of her messages in the queue (userQueueOf), as Claude desktop shows its
  *  queue (the User, 2026-12-18: «сделай все как в клоде»): faded at the bottom
@@ -139,7 +142,9 @@ export function ChatQueuedMessageEditor({ edit, original }: { edit: QueueEdit; o
   // The elements she picked stay with the message: its chips are under the edit.
   const { text: words, elements } = splitPickedElements(edit.content || original);
   const [text, setText] = useState(words);
-  const save = (): void => void editor?.save(withPickedElements(text, elements));
+  const name = useId();
+  const { files, attached, isReady } = useAttachedFiles();
+  const spoken = useSendSpoken(name, () => { if ((text.trim() || elements.length) && isReady) void editor?.save(withPickedElements(text, elements), attached); });
   const [copied, setCopied] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const open = edit.phase === "editing";
@@ -154,14 +159,13 @@ export function ChatQueuedMessageEditor({ edit, original }: { edit: QueueEdit; o
       editor?.cancel();
     } else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      save();
+      spoken.send();
     }
   };
   return (
-    <div className="chat-queued-editor" data-testid="chat-queued-editor" data-phase={edit.phase}>
-      <textarea ref={field} className="chat-queued-editor-text" value={text} readOnly={!open} aria-label={t("Edit queued message")}
-        data-testid="chat-queued-editor-text" onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
-      <div className="chat-queued-editor-actions">
+    <div data-testid="chat-queued-editor" data-phase={edit.phase}>
+      <WritingField ref={field} frameClassName="chat-queued-editor" className="min-h-0 text-ui-14" value={text} readOnly={!open} aria-label={t("Edit queued message")}
+        data-testid="chat-queued-editor-text" names={[name]} files={files} onValueChange={setText} onKeyDown={onKeyDown}>
         {edit.phase === "refused" ? (
           <>
             <span className="chat-queued-editor-reason" data-testid="chat-queued-editor-reason">{edit.reason ? tMessage(edit.reason) : undefined}</span>
@@ -172,12 +176,12 @@ export function ChatQueuedMessageEditor({ edit, original }: { edit: QueueEdit; o
           <>
             <IconButton size="xs" icon={InfoIcon} label={t("About editing a queued message")} tooltip={t(HELD_NOTE)} />
             <Button variant="ghost" size="xs" disabled={edit.phase === "saving"} data-testid="chat-queued-editor-cancel" onClick={() => editor?.cancel()}>{t("Cancel")}</Button>
-            <Button size="xs" disabled={!open || !(text.trim() || elements.length)} data-testid="chat-queued-editor-save" onClick={save}>
+            <Button size="xs" disabled={!open || !isReady || !(text.trim() || elements.length || spoken.isSpeaking)} data-testid="chat-queued-editor-save" onClick={spoken.send}>
               {t(edit.phase === "saving" ? "Saving…" : "Save")}
             </Button>
           </>
         )}
-      </div>
+      </WritingField>
     </div>
   );
 }

@@ -1,13 +1,16 @@
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowBendUpLeftIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { taskDayLabel } from "../../../shared/taskView";
 import { TASK_COMMENT_MAX_CHARS, taskFollowLabel, type TaskComment, type TaskRecord, type TaskSubscriber } from "../../../shared/tasks";
+import { useSendSpoken } from "../chat/speaking-field";
+import { useAttachedFiles } from "../chat/use-attached-files";
+import { WritingField } from "../chat/writing-field";
 import { MarkdownText } from "../content/markdown-text";
 import { AppSelect, IconButton } from "../primitives";
+import { TaskFiles } from "./task-files";
 import { TaskSectionHead } from "./task-sections";
 import { CommentTextLinks } from "./task-text-links";
 import { postTaskComment, setTaskSubscriber, useOlderComments, useProjectMembers } from "./use-task-comments";
@@ -146,6 +149,7 @@ const TaskCommentItem = (props: { comment: TaskComment; foreignChatId?: string; 
         </p>
       )}
       <div className="task-comment-body">{foreignChatId ? <CommentTextLinks chatId={foreignChatId}>{text}</CommentTextLinks> : text}</div>
+      <TaskFiles attached={comment.attached} />
       {problems.map((problem) => <p key={problem} className="task-comment-problem" data-testid="task-comment-problem">{problem}</p>)}
     </li>
   );
@@ -166,39 +170,49 @@ const TaskCommentForm = (props: { taskId: string; replyTo?: TaskComment; onCance
   const [text, setText] = useState("");
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
+  const { files, attached, isReady, clear } = useAttachedFiles();
   // One id per draft: sent again after a lost answer, it is the same comment.
   const draft = useRef<{ key: string; requestId: string }>();
-  const send = async (event?: FormEvent): Promise<void> => {
-    event?.preventDefault();
-    if (!text.trim() || sending) return;
-    const key = `${props.taskId}\n${props.replyTo?.id ?? ""}\n${text}`;
+  // Sent, and the task closed before its last words were here: it goes with them.
+  const late = useRef<string>();
+  const send = async (): Promise<void> => {
+    const body = late.current ?? text;
+    if (!(body.trim() || attached) || !isReady || sending) return;
+    const key = [props.taskId, props.replyTo?.id, body, ...files.pendingImages.map(({ id }) => id)].join("\n");
     if (draft.current?.key !== key) draft.current = { key, requestId: crypto.randomUUID() };
     setSending(true);
-    const refused = await postTaskComment(props.taskId, text, draft.current.requestId, props.replyTo?.id);
+    const refused = await postTaskComment(props.taskId, body, draft.current.requestId, props.replyTo?.id, attached);
     setSending(false);
     setError(refused);
     if (refused) return;
     draft.current = undefined;
     setText("");
+    clear();
     props.onSent();
   };
+  const name = useId();
+  const spoken = useSendSpoken(name, () => void send(), { outlives: true });
+  const onSubmit = (event: FormEvent): void => {
+    event.preventDefault();
+    spoken.send();
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send();
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) spoken.send();
   };
   return (
-    <form className="task-comment-form" onSubmit={(event) => void send(event)} data-testid="task-comment-form">
+    <form className="task-comment-form" onSubmit={onSubmit} data-testid="task-comment-form">
       {props.replyTo && (
         <div className="task-comment-replying">
           <span>{t("Replying to {author}", { author: props.replyTo.by === "User" ? t("User") : props.replyTo.by })}</span>
           <IconButton icon={XIcon} size="xs" label={t("Cancel reply")} tooltip={t("Cancel reply")} onClick={props.onCancelReply} />
         </div>
       )}
-      <Textarea aria-label={t("Comment")} value={text} rows={3} maxLength={TASK_COMMENT_MAX_CHARS} placeholder={t("Comment for whoever works on or follows this task")}
+      <WritingField names={[name]} files={files} onLate={(add) => { late.current = add(text); }} readOnly={sending} aria-label={t("Comment")} value={text} rows={3} maxLength={TASK_COMMENT_MAX_CHARS} placeholder={t("Comment for whoever works on or follows this task")}
         data-unsaved={Boolean(text.trim()) || undefined}
-        onChange={(event) => { setText(event.target.value); setError(undefined); }} onKeyDown={onKeyDown} />
+        onValueChange={(next) => { setText(next); setError(undefined); }} onKeyDown={onKeyDown} />
       {error && <p className="task-error" role="alert">{tMessage(error)}</p>}
       <div className="task-form-actions">
-        <Button type="submit" size="sm" disabled={!text.trim() || sending} data-testid="task-comment-send">{t("Comment")}</Button>
+        <Button type="submit" size="sm" disabled={!(text.trim() || attached || spoken.isSpeaking) || !isReady || sending} data-testid="task-comment-send">{t("Comment")}</Button>
       </div>
     </form>
   );

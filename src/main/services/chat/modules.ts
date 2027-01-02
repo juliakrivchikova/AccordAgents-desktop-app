@@ -11,6 +11,7 @@ import { ChatAccord } from "./accord/chatAccord";
 import { ChatAttachments } from "./attachments/chatAttachments";
 import { OptionPictures } from "./attachments/optionPictures";
 import { PaperFiles } from "./attachments/paperFiles";
+import { TaskFiles } from "./attachments/taskFiles";
 import { ChatComments } from "./comments/chatComments";
 import { ChatCreation } from "./conversations/chatCreation";
 import { ChatDeletion } from "./conversations/chatDeletion";
@@ -141,6 +142,7 @@ export interface ChatModules {
   readonly chatPostTools: ChatPostTools;
   readonly attachments: ChatAttachments;
   readonly paperFiles: PaperFiles;
+  readonly taskFiles: TaskFiles;
   readonly optionPictures: OptionPictures;
   readonly messageSending: MessageSending;
   readonly comments: ChatComments;
@@ -232,6 +234,7 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.chatPostTools = new ChatPostTools(modules, deps);
   modules.attachments = new ChatAttachments(modules, deps);
   modules.paperFiles = new PaperFiles(modules, deps);
+  modules.taskFiles = new TaskFiles(modules);
   modules.optionPictures = new OptionPictures(modules);
   modules.messageSending = new MessageSending(modules, deps);
   modules.comments = new ChatComments(modules, deps);

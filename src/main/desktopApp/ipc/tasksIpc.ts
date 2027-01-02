@@ -1,15 +1,16 @@
 import { ipcMain } from "electron";
 import type { HubTasksRequest } from "../../../shared/tasks";
+import type { Given } from "../../../shared/types";
 import type { DesktopApp } from "../desktopApp";
 import { openTaskChat, openTasksBoard, takeTaskChat } from "../boardWindow";
 
 /** Tasks and boards as the User reads and changes them (shared/tasks.ts). */
 export function registerTasksIpc(desktopApp: DesktopApp): void {
-  ipcMain.handle("tasks:request", (_event, request: HubTasksRequest) => {
+  ipcMain.handle("tasks:request", (_event, request: Given<HubTasksRequest>) => {
     if (!request || typeof request !== "object" || typeof request.action !== "string") {
       return { ok: false, error: { code: "invalid_request", message: "The task request has no action." } };
     }
-    return desktopApp.desktopTasks.request(request);
+    return desktopApp.chatService.taskFiles.sent(request, (taken) => desktopApp.desktopTasks.request(taken));
   });
 
   ipcMain.handle("tasks:state", () => desktopApp.desktopTasks.current());

@@ -14,7 +14,7 @@ import { useMachineList } from "./use-cli-start-defaults";
 
 /** What New chat's Accord window starts the chat with: led by its main
  *  session, with the Agents-list CLIs chosen there. */
-export type NewChatAccordStart = Pick<ChatAccordLauncherPayload, "targetProviderKinds" | "targetProviderChoices" | "subject">;
+export type NewChatAccordStart = Pick<ChatAccordLauncherPayload, "targetProviderKinds" | "targetProviderChoices" | "subject" | "attached">;
 
 const NEW_CHAT_NAMES: SessionsViewNames = { mainHandle: MAIN_SESSION_HANDLE, titleOf: () => undefined };
 
@@ -70,7 +70,8 @@ export function NewChatAccordButton(props: {
         onStart={(payload) => props.onStart({
           targetProviderKinds: payload.targetProviderKinds,
           targetProviderChoices: payload.targetProviderChoices,
-          subject: payload.subject
+          subject: payload.subject,
+          attached: payload.attached
         })}
         sessions
         sessionsNames={NEW_CHAT_NAMES}

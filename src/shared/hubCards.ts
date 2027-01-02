@@ -12,14 +12,17 @@
  * `mention:<message id>`.
  */
 
+import { attachedFiles, storedAttached } from "./attached";
 import { APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_ROSTER_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts/toolNames";
 import { isPhoneConfirmation, type HubCard, type HubCardKind } from "./hubOps";
 import { approvalHasCard } from "./mobileControlCards";
 import { USER_QUESTION_ANSWER_MAX_CHARS, USER_QUESTION_ID_MAX_CHARS, USER_QUESTION_LABEL_MAX_CHARS } from "./userQuestions";
-import { stableJson } from "./stableJson";
+import { asRecord, stableJson } from "./stableJson";
 import { MAX_SIGN_IN_RETURN_LENGTH } from "./connectorSignIn";
 import { URGENT_ALERT_SERVER_WRITER } from "./urgentAlerts";
 import type {
+  Attached,
+  ChatAttachment,
   ChatAppToolApproval,
   ChatAppToolApprovalRequest,
   ChatAppToolApprovalScope,
@@ -107,6 +110,7 @@ export interface HubChoiceCardAnswer {
   selectedOptionId?: string;
   customAnswer?: string;
   note?: string;
+  attached?: Attached;
   cancel?: boolean;
 }
 
@@ -305,6 +309,12 @@ export function isHubApprovalCardAnswer(value: unknown): value is HubApprovalCar
       (typeof answer!.signInCallbackUrl === "string" && answer!.signInCallbackUrl.length <= MAX_SIGN_IN_RETURN_LENGTH));
 }
 
+/** What the User attached to the answer of a card of any kind; it came from a device. */
+export function answerFiles(answer: unknown): ChatAttachment[] {
+  const { questionAnswers, planDecision, attached } = (asRecord(answer) ?? {}) as Record<string, unknown>;
+  return [...Object.values(asRecord(questionAnswers) ?? {}), planDecision, { attached }].flatMap((one) => attachedFiles(storedAttached(asRecord(one)?.attached)));
+}
+
 export function isApprovalAnsweredBy(value: unknown): value is ChatApprovalAnsweredBy {
   const by = value as Partial<ChatApprovalAnsweredBy> | undefined;
   return Boolean(by) && typeof by === "object" && typeof by!.participantId === "string" && by!.participantId.length > 0 && by!.participantId.length <= 128 &&
@@ -323,14 +333,14 @@ function isQuestionAnswers(value: unknown): value is ChatUserQuestionAnswers {
     return id.length <= USER_QUESTION_ID_MAX_CHARS && Boolean(answer) && typeof answer === "object" && !Array.isArray(answer) &&
       Array.isArray(answer!.selected) && answer!.selected.length <= 32 &&
       answer!.selected.every((label) => typeof label === "string" && label.length <= USER_QUESTION_LABEL_MAX_CHARS) &&
-      words(answer!.other) && words(answer!.note);
+      words(answer!.other) && words(answer!.note) && (answer!.attached === undefined || storedAttached(answer!.attached) !== undefined);
   });
 }
 
 function isClaudePlanDecision(value: unknown): value is ChatClaudePlanDecision {
   const decision = value as Partial<ChatClaudePlanDecision> | undefined;
   return Boolean(decision) && typeof decision === "object" && typeof decision!.optionId === "string" &&
-    (decision!.feedback === undefined || typeof decision!.feedback === "string");
+    (decision!.feedback === undefined || typeof decision!.feedback === "string") && (decision!.attached === undefined || storedAttached(decision!.attached) !== undefined);
 }
 
 export function isHubMentionCardAnswer(value: unknown): value is HubMentionCardAnswer {

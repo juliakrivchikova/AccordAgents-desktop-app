@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import type { UsedCardOption, UsedCardView } from "../../../shared/usedCards";
 import { MarkdownText } from "../content/markdown-text";
+import { AttachedToAnswer } from "./attached-to-answer";
 import { ChatTime } from "./chat-time";
 import { useSessionsViewText } from "./chat-sessions-links";
 import { useOptionPictures } from "./option-pictures";
@@ -35,7 +36,7 @@ export function ChatUsedCardBody(props: {
   const reason = props.reason && !view.words?.some((word) => word.text === props.reason) ? props.reason : undefined;
   // A question left out of an answer says so; a card nobody answered does not
   // repeat it under each question.
-  const answered = view.questions?.some((question) => question.own || question.ownHidden || question.options.some((option) => option.picked));
+  const answered = view.questions?.some((question) => question.own || question.ownHidden || question.attached || question.options.some((option) => option.picked));
   return (
     <div className="chat-used-card-body">
       {view.summary && <p className="chat-used-card-summary">{appText(view.summary)}</p>}
@@ -49,13 +50,15 @@ export function ChatUsedCardBody(props: {
           {question.ownHidden && <UsedWords label={t("Your answer")} text={t("Hidden: a secret answer is not kept.")} muted />}
           {question.own && <UsedWords label={t("Your answer")} text={question.own} />}
           {question.note && <UsedWords label={t("Note")} text={question.note} />}
-          {answered && !question.ownHidden && !question.own && question.options.every((option) => !option.picked) && (
+          <AttachedToAnswer attached={question.attached} conversationId={props.conversationId} />
+          {answered && !question.ownHidden && !question.own && !question.attached && question.options.every((option) => !option.picked) && (
             <p className="chat-used-card-muted">{t("Not answered")}</p>
           )}
         </div>
       ))}
       {view.options && view.options.length > 0 && <UsedOptions options={view.options} />}
       {view.words?.map((word) => <UsedWords key={word.label} label={t(word.label)} text={word.text} />)}
+      <AttachedToAnswer attached={view.attached} conversationId={props.conversationId} />
       <p className="chat-used-card-ended">
         {appText(endedLine)}
         {view.at && <> · <ChatTime at={view.at} /></>}

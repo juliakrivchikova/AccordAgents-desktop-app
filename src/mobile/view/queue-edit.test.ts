@@ -27,7 +27,8 @@ const EDITS: Array<{ name: string; edit?: QueueEdit; rows: Row[]; entries?: Queu
   { name: "saving goes on until the message says it", edit: { ...edit, saved: "new" }, rows: BUSY, expected: "open" },
   { name: "a saved one is done", edit: { ...edit, saved: "new" }, rows: answered({ a: "saved" }), expected: "done" },
   { name: "not when another of its members had taken it", edit: { ...edit, saved: "new" }, rows: answered({ a: "saved", b: "refused" }), expected: TOO_LATE },
-  { name: "also when it is told by its words", edit: { ...edit, saved: "new" }, rows: BUSY.map((each) => each.id === "q2" ? { ...each, content: "new" } : each), expected: "done" }
+  { name: "also when it is told by its words", edit: { ...edit, saved: "new" }, rows: BUSY.map((each) => each.id === "q2" ? { ...each, content: "new" } : each), expected: "done" },
+  { name: "never by its words when files go with them", edit: { ...edit, saved: "q2", withFiles: true }, rows: BUSY, expected: "open" }
 ];
 for (const { name, edit: hersNow = edit, rows, entries = [], expected } of EDITS) test(name, () => assert.deepEqual(editState(hersNow, rows, entries), expected));
 

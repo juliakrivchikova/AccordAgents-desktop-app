@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { TaskComment, TaskProjectMember, TaskSubscriber } from "../../../shared/tasks";
+import type { AttachedInputs } from "../../../shared/types";
 import { tasksRequest } from "./use-tasks";
 
 /** A comment of the User's under a task; why it was refused, if it was.
  *  The same draft sent again (its answer was lost) carries the same
  *  requestId, so the server keeps it once and wakes nobody twice. */
-export async function postTaskComment(taskId: string, body: string, requestId: string, replyTo?: string): Promise<string | undefined> {
-  const result = await tasksRequest<TaskComment>({ action: "comment", taskId, body, requestId, ...(replyTo ? { replyTo } : {}) });
+export async function postTaskComment(taskId: string, body: string, requestId: string, replyTo?: string, inputs?: AttachedInputs): Promise<string | undefined> {
+  const result = await tasksRequest<TaskComment>({ action: "comment", taskId, body, requestId, ...(replyTo ? { replyTo } : {}), ...(inputs ? { inputs } : {}) });
   return result.ok ? undefined : result.error.message;
 }
 

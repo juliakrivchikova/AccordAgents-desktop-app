@@ -5,8 +5,9 @@ import { createRoot } from "react-dom/client";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ChatImageAttachment, ChatUserQuestion } from "../../../shared/types";
-import { ChatPictures } from "../files/chat-pictures";
-import { ChatQuestionBlock, EMPTY_QUESTION_DRAFT, userQuestionDraftAnswers, type QuestionDraft } from "./chat-user-question-card";
+import { ChatFiles } from "../files/chat-files";
+import { ChatQuestionBlock } from "./chat-user-question-card";
+import { EMPTY_QUESTION_DRAFT, userQuestionDraftAnswers, type QuestionDraft } from "./question-draft";
 
 const picture = (id: string, width = 1600, height = 900): ChatImageAttachment =>
   ({ id, filename: `${id}.png`, mimeType: "image/png", sizeBytes: 1, width, height, storageKey: `attachments/${id}.png`, createdAt: "2027-01-01T00:00:00.000Z" });
@@ -26,7 +27,7 @@ async function mount(question: ChatUserQuestion) {
     answers = userQuestionDraftAnswers({ questions: [question] }, { q1: draft });
     return <ChatQuestionBlock cardId="card" spokenName="card" conversationId="chat" question={question} draft={draft} submitting={false} onChange={setDraft} />;
   };
-  await act(async () => { root.render(<TooltipProvider><ChatPictures conversationId="chat" participants={[]}><Card /></ChatPictures></TooltipProvider>); });
+  await act(async () => { root.render(<TooltipProvider><ChatFiles conversationId="chat" participants={[]} repoFileOpenAction={undefined}><Card /></ChatFiles></TooltipProvider>); });
   const press = (find: () => Element | null | undefined) => act(async () => { (find() as HTMLElement).click(); });
   const bar = () => document.querySelector("[data-testid=picture-choice]");
   return {

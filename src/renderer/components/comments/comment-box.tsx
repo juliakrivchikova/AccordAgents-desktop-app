@@ -1,17 +1,14 @@
 import { useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { batchKey } from "../../../shared/chatComments";
 import type { ChatComment } from "../../../shared/types";
-import { t, tc, tMessage, useLocale } from "../../lib/i18n";
+import { t, tc, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
-import { AttachFilesButton, useDroppedFiles } from "../chat/attach-files";
-import { ChatComposerAttachmentChips } from "../chat/chat-composer-attachment-chips";
 import { ChatProviderMark } from "../chat/chat-member-mark";
-import { endSpeaking, useFieldDictation } from "../chat/speaking-field";
-import { DictationButton, DictationNoticeText } from "../chat/speech-to-text-button";
+import { dropSpeaking, endSpeaking, useIsSpeakingInto } from "../chat/speaking-field";
 import { useChatComposerImages } from "../chat/use-chat-composer-images";
+import { WritingField } from "../chat/writing-field";
 import { AppSelect } from "../primitives";
 import { ChatCommentsContext } from "./chat-comments-context";
 import { addWords, canSend, commentComposer, draftedComment, draftNow, draftPictures, readKeptPictures, type CommentDraft } from "./use-comment-drafts";
@@ -25,8 +22,6 @@ interface CommentBoxProps {
   onChange: (next: { text: string } | { to: string }) => void;
   onClose: () => void;
 }
-
-const PICTURES_ONLY = "image/png,image/jpeg,image/webp";
 
 /** Where a comment is written: its text and pictures, who gets it, and whether
  *  it goes at once or waits with the others. */
@@ -44,18 +39,15 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
     current?.setSelectionRange(current.value.length, current.value.length);
   }, []);
   useEffect(() => { if (chat) void readKeptPictures(chat.conversationId, draft.id); }, [chat?.conversationId, draft.id]);
-  const { pendingImages: pictures, addFiles, removePendingImage } = useChatComposerImages(chat && commentComposer(chat.conversationId, draft.id), undefined, true);
-  const dropped = useDroppedFiles(addFiles);
-  // One that waits already goes with its batch as it reads then: a new one does not.
-  const dictation = useFieldDictation({ names: draft.editing ? [draft.id, batchKey(draft.place)] : [draft.id], field, value: draft.text, onChange: (text) => onChange({ text }),
-    onLate: chat && ((add) => addWords(chat.conversationId, draft.id, add)) });
-  const isSpeaking = dictation.phase !== "idle";
+  const files = useChatComposerImages(chat && commentComposer(chat.conversationId, draft.id), undefined, true);
+  const { pendingImages: pictures } = files;
+  const isSpeaking = useIsSpeakingInto(draft.id);
   const to = chat?.recipient(draft.to ?? defaultTo);
   if (!chat || !to) return null;
   // An answer to a question takes none.
   const takesPictures = draft.place.kind !== "decision";
   const empty = !draft.text.trim() && pictures.length === 0 && !isSpeaking;
-  const sendable = canSend(draft, pictures) || (dictation.hasPendingSpeech && pictures.every(({ status }) => status === "ready"));
+  const sendable = canSend(draft, pictures) || (isSpeaking && pictures.every(({ status }) => status === "ready"));
   // An answer that its paper keeps goes with Send all, to the paper's author.
   const isKept = draft.place.kind === "decision" && chat.keepsAnswers(draft.place.artifactId);
   const isAnswer = draft.place.kind === "decision";
@@ -84,46 +76,40 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
     if (event.key === "Escape" && empty) onClose();
   };
   return (
-    <div className="comment-box" data-testid="comment-box" data-in-use={isSpeaking || undefined} {...(takesPictures && !busy ? dropped.target : {})}>
-      <Textarea
-        ref={field}
-        aria-label={t(isAnswer ? "Your answer" : "Comment")}
-        placeholder={t(isAnswer ? "Your answer" : "Write a comment")}
-        className="max-h-60 min-h-10 resize-none rounded-none border-0 bg-transparent p-0 focus-visible:ring-0"
-        value={draft.text}
-        readOnly={busy}
-        // Kept as every draft is (use-comment-drafts.ts): closing the panel loses nothing.
-        data-kept=""
-        onChange={(event) => { onChange({ text: event.target.value }); setError(undefined); }}
-        onKeyDown={onKeyDown}
-        onPaste={takesPictures && !busy ? dropped.onPaste : undefined}
-      />
-      <ChatComposerAttachmentChips pendingImages={pictures} removePendingImage={removePendingImage} />
-      {error && <p className="comment-box-error" role="alert">{tMessage(error)}</p>}
-      <DictationNoticeText dictation={dictation} className="is-line" />
-      <div className="comment-box-actions">
-        <div className="comment-box-tools">
-          {!isKept && <AppSelect
-            variant="ghost"
-            size="sm"
-            className="-ml-1.5 min-w-0 px-1.5 text-ui-12 text-ui-text-2"
-            ariaLabel={t("Send the comment to")}
-            placeholder=""
-            prefix={tc("comment", "To")}
-            value={to.id}
-            disabled={busy}
-            options={chat.members.map((member) => ({ value: member.id, label: member.name, icon: <ChatProviderMark member={member.provider} /> }))}
-            onValueChange={(id) => onChange({ to: id })}
-          />}
-          {takesPictures && <AttachFilesButton label={t("Attach files")} accept={PICTURES_ONLY} disabled={busy} addFiles={addFiles} />}
-          <DictationButton dictation={dictation} disabled={busy} />
-        </div>
-        <div className="comment-box-buttons">
-          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { dictation.cancel(); onClose(); }}>{t("Cancel")}</Button>
-          {!isKept && <Button type="button" variant="outline" size="sm" disabled={!sendable || busy} onClick={() => void finish((comment) => chat.send({ comment }))}>{t("Send")}</Button>}
-          <Button type="button" size="sm" disabled={!sendable || busy} onClick={() => void finish(chat.save)}>{t(draft.editing ? "Save" : "Add comment")}</Button>
-        </div>
-      </div>
-    </div>
+    <WritingField
+      ref={field}
+      frameClassName="comment-box"
+      frameTestId="comment-box"
+      className="max-h-60 min-h-10"
+      aria-label={t(isAnswer ? "Your answer" : "Comment")}
+      placeholder={t(isAnswer ? "Your answer" : "Write a comment")}
+      value={draft.text}
+      readOnly={busy}
+      // Kept as every draft is (use-comment-drafts.ts): closing the panel loses nothing.
+      data-kept=""
+      // One that waits already goes with its batch as it reads then: a new one does not.
+      names={draft.editing ? [draft.id, batchKey(draft.place)] : [draft.id]}
+      onLate={(add) => addWords(chat.conversationId, draft.id, add)}
+      onValueChange={(text) => { onChange({ text }); setError(undefined); }}
+      onKeyDown={onKeyDown}
+      files={takesPictures ? files : undefined}
+      problem={error}
+      recipient={!isKept && <AppSelect
+        variant="ghost"
+        size="sm"
+        className="-ml-1.5 min-w-0 px-1.5 text-ui-12 text-ui-text-2"
+        ariaLabel={t("Send the comment to")}
+        placeholder=""
+        prefix={tc("comment", "To")}
+        value={to.id}
+        disabled={busy}
+        options={chat.members.map((member) => ({ value: member.id, label: member.name, icon: <ChatProviderMark member={member.provider} /> }))}
+        onValueChange={(id) => onChange({ to: id })}
+      />}
+    >
+      <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { dropSpeaking(draft.id); onClose(); }}>{t("Cancel")}</Button>
+      {!isKept && <Button type="button" variant="outline" size="sm" disabled={!sendable || busy} onClick={() => void finish((comment) => chat.send({ comment }))}>{t("Send")}</Button>}
+      <Button type="button" size="sm" disabled={!sendable || busy} onClick={() => void finish(chat.save)}>{t(draft.editing ? "Save" : "Add comment")}</Button>
+    </WritingField>
   );
 };

@@ -13,8 +13,7 @@ import {
   chatSkillMentions, chatSkillMentionsFromRaw, explicitMessageTargets, hasStandaloneAccordSkillToken, replyContextFromMessage,
   resolveDispatchTargetsForContent, userSkillRunContext, validateRepoFileMentions
 } from "../choices/mentions";
-import { CHAT_ATTACHMENTS_MAX_TOTAL_BYTES, CHAT_FILE_MAX_ATTACHMENTS } from "../constants";
-import { formatBytes } from "../attachments/imageRecords";
+import { assertFilesReach, takeAttached } from "../attachments/attached";
 import { setWaitingComments } from "../comments/chatComments";
 import { bareCompactCommand, parseCompactCommand } from "../compaction/compactionText";
 import { assertParticipantProvidersEnabled, chatParticipants, splitMainSessionInput } from "../members/identity";
@@ -162,30 +161,9 @@ export class MessageSending {
       }
       let content = comments ? commentsText(comments) : request.content.trim();
       const requestedSkillMentions = chatSkillMentionsFromRaw(request.skillMentions);
-      const totalAttachmentInputs = (request.imageAttachments?.length ?? 0) + (request.fileAttachments?.length ?? 0);
-      if (totalAttachmentInputs > CHAT_FILE_MAX_ATTACHMENTS) {
-        throw new Error(`Too many attachments. Attach at most ${CHAT_FILE_MAX_ATTACHMENTS} files per message.`);
-      }
-      const preparedImages = await this.chat.attachments.prepareImageAttachments(conversation.id, request.imageAttachments);
-      // Kept with the chat since the comment was written (ChatComments): nothing that fails below takes them away.
-      const pictures = [...preparedImages.attachments, ...commentImages(comments)];
-      let preparedFiles: Awaited<ReturnType<ChatModules["attachments"]["prepareFileAttachments"]>>;
-      try {
-        preparedFiles = await this.chat.attachments.prepareFileAttachments(conversation.id, request.fileAttachments);
-        const totalAttachmentBytes =
-          pictures.reduce((sum, item) => sum + item.sizeBytes, 0) +
-          preparedFiles.attachments.reduce((sum, item) => sum + item.sizeBytes, 0);
-        if (totalAttachmentBytes > CHAT_ATTACHMENTS_MAX_TOTAL_BYTES) {
-          throw new Error(`AttachmentsTooLarge. Problem: attachments total ${formatBytes(totalAttachmentBytes)}. Cause: a message accepts up to ${formatBytes(CHAT_ATTACHMENTS_MAX_TOTAL_BYTES)} of attachments. Fix: attach fewer or smaller files.`);
-        }
-      } catch (error) {
-        await this.chat.attachments.rollbackPreparedImageAttachments(conversation.id, preparedImages, "FileAttachmentPersistFailed", error);
-        if (preparedFiles!) {
-          await this.chat.attachments.rollbackPreparedImageAttachments(conversation.id, preparedFiles, "FileAttachmentPersistFailed", error);
-        }
-        throw error;
-      }
-      if (!content && preparedImages.attachments.length === 0 && preparedFiles.attachments.length === 0 && requestedSkillMentions.length === 0) {
+      // Her comments' pictures are kept with the chat since she wrote them (ChatComments).
+      const taken = await takeAttached(this.chat, conversation.id, request, commentImages(comments));
+      if (!content && !taken.attached.imageAttachments && !taken.attached.fileAttachments && requestedSkillMentions.length === 0) {
         throw new Error("Message is required.");
       }
       if (!content && requestedSkillMentions.length > 0) {
@@ -235,23 +213,9 @@ export class MessageSending {
         }
         const settings = await this.deps.settings.getPublicSettings();
         assertParticipantProvidersEnabled(dispatch.targets, settings.providers ?? []);
-        if (preparedFiles.attachments.length > 0) {
-          if (this.chat.serverLink.current?.fileAttachmentsSupported) {
-            const hubSupported = await this.chat.serverLink.current.fileAttachmentsSupported();
-            if (hubSupported === false) {
-              throw new Error("Your server runs an older program that cannot store attached files yet. Update your server in Settings and send again.");
-            }
-          }
-          for (const target of dispatch.targets) {
-            const fileRefusal = this.chat.machineSupport.machineFileAttachmentsRefusal(target);
-            if (fileRefusal) {
-              throw new Error(fileRefusal);
-            }
-          }
-        }
+        await assertFilesReach(this.chat, taken.attached, dispatch.targets);
       } catch (error) {
-        await this.chat.attachments.rollbackPreparedImageAttachments(conversation.id, preparedImages, "MessageValidationFailed", error);
-        await this.chat.attachments.rollbackPreparedImageAttachments(conversation.id, preparedFiles, "MessageValidationFailed", error);
+        await taken.drop("MessageValidationFailed", error);
         throw error;
       }
       const initialAutoTitleCandidate = shouldCreateInitialAutoTitleEligibility(conversation, request, dispatch.targets);
@@ -266,8 +230,7 @@ export class MessageSending {
         ...(comments ? { comments, ...(request.sentAll ? { sentAll: request.sentAll } : {}), ...(request.papersSent?.length ? { papersSent: request.papersSent } : {}) } : {}),
         ...(skillValidation.skillMentions.length > 0 ? { skillMentions: skillValidation.skillMentions } : {}),
         ...(repoFileMentions.length > 0 ? { repoFileMentions } : {}),
-        ...(pictures.length > 0 ? { imageAttachments: pictures } : {}),
-        ...(preparedFiles.attachments.length > 0 ? { fileAttachments: preparedFiles.attachments } : {})
+        ...taken.attached
       });
       const requestedMessageId = request.messageId?.trim();
       if (
@@ -374,8 +337,7 @@ export class MessageSending {
           await this.chat.store.saveConversation(conversation);
         });
       } catch (error) {
-        await this.chat.attachments.rollbackPreparedImageAttachments(conversation.id, preparedImages, "ConversationSaveFailed", error);
-        await this.chat.attachments.rollbackPreparedImageAttachments(conversation.id, preparedFiles, "ConversationSaveFailed", error);
+        await taken.drop("ConversationSaveFailed", error);
         throw error;
       }
       return { conversation, dispatch, userMessage, autoTitleTargetRunIds };

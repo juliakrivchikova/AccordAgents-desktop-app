@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { act as domAct } from "react";
 import type { ChatAppToolApproval, ChatPendingChoice, ChatTaskBlock, DecisionPlace } from "../../../shared/types";
-import { EMPTY_QUESTION_DRAFT } from "../chat/chat-user-question-card";
+import { EMPTY_QUESTION_DRAFT } from "../chat/question-draft";
 import { choiceDraft, choiceQuestion, choiceResponse } from "./task-wait-answers";
 import { question, renderWaitingPanel } from "./chat-tasks.test-helpers";
 
@@ -185,8 +185,8 @@ test("a choice's answer from the task's box: an option with its note, her own wo
   const twins = { ...choice, options: [{ id: "x", label: "Retry" }, { id: "y", label: "Retry" }, { id: "z", label: "Retry (2)" }] } as ChatPendingChoice;
   assert.deepEqual(choiceQuestion(twins).options.map((option) => option.label), ["Retry", "Retry (2)", "Retry (2) (3)"]);
   assert.deepEqual(choiceResponse(twins, { ...EMPTY_QUESTION_DRAFT, selected: ["Retry (2)"] }), { selectedOptionId: "y" });
-  assert.deepEqual(choiceResponse(choice, { selected: ["A"], otherOn: false, other: "", note: " why " }), { selectedOptionId: "a", note: "why" });
-  assert.deepEqual(choiceResponse(choice, { selected: [], otherOn: true, other: " mine ", note: "" }), { selectedOptionId: "__custom__", customAnswer: "mine" });
-  assert.equal(choiceResponse(choice, { selected: [], otherOn: true, other: "  ", note: "x" }), undefined);
+  assert.deepEqual(choiceResponse(choice, { ...EMPTY_QUESTION_DRAFT, selected: ["A"], note: " why " }), { selectedOptionId: "a", note: "why" });
+  assert.deepEqual(choiceResponse(choice, { ...EMPTY_QUESTION_DRAFT, otherOn: true, other: " mine " }), { selectedOptionId: "__custom__", customAnswer: "mine" });
+  assert.equal(choiceResponse(choice, { ...EMPTY_QUESTION_DRAFT, otherOn: true, other: "  ", note: "x" }), undefined);
   assert.equal(choiceResponse(choice, EMPTY_QUESTION_DRAFT), undefined);
 });

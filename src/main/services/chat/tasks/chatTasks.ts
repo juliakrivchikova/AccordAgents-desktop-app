@@ -4,7 +4,7 @@ import { openTaskCards } from "../../../../shared/taskCards";
 import { PAPERS_ASK_NOTE, PAPERS_NOT_KEPT_NOTE } from "../../../../shared/taskPapers";
 import { TASK_WAITS_NOTE, backgroundOnTask, chatTaskWork, turnTaskIds } from "../../../../shared/taskLive";
 import {
-  TASK_APP_ACTOR, taskTypeRefusal, workColumn, type TaskAssignee, type TaskBoard, type TaskChangesValue, type TaskListValue, type TaskRecord, type TaskResult, type TaskSummary
+  TASK_APP_ACTOR, taskTypeRefusal, workColumn, type HubTasksRequest, type TaskAssignee, type TaskBoard, type TaskChangesValue, type TaskListValue, type TaskRecord, type TaskResult, type TaskSummary
 } from "../../../../shared/tasks";
 
 /** How long a resume waits for the board's word on its tasks. */
@@ -88,6 +88,11 @@ export class ChatTasks {
 
   cardsMoved(): void {
     this.onCards?.();
+  }
+
+  /** One request to the server's tasks; none while there is no way to them. */
+  async request<T>(request: HubTasksRequest): Promise<TaskResult<T> | undefined> {
+    return this.server()?.tasks<T>(request);
   }
 
   private server(): TaskServerAccess | undefined {

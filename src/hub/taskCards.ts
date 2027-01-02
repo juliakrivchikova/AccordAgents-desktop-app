@@ -1,3 +1,4 @@
+import { attachedTogether } from "../shared/attached";
 import { randomUUID } from "node:crypto";
 import { NOTICE_EXISTS, NOTICE_REMOVED } from "./hubOps/constants";
 import type { TaskCardRaise, TaskCardsChange } from "./hubOps/serverCards";
@@ -15,7 +16,7 @@ import {
 import { decisionKey, sentAnswers } from "../shared/chatComments";
 import { answerText } from "../shared/decisionCards";
 import { chatMessageAddressees } from "../shared/mainSession";
-import type { ChatMessage, ChatTaskBlock, ChatUserQuestionAnswers, ChatUserQuestionSet, Conversation, DecisionAnswer, DecisionPlace } from "../shared/types";
+import type { Attached, ChatMessage, ChatTaskBlock, ChatUserQuestionAnswers, ChatUserQuestionSet, Conversation, DecisionAnswer, DecisionPlace } from "../shared/types";
 import { answeredInPaper } from "../shared/taskPapers";
 import { chatUserQuestionSet, optionPicturesNote, userQuestionAnswerText, userQuestionAsk } from "../shared/userQuestions";
 import { isWaitingReply } from "../shared/waitingMessages";
@@ -74,7 +75,7 @@ export interface PaperQuestion {
 
 /** An answer to a card. `whole`: as it was given, `answer` is its line on the board.
  *  `inPaper`: given there, so the card itself still waits, and closes with these. */
-interface GivenAnswer { card: StoredTaskCard; answer: string; whole: string; by: string; at: string; option?: DecisionPlace["option"]; outcome?: DecisionPlace["outcome"]; inPaper?: ChatUserQuestionAnswers }
+interface GivenAnswer { card: StoredTaskCard; answer: string; whole: string; by: string; at: string; attached?: Attached; option?: DecisionPlace["option"]; outcome?: DecisionPlace["outcome"]; inPaper?: ChatUserQuestionAnswers }
 
 /** An answer given in a paper. `version`: the change of locked text it let through is in that one. */
 export type PaperAnswerGiven = DecisionAnswer & { version?: number };
@@ -195,8 +196,8 @@ export class TaskCards {
     const words = approval.questionAnswers?.[set.questions[0]!.id];
     const picked = entry.paper && set.questions[0]!.options.find(({ label }) => label === words?.selected[0]);
     await this.settle(found, [{
-      card: entry, answer: taskCardAnswer(set, approval.questionAnswers), whole: words?.other && !words.selected.length && !words.note ? words.other : userQuestionAnswerText(words),
-      by: approval.answeredBy ? `@${normalizeHandle(approval.answeredBy.handle)}` : "User", at: approval.updatedAt, ...(picked ? { option: { label: picked.label, ...(picked.description ? { description: picked.description } : {}) } } : {}), ...(block.paper?.outcome ? { outcome: block.paper.outcome } : {})
+      card: entry, answer: taskCardAnswer(set, approval.questionAnswers), whole: words?.other && !words.selected.length && !words.note && !words.attached ? words.other : userQuestionAnswerText(words),
+      by: approval.answeredBy ? `@${normalizeHandle(approval.answeredBy.handle)}` : "User", at: approval.updatedAt, ...(words?.attached ? { attached: words.attached } : {}), ...(picked ? { option: { label: picked.label, ...(picked.description ? { description: picked.description } : {}) } } : {}), ...(block.paper?.outcome ? { outcome: block.paper.outcome } : {})
     }]);
   }
 
@@ -237,8 +238,8 @@ export class TaskCards {
     const untaken = failure ? cards.filter((item) => item.id !== last.id && item.toId === last.toId && item.state === "answered") : [];
     const earlier = [...(last.earlier ?? []), ...untaken.map(answeredOf)];
     const noticeId = told ?? answerNoticeId(last.id);
-    const settled = given.map(({ card, answer, whole, by, at, option, outcome }): StoredTaskCard => ({
-      ...card, state: "answered", answer, ...(whole !== answer ? { answerWhole: whole } : {}), answeredBy: by, answeredAt: at, noticeId,
+    const settled = given.map(({ card, answer, whole, by, at, attached, option, outcome }): StoredTaskCard => ({
+      ...card, state: "answered", answer, ...(whole !== answer ? { answerWhole: whole } : {}), answeredBy: by, answeredAt: at, noticeId, ...(attached ? { attached } : {}),
       ...(card.paper && option ? { paper: { ...card.paper, option, ...(outcome ? { outcome } : {}) } } : {}), ...(card === last && earlier.length ? { earlier } : {})
     }));
     const answered = new Map(settled.map((card) => [card.id, card]));
@@ -341,7 +342,8 @@ export class TaskCards {
   private async tell(conversationId: string, id: string, notice: TaskCardNotice, from?: string[]): Promise<string | undefined> {
     const message: ChatMessage = {
       id, role: "system", content: taskCardNoticeText(notice), createdAt: this.store.now().toISOString(), status: "done",
-      metadata: { taskNotice: notice, askedParticipantIds: [notice.participantId], hiddenFromTimeline: true, ...(from ? { fromMemberIds: from } : {}) }
+      metadata: { taskNotice: notice, askedParticipantIds: [notice.participantId], hiddenFromTimeline: true, ...(from ? { fromMemberIds: from } : {}),
+        ...(notice.kind === "answer" ? attachedTogether([notice.answered, ...notice.earlier ?? []].map(({ attached }) => attached)) : undefined) }
     };
     const outcome = await this.chats!.writeServerNotice(conversationId, message, notice.participantId)
       .catch((error: unknown) => ({ refused: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) }));
@@ -743,7 +745,7 @@ function questionNote(cards: readonly StoredTaskCard[], held: Held): string | nu
 }
 
 function answeredOf(card: StoredTaskCard): TaskCardAnswered {
-  return { question: card.set.questions[0]?.question ?? card.question, answer: card.answerWhole ?? card.answer ?? "", askedAt: card.askedAt, by: card.answeredBy ?? "User", ...(card.paper ? { paper: card.paper } : {}) };
+  return { question: card.set.questions[0]?.question ?? card.question, answer: card.answerWhole ?? card.answer ?? "", askedAt: card.askedAt, by: card.answeredBy ?? "User", ...(card.attached ? { attached: card.attached } : {}), ...(card.paper ? { paper: card.paper } : {}) };
 }
 
 /** The message that brings a card's answer to its member. */
