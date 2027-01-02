@@ -180,6 +180,7 @@ await build({
     "renderer/components/chat/chat-message-fork.test.tsx",
     "renderer/app/use-app-navigation.test.ts",
     "renderer/app/navigation-history.test.ts",
+    "renderer/app/window-room.test.tsx",
     "renderer/app/running-participant-target.test.ts",
     "renderer/app/chat-action-shared.test.ts",
     "renderer/app/conversation-summaries.test.ts",

@@ -10,7 +10,7 @@
   display: block;
   width: 100%;
   min-height: 27px;
-  max-height: 220px;
+  max-height: min(220px, var(--ui-low-window-room));
   padding: 3px 4px;
   border: 0;
   outline: 0;

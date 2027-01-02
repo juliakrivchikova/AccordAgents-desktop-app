@@ -161,6 +161,15 @@
   background: transparent !important;
 }
 
+/* In a low window the text scrolls under it (ui-controls.css). */
+@media (height < 720px) {
+  .settings-delete-dialog [data-slot="dialog-footer"] {
+    bottom: 0;
+    background: var(--ui-bg-elevated) !important;
+    box-shadow: 0 1rem var(--ui-bg-elevated);
+  }
+}
+
 .participants-editor-footer [data-variant="destructive"] {
   margin-right: auto;
 }

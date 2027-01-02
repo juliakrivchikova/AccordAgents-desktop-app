@@ -93,6 +93,8 @@ export interface AppBridge {
   /** Whether the window is in full screen, where macOS hides its traffic lights. */
   isFullScreen(): Promise<boolean>;
   onFullScreenChanged(callback: (fullScreen: boolean) => void): () => void;
+  /** Whether the app's window shows what needs room beside the chat: it is then at least as wide as that asks. */
+  setWindowNeedsRoom(needed: boolean): void;
   /** The downloaded update the sidebar's Update button offers. */
   getAppUpdateState(): Promise<AppUpdateState>;
   onAppUpdateState(callback: (state: AppUpdateState) => void): () => void;

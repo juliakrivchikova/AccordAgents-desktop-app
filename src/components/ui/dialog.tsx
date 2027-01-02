@@ -122,7 +122,7 @@ function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        "-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-ui-12 border-t border-ui-border-subtle bg-ui-panel p-4 sm:flex-row sm:justify-end",
+        "-mx-4 -mb-4 flex justify-end gap-2 rounded-b-ui-12 border-t border-ui-border-subtle bg-ui-panel p-4",
         className
       )}
       {...props}

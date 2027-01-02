@@ -291,6 +291,13 @@
   padding: 8px 28px 0;
 }
 
+@media (height < 720px) {
+  .comment-batch-dock {
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+
 .chat-member-session-panel .comment-batch-dock {
   padding-inline: 20px;
 }
@@ -387,7 +394,7 @@
 .comment-batch-list {
   display: grid;
   gap: 2px;
-  max-height: min(40vh, 360px);
+  max-height: min(40vh, 360px, var(--ui-low-window-room));
   padding: 4px 6px 8px;
   border-top: 1px solid var(--ui-border-subtle);
   overflow-y: auto;
