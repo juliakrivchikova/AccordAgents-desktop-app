@@ -17,5 +17,12 @@ export function usePaperTabs(): { state: PaperWindowState | undefined; change: (
     void window.consensus.getPaperWindow().then((now) => { if (!isTold && now) setState(now); });
     return stop;
   }, []);
-  return { state, change: useCallback((change) => void window.consensus.changePaperTabs(change), []) };
+  const change = useCallback((change: PaperTabsChange) => void window.consensus.changePaperTabs(change), []);
+  useEffect(() => {
+    const look = (): void => change({ type: "seen", isSeen: document.visibilityState !== "hidden" });
+    look();
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, [change]);
+  return { state, change };
 }

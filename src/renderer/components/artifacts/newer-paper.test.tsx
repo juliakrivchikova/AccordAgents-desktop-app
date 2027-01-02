@@ -7,9 +7,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { ArtifactSummary, DecidePaperChangeRequest, PaperChange, PublishedArtifactReadResult } from "../../../shared/types";
+import type { ArtifactSummary, DecidePaperChangeRequest, PaperChange, PapersInWindows, PublishedArtifactReadResult } from "../../../shared/types";
 import { draftsOnGoneText } from "../comments/use-gone-words";
 import { ArtifactsPanel } from "./artifacts-panel";
+import { hearPapersInWindows } from "./papers-in-windows";
 import type { ArtifactFocusRequest } from "./use-artifacts";
 
 const NOW = "2027-01-01T12:00:00.000Z";
@@ -31,7 +32,7 @@ function server() {
     };
   };
   const meta = (index: number) => ({
-    version: index + 1, versionEventId: texts[index]!.id, contentHash: texts[index]!.id, author: texts[index]!.author, createdAt: NOW, signatures: [],
+    version: index + 1, versionEventId: texts[index]!.id, contentHash: texts[index]!.id, author: texts[index]!.author, createdAt: new Date().toISOString(), signatures: [],
     ...(at.isDraft && index === texts.length - 1 ? { draft: true as const } : {})
   });
   const read = ({ version = texts.length, versionEventId }: { version?: number; versionEventId?: string }): PublishedArtifactReadResult => ({
@@ -53,6 +54,12 @@ function server() {
   });
   return { texts, at, summary };
 }
+
+/** Her window is minimized or covered, or is on her screen again. */
+const turn = (visibilityState: DocumentVisibilityState): Promise<void> => act(async () => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: visibilityState });
+  document.dispatchEvent(new Event("visibilitychange"));
+});
 
 const settled = (ms = 0): Promise<void> => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 
@@ -115,7 +122,34 @@ test("a version stays on screen while the next one is written, and each kind of 
   await panel.close();
 });
 
-test("the next version is marked against the one she stayed on, also beside a Draft after it, and marks she hid are back with the next text", async () => {
+test("what comes out while her window is not on her screen asks nothing: it is there when she is back, and over a version she stayed on is the line", async () => {
+  const paper = server();
+  const panel = await open(paper);
+  const comesAway = async (id: string, isDraft: boolean): Promise<void> => {
+    await turn("hidden");
+    paper.texts.splice(paper.texts.length - (paper.at.isDraft ? 1 : 0), 1, { id, author: "main", content: id });
+    paper.at.isDraft = isDraft;
+    await panel.changed();
+    await turn("visible");
+  };
+  try {
+    await comesAway("d2", true);
+    assert.deepEqual([panel.text(), panel.window(), panel.line()], ["d2", undefined, undefined]);
+    await comesAway("v2", false);
+    paper.texts.push({ id: "d3", author: "main", content: "d3" });
+    paper.at.isDraft = true;
+    await panel.changed();
+    assert.deepEqual([panel.text(), panel.window()], ["v2", "A new draft has just been created"], "she reads again");
+    await panel.press("Stay on v2");
+    await comesAway("v3", false);
+    assert.deepEqual([panel.text(), panel.window(), panel.line()], ["v2", undefined, "v2 is outdatedOpen v3"]);
+  } finally {
+    await turn("visible");
+    await panel.close();
+  }
+});
+
+test("the next version is compared with the one she stayed on, also beside a Draft after it, and only her press moves Show changes", async () => {
   const paper = server();
   const panel = await open(paper);
   // A press on her comment in the list above the composer: the version it is on stays as any other.
@@ -131,11 +165,14 @@ test("the next version is marked against the one she stayed on, also beside a Dr
   assert.deepEqual([panel.since()?.includes("since"), panel.line()], [true, "A new draft has been createdOpen draft"]);
 
   await panel.press("Open draft");
-  await act(async () => panel.marks()!.click());
-  assert.equal(panel.marks()!.checked, false);
-  paper.texts[2] = { id: "d3b", author: "main", content: "Third, again" };
-  await panel.changed();
-  assert.equal(panel.marks()!.checked, true, "the same number, another text");
+  assert.equal(panel.marks()!.checked, false, "never pressed in this paper");
+  // The same number, another text: first as v2 was, where she can still switch it off.
+  for (const [isOn, content, since] of [[true, "Second", "No changes since"], [false, "Third, again", "1 change since"]] as const) {
+    await act(async () => panel.marks()!.click());
+    paper.texts[2] = { id: content, author: "main", content };
+    await panel.changed();
+    assert.deepEqual([panel.text(), panel.marks()!.checked, panel.since()?.startsWith(since)], [content, isOn, true]);
+  }
   await panel.close();
 });
 
@@ -153,6 +190,9 @@ test("a change of the Draft she has open waits for her answer, with what is wron
   const paper = server();
   paper.at.isDraft = true;
   paper.at.change = { id: "c", by: "main", at: NOW, from: "v1", to: "changed" };
+  let inWindows!: (told: PapersInWindows) => void;
+  Object.assign(window.consensus, { onPapersInWindows: (hear: typeof inWindows) => { inWindows = hear; } });
+  hearPapersInWindows();
   const panel = await open(paper);
   assert.deepEqual([panel.text(), panel.window()], ["First", "This paper has changed"]);
   await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
@@ -163,9 +203,16 @@ test("a change of the Draft she has open waits for her answer, with what is wron
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, " Too short ");
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  await act(async () => inWindows({ papers: ["p"], onScreen: ["p"] }));
+  assert.equal(document.querySelector("textarea"), field, "she looks at it in the window of papers meanwhile");
   await panel.press("Decline");
   assert.deepEqual(paper.at.decided.map(({ accept, words }) => [accept, words]), [[false, "Too short"]]);
   assert.equal(panel.window(), undefined);
+  paper.at.change = { id: "next", by: "main", at: NOW, from: "v1", to: "changed" };
+  await panel.changed();
+  assert.equal(panel.window(), undefined, "the next one is asked there alone");
+  await act(async () => inWindows({ papers: [], onScreen: [] }));
+  assert.equal(panel.window(), "This paper has changed");
   await panel.close();
 });
 

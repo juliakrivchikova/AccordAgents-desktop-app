@@ -2,7 +2,7 @@ import type { BrowserWindow, WebContents } from "electron";
 
 import { t } from "../../shared/i18n";
 import { sessionsViewNamesOf } from "../../shared/sessionsViewText";
-import type { ChatParticipant, Conversation, OpenPaperRequest, PaperChat, PaperTab, PaperTabsChange, PaperWindowState, ReadingPlace } from "../../shared/types";
+import type { ChatParticipant, Conversation, OpenPaperRequest, PaperChat, PaperTab, PapersInWindows, PaperTabsChange, PaperWindowState, ReadingPlace } from "../../shared/types";
 import { bringWindowForward, fadeWindow } from "../services/backgroundTestCopy";
 import { createFileEditFlusher } from "../services/filePanelWindow";
 import { PaperTabs, type TabSeat } from "../services/paperTabs";
@@ -41,6 +41,8 @@ interface Held {
 export class PaperWindows {
   private readonly tabs = new PaperTabs();
   private readonly opened = new Map<number, Opened>();
+  /** The windows on her screen, as their pages tell. */
+  private readonly seen = new Set<number>();
   private held?: Held;
   private told = "";
   private links = 0;
@@ -56,8 +58,8 @@ export class PaperWindows {
   }
 
   /** The papers that stand in a window of their own. */
-  papers(): string[] {
-    return this.tabs.papers();
+  inWindows(): PapersInWindows {
+    return { papers: this.tabs.papers(), onScreen: this.tabs.all().flatMap(({ id, active }) => (active !== undefined && this.seen.has(id) ? [active] : [])) };
   }
 
   open(asking: WebContents, { beside, focus: place, ...paper }: OpenPaperRequest): void {
@@ -96,6 +98,10 @@ export class PaperWindows {
       case "over": if (this.held?.over?.window === id) this.held.over.index = change.index; return;
       case "drop": this.drop(); break;
       case "cancel": this.cancel(); break;
+      case "seen":
+        if (change.isSeen) this.seen.add(id);
+        else this.seen.delete(id);
+        return this.tellApp();
     }
     this.say();
   }
@@ -258,9 +264,14 @@ export class PaperWindows {
       event.preventDefault();
       this.closeActive(id);
     });
+    window.webContents.on("render-process-gone", () => {
+      this.seen.delete(id);
+      this.tellApp();
+    });
     window.on("close", () => this.tabs.remove(id));
     window.on("closed", () => {
       this.opened.delete(id);
+      this.seen.delete(id);
       this.tabs.remove(id);
       const { held } = this;
       if (held?.window === id) this.held = undefined;
@@ -316,8 +327,12 @@ export class PaperWindows {
       const window = this.opened.get(own.id)?.window;
       if (window && !window.isDestroyed()) window.setTitle(shownName(own));
     }
-    const papers = this.papers();
-    const told = papers.join();
+    this.tellApp();
+  }
+
+  private tellApp(): void {
+    const papers = this.inWindows();
+    const told = JSON.stringify(papers);
     if (told === this.told) return;
     this.told = told;
     sendToMainWindow(this.desktopApp, "papers:in-windows", papers);

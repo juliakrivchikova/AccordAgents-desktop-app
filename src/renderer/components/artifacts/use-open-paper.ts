@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
+import { useOnScreenSince } from "@/components/content/use-on-screen-since";
 import { isDraft } from "../../../shared/paperStatus";
 import type { ArtifactError, ArtifactSummary, ArtifactVersionContent, PublishedArtifactReadResult } from "../../../shared/types";
-import type { OlderCompared } from "./artifact-changes";
 import type { ArtifactCompareState, ArtifactDetailViewProps } from "./artifact-detail";
 import { derivePaperView } from "./artifact-panel-view";
-import { usePaperMarksHidden, type PaperTextId } from "./paper-memory";
+import type { PaperTextId } from "./paper-memory";
 import { useArtifactDraftSelectionGuard } from "./use-artifact-draft-selection-guard";
 import { useArtifactFocus } from "./use-artifact-focus";
 import { useArtifactMutations, type PanelMode } from "./use-artifact-mutations";
@@ -61,11 +61,10 @@ export function useOpenPaper({ conversationId, selectedId, summary, focus, takeF
     const [kind, number] = older.current?.split(":") ?? [];
     return older.current && (kind !== "version" || Number(number) < version) ? older.current : version > 1 ? `version:${version - 1}` : undefined;
   }, []);
-  const [isOlderHidden, setOlderHidden] = useState(false);
 
   const show = useRef<(version: number) => void>(() => undefined);
   const { detail, setDetail, drafts, draftsFor, draftError, loadDetail, dropReads, forgetDrafts, newerText } = useOpenedPaper({
-    conversationId, selectedId, isRead: mode === "view" && !selectedDraftId, offered: comparesAll ? offered : undefined,
+    conversationId, selectedId, isRead: mode === "view" && !selectedDraftId, since: useOnScreenSince(!isHidden), offered: comparesAll ? offered : undefined,
     showVersion: (version) => show.current(version), setViewVersion, setError
   });
   const { edit, change: changeEdit } = useTextEdit(detail, editBase);
@@ -176,23 +175,21 @@ export function useOpenPaper({ conversationId, selectedId, summary, focus, takeF
   usePaperUndo({ panel: area, detail: mode === "view" && selectedId && !isHidden ? publishedDetail : undefined, isCurrent: isHead && !showDiff, undoLock, onError: setError });
 
   const read = detail && "read" in detail ? detail.read : undefined;
-  const areNewHidden = usePaperMarksHidden(detail?.summary.id ?? "", shownRevision ?? "");
   const cancelRevise = (): void => {
     setMode("view");
     clearTransient();
   };
   const sign = (): void => void submitSign();
-  const olderCompared: OlderCompared = { isHidden: isOlderHidden, hide: setOlderHidden, compareWith: (text) => { older.current = text; } };
-  /** As the text on screen was: compared with the same one, with the marks or without them. */
-  const showVersionAs = (version: number, hidden = isHead ? Boolean(read?.isOffered) || areNewHidden : isOlderHidden): void => {
+  const compareOlderWith = (text: PaperTextId): void => { older.current = text; };
+  /** Compared with the same one as the text on screen was. */
+  const showVersionAs = (version: number): void => {
     if (isHead) older.current = read?.id;
-    setOlderHidden(hidden);
     showVersion(version);
   };
   /** What its text is drawn with. */
   const text: Omit<ArtifactDetailViewProps, "detail"> = {
     drafts, selectedDraftId, draftError, mode: isArchived || mode === "create" ? "view" : mode, busy: busy || diffBusy, canEdit: view.canEdit, signVersion: view.signVersion, base, edited: edit?.content, compare, showDiff,
-    locking, editing, reviseAt, files, publish: acts.publish, newerText, older: comparesAll ? olderCompared : undefined, onStartRevise: () => void startRevise(), onSubmitRevise: submitRevise, onCancelForm: cancelRevise,
+    locking, editing, reviseAt, files, publish: acts.publish, newerText, isHidden, compareOlderWith: comparesAll ? compareOlderWith : undefined, onStartRevise: () => void startRevise(), onSubmitRevise: submitRevise, onCancelForm: cancelRevise,
     onSign: sign, onShowVersion: comparesAll ? showVersionAs : showVersion, onShowDiffChange: changeShowDiff, onReload: () => void reload()
   };
   return {
