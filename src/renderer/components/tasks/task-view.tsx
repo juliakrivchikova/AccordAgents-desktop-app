@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { t, useLocale, tMessage, type AppText } from "@/renderer/lib/i18n";
-import { taskStatus } from "../../../shared/taskView";
+import { leadWaits, taskStatus } from "../../../shared/taskView";
 import { TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, type TaskBoard, type TaskFieldValue, type TaskLive, type TaskRecord } from "../../../shared/tasks";
 import type { ChatProviderKind } from "../../../shared/types";
 import { ChatProviderMark } from "../chat/chat-member-mark";
@@ -16,6 +16,7 @@ import { TaskFieldGrid, TaskPickers, type TaskUpdate } from "./task-fields";
 import { TaskComments, TaskSubscribers } from "./task-comments";
 import { TaskAnsweredCards } from "./task-answered-cards";
 import { TaskMembers, type TaskMembersProps } from "./task-members";
+import { AttachPaper, TaskPapers, type PapersNow } from "./task-papers";
 import { TaskHistory, TaskLinks, TaskPlan, TaskSectionHead } from "./task-sections";
 import { sayTask } from "./task-status-parts";
 import { TaskTextLinks } from "./task-text-links";
@@ -28,7 +29,7 @@ export interface TaskViewProps {
   live?: TaskLive;
   update: TaskUpdate;
   rewrite: TaskRecordState["rewrite"];
-  /** The assignee's cards waiting for the User's answer, answerable here. */
+  /** The assignee's cards waiting for the User's answer, answerable here; those of a split task's members stand under them (`members`). */
   cards?: ReactNode;
   /** The chat it is shown beside. */
   shownChatId?: string;
@@ -38,7 +39,9 @@ export interface TaskViewProps {
   onOpenSession?: () => void;
   /** A task split among members: how each is doing, its provider, and
    *  opening its session. */
-  members?: Pick<TaskMembersProps, "liveOf" | "kindOf" | "onOpenMember">;
+  members?: Pick<TaskMembersProps, "liveOf" | "kindOf" | "onOpenMember" | "held">;
+  /** Its papers as their chats have them (usePapersNow). */
+  papersNow?: PapersNow;
   /** Reads the task again (after a comment or a subscriber changed). */
   reload: () => void;
 }
@@ -46,8 +49,8 @@ export interface TaskViewProps {
 /** One task, as the chat's side panel shows it (mockup v5; the board has
  *  its own panel, board/board-panel.tsx): its title, type and column, priority and the board's
  *  fields, the cards it waits on, its assignee, its members when its work
- *  is split, its assignee's plan, its description, links, who follows it and its
- *  comments, and its history. Every field is changed here or by asking an
+ *  is split, its papers and checklist, its assignee's plan, its description,
+ *  links, who follows it and its comments, and its history. Every field is changed here or by asking an
  *  agent. */
 export const TaskView = (props: TaskViewProps): JSX.Element => {
   useLocale();
@@ -57,6 +60,8 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
   const notStarted = task.labels.columnKind === "backlog" && !task.assignee;
   // Split among members: the main session leads it; how it goes is theirs.
   const split = Boolean(task.members?.length);
+  // Since when the box below waits: of a split task it has what holds its lead alone.
+  const waits = split ? leadWaits(task, sayTask) : status.tone === "wait" ? status : undefined;
   // Why the last change was refused (a conflict, an address the server
   // does not take), until the next one goes through.
   const [error, setError] = useState<string>();
@@ -68,6 +73,15 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
   // Under its assignee, wherever that is, and above the plan (mockup v7, 10;
   // the User, 2026-12-03); a server from before checklists gives none.
   const checklist = task.checklist && <TaskChecklist items={task.checklist} update={update} />;
+  // There are no tabs here: the papers stand above it, and without any the way to attach one is beside Add link.
+  const onPapers = (change: Parameters<TaskUpdate>[0]): void => void update(change);
+  const paperCount = task.papers?.length ?? 0;
+  const papers = paperCount > 0 && (
+    <section className="task-section" data-testid="task-papers">
+      <TaskSectionHead title={t("Papers")}><span className="task-section-count">{paperCount}</span></TaskSectionHead>
+      <TaskPapers task={task} now={props.papersNow ?? NOT_READ} onPapers={onPapers} />
+    </section>
+  );
   const assignee = (
     // A split task's assignee is its chat's main session, never picked (the User, 2026-12-03).
     <TaskAssignee task={task} assignees={split ? undefined : props.assignees} update={update} onOpenSession={props.onOpenSession}
@@ -94,7 +108,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
         <section className="task-waitbox" data-testid="task-waiting">
           <p className="task-waitbox-title">
             {t("Waits for answer")}
-            {status.tone === "wait" && status.detail && <span className="task-waitbox-age"> · {status.detail}</span>}
+            {waits?.detail && <span className="task-waitbox-age"> · {waits.detail}</span>}
           </p>
           {props.cards}
         </section>
@@ -111,8 +125,9 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
       )}
       <TaskTextLinks conversationId={task.conversationId} shownChatId={props.shownChatId}>
         {!notStarted && assignee}
+        {split && <TaskMembers liveOf={noLive} kindOf={noKind} {...props.members} members={task.members!} cards={task.cards} />}
+        {papers}
         {!notStarted && checklist}
-        {split && <TaskMembers members={task.members!} cards={task.cards} liveOf={props.members?.liveOf ?? noLive} kindOf={props.members?.kindOf ?? noKind} onOpenMember={props.members?.onOpenMember} />}
         {!split && task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}
         {/* A task not started yet: its description says what it is, under no
             heading (mockup v5, 06). Stored as its notes; the User renamed them
@@ -129,11 +144,12 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
         {notStarted && assignee}
         {notStarted && checklist}
         <TaskLinks
-          task={task}
-          onPapers={(change) => void update(change)}
+          links={task.links}
           onAdd={(link) => props.update({ addLinks: [link] })}
           onRemove={(index) => update({ links: task.links.filter((_, at) => at !== index), baseVersion: task.version })}
-        />
+        >
+          {!papers && <AttachPaper task={task} onPapers={onPapers} />}
+        </TaskLinks>
         <TaskSubscribers task={task} onChanged={props.reload} />
         <TaskComments task={task} onChanged={props.reload} />
         <TaskHistory history={task.history} />
@@ -142,6 +158,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
   );
 };
 
+const NOT_READ: PapersNow = new Map();
 const noLive = (): undefined => undefined;
 const noKind = (): undefined => undefined;
 

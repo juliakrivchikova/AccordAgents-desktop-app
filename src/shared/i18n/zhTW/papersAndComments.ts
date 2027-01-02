@@ -124,7 +124,9 @@ export const zhTWPapersAndComments = {
 
   // Papers on tasks.
   "Attach paper": "附加文件",
-  "Paper, version {version}": "文件，版本 {version}",
+  "Not signed": "未簽署",
+  "Signature not needed": "無需簽署",
+  "Signature needed": "需要簽署",
   "Take the paper off": "移除文件",
   "Its chat is not on this computer.": "其所屬對話不在這台電腦上。",
   "This chat has no other papers.": "此對話沒有其他文件。",

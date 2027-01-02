@@ -341,7 +341,7 @@ machines and members reach them through it; nothing keeps a copy.
     member leaves the chat, or the chat is archived (the task goes to the
     Backlog).
   - **Papers attached to a task** (the User, 2026-12-30): a paper of the
-    project stands among the task's links (`papers_json`,
+    project stands on the task (`papers_json`,
     `src/hub/taskPapers.ts`, `src/shared/taskPapers.ts`), and each open
     question of it holds the task as one of these cards. Nobody raises them
     with a tool: `TaskPapers.sync` compares the papers with the cards after
@@ -369,9 +369,23 @@ machines and members reach them through it; nothing keeps a copy.
     starts with that next step (`PAPER_NEXT_STEP`) when the paper asks
     something; a question written without its block comes back with how it is
     written (`looseOptionsProblem`, `src/main/appToolWiring.ts`).
-  - **A paper's questions are shown as one row**
+  - **The papers of a task are one list** (the User, 2027-01-02;
+    `TaskPapers`): the board's tab Papers, and in the chat's side panel,
+    which has no tabs, a section under the assignee and the members. A row
+    has the name, "2 decisions needed" in amber and one chip: "Signed",
+    "Not signed" or "Signature not needed", no version and no Draft.
+    "Signed" means that everyone whose signature the version in force needs
+    has given it, also while a Draft stands over it (`signatureOf`). What is
+    not signed comes first, then what is signed, then what needs no
+    signature. Of a paper from a server of before statuses, or one that could
+    not be read, the chip is left out. In a list narrower than 400px the
+    state stands under the name. A task without papers has no list in the
+    side panel: "Attach paper" is beside "Add link" there.
+  - **A paper that holds a task is one row**
     (`docs/design/comments-and-decisions/README.md`): the paper's name and
-    "3 decisions needed", on the task (`taskWaits`, `TaskPaperRows`), above
+    "3 decisions needed", on a task also "Signature needed" while hers is
+    asked for (she signs in the paper, there is no card with Sign on the
+    task), on the task (`taskWaits`, `TaskPaperRows`), above
     the composer (`awaitingPapers`) and on the phone (`askedOnce` in
     `src/mobile/view/cards.ts`), never a card for each, and no line for each
     once answered or closed (`usedApprovalInTimeline`): the paper, the task's
@@ -479,9 +493,9 @@ machines and members reach them through it; nothing keeps a copy.
   and red priority labels precede it as rendered since commit 82255979). With no session state the detail is the app's reason, else
   "since …". A split task's row shows optional type/priority, its column and
   "N members"; its members' rows show their part's column, then their state.
-  In the open task detail view, member rows (`TaskMembers`) also separate
-  column and state with spacing (no middle dot) while keeping their existing
-  detail text; a board card has no middle dots either. Neither a card nor a
+  In the open task, a member's row (`TaskMemberRows`) says its state alone,
+  "Waits for answer", "Running", and its part's column only while it has none
+  (the User, 2027-01-02); its plan unfolds from its count. A board card has no middle dots either. Neither a card nor a
   side panel row counts comments: only the open task does, at its Comments
   heading or, on the board, its Comments tab (the User, 2026-12-03, as
   mockups v7 13 and 16).
@@ -591,11 +605,15 @@ machines and members reach them through it; nothing keeps a copy.
   chat's name, which opens the chat in the main window, and the previous and
   next task of the board; then the title, changed with a click, the column,
   priority and type, and one box for who does it; the rest in tabs, so that
-  comments and history do not bury the task: Overview (members or plan,
-  description, checklist, links), Properties (its project, every field, who
+  comments and history do not bury the task: Overview (plan,
+  description, checklist, links), Papers, Properties (its project, every field, who
   follows it), Comments and History. That box (`board/board-task-agent.tsx`)
   has the assignee, picked there among its chat's members, its state and why,
-  and what it waits for her answer on; a task without a chat, or whose chat is
+  and what it waits for her answer on. Of a split task it has who leads it,
+  then a row for each member (`TaskMemberRows`), and under one that waits for
+  her, on an amber ground, the papers and cards that hold that very member
+  (`cardsUnder`; the User, 2027-01-02: what blocks a given member is one press
+  away); what holds no member stands under the lead. A task without a chat, or whose chat is
   in the archive, has Start in it; while that chat is made, Start stays
   pressed for its task, whatever is opened meanwhile. Both views take their sections from the
   same files (`task-checklist.tsx`, `task-members.tsx`, `task-sections.tsx`,
@@ -622,11 +640,12 @@ machines and members reach them through it; nothing keeps a copy.
   something is picked), Cancel and an outlined Open in chat in one row. A
   member's choice is drawn the same way; a question its turn left says so in
   one grey line under the header; several cards stack with a hairline, under
-  the rows of the papers that ask (`TaskPaperRows`). A
+  the rows of the papers that hold it (`TaskPaperRows`). A
   permission, a plan or a script shows the chat's own card without its frame.
   The board reads the question from the chat's latest messages; when it is
   further back, or the chat cannot be read, the box says so with Open in chat.
-  In the side panel, under the box: Assignee, Checklist, Members, Plan,
+  In the side panel, under the box: Assignee, Members (each with what holds
+  it, as on the board), Papers, Checklist, Plan,
   Description (stored as `notes`; the User, 2026-12-03), Links, Subscribed,
   Comments, History. The side panel leaves out fields with no value, as the
   mockup does; the board's Properties tab shows them, to fill.

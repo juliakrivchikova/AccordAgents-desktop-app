@@ -63,6 +63,5 @@ export const zhTWPaperStatuses = {
   "No proposal yet": "尚無提案",
   // In lists, on tasks and in the chat.
   "{name} ({status}, {updated})": "{name}（{status}，{updated}）",
-  "Paper, {status}": "文件，{status}",
   "Removed the question “{question}”. You had answered: {answer}": "已移除問題「{question}」。你先前的回答：{answer}"
 };

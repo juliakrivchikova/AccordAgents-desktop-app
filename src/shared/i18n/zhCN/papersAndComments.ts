@@ -124,7 +124,9 @@ export const zhCNPapersAndComments = {
 
   // Papers on tasks.
   "Attach paper": "关联文档",
-  "Paper, version {version}": "文档，版本 {version}",
+  "Not signed": "未签署",
+  "Signature not needed": "无需签署",
+  "Signature needed": "需要签署",
   "Take the paper off": "取消关联文档",
   "Its chat is not on this computer.": "其所属对话不在此电脑上。",
   "This chat has no other papers.": "当前对话没有其他文档。",
