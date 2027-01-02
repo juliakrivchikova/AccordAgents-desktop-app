@@ -224,6 +224,7 @@ test("a plain text has a message's links to documents and web addresses, and eve
   assert.deepEqual(linkedTextPieces(written), [{ type: "text", text: written }]);
   const named = "[PR 41](https://a.com/41), [the plan](#artifact:p1), #artifact:p2, https://a.com";
   assert.equal(linkedTextWords(named), "PR 41, the plan, paper, https://a.com");
+  assert.equal(linkedTextWords(named, { p1: "Release plan" }), "PR 41, Release plan, paper, https://a.com", "by the name it has now");
   // What she is asked to allow: no name stands in for where a link goes.
   const asked = linkedTextPieces(`${named} [https://a.com](https://b.com/x)`, { asWritten: true });
   assert.equal(asked.map((piece) => piece.type === "text" ? piece.text : piece.label).join(""), `${named} [https://a.com](https://b.com/x)`);

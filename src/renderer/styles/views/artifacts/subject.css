@@ -37,7 +37,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
   color: var(--app-text-strong);
-  font-size: 13px;
+  font-size: var(--ui-fs-16);
   line-height: 1.5;
   overflow-wrap: anywhere;
   white-space: pre-line;
