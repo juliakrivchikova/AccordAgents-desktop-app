@@ -1,5 +1,5 @@
-import type { ChatComment, ChatCommentsRequest, ChatCommentsResult, ChatImageInput, ChatMessage, CommentPlace, Conversation, DecisionPlace, PaperSent } from "../../../../shared/types";
-import { commentImages, commentPlaceName, commentQuote, isDecisionComment, leftToSend, mergeCommentsDone, openComments, presentRecipient, sentCommentsOf, waitingCommentsOf, withWaitingComment } from "../../../../shared/chatComments";
+import type { ChatComment, ChatCommentsRequest, ChatCommentsResult, ChatImageInput, ChatMessage, CommentPlace, Conversation, DecisionPlace, PaperSent, SendCommentsRequest } from "../../../../shared/types";
+import { batchKey, commentImages, commentPlaceName, commentQuote, isDecisionComment, leftToSend, mergeCommentsDone, openComments, presentRecipient, sentCommentsOf, waitingCommentsOf, withWaitingComment } from "../../../../shared/chatComments";
 import { APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
 import { chatMessageVisualThreadRootId } from "../../../../shared/chatParticipantRequestThreads";
 import { CHAT_ATTACHMENTS_MAX_TOTAL_BYTES, CHAT_FILE_MAX_ATTACHMENTS } from "../../../../shared/chatAttachments";
@@ -126,17 +126,17 @@ export class ChatComments {
     return changes.length === 0 || !this.confirmLockedChanges || await this.confirmLockedChanges(changes);
   }
 
-  /** The batch, or one comment with the pictures it has now. */
-  private async sendAsNow(request: Extract<ChatCommentsRequest, { action: "send" }>, signal?: AbortSignal, progress?: ProgressCallback): Promise<ChatCommentsResult> {
-    const { conversationId, comment, images } = request;
+  /** A batch, or one comment with the pictures it has now. */
+  private async sendAsNow(request: { conversationId: string } & SendCommentsRequest, signal?: AbortSignal, progress?: ProgressCallback): Promise<ChatCommentsResult> {
+    const { conversationId, comment, images, batch } = request;
     // It may wait already, since a send that failed: with other pictures.
     const [before, one] = await this.chat.store.withSavedConversation(conversationId, async (conversation) => {
       const waiting = waitingCommentsOf(conversation?.metadata);
       return [waiting, comment && await this.withPictures(conversationId, comment, images, waiting)] as const;
     });
-    const sending = one ? [one] : before;
+    const sending = one ? [one] : before.filter(({ place }) => batchKey(place) === batch);
     try {
-      const result = await this.send({ ...request, comment: one }, signal, progress);
+      const result = await this.send(request, one, signal, progress);
       // Nothing of a paper is taken back once it is sent.
       for (const { id, place } of sending) if ("artifactId" in place && !result.waiting?.some((left) => left.id === id)) this.droppedPictures.delete(place.artifactId);
       return result;
@@ -146,12 +146,12 @@ export class ChatComments {
   }
 
   private async send(
-    { conversationId, runId, comment: one, onlyPaper, papers: asked = [] }: Extract<ChatCommentsRequest, { action: "send" }>, signal?: AbortSignal, progress?: ProgressCallback
+    { conversationId, runId, batch: key = "", papers: asked = [] }: { conversationId: string } & SendCommentsRequest, one: ChatComment | undefined, signal?: AbortSignal, progress?: ProgressCallback
   ): Promise<ChatCommentsResult> {
     const conversation = await this.chat.store.requireChat(conversationId);
     if (one && wasSent(conversation, one)) return commentsOf(conversation);
     const members = chatParticipants(conversation);
-    const all = one ? [one] : batchOf(waitingCommentsOf(conversation.metadata), await this.answeredPapers?.(conversationId) ?? [], members, onlyPaper);
+    const all = one ? [one] : batchOf(waitingCommentsOf(conversation.metadata), await this.answeredPapers?.(conversationId) ?? [], members, key);
     // Pressed again before her server has the message: what is in it, with the paper it publishes, does not go twice.
     const papers = asked.filter((paper) => !isOnItsWay(paper, conversation.messages)), left = leftToSend(all, conversation.messages);
     const batch = all.filter((comment) => left.includes(comment) || isOn(papers)(comment));
@@ -167,7 +167,7 @@ export class ChatComments {
       const key = thread ? `${to}-${thread.chatThreadRootId}` : to;
       groups.set(key, { to, thread, comments: [...groups.get(key)?.comments ?? [], sent] });
     }
-    const queued = one ? [] : queuedSends(conversation.messages);
+    const queued = one ? [] : queuedSends(conversation.messages, key);
     for (const group of groups.values()) group.instead = queued.filter(({ metadata }) => metadata?.comments?.every(({ to }) => to === group.to) && metadata.chatThreadRootId === group.thread?.chatThreadRootId);
     const changes = lockedChangeAnswers([...groups.values()].flatMap(({ comments, instead = [] }) => withQueued(comments, instead)));
     if (!await this.confirmed(changes)) return { ...commentsOf(conversation), declined: true };

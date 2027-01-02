@@ -1,5 +1,5 @@
 import { answerOf, answerText, answerWords, decisionsOf, decisionsPicked, isAnswerTo, sentAnswer, type AnswerWords } from "../../shared/decisionCards";
-import { commentsText, isDecisionComment, withUnread } from "../../shared/chatComments";
+import { batchKey, commentsText, isDecisionComment, withUnread } from "../../shared/chatComments";
 import { offeredAnswer } from "../../shared/lockedChange";
 import { canTakeBack, publishBlockers, sendsAndSigns, type PaperAsRead } from "../../shared/paperStatus";
 import type { ArtifactDecision, DecisionCard, PaperBlocker, PaperSummary } from "../../shared/types";
@@ -113,15 +113,16 @@ export interface Resent {
 }
 
 /**
- * What she sends, in one message with what this phone sent that member before
- * and it has not read: of each question the last answer counts. `waitingIn`:
+ * What she sends, in one message with what this phone sent that member of the
+ * same paper before and it has not read: of each question the last answer counts. `waitingIn`:
  * the turns a message still waits in. What already changed a paper stays.
  */
 export const inOneMessage = (message: Payloads["message.created"], entries: readonly QueueEntry[], waitingIn: (sent: QueueEntry) => readonly TurnName[]): Resent => {
   const { comments = [], targetParticipantIds: [to] = [] } = message;
+  const about = new Set(comments.map(({ place }) => batchKey(place)));
   const earlier = entries.filter((entry) => isKind(entry, "message.created"))
     .filter((entry) => entry.payload.sentAll && canTakeBack({ metadata: entry.payload }) && entry.status !== "refused" && entry.status !== "superseded" &&
-      entry.payload.targetParticipantIds?.[0] === to && waitingIn(entry).length > 0)
+      entry.payload.targetParticipantIds?.[0] === to && entry.payload.comments?.some(({ place }) => about.has(batchKey(place))) && waitingIn(entry).length > 0)
     .sort((left, right) => left.order - right.order);
   const all = withUnread(comments, earlier.flatMap(({ payload }) => payload.comments ?? []));
   return { ...(all.length > 0 ? { message: { ...message, comments: all, content: commentsText(all) } } : {}), replaces: earlier.flatMap(waitingIn) };

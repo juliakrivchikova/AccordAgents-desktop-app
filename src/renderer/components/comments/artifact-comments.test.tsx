@@ -27,8 +27,8 @@ test("a comment on a paper is for its owner whoever saved the last version, for 
   };
   const show = (version: number, author: string, owner = "@Ann") => act(async () => {
     const view: ChatCommentsView = {
-      conversationId: "paper-chat", members, waiting, sent: [], signs: [], keepsAnswers: () => false, recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
-      save: async (comment) => { waiting = [...waiting, comment]; }, remove: async () => undefined, send: async ({ comment } = {}) => { sent.push(comment!); return true; }
+      conversationId: "paper-chat", members, waiting, sent: [], signs: () => [], keepsAnswers: () => false, recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
+      save: async (comment) => { waiting = [...waiting, comment]; }, remove: async () => undefined, send: async ({ comment }) => { sent.push(comment!); return true; }
     };
     root.render(<ChatCommentsContext.Provider value={view}><Paper owner={owner} author={author} version={version} /></ChatCommentsContext.Provider>);
   });
@@ -77,7 +77,7 @@ test("Send all pressed before her answer is in the paper waits for it, and sends
   const press = async (result: Parameters<typeof answered>[0]): Promise<unknown[]> => {
     requests.length = 0;
     const picked = chat!.save(pick).catch(() => undefined);
-    const sent = chat!.send().then(() => "sent", ({ message }: Error) => message);
+    const sent = chat!.send({ batch: "paper" }).then(() => "sent", ({ message }: Error) => message);
     await new Promise((done) => setTimeout(done));
     const early = [...requests];
     await act(async () => { answered(result); await picked; });
@@ -86,7 +86,7 @@ test("Send all pressed before her answer is in the paper waits for it, and sends
   assert.deepEqual(await press({ ok: false, error: { code: "invalid", message: "No connection" } } as never), [[], "No connection", []]);
   assert.deepEqual(await press({ ok: true, value: { lifecycle: "draft" } } as never), [[], "sent", ["send"]]);
   void chat!.save(pick);
-  assert.deepEqual([chat!.hasUnsent!("paper"), chat!.hasUnsent!("other"), await chat!.send({ paper: "other" })], [true, false, true], "another paper does not wait for it");
+  assert.deepEqual([chat!.hasUnsent!("paper"), chat!.hasUnsent!("other"), await chat!.send({ batch: "other" })], [true, false, true], "another paper does not wait for it");
   void chat!.remove("answer paper day");
   assert.deepEqual(answers.slice(-2), [{ words: "Friday" }, null], "taken back while it is on its way");
   await act(async () => root.unmount());
@@ -111,16 +111,16 @@ test("Publish takes what she is still changing of that paper as it reads now, an
   let declined: true | undefined = true;
   const write = (text: string): void => setStoredDraft<readonly CommentDraft[]>(edited, (all) => all.map((draft) => ({ ...draft, text })), [], isEmptyDraftList);
   const { chat, unmount } = await mountChat({ id: "publish-chat", metadata: { waitingComments: ["plan", "other"].map(on) }, messages: [] }, [], {
-    chatComments: async ({ action, comment, onlyPaper }: { action: string; comment?: ChatComment; onlyPaper?: string }) => {
-      requests.push([action, comment?.text ?? onlyPaper]);
+    chatComments: async ({ action, comment, batch }: { action: string; comment?: ChatComment; batch?: string }) => {
+      requests.push([action, comment?.text ?? batch]);
       if (comment?.text === "New") write("New, and more");
       return action === "send" ? { declined } : {};
     }
   });
-  assert.equal(await chat().send({ paper: "plan" }), false);
+  assert.equal(await chat().send({ batch: "plan" }), false);
   assert.deepEqual([requests, storedDraft<readonly CommentDraft[]>(edited, []).map(({ id }) => id)], [[["save", "New"], ["save", "New, and more"], ["send", "plan"]], ["other"]]);
   declined = undefined;
-  assert.equal(await chat().send({ paper: "plan" }), true);
+  assert.equal(await chat().send({ batch: "plan" }), true);
   await unmount();
 });
 
@@ -139,7 +139,7 @@ test("an answer that Send all waited for went with it: ⌘Z does not take it bac
   });
   await act(async () => {
     void chat().save({ id: "a", to: "main", text: "Friday", createdAt: "", place } as DecisionComment);
-    await chat().send();
+    await chat().send({ batch: "paper" });
   });
   assert.equal(lastPaperStep("paper"), undefined);
   await unmount();

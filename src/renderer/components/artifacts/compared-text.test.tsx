@@ -31,7 +31,7 @@ test("beside an earlier version each comment stands under its own text, every ch
   const root = createRoot(host);
   const show = (waiting: ChatComment[], locks: ArtifactLock[] = []) => act(async () => {
     const nothing = async (): Promise<void> => undefined;
-    const view = { conversationId: "chat", members: [main], recipient: () => main, waiting, sent: [], signs: [], keepsAnswers: () => false, save: nothing, remove: nothing, send: nothing } as unknown as ChatCommentsView;
+    const view = { conversationId: "chat", members: [main], recipient: () => main, waiting, sent: [], signs: () => [], keepsAnswers: () => false, save: nothing, remove: nothing, send: nothing } as unknown as ChatCommentsView;
     const detail = { summary: { id: "paper", conversationId: "chat", name: "Plan", owner: "main", headVersion: 2 }, version: { version: 2, versionEventId: "v2", content: AFTER }, locks } as PublishedArtifactReadResult;
     root.render(<TooltipProvider><ChatCommentsContext.Provider value={view}>
       <ArtifactText detail={detail} changes={changes} beside={{ id: "version:1", content: BEFORE, rows: compareWhole(BEFORE, AFTER).rows }} />

@@ -142,9 +142,14 @@ export type ChatCommentsRequest = { conversationId: string } & (
   /** Into the batch, or a waiting one's new text, member or pictures. `images`: all it has now; absent, it keeps its own. */
   | { action: "save"; comment: ChatComment; images?: ChatImageInput[] }
   | { action: "remove"; id: string }
-  /** One comment at once, or the whole batch with her unsent answers in the chat's papers: of one paper alone with
-   *  `onlyPaper`. `papers` are published, and signed, with it (Send and sign, or Publish with something to send). */
-  | { action: "send"; runId: string; comment?: ChatComment; images?: ChatImageInput[]; onlyPaper?: string; papers?: PaperSent[] }
+  | SendCommentsRequest
+);
+
+/** One comment at once, or a `batch` (batchKey): all that waits on one paper, with her unsent answers in it, or on files
+ *  and replies. `papers` are published, and signed, with it (Send and sign, or Publish with something to send). */
+export type SendCommentsRequest = { action: "send"; runId: string; papers?: PaperSent[] } & (
+  | { comment: ChatComment; images?: ChatImageInput[]; batch?: undefined }
+  | { batch: string; comment?: undefined; images?: undefined }
 );
 
 export interface ChatCommentsResult {

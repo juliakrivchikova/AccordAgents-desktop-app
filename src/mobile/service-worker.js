@@ -1,6 +1,6 @@
 import { work } from "./worker/worker";
 
 /** Which phone app the site serves: the release reads it here and from the site, by this very line. */
-const ASSET_VERSION = "2027-01-02-paper-window";
+const ASSET_VERSION = "2027-01-02-send-all-per-paper";
 
 work(ASSET_VERSION);

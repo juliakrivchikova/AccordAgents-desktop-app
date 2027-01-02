@@ -5,7 +5,7 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { DEFAULT_CHAT_PROMPT_CONTEXT } from "../../shared/chatPromptContext";
-import { fileCommentPlace, waitingCommentsOf } from "../../shared/chatComments";
+import { fileCommentPlace, ON_FILES, waitingCommentsOf } from "../../shared/chatComments";
 import { refusal } from "../../shared/lockedChange";
 import type { ChatComment, ChatMessage, ChatMessageMetadata, ChatParticipant, ChatRoleConfig, Conversation, ParticipantConfig, SendChatMessageRequest } from "../../shared/types";
 import { waitingMessagesOfAll } from "../../shared/waitingMessages";
@@ -103,18 +103,21 @@ test("the batch waits with the chat; sent, each member gets its comments as one 
   assert.deepEqual(h.storage.current.metadata.waitingComments?.map(({ id, text }) => [id, text]),
     [["c1", "In parts, please"], ["c2", "Why all at once?"], ["c3", "Drop this"], ["c5", "All?"]], "saved with the chat, an edited one in its place");
 
-  // Two presses: the second finds nothing left to send.
-  const [sent] = await Promise.all([h.change({ action: "send", runId: "run-1" }), h.change({ action: "send", runId: "run-2" })]);
-  assert.deepEqual(sent.waiting, []);
-  assert.deepEqual(sent.sent?.map(({ id }) => id), ["c1", "c3", "c2", "c5"]);
+  // Two presses: the second finds nothing left to send. What is on a paper waits for the button of that paper.
+  const [sent] = await Promise.all([h.change({ action: "send", runId: "run-1", batch: ON_FILES }), h.change({ action: "send", runId: "run-2", batch: ON_FILES })]);
+  assert.deepEqual(sent.waiting?.map(({ id }) => id), ["c5"]);
+  assert.deepEqual(sent.sent?.map(({ id }) => id), ["c1", "c3", "c2"]);
   await h.settle(2);
-  assert.deepEqual(h.own().map((message) => message.metadata?.comments?.map(({ id }) => id)), [["c1", "c3"], ["c2", "c5"]]);
+  assert.deepEqual((await h.change({ action: "send", runId: "run-3", batch: "a1" })).waiting, []);
+  await h.settle(3);
+  assert.deepEqual(h.own().map((message) => message.metadata?.comments?.map(({ id }) => id)), [["c1", "c3"], ["c2"], ["c5"]]);
   assert.equal(h.storage.current.metadata.waitingComments, undefined);
-  assert.equal(h.runs.length, 2, "an @name or a command in the quoted lines starts nobody");
+  assert.equal(h.runs.length, 3, "an @name or a command in the quoted lines starts nobody");
   const { prompt } = h.runs.find(({ id }) => id === ann.id)!;
   assert.match(prompt, /<<<QUOTE (\w{8})>>>\nComment c1 is on line 8 of src\/hub\.ts \(\/p\/src\/hub\.ts\)[^]+8 {2}await all\(\);[^]+<<<END QUOTE \1>>>\nIn parts, please\n/);
   assert.match(prompt, /ids c1, c3/);
-  assert.match(h.runs.find(({ id }) => id === bob.id)!.prompt, /v2 of the paper "Plan" \(artifactId a1\)[^]+The \[\[whole\]\] chat[^]+\nAll\?\n/);
+  assert.match(prompt, /all she had on files and replies at once \(Send all\)/);
+  assert.match(h.runs.at(-1)!.prompt, /v2 of the paper "Plan" \(artifactId a1\)[^]+The \[\[whole\]\] chat[^]+\nAll\?\n[^]+all she had on this paper at once \(Send all\)/);
   await assert.rejects(h.change({ action: "save", comment: comment("c1", ann.id, "Late edit") }), /already been sent/);
 });
 
@@ -132,10 +135,12 @@ test("a comment on a reply, on a picture in it or on one in a paper tells its me
   };
   for (const [id, place] of Object.entries(places)) await h.change({ action: "save", comment: { ...comment(id, ann.id, id), place } });
   await h.change({ action: "save", comment: { ...comment("asked", bob.id, "Right?"), place: places.own! } });
-  await h.change({ action: "send", runId: "run-1" });
-  await h.settle(2);
-  assert.equal(h.runs.length, 2, "an @name or a command in the quoted words starts nobody");
-  const prompt = (id: string): string => h.runs.find((run) => run.id === id)!.prompt;
+  for (const [batch, runs] of [[ON_FILES, 2], ["a1", 3]] as const) {
+    await h.change({ action: "send", runId: `run-${batch}`, batch });
+    await h.settle(runs);
+  }
+  assert.equal(h.runs.length, 3, "an @name or a command in the quoted words starts nobody");
+  const prompt = (id: string): string => h.runs.filter((run) => run.id === id).map((run) => run.prompt).join("\n");
   assert.match(prompt(ann.id), /Comment own is on text of your reply \(message r1\)\.[^]+\n\nThe \[\[whole\]\] @bob \/compact\n<<<END QUOTE \w{8}>>>\nown\n/);
   assert.match(prompt(ann.id), /Comment turn is on text of your reply[^\n]+`app_chat_read_messages` with the message's id and detail "turn" gives/, "its default answer leaves the turn's words out");
   assert.match(prompt(ann.id), /Comment shown is on the whole of the picture "chart\.png" in your reply \(message r1\)\. Open it with `app_chat_read_attachment` \(attachmentId pic-1\)\.\n<<<END QUOTE/);
@@ -152,7 +157,7 @@ test("in the classic view a comment on a reply in a thread goes to that thread, 
   const on = (id: string, messageId: string): ChatComment =>
     ({ ...comment(id, ann.id, id), place: { kind: "reply", messageId, author: { id: ann.id, handle: ann.handle }, passage: { from: 4, to: 9, quote: "whole", before: "The ", after: "" } } });
   for (const item of [on("c1", "root"), on("c2", "in-thread"), on("c3", "root")]) await h.change({ action: "save", comment: item });
-  await h.change({ action: "send", runId: "run-1" });
+  await h.change({ action: "send", runId: "run-1", batch: ON_FILES });
   await h.settle(4);
   assert.deepEqual(h.own().map(({ metadata }) => [metadata?.comments?.map(({ id }) => id), metadata?.chatThreadRootId, metadata?.chatThreadRootId && metadata.threadId]),
     [[["c1", "c3"], undefined, undefined], [["c2"], "root", "t1"]]);
@@ -164,7 +169,7 @@ test("an answer goes with the comments as the User's decision, is made when it i
   await h.change({ action: "save", comment: { ...comment("d1", ann.id, "PDF"), place: { ...place, option: { label: "PDF" } } } });
   await h.change({ action: "save", comment: { ...comment("d2", ann.id, "Markdown"), place: { ...place, option: { label: "Markdown", description: "Reads anywhere" } } } });
   assert.deepEqual(h.storage.current.metadata.waitingComments?.map(({ id }) => id), ["d2"], "one answer to a question");
-  const { sent } = await h.change({ action: "send", runId: "run-1" });
+  const { sent } = await h.change({ action: "send", runId: "run-1", batch: "a1" });
   assert.ok(sent![0]!.createdAt > NOW);
   await h.settle(1);
   const { prompt } = h.runs[0]!;
@@ -184,7 +189,7 @@ test("an answer that lets locked text change is sent only once the User confirme
   assert.deepEqual([kept.declined, kept.waiting?.map(({ id }) => id)], [true, ["c1", "d1"]], "nothing sent, both wait");
   assert.equal(h.own().length, 0);
   confirmed = true;
-  await h.change({ action: "send", runId: "run-2" });
+  await h.change({ action: "send", runId: "run-2", batch: "a1" });
   await h.settle(1);
   assert.match(h.runs[0]!.prompt, /The new text you asked for:\n\nTwo steps\.\n[^]+Make the change now: revise the paper with `app_paper_revise`/);
 });
@@ -195,7 +200,7 @@ test("a change of a piece that she lets through is the app's to make: its member
   h.service.comments.confirmLockedChanges = async () => true;
   await h.change({ action: "save", comment: { ...comment("d1", ann.id, "Allow this change"), place: { ...asked, option: { label: "Allow this change" } } } });
   await h.change({ action: "save", comment: { ...comment("d2", bob.id, "Keep as it is"), place: { ...asked, decisionId: "lock l2", option: { label: "Keep as it is" } } } });
-  await h.change({ action: "send", runId: "run-1" });
+  await h.change({ action: "send", runId: "run-1", batch: "a1" });
   await h.settle(2);
   const promptOf = (id: string) => h.runs.find((run) => run.id === id)!.prompt;
   assert.match(promptOf(ann.id), /you asked about:\n\nOne step\.\n\nWhat you asked to put in its place:\n\nTwo steps\.\n[^]+The app makes the change itself/);
@@ -222,12 +227,12 @@ const paperAnswered = (artifactId: string, now: string, sent?: string): Answered
 const onPaper = (id: string, artifactId: string): ChatComment =>
   ({ ...comment(id, ann.id, id), place: { kind: "artifact", artifactId, name: "Plan", version: 1, draft: true, passage: { from: 0, to: 4, quote: "Meet", before: "", after: "" } } });
 
-test("Send all takes what she picked in the papers; of one paper, only that paper's, and it says what to publish", async () => {
+test("Send all of a paper takes its comments and what she picked in it, and no other's, and it says what to publish", async () => {
   const h = harness();
   h.service.comments.answeredPapers = async () => [paperAnswered("a1", "Saturday", "Friday"), paperAnswered("a2", "Friday")];
   for (const waiting of [comment("file", bob.id, "Why?"), onPaper("c1", "a1"), onPaper("c2", "a2")]) await h.change({ action: "save", comment: waiting });
   const papers = [{ artifactId: "a1", versionEventId: "v", sign: true }];
-  const { waiting } = await h.change({ action: "send", runId: "run-1", onlyPaper: "a1", papers });
+  const { waiting } = await h.change({ action: "send", runId: "run-1", batch: "a1", papers });
   assert.deepEqual(waiting?.map(({ id }) => id), ["file", "c2"]);
   await h.settle(1);
   const [message] = h.own();
@@ -244,13 +249,13 @@ test("pressed again before her server has the message, Send and sign sends nothi
   const pick = (option: string) => { h.service.comments.answeredPapers = async () => [paperAnswered("a1", option)]; };
   const papers = [{ artifactId: "a1", versionEventId: "v", sign: true }];
   pick("Friday");
-  for (const runId of ["run-1", "run-2"]) await h.change({ action: "send", runId, papers });
+  for (const runId of ["run-1", "run-2"]) await h.change({ action: "send", runId, batch: "a1", papers });
   await h.settle(1);
   pick("Saturday");
-  await h.change({ action: "send", runId: "run-3" });
+  await h.change({ action: "send", runId: "run-3", batch: "a1" });
   await h.settle(2);
   // Publish after Send all publishes, though the answers went out with the other.
-  await h.change({ action: "send", runId: "run-4", papers: [{ artifactId: "a1", versionEventId: "v-2" }] });
+  await h.change({ action: "send", runId: "run-4", batch: "a1", papers: [{ artifactId: "a1", versionEventId: "v-2" }] });
   await h.settle(3);
   assert.deepEqual(h.own().map(({ metadata }) => [metadata?.comments?.map(({ text }) => text), metadata?.papersSent]),
     [[["Friday"], papers], [["Saturday"], undefined], [["Saturday"], [{ artifactId: "a1", versionEventId: "v-2" }]]]);
@@ -266,11 +271,11 @@ test("pressed again while her message waits in the queue, Send all leaves one me
   let answer = paperAnswered("a1", "Friday", "Sunday");
   h.service.comments.answeredPapers = async () => [answer];
   await h.change({ action: "save", comment: onPaper("c1", "a1") });
-  await h.change({ action: "send", runId: "run-1" });
+  await h.change({ action: "send", runId: "run-1", batch: "a1" });
   await queued(1);
   assert.deepEqual(texts(), [[["c1", ""], ["Friday", "Sunday"]]]);
   answer = paperAnswered("a1", "Saturday", "Friday");
-  await h.change({ action: "send", runId: "run-2" });
+  await h.change({ action: "send", runId: "run-2", batch: "a1" });
   await queued(1);
   assert.deepEqual(texts(), [[["c1", ""], ["Saturday", "Sunday"]]], "one message, and its member never heard of Friday");
   assert.equal(h.storage.current.metadata.waitingComments, undefined);
@@ -281,11 +286,40 @@ test("pressed again while her message waits in the queue, Send all leaves one me
   await h.service.settleChatSaves();
   assert.deepEqual([texts(), waitingCommentsOf(h.storage.current.metadata).map(({ id }) => id)], [[], ["c1"]]);
   // Back at what its member knows: nothing is left to say of it.
-  await h.change({ action: "send", runId: "run-3" });
+  await h.change({ action: "send", runId: "run-3", batch: "a1" });
   await queued(1);
   answer = { ...paperAnswered("a1", "Sunday"), decisions: [] };
   finish();
   await h.settle(2);
+});
+
+test("while her message about one paper waits in the queue, what she sends of another is a message of its own, and each cross takes back its own", async () => {
+  let finish = () => {};
+  const busy = new Promise<void>((resolve) => { finish = resolve; });
+  const h = harness([], async (_member, prompt) => { if (prompt.includes("Start")) await busy; });
+  const texts = () => h.own().slice(1).map(({ metadata }) => metadata?.comments?.map(({ text }) => text));
+  const send = async (batch: string, queued: number) => {
+    await h.change({ action: "send", runId: `run-${batch}-${queued}`, batch });
+    await inQueue(h, queued);
+  };
+  await h.service.sendMessage({ conversationId: CHAT, content: "@ann Start", runId: "run-0" });
+  h.service.comments.answeredPapers = async () => [paperAnswered("a1", "Friday"), paperAnswered("a2", "Saturday")];
+  for (const waiting of [onPaper("c1", "a1"), onPaper("c2", "a2"), comment("file", ann.id, "Why?")]) await h.change({ action: "save", comment: waiting });
+  await send("a1", 1);
+  await send("a2", 2);
+  await send(ON_FILES, 3);
+  assert.deepEqual(texts(), [["c1", "Friday"], ["c2", "Saturday"], ["Why?"]]);
+  // Another answer to the first: its message alone is replaced.
+  h.service.comments.answeredPapers = async () => [paperAnswered("a1", "Sunday")];
+  await send("a1", 3);
+  assert.deepEqual(texts(), [["c2", "Saturday"], ["Why?"], ["c1", "Sunday"]]);
+  const waits = [...waitingMessagesOfAll(h.storage.current.messages)].find(([messageId]) => messageId === h.own()[1]!.id)![1];
+  h.service.cancelRun(waits[0]!.runId);
+  await inQueue(h, 2);
+  await h.service.settleChatSaves();
+  assert.deepEqual([texts(), waitingCommentsOf(h.storage.current.metadata).map(({ id }) => id)], [[["Why?"], ["c1", "Sunday"]], ["c2"]]);
+  finish();
+  await h.settle(3);
 });
 
 test("a message that publishes a paper stays when an older phone takes it out of the queue, and its member reads it later; back at the answer that was sent, there is nothing to send it with", async () => {
@@ -297,14 +331,14 @@ test("a message that publishes a paper stays when an older phone takes it out of
   let answer = paperAnswered("a1", "Friday", "Sunday");
   h.service.comments.answeredPapers = async () => [answer];
   const papers = [{ artifactId: "a1", versionEventId: "v", sign: true }];
-  await h.change({ action: "send", runId: "run-1" });
+  await h.change({ action: "send", runId: "run-1", batch: "a1" });
   await queued(1);
   answer = paperAnswered("a1", "Sunday", "Friday");
-  await assert.rejects(h.change({ action: "send", runId: "run-2", papers }), /your answers are the ones already sent/);
+  await assert.rejects(h.change({ action: "send", runId: "run-2", batch: "a1", papers }), /your answers are the ones already sent/);
   assert.equal(h.own().length, 1);
 
   answer = paperAnswered("a1", "Saturday", "Friday");
-  await h.change({ action: "send", runId: "run-3", papers });
+  await h.change({ action: "send", runId: "run-3", batch: "a1", papers });
   await queued(1);
   const [waits] = [...waitingMessagesOfAll(h.storage.current.messages).values()].flat();
   h.service.cancelRun(waits!.runId);
@@ -347,8 +381,8 @@ test("pictures on a comment wait with it as files, go to its member with its mes
   await h.change({ action: "save", comment: first });
   await files(1);
 
-  await h.change({ action: "save", comment: comment("bare", ann.id, ""), images: [png("image.png"), png("menu.png")] });
-  await h.change({ action: "send", runId: "run-1" });
+  await h.change({ action: "save", comment: { ...onPaper, id: "bare", text: "" }, images: [png("image.png"), png("menu.png")] });
+  await h.change({ action: "send", runId: "run-1", batch: "a1" });
   await h.settle(1);
   const [message] = h.own();
   const pictures = message!.metadata!.imageAttachments!;
@@ -376,10 +410,31 @@ test("pictures on a comment wait with it as files, go to its member with its mes
   // More pictures than a message takes: the next comment begins another message to the same member.
   for (const [id, count] of [["x", 6], ["y", 4], ["z", 1]] as const) await h.change({ action: "save", comment: comment(id, ann.id, id), images: many(count) });
   await h.change({ action: "save", comment: comment("words", ann.id, "And this") });
-  await h.change({ action: "send", runId: "run-4" });
+  await h.change({ action: "send", runId: "run-4", batch: ON_FILES });
   await h.settle(4);
   assert.deepEqual(h.own().slice(2).map(({ metadata }) => [metadata?.comments?.map(({ id }) => id), metadata?.imageAttachments?.length]), [[["x", "y"], 10], [["z", "words"], 1]]);
   assert.deepEqual(h.runs.slice(2).map((run) => /the rest comes in her next message/.test(run.prompt)), [true, false]);
+});
+
+test("a comment on a paper deleted while what is on files goes out leaves ⌘Z of the paper the pictures it had", async (t) => {
+  const h = harness();
+  const files = await picturesOnDisk(t, h);
+  const onPaper = (id: string): ChatComment => ({ ...comment(id, ann.id, id), place: { kind: "artifact", artifactId: "a1", name: "Plan", version: 2, passage: { from: 0, to: 1, quote: "x", before: "", after: "" } } });
+  const [pictured] = (await h.change({ action: "save", comment: onPaper("pictured"), images: [png("image.png")] })).waiting!;
+  await h.change({ action: "save", comment: onPaper("bare") });
+  await h.change({ action: "save", comment: comment("file", ann.id, "Why all?") });
+  await h.change({ action: "remove", id: "pictured" });
+  await files(0);
+  const { messageSending } = chatParts(h.service);
+  const { sendMessage } = messageSending;
+  messageSending.sendMessage = async (...sent: Parameters<typeof sendMessage>) => {
+    await h.change({ action: "remove", id: "bare" });
+    return sendMessage.apply(messageSending, sent);
+  };
+  await h.change({ action: "send", runId: "run-1", batch: ON_FILES });
+  await h.settle(1);
+  await h.change({ action: "save", comment: pictured });
+  await files(1);
 });
 
 test("taken out of the queue, a comment waits again with its pictures; of a batch more than one message takes, her answers go in the first with the paper it publishes", async (t) => {
@@ -396,7 +451,7 @@ test("taken out of the queue, a comment waits again with its pictures; of a batc
   };
   await h.service.sendMessage({ conversationId: CHAT, content: "@ann Start", runId: "run-0" });
   const [{ images }] = (await h.change({ action: "save", comment: onPaper("c1", "a1"), images: many(2) })).waiting as [ChatComment];
-  await h.change({ action: "send", runId: "run-1" });
+  await h.change({ action: "send", runId: "run-1", batch: "a1" });
   await inQueue(h, 1);
   await takeOut(0, 0);
   assert.deepEqual([sent(), waiting().map((one) => [one.id, one.images])], [[], [["c1", images]]]);
@@ -404,11 +459,11 @@ test("taken out of the queue, a comment waits again with its pictures; of a batc
   assert.equal((await h.service.readChatAttachment({ conversationId: CHAT, attachmentId: images![1]!.id })).dataBase64, png("").dataBase64);
 
   h.service.comments.answeredPapers = async () => [paperAnswered("a1", "Friday")];
-  await h.change({ action: "send", runId: "run-1-again" });
+  await h.change({ action: "send", runId: "run-1-again", batch: "a1" });
   await inQueue(h, 1);
   assert.deepEqual(sent(), [[["c1", "Friday"], 2, true, undefined]]);
   await h.change({ action: "save", comment: onPaper("c2", "a1"), images: many(9) });
-  await h.change({ action: "send", runId: "run-2", papers: [{ artifactId: "a1", versionEventId: "v", sign: true }] });
+  await h.change({ action: "send", runId: "run-2", batch: "a1", papers: [{ artifactId: "a1", versionEventId: "v", sign: true }] });
   await inQueue(h, 2);
   const published = [["c1", "Friday"], 2, "goes-on", 1];
   assert.deepEqual(sent(), [published, [["c2"], 9, true, undefined]]);
@@ -416,7 +471,7 @@ test("taken out of the queue, a comment waits again with its pictures; of a batc
   await takeOut(1, 1);
   assert.deepEqual([sent(), waiting().map((one) => [one.id, one.images?.length])], [[published], [["c2", 9]]]);
   h.service.comments.answeredPapers = async () => [];
-  await h.change({ action: "send", runId: "run-3" });
+  await h.change({ action: "send", runId: "run-3", batch: "a1" });
   await inQueue(h, 2);
   assert.deepEqual(sent(), [published, [["c2"], 9, true, undefined]]);
   finish();
@@ -428,7 +483,7 @@ test("taken out of the queue, a comment waits again with its pictures; of a batc
 test("what publishes a paper goes before all else; refused by her server, the rest stays with her", async () => {
   const h = harness();
   h.service.comments.answeredPapers = async () => [paperAnswered("a1", "Friday")];
-  for (const waiting of [comment("file", bob.id, "Why?"), onPaper("c1", "a1")]) await h.change({ action: "save", comment: waiting });
+  for (const waiting of [{ ...onPaper("other", "a1"), to: bob.id }, onPaper("c1", "a1")]) await h.change({ action: "save", comment: waiting });
   const { messageSending, serverLink } = chatParts(h.service);
   const { sendMessage } = messageSending;
   const asked: string[] = [];
@@ -442,10 +497,10 @@ test("what publishes a paper goes before all else; refused by her server, the re
   };
   (serverLink as { current?: unknown }).current = {};
   const papers = [{ artifactId: "a1", versionEventId: "v", sign: true as const }];
-  const { waiting } = await h.change({ action: "send", runId: "run-1", papers });
-  assert.deepEqual([asked, waiting!.some(({ id }) => id === "file")], [[ann.id], true]);
+  const { waiting } = await h.change({ action: "send", runId: "run-1", batch: "a1", papers });
+  assert.deepEqual([asked, waiting!.some(({ id }) => id === "other")], [[ann.id], true]);
   says = { serverSeq: 7 };
-  await h.change({ action: "send", runId: "run-2", papers });
+  await h.change({ action: "send", runId: "run-2", batch: "a1", papers });
   assert.deepEqual(asked, [ann.id, ann.id, bob.id]);
   messageSending.sendMessage = sendMessage;
 });
@@ -457,7 +512,7 @@ test("the comments of a member who left go to a present one, and a new one is fo
   assert.equal((await h.change({ action: "recipient", path: FILE.path })).to, bob.id);
   assert.equal((await h.change({ action: "recipient", path: "/p/other.ts" })).to, ann.id);
   await h.change({ action: "save", comment: comment("c1", "left-id", "Why?") });
-  await h.change({ action: "send", runId: "run-1" });
+  await h.change({ action: "send", runId: "run-1", batch: ON_FILES });
   await h.settle(2);
   assert.deepEqual(h.runs.map(({ id }) => id), [ann.id]);
 });
@@ -475,7 +530,7 @@ test("a member takes its own comments off as it works, and they stay off once it
     };
   });
   for (const item of [comment("c1", ann.id, "One"), comment("c2", ann.id, "Two"), comment("c3", bob.id, "Three")]) await h.change({ action: "save", comment: item });
-  await h.change({ action: "send", runId: "run-1" });
+  await h.change({ action: "send", runId: "run-1", batch: ON_FILES });
   await h.settle(2);
   assert.deepEqual(tools!.listed.comments.map(({ id, on }: { id: string; on: string }) => [id, on]), [["c1", "hub.ts, line 8"], ["c2", "hub.ts, line 8"]]);
   assert.match(String(tools!.refused), /No open comment for you has id c3\. Open now: c1, c2\./, "another member's is not its to take off");

@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { EditorView } from "@codemirror/view";
 
-import { fileCommentPlace } from "../../../shared/chatComments";
+import { batchKey, fileCommentPlace } from "../../../shared/chatComments";
 import { refusal } from "../../../shared/lockedChange";
 import type { ChatComment, CommentedLine } from "../../../shared/types";
 import "../files/code-editor.test-helpers";
@@ -16,6 +16,7 @@ import { ChatCommentsContext, type ChatCommentsView } from "./chat-comments-cont
 import { goToPlace, useDrawnPlace } from "./drawn-places";
 import { draftedComment, keepEdits } from "./use-comment-drafts";
 import { useFileComments } from "./use-file-comments";
+import { PaperSendBar } from "./paper-send-bar";
 import { WaitingRows } from "./waiting-rows";
 import { waitingRows } from "./waiting-rows-model";
 
@@ -25,14 +26,15 @@ const comment = (id: string, lines: CommentedLine[], text = id, to = "main"): Ch
 
 let chats = 0;
 
-/** The file beside the chat's batch, as the app has them. */
-async function mount(waiting: ChatComment[], editor: { text: string; original?: string; changes?: "inline" | "gutter"; filename?: string }) {
+/** The file beside the chat's batch, as the app has them. `beside`: the paper open in the panel. */
+async function mount(waiting: ChatComment[], editor: { beside?: string; text: string; original?: string; changes?: "inline" | "gutter"; filename?: string }) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   const calls: [string, unknown][] = [];
   const conversationId = `chat-${chats += 1}`;
   let batch = waiting;
+  const sending: string[] = [];
   Object.assign(window, { consensus: { chatComments: async () => ({ to: "ann" }) } });
   const papers: ArtifactsContextValue = { byId: new Map([["plan", {}]]) as unknown as ArtifactsContextValue["byId"], openArtifact: (id, focus) => calls.push(["paper", [id, focus]]) };
   const File = (): JSX.Element => {
@@ -41,16 +43,17 @@ async function mount(waiting: ChatComment[], editor: { text: string; original?: 
   };
   const render = () => act(async () => {
     const view: ChatCommentsView = {
-      conversationId, members, waiting: batch, sent: [], signs: [], keepsAnswers: () => false, recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
+      conversationId, members, waiting: batch, sent: [], sending: [...sending], signs: () => [], keepsAnswers: () => false, recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
       save: async (item) => { calls.push(["save", item]); batch = [...batch.filter(({ id }) => id !== item.id), item]; },
       remove: async (id) => { calls.push(["remove", id]); batch = batch.filter((item) => item.id !== id); },
-      send: async ({ comment } = {}) => { if (!comment) await keepEdits(conversationId, batch, view.save); calls.push(["send", comment?.id ?? "all"]); return true; }
+      send: async ({ comment, batch: key }) => { if (!comment) await keepEdits(conversationId, batch.filter(({ place }) => batchKey(place) === key), view.save); calls.push(["send", comment?.id ?? key]); return true; }
     };
     root.render(
       <ChatCommentsContext.Provider value={view}><ArtifactsContext.Provider value={papers}>
         <MessageLinkContext.Provider value={(id) => { calls.push(["message", id]); return true; }}>
           <FileChangesPanelContext.Provider value={{ openCommented: (place) => calls.push(["file", place.path]) }}>
             <File /><WaitingRows rows={waitingRows([], batch, [], undefined)} arrives={false} onSent={() => calls.push(["sent", ""])} />
+            {editor.beside && <PaperSendBar artifactId={editor.beside} summary={undefined} />}
           </FileChangesPanelContext.Provider>
         </MessageLinkContext.Provider>
       </ArtifactsContext.Provider></ChatCommentsContext.Provider>
@@ -70,7 +73,7 @@ async function mount(waiting: ChatComment[], editor: { text: string; original?: 
   /** The text of the line or removed line a card or box stands under. */
   const above = (text: string): string | undefined => [...host.querySelectorAll<HTMLElement>(".cm-content .comment-slot")]
     .find((slot) => (slot.querySelector("textarea")?.value ?? slot.textContent ?? "").includes(text))?.previousElementSibling?.textContent ?? undefined;
-  return { host, view, calls, render, press, write, above, unmount: () => act(async () => { root.unmount(); host.remove(); }) };
+  return { host, view, calls, sending, render, press, write, above, unmount: () => act(async () => { root.unmount(); host.remove(); }) };
 }
 
 test("a comment stands under its lines and moves with them as the file is typed in", async () => {
@@ -108,8 +111,39 @@ test("a waiting comment is edited in its place in the focused field, and what is
   assert.equal(document.activeElement, field, "typing keeps the field");
   await h.press(h.host.querySelector(".comment-batch")!, "Send all");
   assert.deepEqual(h.calls.map(([name, value]) => [name, (value as ChatComment).text ?? value, (value as ChatComment).to]),
-    [["save", "Why two?", "ann"], ["send", "all", undefined], ["sent", "", undefined]]);
+    [["save", "Why two?", "ann"], ["send", "files", undefined], ["sent", "", undefined]]);
   assert.equal(h.host.querySelector(".comment-slot textarea"), null);
+  await h.unmount();
+});
+
+const on = (artifactId: string): ChatComment => ({ ...comment(artifactId, []), place: { kind: "artifact", artifactId, name: artifactId, version: 1, passage: { from: 0, to: 3, quote: "All", before: "", after: "" } } });
+
+test("each line above the composer sends what is on it alone, and one of them at a time shows its list", async () => {
+  const h = await mount([on("plan"), on("list"), comment("x", [{ new: 1, text: "one" }])], { text: "one\n" });
+  const lines = [...h.host.querySelectorAll(".comment-batch")];
+  for (const line of lines) await h.press(line, "Send all");
+  // A line that left brought the one above it under the pointer.
+  await act(async () => lines[0]!.querySelector(".text-ui-link")!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 })));
+  assert.deepEqual(h.calls.filter(([name]) => name === "send"), [["send", "plan"], ["send", "list"], ["send", "files"]]);
+  const listed = (): (string | undefined)[] => [...h.host.querySelectorAll(".comment-batch")].map((line) => line.querySelector(".comment-batch-text")?.textContent ?? undefined);
+  for (const line of lines.slice(0, 2)) await h.press(line, "Show the comments");
+  assert.deepEqual([listed(), lines.map((line) => line.querySelector("[aria-expanded]")?.getAttribute("aria-expanded"))[1]], [[undefined, "list", undefined], "true"]);
+  await h.unmount();
+});
+
+test("a paper's line and its bar in the panel are busy together, and an edit opened in one list leaves the keys there", async () => {
+  const h = await mount([on("plan")], { text: "one\n", beside: "plan" });
+  const [line, bar] = [".comment-batch", ".paper-send"].map((place) => h.host.querySelector(place)!);
+  for (const list of [line!, bar!]) await h.press(list, "Show the comments");
+  for (const [list, closes] of [[line!, line!], [bar!, line!], [line!, bar!], [bar!, bar!]] as const) {
+    await h.press(list, "Edit");
+    assert.equal(h.host.querySelectorAll(".comment-batch-list textarea").length, 2, "what she writes is drawn in both");
+    assert.ok(list.contains(document.activeElement));
+    await h.press(closes, "Cancel");
+  }
+  h.sending.push("plan");
+  await h.render();
+  assert.deepEqual([line!.querySelector<HTMLButtonElement>(".text-ui-link")!.disabled, bar!.querySelector<HTMLButtonElement>(".ml-auto")!.disabled], [true, true]);
   await h.unmount();
 });
 
@@ -139,15 +173,17 @@ test("a press on a row of the batch goes to what the comment is about", async ()
     other("answer", { kind: "decision", artifactId: "plan", name: "Plan", version: 3, decisionId: "format", question: "Which?" })
   ], { text: long.join("\n") });
   try {
-    await h.press(h.host, "Show the comments");
-    for (const row of h.host.querySelectorAll<HTMLElement>(".comment-batch-go")) {
-      await act(async () => {
-        row.click();
-        // The editor scrolls to lines it has not drawn first.
-        await new Promise((done) => setTimeout(done, 100));
-      });
+    for (const line of h.host.querySelectorAll(".comment-batch")) {
+      await h.press(line, "Show the comments");
+      for (const row of line.querySelectorAll<HTMLElement>(".comment-batch-go")) {
+        await act(async () => {
+          row.click();
+          // The editor scrolls to lines it has not drawn first.
+          await new Promise((done) => setTimeout(done, 100));
+        });
+      }
     }
-    assert.deepEqual(h.calls, [["file", "/p/b.txt"], ["message", "r1"], ["paper", ["plan", { at: "words", version: 2 }]], ["paper", ["plan", { at: "format" }]]]);
+    assert.deepEqual(h.calls, [["paper", ["plan", { at: "words", version: 2 }]], ["paper", ["plan", { at: "format" }]], ["file", "/p/b.txt"], ["message", "r1"]]);
     assert.deepEqual(shown.map((element) => [element.className.split(" ")[0], element.textContent?.startsWith("here")]), [["comment-card", true]], "the comment on the open file, far below what was drawn of it");
   } finally {
     Element.prototype.scrollIntoView = scrollIntoView;

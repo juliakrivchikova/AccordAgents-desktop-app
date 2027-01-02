@@ -123,4 +123,7 @@ test("sent again while nobody has read the first message, it is one message with
   assert.deepEqual(again("Saturday"), [["Monday → Saturday", "Monday → Office"], 1]);
   assert.deepEqual(again("Monday"), [["Monday → Office"], 1], "back at what the member knows");
   assert.deepEqual(again("Saturday", false), [["Friday → Saturday"], 0], "read already, the first stays as it is");
+  const other = saying("", [DAY, "Saturday"]);
+  const elsewhere = { ...other, comments: other.comments!.map((comment) => ({ ...comment, place: { ...comment.place, artifactId: "b" } as DecisionPlace })) };
+  assert.deepEqual([inOneMessage(elsewhere, [first], () => [turn])].map(({ message, replaces }) => [message?.comments?.length, replaces.length]), [[1, 0]], "what waits about another paper is a message of its own");
 });

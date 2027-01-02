@@ -18,6 +18,7 @@ import { readingPlaceIn } from "./reading-place";
 import { SignableRow } from "./signable-row";
 import { useArtifactAccessDismiss } from "./use-artifact-access-dismiss";
 import { useOpenPaper } from "./use-open-paper";
+import { PaperSendBar } from "../comments/paper-send-bar";
 import { Delayed } from "@/components/ui/delayed";
 import { t, useLocale } from "@/renderer/lib/i18n";
 export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
@@ -35,8 +36,9 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
   const mountedRef = useRef(true);
   const conversationIdRef = useRef(conversationId);
   conversationIdRef.current = conversationId;
+  const summary = props.artifacts.find((artifact) => artifact.id === selectedId);
   const paper = useOpenPaper({
-    conversationId, selectedId, summary: props.artifacts.find((artifact) => artifact.id === selectedId), focus: props.focus, takeFocus: props.takeFocus, area: ownResize.panelRef,
+    conversationId, selectedId, summary, focus: props.focus, takeFocus: props.takeFocus, area: ownResize.panelRef,
     onArchived: (archived) => setListStatus(archived ? "archived" : "active")
   });
   const { mode, setMode, detail, publishedDetail, drafts, selectedDraft, isArchived, signVersion, busy, diffBusy, error, clearTransient, setAccessOpen } = paper;
@@ -149,6 +151,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
         // What a newer text asks is asked in the window of papers alone, while it is open there.
         <ArtifactDetailView key={detail.summary.id} detail={publishedDetail} {...paper.text} isAskedElsewhere={isInWindow} />
       )}
+      {selectedId && mode !== "create" && <PaperSendBar key={`send ${selectedId}`} artifactId={selectedId} summary={summary} />}
     </div>
   );
 }

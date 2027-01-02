@@ -27,18 +27,16 @@ export interface ChatCommentsView {
   hasUnsent?: (artifactId: string) => boolean;
   /** Whether a paper keeps her answers itself: then they go with Send all alone, to its author. */
   keepsAnswers: (artifactId: string) => boolean;
-  /** The papers that sending it all now also publishes and signs; none, it only sends. */
-  signs: readonly PaperSent[];
-  /** The same where only what is on this paper is sent. */
-  signsOf?: (artifactId: string) => readonly PaperSent[];
-  /** What is on its way, by its ids: until the chat has it, or she called her finger off. */
+  /** The paper, where sending what is on it now also publishes and signs it; none, it only sends. */
+  signs: (artifactId: string) => readonly PaperSent[];
+  /** What is on its way, by its ids, and the batch it goes with by its key: until the chat has it, or she called her finger off. */
   sending?: readonly string[];
   /** `takesBack`: it is ⌘Z itself, which is not taken back. */
   save: (comment: ChatComment, takesBack?: boolean) => Promise<void>;
   remove: (id: string, takesBack?: boolean) => Promise<void>;
-  /** One comment at once, or the whole batch: of one paper alone with `paper`. `papers` are published with it.
+  /** One comment at once, or what waits on one paper or on files and replies (batchKey). `papers` are published with it.
    *  False: she called her finger off, and it all waits as before. */
-  send: (what?: { comment?: ChatComment; paper?: string; papers?: PaperSent[] }) => Promise<boolean>;
+  send: (what: { comment: ChatComment; batch?: undefined; papers?: undefined } | { batch: string; comment?: undefined; papers?: readonly PaperSent[] }) => Promise<boolean>;
 }
 
 /** Absent where there is no chat to send a comment to. */

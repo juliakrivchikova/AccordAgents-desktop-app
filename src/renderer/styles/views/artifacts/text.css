@@ -464,10 +464,16 @@
   margin-top: 6px;
 }
 
-/* Once, over the bottom of the first artifact. */
+/* Once, over the bottom of the first artifact's text: from the line where it ends. */
+.artifact-text-end {
+  position: relative;
+  z-index: 6;
+  flex: none;
+  height: 0;
+}
+
 .artifact-text-hint {
   position: absolute;
-  z-index: 6;
   right: 16px;
   bottom: 24px;
   display: grid;

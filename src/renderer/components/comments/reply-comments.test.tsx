@@ -45,7 +45,7 @@ async function mount({ status = "done", inChat = true }: { status?: string; inCh
   let root = createRoot(host);
   const render = () => act(async () => {
     const view: ChatCommentsView = {
-      conversationId, members, waiting, sent: [], signs: [], keepsAnswers: () => false, recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
+      conversationId, members, waiting, sent: [], signs: () => [], keepsAnswers: () => false, recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
       save: async (comment) => { waiting = [...waiting.filter(({ id }) => id !== comment.id), comment]; }, remove: async () => undefined, send: async () => true
     };
     root.render(
@@ -149,7 +149,7 @@ test("a comment on a picture shows the picture, sent or waiting; one that is gon
     { id: "r", to: "main", text: "Wider", createdAt: "", images: [picture("x")], place: { kind: "reply", messageId: "r1", author: { id: "ann", handle: "ann" }, passage: words, picture: { id: "a", filename: "a.png" } } },
     { id: "p", to: "main", text: "Darker", createdAt: "", place: { kind: "artifact", artifactId: "plan", name: "Plan", version: 1, passage: words, picture: { id: "b", filename: "b.png" } } }
   ];
-  const view = { conversationId: "c", members, waiting: comments, sent: [], signs: [], recipient: () => members[0] } as unknown as ChatCommentsView;
+  const view = { conversationId: "c", members, waiting: comments, sent: [], signs: () => [], recipient: () => members[0] } as unknown as ChatCommentsView;
   const opened: string[] = [];
   await act(async () => root.render(
     <MessageLinkContext.Provider value={(id) => { opened.push(`go to ${id}`); return true; }}><AttachmentPanelContext.Provider value={{ requestOpenAttachment: async ({ attachmentId }) => { opened.push(attachmentId); } }}>
@@ -159,21 +159,23 @@ test("a comment on a picture shows the picture, sent or waiting; one that is gon
       </ChatCommentsContext.Provider>
     </AttachmentPanelContext.Provider></MessageLinkContext.Provider>
   ));
-  await act(async () => host.querySelector<HTMLButtonElement>("[aria-label='Show the comments']")!.click());
+  // The comment on the reply, which is the last line: it sends that one alone.
+  await act(async () => [...host.querySelectorAll<HTMLButtonElement>("[aria-label='Show the comments']")].at(-1)!.click());
   const places = ["[data-testid=sent-comments]", ".comment-batch-list"].map((place) => host.querySelector(place)!);
-  for (const place of places) {
+  const shown = [["Open a.png", "preview:a"], ["Open x.png", "preview:x"], ["Open b.png", "preview:b"]];
+  for (const [index, place] of places.entries()) {
     const pictures = [...place.querySelectorAll<HTMLButtonElement>("[data-testid=comment-picture]")];
-    assert.deepEqual(pictures.map((button) => [button.getAttribute("aria-label"), button.querySelector("img")?.getAttribute("src")]), [["Open a.png", "preview:a"], ["Open x.png", "preview:x"], ["Open b.png", "preview:b"]], "and the one attached to it after its words");
+    assert.deepEqual(pictures.map((button) => [button.getAttribute("aria-label"), button.querySelector("img")?.getAttribute("src")]), shown.slice(0, 3 - index), "and the one attached to it after its words");
     await act(async () => pictures.forEach((button) => button.click()));
   }
-  assert.deepEqual(opened.splice(0), ["a", "x", "b", "a", "x", "b"]);
+  assert.deepEqual(opened.splice(0), ["a", "x", "b", "a", "x"]);
   await act(async () => places[1]!.querySelector<HTMLButtonElement>(".comment-batch-go")!.click());
   assert.deepEqual(opened, ["go to r1"], "the row beside the picture goes to the reply");
   assert.deepEqual(places.map((place) => place.textContent!.includes(".png")), [false, false], "the picture stands for its name");
   assert.match(places[0]!.textContent!, /Plan/, "which paper it is of");
 
   await act(async () => places.forEach((place) => place.querySelector("img")!.dispatchEvent(new Event("error"))));
-  assert.deepEqual(places.map((place) => [place.textContent!.includes("a.png"), place.querySelectorAll("img").length]), [[true, 2], [true, 2]]);
+  assert.deepEqual(places.map((place) => [place.textContent!.includes("a.png"), place.querySelectorAll("img").length]), [[true, 2], [true, 1]]);
   await act(async () => { root.unmount(); host.remove(); });
 });
 

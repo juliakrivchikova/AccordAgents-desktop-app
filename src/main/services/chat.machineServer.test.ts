@@ -732,7 +732,7 @@ test("a message of hers the server refuses says so itself: its member does not s
     artifactId: "gone-paper", name: "Plan", owner: "taylor", version: 1, draft: true, content: "```decision\nid: day\nquestion: Which day?\noption: Friday\n```",
     decisions: [{ id: "day", question: "Which day?", answer: { option: "Friday", at: new Date().toISOString(), messageId: "", unsent: true } }]
   }];
-  const sent = await h.desktopChat.comments.change({ conversationId: id, action: "send", runId: "run-refused", papers: [{ artifactId: "gone-paper", versionEventId: "v-1" }] });
+  const sent = await h.desktopChat.comments.change({ conversationId: id, action: "send", runId: "run-refused", batch: "gone-paper", papers: [{ artifactId: "gone-paper", versionEventId: "v-1" }] });
   const chat = await until(() => h.desktopStorage.getConversation(id), (current) => !current?.metadata.running && Boolean(current?.messages.some(({ metadata }) => metadata?.serverRejected)));
   assert.match(String(chat!.messages.find(({ role }) => role === "user")!.metadata?.serverRejected), /nothing was sent/);
   assert.ok(!chat!.messages.some(({ role }) => role === "participant"));

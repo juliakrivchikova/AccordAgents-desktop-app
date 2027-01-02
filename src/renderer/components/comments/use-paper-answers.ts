@@ -39,8 +39,8 @@ export interface PaperAnswers {
   keeps: (artifactId: string) => boolean;
   /** Puts an answer into its paper, or (none) takes it back to what she sent last: what waits then. */
   answer: (place: DecisionPlace, text: string | undefined) => Promise<readonly DecisionComment[]>;
-  /** The papers her button signs as it sends, with this of hers beside the answers; `only`: where it sends what is on one of them. */
-  signs: (comments: readonly ChatComment[], only?: string) => PaperSent[];
+  /** The paper, where her button signs it as it sends its answers, with these comments of hers beside them. */
+  signs: (artifactId: string, comments: readonly ChatComment[]) => PaperSent[];
   /** They went out: the papers are read again. */
   sent: () => void;
 }
@@ -107,15 +107,11 @@ export function usePaperAnswers(conversationId: string, papers: readonly Artifac
     keeps,
     answer,
     sent: () => now.current.forEach((_paper, id) => read(id)),
-    signs: (comments, only) => {
-      const sent = [...answered.values()].filter(({ detail }) => only === undefined || detail.summary.id === only).map(({ detail, signed }) => ({
-        artifactId: detail.summary.id, versionEventId: detail.version.versionEventId,
-        signs: sendsAndSigns({
-          content: detail.version.content, decisions: detail.decisions, locks: detail.locks, files: detail.files, change: detail.summary.paper?.change, signable: Boolean(detail.summary.paper?.signable)
-        }, signed && { content: signed.version.content, files: signed.files }, comments)
-      }));
-      // One button sends it all: it says that it signs only when that is so of every paper it sends.
-      return sent.every(({ signs }) => signs) ? sent.map(({ artifactId, versionEventId }) => ({ artifactId, versionEventId, sign: true })) : [];
+    signs: (artifactId, comments) => {
+      const { detail, signed } = answered.get(artifactId) ?? {};
+      return detail && sendsAndSigns({
+        content: detail.version.content, decisions: detail.decisions, locks: detail.locks, files: detail.files, change: detail.summary.paper?.change, signable: Boolean(detail.summary.paper?.signable)
+      }, signed && { content: signed.version.content, files: signed.files }, comments) ? [{ artifactId, versionEventId: detail.version.versionEventId, sign: true }] : [];
     }
   }), [answered, keeps, answer, read, waitingIn]);
 }
