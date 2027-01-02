@@ -3,7 +3,7 @@ import { confirmedWords, lockedChangeLine } from "../../shared/confirmedChange";
 import { sha256Hex } from "../../shared/hubDeviceClient";
 import { allowsLockedChange, askedCards } from "../../shared/lockedChange";
 import { answersToSend } from "../../shared/paperStatus";
-import type { ArtifactFile, DecisionCard, PaperBlocker, PaperSummary } from "../../shared/types";
+import type { ArtifactFile, DecisionCard, PaperBlocker, PaperSummary, PhoneConfirmation } from "../../shared/types";
 import { usePhone } from "../app/nav";
 import type { DraftPlace, Pick as Picked } from "../data/drafts";
 import { PRESENCE_NAME } from "../data/presence";
@@ -13,9 +13,9 @@ import { AnswerError, failureOf } from "../protocol/failures";
 import { isOwed, type PaperAct } from "../queue/entry";
 import { actOnPaper, sendMessage, stopTurn } from "../queue/operations";
 import type { Queue } from "../queue/queue";
-import { addresseeOf, allowedChanges, byMember, questionKey, withDecision, type Decision } from "../view/decisions";
+import { addresseeOf, allowedChanges, byMember, questionKey, withDecision, withoutPick, type Decision } from "../view/decisions";
 import { memberNamed } from "../view/names";
-import { answersNow, answersOf, areAnswersIn, decisionsNow, footOf, inOneMessage, leftOver, owedOf, pressOnItsWay, progressOf, refusalSince, saysNow, signableNow, toSave, type AnswerNow, type Foot, type Resent } from "../view/paper";
+import { answersNow, answersOf, areAnswersIn, decisionsNow, footOf, inOneMessage, leftOver, owedByButton, owedOf, pressOnItsWay, progressOf, refusalSince, saysNow, signableNow, toSave, type AnswerNow, type Foot, type Resent } from "../view/paper";
 import { notesOf } from "../view/timeline";
 import { readDocument, readRevision, type FoundDocument } from "./read-document";
 import type { Answering, Deciding } from "./use-deciding";
@@ -25,6 +25,7 @@ const TYPED_MS = 600;
 /** So long her server may take to have all she did, while she waits to sign. */
 const TAKEN_MS = 20_000;
 
+const FAILED: Record<Foot["act"], string> = { send: "Not sent.", "send-and-sign": "Not sent.", publish: "Not published.", sign: "Not signed." };
 const LABELS: Record<Foot["act"], string> = { send: "Send all", "send-and-sign": "Send and sign", publish: "Publish", sign: "Sign" };
 
 /** What the strip above the text does not say: the open questions are counted there. */
@@ -56,7 +57,8 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
   const decisions = useMemo(() => decisionsNow(cards, answersNow(cards, marks.decisions, isOlder ? [] : entries, id, readAt), isOlder ? undefined : draft), [cards, marks, isOlder, entries, id, readAt, draft]);
   const signed = useSigned(found, paper);
   const [openedAt] = useState(() => new Date().toISOString());
-  const [isActing, setActing] = useState(false);
+  /** The button under the paper, or the card of a request whose answer goes alone. */
+  const [acting, setActing] = useState<"button" | { card: string }>();
   const isRead = Boolean(record.archivedAt) || isOlder;
 
   const act = useCallback((did: PaperAct): Promise<void> => queue.add(actOnPaper(chat.id, did)), [queue, chat.id]);
@@ -124,11 +126,6 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
     };
   }, [drafts, place, save, answerNow, isRead]);
 
-  const deciding = useMemo((): Deciding => ({
-    of: (card) => decisions.find((decision) => decision.card.id === card.id),
-    ...(isRead ? {} : { change })
-  }), [decisions, isRead, change]);
-
   const to = addresseeOf(record, chat);
   const recipient = (asker: string | undefined): string | undefined => (asker && memberNamed(chat, asker)?.id) ?? to;
 
@@ -160,22 +157,37 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
     await data.readNewest(chat.id);
     return now(data.opened.get()[chat.id]?.newest.state !== "failed");
   };
+  /** The phone's word for the changes of locked text among them. First of all: the system opens its window only straight from her tap. */
+  const confirmed = async (sent: readonly Decision[]): Promise<PhoneConfirmation | undefined> => {
+    const changes = allowedChanges(sent);
+    return changes.length === 0 ? undefined : presence.confirm(await Promise.all(changes.map(async (asked) => lockedChangeLine(id, asked, await sha256Hex(confirmedWords(asked))))));
+  };
+  /** Her answers stand in the Draft; where there was none, they have begun the next version's. */
+  const draftVersion = paper.status === "draft" ? headVersion : headVersion + 1;
+  const messagesOf = (sent: readonly Decision[], answered: number, confirmation: PhoneConfirmation | undefined): ReturnType<typeof byMember> => byMember(
+    answersToSend({ artifactId: id, name: record.name, version: answered, draft: true, content, decisions: answersOf(sent, new Date().toISOString()), locks }, recipient, () => crypto.randomUUID())
+      .map((comment) => (confirmation && allowsLockedChange(comment.place) ? { ...comment, confirmation } : comment)));
+  /** One answer to a request about locked text. What the earlier ones did is done, so they leave the queue only once her server has this one, which says it too. */
+  const sendOne = async (one: Decision): Promise<void> => {
+    const confirmation = await confirmed([one]);
+    await save();
+    const picked = drafts.all.get()[place]?.picks?.[questionKey(one.card)];
+    const resent = await unreadWith(messagesOf([one], draftVersion, confirmation));
+    await queue.add(resent.flatMap(({ message, replaces }) => {
+      const sent = message ? sendMessage(chat, rows.get(), message) : [];
+      return [...sent, ...replaces.flatMap((turn) => stopTurn(chat.id, turn)).map((stop) => ({ ...stop, dependsOn: sent[0]?.eventId }))];
+    }));
+    drafts.change(place, withoutPick(drafts.all.get()[place], one.card, picked));
+  };
   const send = async (signs: boolean): Promise<void> => {
-    const changes = allowedChanges(decisions);
-    // First: the system opens its window only straight from her tap.
-    const confirmation = changes.length === 0 ? undefined
-      : await presence.confirm(await Promise.all(changes.map(async (asked) => lockedChangeLine(id, asked, await sha256Hex(confirmedWords(asked))))));
+    const confirmation = await confirmed(decisions);
     await save();
     const picked = drafts.all.get()[place];
     const signing = signs ? await draftToSign() : undefined;
-    // Her answers stand in the Draft; where there was none, they have begun the next version's.
-    const answered = signing?.headVersion ?? (paper.status === "draft" ? headVersion : headVersion + 1);
-    const comments = answersToSend({ artifactId: id, name: record.name, version: answered, draft: true, content, decisions: answersOf(decisions, new Date().toISOString()), locks }, recipient, () => crypto.randomUUID())
-      .map((comment) => (confirmation && allowsLockedChange(comment.place) ? { ...comment, confirmation } : comment));
-    const resent = await unreadWith(byMember(comments));
+    const resent = await unreadWith(messagesOf(decisions, signing?.headVersion ?? draftVersion, confirmation).map((message) => ({ ...message, sentAll: true })));
     const last = resent.filter(({ message }) => message).at(-1);
     await queue.add(resent.flatMap((one) => [...one.replaces.flatMap((turn) => stopTurn(chat.id, turn)), ...(one.message ? sendMessage(chat, rows.get(), {
-      ...one.message, sentAll: true,
+      ...one.message,
       ...(signing && one === last ? { papersSent: [{ artifactId: id, versionEventId: signing.versionEventId, sign: true }] } : {})
     }) : [])]));
     // What she went on typing meanwhile stays.
@@ -191,22 +203,26 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
   };
 
   const isPressed = useRef(false);
-  const run = async (foot: Foot): Promise<void> => {
+  const run = async (what: "button" | { card: string }, failed: string, does: () => Promise<void>): Promise<void> => {
     // A second tap before it is on the disk, or while the system asks for her face, is the same tap.
     if (isPressed.current) return;
     isPressed.current = true;
-    setActing(true);
+    setActing(what);
     drafts.change(place, { problem: undefined });
     try {
-      await press(foot);
+      await does();
       // The keyboard has nothing left to do, and would stand over the paper.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     } catch (error) {
-      fail(foot.act === "publish" ? "Not published." : foot.act === "sign" ? "Not signed." : "Not sent.", error);
+      fail(failed, error);
     } finally {
       isPressed.current = false;
-      setActing(false);
+      setActing(undefined);
     }
+  };
+  const deciding: Deciding = {
+    of: (card) => decisions.find((decision) => decision.card.id === card.id),
+    ...(isRead ? {} : { change, send: (one) => void run({ card: one.card.id }, "Not sent.", () => sendOne(one)), ...(typeof acting === "object" ? { sending: acting.card } : {}) })
   };
 
   const { open, answered } = progressOf(decisions);
@@ -215,7 +231,7 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
   const isGiven = decisions.some(({ given }) => given);
   // Until the paper is read with what she did, the button stays what she pressed: there is something new to send, or it is done.
   const pressed = isGiven ? undefined : pressOnItsWay(entries, id, readAt);
-  const owed = isGiven ? [] : owedOf(entries, id);
+  const owed = isGiven ? [] : owedByButton(entries, id);
   const isStuck = owed.some(({ failedAt }) => failedAt !== undefined);
   const isWaiting = !isStuck && (pressed !== undefined || owed.length > 0);
   const shown = pressed ?? foot?.act;
@@ -228,10 +244,11 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
     ...(record.archivedAt || found.content === undefined || !shown || (shown !== "sign" && shown !== "publish" && !to) ? {} : {
       foot: {
         label: LABELS[shown],
-        busy: isActing || isWaiting,
-        disabled: isStuck || missing.length > 0,
+        busy: acting === "button" || isWaiting,
+        // What she reads is about to change: the text that is being put in is published, not this one.
+        disabled: isStuck || missing.length > 0 || (shown === "publish" && decisions.some(({ isApplying }) => isApplying)),
         note: isStuck ? "Waiting to send" : missingText(missing),
-        press: () => (foot && !isWaiting ? run(foot) : Promise.resolve())
+        press: () => (foot && !isWaiting ? run("button", FAILED[foot.act], () => press(foot)) : Promise.resolve())
       }
     }),
     problem,

@@ -11,8 +11,9 @@ import type { MobileLockedChange } from "./mobileControlCards";
  * A member asks the User to let locked text change (app_paper_request_change).
  * The request lies with its lock (ArtifactLock.asks; about all of its text,
  * from a program that asks no other way, ArtifactLock.asked) and is answered
- * as every question of a paper is: as a decision, on any of her devices, at
- * once or with the batch. Allowing it needs her finger or face. The server
+ * as every question of a paper is: as a decision, on any of her devices, with
+ * the batch, or at once with the Send of its own card (the User, 2027-01-02).
+ * Applying it needs her finger or face. The server
  * then puts this very wording in the place of the old one itself, in the
  * commit that takes her answer (hub/hubOps/paperAnswers.ts); a change of all
  * the text is made by its member, in one version. The lock stays on the new text.
@@ -77,14 +78,14 @@ export const allowedWordings = (locks: readonly ArtifactLock[] | undefined, deci
     return answer?.option === ALLOW_LOCKED_CHANGE && !answer.unsent ? [[lock.id, lock.asked!.to]] : [];
   }));
 
-/** Whether picking this option opens a field for what is wrong with the change. */
+/** Whether picking this option opens a field for what she would change instead. */
 export const asksWhy = ({ lock }: Pick<DecisionCard, "lock">, option: string | undefined): boolean => lock !== undefined && option === KEEP_LOCKED_TEXT;
 
 /** An answer as its card offers it: words of her own, which a change of locked text took until 2027-01-01, kept the text too. */
 export const offeredAnswer = <T extends AnswerWords>({ lock }: Pick<DecisionCard, "lock">, answer: T): T =>
   (lock && answer.option === undefined ? { ...answer, option: KEEP_LOCKED_TEXT, words: undefined, why: answer.words } : answer);
 
-/** Her answer that keeps the locked text as it is, with what she wrote is wrong with the change. */
+/** Her answer that keeps the locked text as it is, with what she wrote she would change. */
 export const refusal = (place: DecisionPlace, why: string): Pick<DecisionComment, "place" | "text"> =>
   ({ place: { ...place, option: { label: KEEP_LOCKED_TEXT } }, text: answerText({ option: KEEP_LOCKED_TEXT, why }) });
 
@@ -92,9 +93,15 @@ export const refusal = (place: DecisionPlace, why: string): Pick<DecisionComment
 export const isLockedChange = ({ wording }: DecisionPlace): boolean => wording !== undefined;
 export const allowsLockedChange = (place: DecisionPlace): boolean => isLockedChange(place) && place.option?.label === ALLOW_LOCKED_CHANGE;
 
-/** Whether an answer is to a change of one piece of locked text, and lets it through: the server makes that change itself. */
-export const isPieceChange = ({ place }: ChatComment): boolean => place.kind === "decision" && isLockedChange(place) && place.replaces !== undefined;
+/** Whether a comment of hers is the answer to a request about locked text. */
+export const isRequestAnswer = (comment: ChatComment): comment is DecisionComment => comment.place.kind === "decision" && isLockedChange(comment.place);
+/** One that keeps the text as it is. */
+export const isRefusal = (comment: ChatComment): boolean => isRequestAnswer(comment) && !allowsLockedChange(comment.place);
+/** One about a piece of it, and one that lets that through: the server makes that change itself. */
+export const isPieceChange = (answer: ChatComment): boolean => isRequestAnswer(answer) && answer.place.replaces !== undefined;
 export const letsPieceChange = (answer: ChatComment): boolean => isPieceChange(answer) && allowsLockedChange(answer.place as DecisionPlace);
+/** An answer its request is over with, as soon as the server has it: none of hers comes after it. */
+export const endsRequest = (answer: ChatComment): boolean => isRefusal(answer) || letsPieceChange(answer);
 
 /** What a phone confirms (confirmedChange.ts) when the User gives `option` to such a question; nothing for any other. */
 export const phoneConfirms = ({ artifactId, decisionId, wording, replaces }: DecisionPlace): MobileLockedChange | undefined =>

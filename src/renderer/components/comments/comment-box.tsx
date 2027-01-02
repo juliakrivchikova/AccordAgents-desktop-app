@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState, type KeyboardEvent } from "rea
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { isLockedChange } from "../../../shared/lockedChange";
-import { WHY_KEPT } from "../../../shared/lockedChangeWords";
+import { WHAT_INSTEAD } from "../../../shared/lockedChangeWords";
 import type { ChatComment } from "../../../shared/types";
 import { t, tc, tMessage, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
@@ -78,8 +78,8 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
     <div className="comment-box" data-testid="comment-box" {...(takesPictures && !busy ? dropped.target : {})}>
       <Textarea
         ref={field}
-        aria-label={t(isRefusal ? WHY_KEPT : "Comment")}
-        placeholder={t(isRefusal ? WHY_KEPT : "Write a comment")}
+        aria-label={t(isRefusal ? WHAT_INSTEAD : "Comment")}
+        placeholder={t(isRefusal ? WHAT_INSTEAD : "Write a comment")}
         className="max-h-60 min-h-10 resize-none rounded-none border-0 bg-transparent p-0 focus-visible:ring-0"
         value={draft.text}
         readOnly={busy}

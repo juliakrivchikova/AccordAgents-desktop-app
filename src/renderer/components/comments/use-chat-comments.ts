@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { batchKey, decisionKey, isDecisionComment, presentRecipient, waitingCommentsOf } from "../../../shared/chatComments";
-import type { ArtifactSummary, ChatComment, ChatCommentsRequest, ChatParticipant, Conversation, DecisionComment, SentComment } from "../../../shared/types";
+import type { ArtifactSummary, ChatComment, ChatCommentsRequest, ChatParticipant, Conversation, DecisionComment, DecisionPlace, SentComment } from "../../../shared/types";
 import { sessionsViewLabel, type SessionsViewNames } from "../../../shared/sessionsViewText";
 import { t, useLocale } from "../../lib/i18n";
 import { doing, endPaperSteps, recordComments } from "../artifacts/paper-steps";
@@ -118,13 +118,15 @@ export function useChatComments(props: {
       send: async ({ comment, batch, papers: published }) => {
         const going = comment ? [comment] : waiting.filter(({ place }) => batchKey(place) === batch);
         const ids = [...going.map(({ id }) => id), ...(comment ? [] : [batch])];
+        /** What she picked for it a moment ago goes to the paper before it. */
+        const isOfIt = (place: DecisionPlace): boolean => (!comment ? place.artifactId === batch : isDecisionComment(comment) && decisionKey(place) === decisionKey(comment.place));
         const isAnswered = answers.waiting.some(({ place }) => place.artifactId === batch);
         let picks: Promise<void>[] = [];
         setSending((others) => [...others, ...ids]);
         try {
           if (!comment) await keepEdits(conversationId, going, save);
           // One that failed is told on its card and here: nothing goes without it.
-          picks = [...picking.current].filter(([, { place }]) => place.artifactId === batch).map(([pick]) => pick);
+          picks = [...picking.current].filter(([, { place }]) => isOfIt(place)).map(([pick]) => pick);
           await Promise.all(picks);
           const { declined } = await change({
             conversationId, action: "send", runId: crypto.randomUUID(),
@@ -134,8 +136,7 @@ export function useChatComments(props: {
         } finally {
           setSending((all) => all.filter((id) => !ids.includes(id)));
         }
-        if (comment) return true;
-        if (isAnswered || picks.length > 0) endPaperSteps(batch);
+        if (!comment && (isAnswered || picks.length > 0)) endPaperSteps(batch);
         answers.sent();
         return true;
       }

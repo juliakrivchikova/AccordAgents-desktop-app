@@ -1,5 +1,6 @@
 import { accordClosedLaunchId, accordClosedLineTitle } from "../../shared/accordProgress";
 import { commentPlaceName } from "../../shared/chatComments";
+import { shownRequestText } from "../../shared/lockedChangeWords";
 import { canTakeBack } from "../../shared/paperStatus";
 import { base64Bytes } from "../../shared/sessionSnapshot";
 import { keepingWords, type LiveAnswers } from "../data/live";
@@ -114,7 +115,7 @@ const messageRow = (entry: OfKind<QueueEntry, "message.created">): Row => {
     createdAt: entry.createdAt,
     mobileEventId: entry.eventId,
     ...(threadRootId ? { threadRootId } : {}),
-    ...(comments?.length ? { comments: comments.map(({ id, place, text }) => ({ id, place: commentPlaceName(place), text })) } : {}),
+    ...(comments?.length ? { comments: comments.map((comment) => ({ id: comment.id, place: commentPlaceName(comment.place), text: shownRequestText(comment) })) } : {}),
     ...(canTakeBack({ metadata: entry.payload }) ? {} : { staysSent: true }),
     ...(entry.hubDelivery ? { addressees: entry.hubDelivery.targets } : {}),
     ...(attachments?.length ? { attachments: attachments.map((file, index) => ({

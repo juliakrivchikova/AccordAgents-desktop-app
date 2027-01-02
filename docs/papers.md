@@ -45,6 +45,13 @@ by every device in `src/shared/paperStatus.ts` and `src/shared/paperSummary.ts`.
   its message waits, it leaves one message with her last answers
   (`chat/comments/chatComments.ts`); what waits about another paper stays a
   message of its own, with its own cross.
+- A request about locked text also has a Send of its own, on its card: that
+  message has her answers to requests and no `sentAll`
+  (`isRequestsAnswered`). The next one sent so takes along those its member
+  has not read, under the same ids, goes first, and only then do they leave
+  the queue: what they say is done, so nothing of it is undone
+  (`isSaidAgain`), nor done again when the server takes the next one
+  (`takenBefore`), and none of them has a cross, a refusal neither.
 - An answer she changed after it was sent gives the Draft another id, so a text
   written for the former answer is refused with what she says now.
 - A question is never reworded. A member takes it out and asks a new one.
@@ -54,7 +61,9 @@ by every device in `src/shared/paperStatus.ts` and `src/shared/paperSummary.ts`.
 Her devices tell the server what she has open (`/v3/paper-view`, a lease in
 memory, `hub/paperViews.ts`). While she reads the Draft, a member's change
 waits beside it (`PaperState.change`) until she accepts or declines it; it is
-stored with the paper and outlives a restart. Other members are refused
+stored with the paper and outlives a restart. Her own text takes its place,
+but a change of locked text she applies beside it leaves it waiting, on top of
+the new text (`hub/hubOps/waitingChange.ts`). Other members are refused
 meanwhile, and so is everyone while she edits the text; the server writes to
 each of them once she is done.
 

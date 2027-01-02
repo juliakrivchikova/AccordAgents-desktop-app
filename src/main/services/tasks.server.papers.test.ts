@@ -294,6 +294,38 @@ test("locked text a member asked to change is unlocked: it goes on with the same
 });
 
 /** The User's Send all: her answers to the questions of papers, in one message to a member. */
+test("her answers to requests sent one by one to a busy member are one message: the task of the first goes on with the turn that takes it", async (t) => {
+  let finish = () => {};
+  const busy = new Promise<void>((resolve) => { finish = resolve; });
+  const context = await stand(t, { taylor: async (prompt) => { if (prompt.includes("Hold on")) await busy; return "Noted."; } });
+  const { write, update, read, desktopChat } = context;
+  desktopChat.comments.confirmLockedChanges = async () => true;
+  const asking = async (name: string): Promise<DecisionPlace> => {
+    const { value } = await write("artifact.create", "taylor", { name, content: "The export is a folder." });
+    const artifactId = value!.summary!.id;
+    assert.ok((await write("artifact.lock", "user", { artifactId, versionEventId: value!.version!.versionEventId, from: 0, to: 23 })).ok);
+    assert.ok((await write("artifact.ask", "taylor", { artifactId, lockId: "", piece: { oldText: "a folder", newText: "one file" } })).ok);
+    const [lock] = (await context.ops.artifacts.store.getById(artifactId))!.locks!;
+    return { kind: "decision", artifactId, name, version: 1, decisionId: `lock ${lock!.asks![0]!.id}`, question: "Change locked text?", option: { label: "Allow this change" }, wording: "one file", replaces: "a folder" };
+  };
+  const [onTask, other] = [await asking("Plan"), await asking("Rules")];
+  // It is at work on another task too, so this one goes on only with its own answer.
+  const [taskId] = [await context.started(), await context.started()];
+  ok(await update(taskId, { addPapers: [onTask.artifactId] }));
+  await context.inColumn(taskId, "blocked");
+  await desktopChat.sendMessage({ conversationId: CHAT_E, content: "@taylor Hold on", runId: randomUUID() });
+  await context.told("taylor", 1);
+  const send = (place: DecisionPlace) => desktopChat.comments.change({ conversationId: CHAT_E, action: "send", runId: randomUUID(), comment: { id: randomUUID(), to: taylor.id, text: "Allow this change", createdAt: new Date().toISOString(), place } });
+  await send(onTask);
+  await until(() => read(taskId), (task) => openTaskCards(task).length === 0);
+  await send(other);
+  await until(() => context.page(CHAT_E), ({ messages = [] }) => messages.filter(({ metadata }) => metadata?.comments?.length).length === 1);
+  await quiet();
+  assert.equal((await read(taskId)).labels.columnKind, "blocked");
+  finish();
+  await context.inColumn(taskId, "working");
+});
+
 async function sendAll(context: Awaited<ReturnType<typeof stand>>, answers: ReadonlyArray<[artifactId: string, decisionId: string, question: string, label: string]>, to: ChatParticipant = taylor, chat = CHAT_E): Promise<string> {
   const [id, createdAt] = [`answer-${randomUUID()}`, new Date().toISOString()];
   const comments = answers.map(([artifactId, decisionId, question, label], index) =>

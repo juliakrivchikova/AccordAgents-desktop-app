@@ -205,18 +205,18 @@ test("a comment its editor cannot draw is scrolled to once, and the User may scr
   await act(async () => root.unmount());
 });
 
-test("of an answer to a change of locked text only what is wrong with it is edited in the batch, and may be taken out", async () => {
+test("of an answer to a change of locked text only what she would change is edited in the batch, and may be taken out", async () => {
   const place = { kind: "decision", artifactId: "a", name: "Plan", version: 1, question: "Change locked text?", wording: "Two" } as const;
   const kept = { id: "kept", to: "main", createdAt: "", ...refusal({ ...place, decisionId: "lock 1" }, "Too long") };
   const allowed: ChatComment = { id: "allowed", to: "main", createdAt: "", text: "Allow this change", place: { ...place, decisionId: "lock 2", option: { label: "Allow this change" } } };
   const h = await mount([kept, allowed], { text: "one\n" });
   await h.press(h.host, "Show the comments");
   const [first, second] = h.host.querySelectorAll("[data-testid=comment-batch-item]");
-  assert.match(first!.textContent!, /Keep as it is:\s+Too long/);
+  assert.match(first!.textContent!, /Decline:\s+Too long/);
   assert.ok(!second!.querySelector("[aria-label=Edit]"), "nothing of it was written");
   await h.press(first!, "Edit");
   const field = h.host.querySelector<HTMLTextAreaElement>("[data-testid=comment-box] textarea")!;
-  assert.deepEqual([field.value, field.placeholder], ["Too long", "What's wrong? (optional)"]);
+  assert.deepEqual([field.value, field.placeholder], ["Too long", "What would you change? (optional)"]);
   await h.write(field, "");
   await h.press(h.host, "Save");
   assert.deepEqual(h.calls.map(([call, item]) => [call, (item as ChatComment).text]), [["save", "Keep as it is"]]);

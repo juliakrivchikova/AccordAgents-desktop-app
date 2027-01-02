@@ -1,6 +1,6 @@
 import { NotePencilIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef } from "react";
-import { WHY_KEPT } from "../../shared/lockedChangeWords";
+import { WHAT_INSTEAD } from "../../shared/lockedChangeWords";
 import { OptionPicture, standInPairs, type PicturedOption } from "../chat/option-picture";
 import type { Draft, Pick } from "../data/drafts";
 import { LinkedText } from "../documents/linked-text";
@@ -59,7 +59,7 @@ const Group = ({ chatId, place, question: asked, pick, isChoice, isBegun, onChan
   const canNote = isChoice ? pick.options.length > 0 : takesNote(asked, pick);
   // Under the pick it belongs to; of several, or of pictures, under them all.
   const note = canNote && (asksWhy || pick.hasNoteOpen) && (
-    <div ref={reveal} className="px-2 pb-2"><Field kind={isSecret ? "secret" : "lines"} label={asksWhy ? WHY_KEPT : "Note"} value={pick.note ?? ""} onChange={(text) => onChange({ note: text })} /></div>
+    <div ref={reveal} className="px-2 pb-2"><Field kind={isSecret ? "secret" : "lines"} label={asksWhy ? WHAT_INSTEAD : "Note"} value={pick.note ?? ""} onChange={(text) => onChange({ note: text })} /></div>
   );
   const choose = (id: string): void => onChange(many ? { options: toggled(id) } : { options: [id], isOwn: false });
   const pictured = options.flatMap(({ picture, ...option }): PicturedOption[] => (picture ? [{ ...option, file: picture, isChosen: pick.options.includes(option.id) }] : []));

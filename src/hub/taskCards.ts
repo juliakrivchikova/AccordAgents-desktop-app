@@ -12,6 +12,7 @@ import {
   TASK_APP_ACTOR, TASK_BLOCKED_REASON_MAX_CHARS, appMoveColumn, workColumn,
   type HubTasksRequest, type TaskBlocked, type TaskBoard, type TaskCardsAsked, type TaskColumn, type TaskError, type TaskHistoryEntry, type TaskRecord, type TaskResult
 } from "../shared/tasks";
+import { decisionKey, sentAnswers } from "../shared/chatComments";
 import { answerText } from "../shared/decisionCards";
 import { chatMessageAddressees } from "../shared/mainSession";
 import type { ChatMessage, ChatTaskBlock, ChatUserQuestionAnswers, ChatUserQuestionSet, Conversation, DecisionAnswer, DecisionPlace } from "../shared/types";
@@ -376,6 +377,23 @@ export class TaskCards {
       await this.write({
         found, board, cards: next, held, at, by: TASK_APP_ACTOR, history: [], request: `task-started:${reply.id}:${found.id}`, ...(work ? { to: work } : {}),
         close: failures.map((card) => ({ cardId: card.id }))
+      });
+    }
+  }
+
+  /** A message of hers that brought answers left the chat, for her next one
+   *  brings them too (paperStatus.ts isSaidAgain): the turn that one starts takes them. */
+  async broughtAgain(conversation: Conversation, messageId: string): Promise<void> {
+    const sent = sentAnswers(conversation.messages);
+    for (const found of await this.rowsOf(conversation.id)) {
+      const cards = rowCards(found);
+      const next = cards.map((card) => {
+        const now = card.noticeId === messageId && card.paper ? sent.find(({ place }) => decisionKey(place) === decisionKey(card.paper!)) : undefined;
+        return now ? { ...card, noticeId: now.messageId } : card;
+      });
+      const moved = next.find((card, index) => card !== cards[index]);
+      if (moved) await this.write({
+        found, board: await this.store.board(found.project), cards: next, held: heldOf(found, moved), at: this.store.now().toISOString(), by: TASK_APP_ACTOR, history: [], request: `task-answer-again:${messageId}`
       });
     }
   }

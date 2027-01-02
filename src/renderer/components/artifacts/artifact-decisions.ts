@@ -20,9 +20,11 @@ export interface CardAnswer {
   made?: DecisionAnswer;
   /** The change she let through is on its way into the paper: from the press that sends her answer until its text is here. */
   isApplying?: boolean;
+  /** Her answer to a request about locked text is going, with the batch too: its own Send has nothing to do. */
+  isGoing?: boolean;
   /** In the batch, not sent yet. */
   waiting?: DecisionComment;
-  /** Her own words while she writes them: on a change of locked text, what is wrong with it. */
+  /** Her own words while she writes them: on a change of locked text, what she would change instead. */
   draft?: CommentDraft;
   /** What she wrote before she picked an option that takes no words, until she answers. */
   aside?: CommentDraft;
@@ -42,15 +44,17 @@ function drafted({ text, place }: CommentDraft): AnswerWords {
 
 /** What she does with a question; a change that fails is thrown to the card. */
 interface CardAnswering {
-  /** An option as picking it answers: "Keep as it is" with what she has written is wrong with the change. */
+  /** An option as picking it answers: a refusal of a change with what she has written she would change. */
   picked: (card: DecisionCard, option: DecisionOption) => AnswerWords;
   pick: (card: DecisionCard, option: DecisionOption) => Promise<void>;
-  /** Words of her own instead of an option, then each change of them, or of what is wrong with a change, then into the batch with them. */
+  /** Words of her own instead of an option, then each change of them, or of what she would change, then into the batch with them. */
   own: (card: DecisionCard) => Promise<void>;
   write: (card: DecisionCard, text: string) => void;
   keep: (card: DecisionCard) => Promise<void>;
   /** This answer at once, without the rest of the batch; absent where the paper keeps her answers itself: they go with Send all alone. */
   send?: (card: DecisionCard) => Promise<void>;
+  /** The same for a request about locked text, which has that in every paper (the User, 2027-01-02). `chosen`: what its card shows as picked; it may not be in the batch yet. */
+  sendRequest: (card: DecisionCard, chosen: AnswerWords) => Promise<void>;
 }
 
 /** The questions of the artifact on screen. */
@@ -88,7 +92,7 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
       const known = kept?.answer?.unsent ? kept.sent : kept?.answer;
       const made = laterAnswer(known, sent && answerOf(sent as DecisionComment, sent.messageId));
       const waiting = chat?.waiting.find(here);
-      const isSending = waiting?.place.option?.label === ALLOW_LOCKED_CHANGE && card.lock !== undefined && Boolean(chat?.sending?.includes(waiting.id));
+      const isGoing = card.lock !== undefined && waiting !== undefined && Boolean(chat?.sending?.includes(waiting.id));
       const begun = drafts.filter(({ place }) => place.kind === "decision" && place.artifactId === artifactId && place.decisionId === card.id);
       const put = asideId({ artifactId, decisionId: card.id });
       const draft = begun.find(({ id }) => id !== put);
@@ -97,7 +101,8 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
       // An empty field refuses a change only once she has picked that.
       const isIdle = card.lock && !made && !waiting && !draft?.text.trim();
       return {
-        asks: !made && !(paper && kept?.answer), made, waiting, draft: isIdle ? undefined : draft, aside, isApplying: isSending || isBeingMade(card, made, known)
+        asks: !made && !(paper && kept?.answer), made, waiting, draft: isIdle ? undefined : draft, aside, isGoing,
+        isApplying: (isGoing && waiting.place.option?.label === ALLOW_LOCKED_CHANGE) || isBeingMade(card, made, known)
       };
     };
     const open = isCurrent && !archivedAt ? cards.filter((card) => answerOfCard(card).asks).length : 0;
@@ -184,7 +189,13 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
         const comment = given(card);
         if (!comment) return;
         if (await chat.send({ comment }) && draft) close(draft.id);
-      } })
+      } }),
+      sendRequest: async (card, chosen) => {
+        const { draft, aside } = answerOfCard(card);
+        const option = card.options.find(({ label }) => label === chosen.option);
+        const answer = { ...started(card, answerText(chosen), { ...placeOf(card), ...(option ? { option } : {}) }), id: crypto.randomUUID() };
+        if (await chat.send({ comment: { ...answer, to: recipient(card, answer) } })) [draft, aside].forEach((begun) => begun && close(begun.id));
+      }
     };
     return { answerOf: answerOfCard, open, answering };
   }, [chat, drafts, openDraft, change, close, to, artifactId, name, version, isDraft, isCurrent, archivedAt, paper, cards, decisions]);

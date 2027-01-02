@@ -16,7 +16,7 @@ import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "../../shared/lockedChange
 import { sha256Hex } from "../../main/services/hubAuth";
 import { isConfirmedOnPhone } from "../../main/services/phoneConfirmation";
 import { lockedChangeLine } from "../../shared/confirmedChange";
-import { canTakeBack, withQuestion } from "../../shared/paperStatus";
+import { canTakeBack, isRequestsAnswered, isSaidAgain, withQuestion } from "../../shared/paperStatus";
 import { paperAsked, TASK_CARD_QUESTION_ID, taskBlockOf } from "../../shared/taskCards";
 import { paperNoteMessage } from "../../shared/paperNoteMessage";
 import { paperAnswer, signAnswer } from "../../shared/taskPapers";
@@ -30,6 +30,7 @@ import { HUB_SERVER_WRITER } from "./constants";
 import type { HubOpsDependencies } from "./dependencies";
 import type { HubOpsModules } from "./modules";
 import type { HubOpApplied } from "./types";
+import { withChangeOnTop } from "./waitingChange";
 
 /** The place of what she did in the server's order, and the device it came from. */
 interface Place { seq: number; at: string; device: HubDevice }
@@ -71,9 +72,9 @@ interface PaperPart {
   told?: readonly string[];
 }
 
-const UNCONFIRMED = { refused: "Letting locked text change needs Face ID here. You can allow it on the computer too." };
+const UNCONFIRMED = { refused: "Changing locked text needs Face ID here. You can apply the change on the computer too." };
 /** She confirmed this very request, but in the words of a phone app that knows no requests about a piece. */
-const OLDER_PHONE_APP = { refused: "This phone has an older version of the app. Close it, open it again and allow the change there, or allow it on the computer." };
+const OLDER_PHONE_APP = { refused: "This phone has an older version of the app. Close it, open it again and apply the change there, or on the computer." };
 const unconfirmed = (confirmation: PhoneConfirmation | undefined, artifactId: string, asked: LockedChangeAsked): { refused: string } =>
   (asked.from !== undefined && confirmation?.covers.includes(lockedChangeLine(artifactId, { id: asked.id }, sha256Hex(asked.to))) ? OLDER_PHONE_APP : UNCONFIRMED);
 
@@ -86,6 +87,24 @@ const answersIn = (message: ChatMessage): DecisionComment[] => commentsOf(messag
   return place?.kind === "decision" && [comment!.text, comment!.createdAt, place.artifactId, place.decisionId, place.question].every((text) => typeof text === "string") &&
     (place.option === undefined || typeof place.option?.label === "string") && (comment!.confirmation === undefined || isPhoneConfirmation(comment!.confirmation));
 });
+
+/** A message as the rules of paperStatus.ts can read it: with its answers alone, and not as sent from a card when it has more. */
+const withItsAnswers = (message: ChatMessage): ChatMessage => {
+  const answers = answersIn(message);
+  return { ...message, metadata: { ...message.metadata, comments: answers, ...(answers.length < commentsOf(message).length ? { sentAll: true as const } : {}) } };
+};
+
+/**
+ * Her answers to requests about locked text that a message says again, for her
+ * member had not read them yet: what the server made of each as an earlier
+ * message brought it. They are done, so nothing of a paper is looked at anew.
+ */
+function takenBefore(messages: readonly ChatMessage[], message: ChatMessage): Map<string, LockedChangeOutcome | undefined> {
+  if (!isRequestsAnswered(withItsAnswers(message))) return new Map();
+  const again = new Set(answersIn(message).map(({ id }) => id));
+  return new Map(messages.filter(({ id }) => id !== message.id).flatMap((earlier) =>
+    answersIn(earlier).flatMap(({ id }): [string, LockedChangeOutcome | undefined][] => (again.has(id) ? [[id, earlier.metadata?.lockedChanges?.[id]]] : []))));
+}
 
 /** The papers whose text its comments are on. */
 const commentedIn = (message: ChatMessage): string[] => commentsOf(message).flatMap((one) => {
@@ -160,9 +179,11 @@ export class PaperAnswers {
    *  the message is not accepted. `conversation` is the chat after it; the server's
    *  lines about the papers are added to it. */
   async change(conversation: Conversation, message: ChatMessage, place: Place): Promise<PaperAnswersChange | { refused: string } | undefined> {
-    const [answers, commented, sent] = [answersIn(message), commentedIn(message), papersIn(message)];
+    const [all, commented, sent] = [answersIn(message), commentedIn(message), papersIn(message)];
+    const before = takenBefore(conversation.messages, message);
+    const answers = all.filter(({ id }) => !before.has(id));
     const papers: PaperDone[] = [];
-    const [outcomes, lines]: [PaperAnswersChange["outcomes"], PaperLine[]] = [{}, []];
+    const [outcomes, lines]: [PaperAnswersChange["outcomes"], PaperLine[]] = [Object.fromEntries([...before].flatMap(([id, outcome]) => (outcome ? [[id, outcome]] : []))), []];
     const targets = (message.metadata as { deliveryTargets?: unknown } | undefined)?.deliveryTargets;
     const told = ((conversation.metadata?.participants ?? []) as ChatParticipant[]).filter(({ id }) => Array.isArray(targets) && targets.includes(id)).map(({ handle }) => normalizeArtifactMember(handle));
     for (const artifactId of new Set([...answers.map((answer) => answer.place.artifactId), ...commented, ...sent.map((one) => one.artifactId)])) {
@@ -188,10 +209,12 @@ export class PaperAnswers {
   }
 
   /** What `message`, just taken out of the chat, leaves of the answers it carried: they are
-   *  picked and not sent, as they were before she sent it. Nothing, in a version that is out. */
+   *  picked and not sent, as they were before she sent it. Nothing, in a version that is out,
+   *  nor where another message of hers says them again. */
   async takenBack(conversation: Conversation, message: ChatMessage, place: Place): Promise<PaperAnswersChange | { refused: string } | undefined> {
     const answers = answersIn(message);
-    if (!canTakeBack({ metadata: { ...message.metadata, comments: answers } })) return { refused: "What this message did to a paper is done: it cannot be taken back. Change your answer in the paper instead." };
+    if (isSaidAgain(withItsAnswers(message), conversation.messages.filter((other) => answersIn(other).length > 0).map(withItsAnswers))) return undefined;
+    if (!canTakeBack(withItsAnswers(message))) return { refused: "What this message did to a paper is done: it cannot be taken back. Change your answer in the paper instead." };
     const papers: PaperDone[] = [];
     for (const artifactId of new Set(answers.map((answer) => answer.place.artifactId))) {
       const at = await this.open(artifactId, conversation.id);
@@ -298,8 +321,10 @@ export class PaperAnswers {
       next = withLocks(next, locks, askedDecisions(next.head.content, locks, next.record.decisions));
     }
     const isRewritten = next.head.contentHash !== head.contentHash;
-    const overtaken = isRewritten && change ? [{ kind: "overtaken" as const, to: change.by, askedAt: change.at }, ...freed(record, change.by)] : [];
-    if (overtaken.length) next = withState(next, { change: undefined, refused: undefined });
+    const onTop = isRewritten && change && allowed ? await withChangeOnTop(this.deps.artifacts.store, at, next, allowed.requests) : undefined;
+    const overtaken = isRewritten && change && !onTop ? [{ kind: "overtaken" as const, to: change.by, askedAt: change.at }, ...freed(record, change.by)] : [];
+    if (onTop) next = onTop;
+    else if (overtaken.length) next = withState(next, { change: undefined, refused: undefined });
     if (signRequest && (next !== at || isCommented)) next = withState(next, { asked: undefined, signRequest: undefined });
     if (!sent) {
       const settled = withoutIdleDraft(next);

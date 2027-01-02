@@ -48,7 +48,7 @@ export class TaskChats {
     const { cards, papers } = this.deps;
     const changed = papers.namedBy(entry.effect);
     if (changed.length) return { does: () => papers.changed(changed), failed: "hub.tasks.papers-error" };
-    const effect = entry.effect as { kind: string; metadata?: Record<string, unknown>; message?: ChatMessage; card?: HubCard; last?: boolean };
+    const effect = entry.effect as { kind: string; metadata?: Record<string, unknown>; message?: ChatMessage; messageId?: string; card?: HubCard; last?: boolean };
     if (effect.kind === "message.update" || effect.kind === "message.create") {
       // An archived chat's tasks go back to the backlog (chatChanged).
       if (!conversation || !effect.message || conversation.metadata?.archived === true) return undefined;
@@ -66,6 +66,9 @@ export class TaskChats {
         await cards.started(conversation, message);
         if (paper) await cards.startedByPaper(conversation, message, paper.artifactId);
       }, failed: "hub.tasks.turn-began-error" };
+    }
+    if (effect.kind === "message.remove") {
+      return conversation && cards.mayHold(conversation.id) ? { does: () => cards.broughtAgain(conversation, effect.messageId!), failed: "hub.tasks.answer-again-error" } : undefined;
     }
     if (effect.kind === "card.settle") {
       const card = effect.card;

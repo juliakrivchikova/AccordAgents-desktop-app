@@ -23,7 +23,7 @@ export interface CardAnswerState {
   chosen?: AnswerWords;
   /** On the line of a decision: the change while it is not sent, the decision once she took the words of a change out. */
   said?: AnswerWords;
-  /** What she writes: an answer of her own, or what is wrong with the change under "Keep as it is". */
+  /** What she writes: an answer of her own, or under Decline what she would change instead. */
   typed?: string;
   /** It differs from the decision that stands. */
   notSent: boolean;
@@ -34,6 +34,9 @@ export interface CardAnswerState {
   setStarts: (starts: boolean) => void;
   /** Runs one change; a failure is told on the card. */
   act: (change: () => Promise<void>) => Promise<boolean>;
+  /** The same for what sends the answer alone. */
+  send: (change: () => Promise<void>) => Promise<boolean>;
+  isSending: boolean;
   pick: (option: DecisionCard["options"][number]) => Promise<void>;
 }
 
@@ -41,15 +44,16 @@ export function useCardAnswer(card: DecisionCard): CardAnswerState {
   const decisions = useContext(ArtifactDecisionsContext);
   const answering = decisions?.answering;
   const answer = decisions?.answerOf(card) ?? {};
-  const { made, waiting, draft, isApplying = false } = answer;
+  const { made, waiting, draft, isApplying = false, isGoing = false } = answer;
   const answered = chosenOf(card, answer);
   const written = draft && answered && answerText(answered).trim();
   // Pressed and on its way to the batch.
   const [pressed, setPressed] = useState<AnswerWords>();
   const [problem, setProblem] = useState<string>();
   const [starts, setStarts] = useState(false);
+  const [isSendPressed, setSendPressed] = useState(false);
 
-  // She may write what is wrong with a change before the press on its option is in the batch.
+  // She may write what she would change before the press on its option is in the batch.
   const chosen = pressed === undefined || (draft && asksWhy(card, pressed.option)) ? answered : pressed;
   const saying = pressed ? chosen && answerText(chosen) : written;
   const act = async (change: () => Promise<void>): Promise<boolean> => {
@@ -65,7 +69,13 @@ export function useCardAnswer(card: DecisionCard): CardAnswerState {
   const said = (draft || waiting || pressed !== undefined) && chosen && (chosen.option || chosen.words?.trim()) ? chosen : made;
   const had = decisions?.marks?.answers.get(card.id);
   return {
-    answering, isNew: decisions?.marks?.questions.has(card.id) ?? false, before: had && said && answerText(had) !== answerText(said) ? had.option ?? had.words : undefined, asks: Boolean(answering && answer.asks), made, chosen, problem, starts, setStarts, act, isApplying,
+    answering, isNew: decisions?.marks?.questions.has(card.id) ?? false, before: had && said && answerText(had) !== answerText(said) ? had.option ?? had.words : undefined, asks: Boolean(answering && answer.asks), made, chosen, problem, starts, setStarts, act, isApplying, isSending: isSendPressed || isGoing,
+    send: async (change) => {
+      setSendPressed(true);
+      const isDone = await act(change);
+      setSendPressed(false);
+      return isDone;
+    },
     said,
     typed: asksWhy(card, chosen?.option) ? chosen?.why ?? "" : chosen?.words,
     notSent: Boolean(waiting || (saying && saying !== (made && answerText(offeredAnswer(card, made))))),

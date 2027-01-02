@@ -179,7 +179,7 @@ export interface DeclinePaperSignatureRequest extends ArtifactReferenceRequest {
 export interface DecidePaperChangeRequest extends ArtifactReferenceRequest {
   changeId: string;
   accept: boolean;
-  /** With a refusal: what is wrong. */
+  /** With a refusal: what she would change. */
   words?: string;
 }
 

@@ -73,9 +73,8 @@ export const zhCNPapersAndComments = {
   "{count} unchanged lines": "{count} 行未更改",
   "{count} removed line": "已删除 {count} 行",
   "{count} removed lines": "已删除 {count} 行",
-  "Allow this change": "允许此次更改",
-  "Keep as it is": "保持原样",
-  "What's wrong? (optional)": "哪里有问题？（可选）",
+  "Apply this change": "应用此更改",
+  "What would you change? (optional)": "你想怎么改？（可选）",
   "Allowed change of locked text": "已允许的锁定文本更改",
   "Touch ID": "触控 ID",
   "Select the text to lock.": "请选中要锁定的文本。",
@@ -87,8 +86,8 @@ export const zhCNPapersAndComments = {
   "remove a lock in “{name}”": "移除“{name}”中的一处锁定",
   "unlock text in “{name}”": "解锁“{name}”中的文本",
   "change locked text in “{name}”": "更改“{name}”中的锁定文本",
-  "allow a change of locked text in “{name}”": "允许更改“{name}”中的锁定文本",
-  "allow {count} changes of locked text": "允许 {count} 处锁定文本更改",
+  "apply a change of locked text in “{name}”": "应用“{name}”中锁定文本的更改",
+  "apply {count} changes of locked text": "应用 {count} 处锁定文本更改",
   "This system has no way to confirm that it is you.": "此系统无法确认是你本人。",
 
   // Words changed where they are read.

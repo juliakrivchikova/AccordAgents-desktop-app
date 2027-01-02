@@ -1,6 +1,7 @@
 import { inCodeBlock } from "./codeFence";
 import { PASSAGE_AROUND } from "./documentText";
 import { fileBasename } from "./filePreview";
+import { shownRequestText } from "./lockedChangeWords";
 import { mainSessionMemberOf } from "./mainSession";
 import { messageDelivery } from "./messageDelivery";
 import type { ArtifactCommentPlace, ChatComment, ChatImageAttachment, ChatMessage, CommentedLine, CommentedPicture, CommentPlace, DecisionComment, DecisionPlace, FileCommentPlace, SentComment } from "./types";
@@ -119,8 +120,9 @@ function placeTitle(place: CommentPlace): string {
  *  What each is on stands in a code block: the chat reads no `@name`,
  *  command or file in one. */
 export function commentsText(comments: readonly ChatComment[]): string {
-  return comments.map(({ place, text, images = [] }) => {
-    return [`${placeTitle(place)}:\n${inCodeBlock(commentQuote(place))}`, text, picturesWords(images)].filter(Boolean).join("\n");
+  return comments.map((comment) => {
+    const { place, images = [] } = comment;
+    return [`${placeTitle(place)}:\n${inCodeBlock(commentQuote(place))}`, shownRequestText(comment), picturesWords(images)].filter(Boolean).join("\n");
   }).join("\n\n");
 }
 
@@ -128,7 +130,7 @@ const picturesWords = (images: readonly ChatImageAttachment[]): string => (image
 
 /** What the User said in a message of comments, without the lines: a chat list's last words. */
 export function commentsWords({ metadata }: Pick<ChatMessage, "metadata">): string | undefined {
-  return metadata?.comments?.map(({ text, images = [] }) => text || picturesWords(images)).join(" ");
+  return metadata?.comments?.map((comment) => shownRequestText(comment) || picturesWords(comment.images ?? [])).join(" ");
 }
 
 /** The member a comment goes to now: the one it was written for, or the main

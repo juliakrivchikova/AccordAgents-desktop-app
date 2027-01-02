@@ -1,4 +1,4 @@
-import { useContext, useId, useMemo, useRef, useState } from "react";
+import { useContext, useId, useMemo, useRef } from "react";
 import { PencilLineIcon } from "@phosphor-icons/react";
 
 import { Markdown, type MarkdownParts } from "@/components/content/markdown";
@@ -74,9 +74,8 @@ export const ReadQuestion = ({ card, chosen, state }: { card: DecisionCard; chos
 export const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element => {
   useLocale();
   const answer = useCardAnswer(card);
-  const { answering, isNew, before, asks, made, chosen, said, typed, notSent, problem, act, pick, setStarts } = answer;
+  const { answering, isNew, before, asks, made, chosen, said, typed, notSent, problem, act, pick, setStarts, isSending: sending } = answer;
   const [unfolded, setUnfolded] = useUnfolded(answer);
-  const [sending, setSending] = useState(false);
   const name = useId();
   const section = useRef<HTMLElement>(null);
   useDrawnPlace(card.id, { find: () => section.current });
@@ -85,9 +84,7 @@ export const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element 
   const paper = useContext(PaperFilesContext);
   const saidPicture = pictureNamed(paper?.files, card.options.find(({ label }) => label === said?.option)?.picture ?? "");
   const send = async (): Promise<void> => {
-    setSending(true);
-    if (await act(() => answering!.send!(card))) setUnfolded(false);
-    setSending(false);
+    if (await answer.send(() => answering!.send!(card))) setUnfolded(false);
   };
 
   return (
