@@ -1,10 +1,10 @@
 import { inDraft, type PaperAt, withLocks } from "../../main/services/artifacts/paperMoves";
 import { pieceOfLock, withoutAsks } from "../../shared/askedPiece";
 import { answerOf } from "../../shared/decisionCards";
-import { askedDecisions, type AskedLock } from "../../shared/lockedChange";
+import { askedDecisions, askedLockOf, type AskedLock } from "../../shared/lockedChange";
 import type { ArtifactDecision, ArtifactLock, ChatMessage, DecisionComment, DeclinedRequest, LockedPieceAsked } from "../../shared/types";
 
-/** A request she declines, as it stands now: it is over with her message, which keeps it. */
+/** A request she declines, as it stands now: her message keeps it, for the next version of the paper has it no more. */
 export const declinedRequest = ({ id: lockId, asks = [], asked }: AskedLock): DeclinedRequest => ({ lockId, asked, index: Math.max(0, asks.findIndex(({ id }) => id === asked.id)) });
 
 /** Those a message declines again (the next Send all takes in what its member has not read), as the messages before it kept them. */
@@ -13,7 +13,7 @@ export const declinedBefore = (messages: readonly ChatMessage[], answers: readon
   return kept ? [[id, kept]] : [];
 }));
 
-/** The locks with the request asked again, in its old place among the others; nothing where its words are not there any more, or something else is asked about them since. */
+/** The locks with a request that is gone asked again, in its old place among the others; nothing where its words are not there any more, or something else is asked about them since. */
 function askedAgain(content: string, locks: readonly ArtifactLock[], { lockId, asked, index }: DeclinedRequest): ArtifactLock[] | undefined {
   if (asked.from === undefined) {
     const whole = locks.find(({ id }) => id === lockId);
@@ -26,13 +26,13 @@ function askedAgain(content: string, locks: readonly ArtifactLock[], { lockId, a
   return locks.map((one) => (one === lock ? { ...withoutAsks(one), asks: [...others.slice(0, index), ask, ...others.slice(index)] } : one));
 }
 
-/** The paper with the requests asked again that `answers` declined, each declined still and not sent: her message with them left the queue. `at` itself when there is none. */
+/** The paper with the requests asked again that `answers` declined and it has no more, each declined still and not sent: her message with them left the queue. `at` itself when there is none. */
 export function withRequestsBack(at: PaperAt, answers: readonly DecisionComment[], kept: Record<string, DeclinedRequest>, now: string): PaperAt {
   const { content } = at.head;
   const back: ArtifactDecision[] = [];
   const declined = answers.flatMap((answer) => (kept[answer.id] ? [{ answer, request: kept[answer.id]! }] : [])).sort((one, other) => one.request.index - other.request.index);
   const locks = declined.reduce<readonly ArtifactLock[]>((before, { answer, request }) => {
-    const next = askedAgain(content, before, request);
+    const next = askedLockOf(before, answer.place) ? undefined : askedAgain(content, before, request);
     if (next) back.push({ id: answer.place.decisionId, question: answer.place.question, answer: { ...answerOf(answer, ""), unsent: true } });
     return next ?? before;
   }, at.record.locks ?? []);

@@ -22,7 +22,7 @@ import { InlineHost, useUnderText, type UnderText } from "../comments/under-text
 import { useArtifactComments } from "../comments/use-artifact-comments";
 import { CHANGE_STOP } from "./artifact-changes";
 import { ArtifactDecisionsContext } from "./artifact-decisions";
-import { FoldAll, PieceFrame, PRESENCE_NAME, RestoredText, TextLock, UnlockQuestion, type ArtifactLocking, type UnlockedPiece } from "./artifact-locks";
+import { FoldAll, PieceFrame, RestoredText, TextLock, UnlockQuestion, type ArtifactLocking, type UnlockedPiece } from "./artifact-locks";
 import { usePaperParts } from "./decision-card";
 import { EditedWordsField, LostWords } from "./edited-words";
 import { LockRequestView } from "./lock-request";
@@ -116,10 +116,10 @@ export const ArtifactText = ({ detail, changes, currentChange, locking, editing,
 
   const answerOf = useContext(ArtifactDecisionsContext)?.answerOf;
   const isAsking = (card: DecisionCard): boolean => {
-    const { made, waiting, draft, isApplying } = answerOf?.(card) ?? {};
-    return !made || Boolean(waiting ?? draft ?? isApplying);
+    const { made, isBatched, isBegun, isApplying } = answerOf?.(card) ?? {};
+    return !made || Boolean(isBatched || isBegun || isApplying);
   };
-  const asked = useMemo(() => lockRequests(content, locks, PRESENCE_NAME), [content, locks]);
+  const asked = useMemo(() => lockRequests(content, locks), [content, locks]);
   const field = edit?.field;
   // What waits for the User, or for an agent, is never folded away with the text it is about.
   const waits: readonly { from: number; to: number }[] = [

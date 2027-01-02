@@ -44,10 +44,13 @@ const withPaper = (scenario, begun = { content: TEXT, draft: true }) => {
   });
 };
 
-test("PAP-1: a pick is in the paper at once and nobody is told; one button sends the answers, then publishes the Draft, then signs the version", () => withPaper(async ({ phone, hub, pick, press, stands, answers, isOn, open, stored, act }) => {
+test("PAP-1: a pick is on the phone alone, Add to batch puts it into the paper and nobody is told; one button sends the answers, then publishes the Draft, then signs the version", () => withPaper(async ({ phone, hub, pick, press, stands, answers, isOn, open, stored, act }) => {
   await stands("Draft");
   assert.equal(await isOn("Publish"), false, "two questions are open");
   await pick("Office");
+  await eventually(async () => assert.equal(await isOn("Add to batch"), true));
+  assert.deepEqual([await answers(), await isOn("Send all")], [[undefined, undefined], undefined]);
+  await press("Add to batch");
   await eventually(async () => assert.deepEqual(await answers(), ["Office, not sent", undefined]));
   assert.equal((await hub.storage.getConversation("papers")).messages.filter(({ role }) => role === "user").length, 0);
   // Picked on the computer meanwhile; the app is closed and opened again.

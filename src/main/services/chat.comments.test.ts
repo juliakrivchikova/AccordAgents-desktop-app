@@ -205,21 +205,23 @@ test("a change of a piece that she lets through is the app's to make: its member
   const promptOf = (id: string) => h.runs.find((run) => run.id === id)!.prompt;
   assert.match(promptOf(ann.id), /you asked about:\n\nOne step\.\n\nWhat you asked to put in its place:\n\nTwo steps\.\n[^]+The app makes the change itself/);
   assert.doesNotMatch(promptOf(ann.id), /Make the change now/);
-  assert.match(promptOf(bob.id), /<<<END QUOTE \w{8}>>>\nDecline\n\n[^]*did not let the locked text change/);
+  assert.match(promptOf(bob.id), /<<<END QUOTE \w{8}>>>\nDecline\n\n[^]*did not let the locked text change[^]*leave the text and do not ask for the same change again/);
+  assert.doesNotMatch(promptOf(bob.id), /an answer of her own/);
   assert.match(h.own().find(({ metadata }) => metadata?.comments?.[0]?.id === "d1")!.content, /Now: One step\.\n[^]*New: Two steps\./);
 });
 
-test("what she would change instead goes to the member with the refusal, in one message", async () => {
+test("her own answer to a request goes to the member in her words: it is to do it that way, and to ask for that wording", async () => {
   const h = harness();
   const asked = { kind: "decision", artifactId: "a1", name: "Plan", version: 2, decisionId: "lock l1", question: "Change locked text?", wording: "Two steps.", replaces: "One step." } as const;
   const kept = { ...comment("d1", ann.id, ""), ...refusal(asked, " There is one step. ") };
   await h.change({ action: "send", runId: "run-1", comment: kept });
   await h.settle(1);
-  assert.match(h.runs[0]!.prompt, /<<<END QUOTE \w{8}>>>\nDecline:\n\nThere is one step\.\n\n[^]*stays exactly as it is\.[^]*what she would change instead\. If she describes another change, ask for that wording with `app_paper_request_change`[^]*publish it with `app_paper_publish`/);
+  assert.match(h.runs[0]!.prompt, /<<<END QUOTE \w{8}>>>\nThere is one step\.\n\n[^]*stays exactly as it is\. Where she wrote an answer of her own, do it the way she writes: ask for that wording with `app_paper_request_change`[^]*publish it with `app_paper_publish`/);
+  assert.doesNotMatch(h.runs[0]!.prompt, /do not ask for the same change again/);
   assert.equal(h.own().length, 1);
 });
 
-test("answers to requests sent one by one while their member is busy wake it once, with all of them; a comment in the queue stays by itself", async () => {
+test("answers sent one by one while their member is busy wake it once, with the last one to each question; a comment in the queue stays by itself", async () => {
   let finish = () => {};
   const busy = new Promise<void>((resolve) => { finish = resolve; });
   const h = harness([], async (_member, prompt) => { if (prompt.includes("Start")) await busy; });
@@ -230,15 +232,19 @@ test("answers to requests sent one by one while their member is busy wake it onc
   await h.service.sendMessage({ conversationId: CHAT, content: "@ann Start", runId: "run-0" });
   await h.change({ action: "send", runId: "run-c", comment: comment("c1", ann.id, "Why?") });
   await inQueue(h, 1);
-  for (const [index, one] of [answer("d1", "Allow this change"), answer("d2", "Keep as it is"), answer("d3", "Allow this change")].entries()) {
+  const day = (id: string, label: string, before?: string): ChatComment => ({ ...comment(id, ann.id, label), place: { kind: "decision", artifactId: "a1", name: "Plan", version: 2, decisionId: "day", question: "Which day?", option: { label }, ...(before ? { before } : {}) } });
+  for (const [index, one] of [answer("d1", "Allow this change"), day("q1", "Friday"), answer("d2", "Keep as it is"), day("q2", "Saturday", "Friday"), answer("d3", "Allow this change")].entries()) {
     await h.change({ action: "send", runId: `run-${index + 1}`, comment: one });
     await inQueue(h, 2);
   }
-  assert.deepEqual(h.own().slice(1).map(({ metadata }) => metadata?.comments?.map(({ id }) => id)), [["c1"], ["d1", "d2", "d3"]]);
+  assert.deepEqual(h.own().slice(1).map(({ metadata }) => metadata?.comments?.map(({ id }) => id)), [["c1"], ["d1", "q2", "d2", "d3"]]);
   assert.equal(fingers, 2, "once for each change, and for none a second time");
   finish();
   await h.settle(3);
-  assert.equal(h.runs.filter(({ prompt }) => prompt.includes("Two steps.")).length, 1);
+  const [told, ...others] = h.runs.filter(({ prompt }) => prompt.includes("Two steps."));
+  assert.equal(others.length, 0);
+  assert.match(told!.prompt, /\nSaturday\n[^]*User sent this by itself, so more may follow/);
+  assert.doesNotMatch(told!.prompt, /Friday|She changed her answer/, "it never read the first one");
 });
 
 test("a request is answered once: with Send all, or with the Send of its card, and not with the other after it", async () => {

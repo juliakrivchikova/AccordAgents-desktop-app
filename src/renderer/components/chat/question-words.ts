@@ -1,5 +1,5 @@
 import { isLockedChange } from "../../../shared/lockedChange";
-import { APPLY_CHANGE, DECLINE_CHANGE, shownRequestAnswer } from "../../../shared/lockedChangeWords";
+import { ACCEPT_CHANGE, DECLINE_CHANGE, shownRequestAnswer } from "../../../shared/lockedChangeWords";
 import { EVERY_CHANGE, linkedQuestion, NO_CHANGES, ONLY_LOCKED_CHANGES } from "../../../shared/signedPaperWords";
 import { TASK_CONTINUE_BUTTON, TASK_STEP_BUTTON, TASK_STEP_DECLINE, taskBlockOf, taskCardKind, type TaskCardKind } from "../../../shared/taskCards";
 import { RECOMMENDED } from "../../../shared/taskPapers";
@@ -54,5 +54,5 @@ export function shownLinkedQuestion(question: ChatUserQuestion): string | undefi
 export const shownQuestionLine = (card: AskedOn, line: string): string => (isAppsQuestion(card) ? t(appSentence(line)) : line);
 export const shownAnswer = (card: AskedOn | undefined, answer: string): string =>
   (isAppsQuestion(card)
-    ? labelSaid(answer, (own) => tOwn(shownRequestAnswer(own), APPLY_CHANGE, DECLINE_CHANGE, TASK_CONTINUE_BUTTON, ONLY_LOCKED_CHANGES, EVERY_CHANGE, NO_CHANGES))
+    ? labelSaid(answer, (own) => tOwn(shownRequestAnswer(own), ACCEPT_CHANGE, DECLINE_CHANGE, TASK_CONTINUE_BUTTON, ONLY_LOCKED_CHANGES, EVERY_CHANGE, NO_CHANGES))
     : answer);

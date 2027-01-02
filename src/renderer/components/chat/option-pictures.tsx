@@ -33,7 +33,7 @@ export interface OptionPictures {
   tile: (index: number, row: JSX.Element) => JSX.Element;
 }
 
-const WORDS_ONLY: OptionPictures = { list: {}, picture: () => null, tile: (_index, row) => row };
+export const WORDS_ONLY: OptionPictures = { list: {}, picture: () => null, tile: (_index, row) => row };
 
 const isPicture = (picture: ShownOption["picture"]): picture is ViewerPicture => typeof picture === "object" && picture !== null && "filename" in picture;
 const isTall = ({ width = 0, height = 0 }: ViewerPicture): boolean => height > width;

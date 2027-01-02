@@ -44,51 +44,10 @@
 }
 
 .lock-request-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
   padding: 10px 14px 0;
 }
 
-/* What is asked: amber while it waits for her, green once she has chosen (the User, 2027-01-02). */
-.artifact-content-markdown .lock-request-head h5 {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  color: var(--ui-text);
-  font-size: var(--ui-fs-14);
-  font-weight: 600;
-  line-height: 24px;
-}
-
-.artifact-content-markdown .lock-request[data-state="open"] h5 {
-  color: var(--ui-warning);
-}
-
-.artifact-content-markdown .lock-request-head h5[data-chosen] {
-  color: var(--ui-success);
-}
-
-.lock-request-head > .file-change-counts {
-  font-size: var(--ui-fs-13);
-  font-weight: 500;
-}
-
-/* That her answer is not sent. */
-.lock-request-state {
-  flex: none;
-  color: var(--ui-text-3);
-  font-size: var(--ui-fs-12);
-}
-
-.lock-request-head > .lock-request-state,
-.lock-request-head > :not(.lock-request-state) + .text-lock {
-  margin-left: auto;
-}
-
-.lock-request-head > .text-lock {
-  flex: none;
+.card-heading-end > .text-lock {
   line-height: 18px;
 }
 
@@ -97,26 +56,15 @@
   margin: 2px 14px 12px;
   color: var(--ui-text);
   font-size: var(--ui-fs-14);
+  font-weight: 500;
   line-height: 21px;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
-.lock-request-answer {
-  display: grid;
-  gap: 10px;
+.lock-request .card-answering,
+.lock-answer .card-answering {
   padding: 10px 14px;
-}
-
-.lock-request-answer:has(textarea) {
-  padding-bottom: 14px;
-}
-
-.lock-request-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
 }
 
 /* An answer she sent: one line, which opens to what was asked. */
@@ -139,6 +87,12 @@
   font-size: 15px;
   font-weight: 600;
   line-height: 20px;
+}
+
+.lock-request-state {
+  flex: none;
+  color: var(--ui-text-3);
+  font-size: var(--ui-fs-12);
 }
 
 .lock-request-window-head > span:not(.file-change-counts) {
@@ -166,7 +120,7 @@
   overflow-y: auto;
 }
 
-.lock-request-window > .lock-request-answer {
+.lock-request-window > .card-answering {
   flex: none;
   padding: 12px 20px;
 }

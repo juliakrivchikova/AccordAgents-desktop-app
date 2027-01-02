@@ -212,8 +212,12 @@ ul.markdown-list {
   right: 2px;
 }
 
+.lock-request-head {
+  padding: 10px 12px 0;
+}
+
 .locked-box > .lock-request:first-child > .lock-request-head {
-  padding-inline-end: 38px;
+  padding-inline-end: 32px;
 }
 
 /* A finger's size around a small sign, under the lock. */

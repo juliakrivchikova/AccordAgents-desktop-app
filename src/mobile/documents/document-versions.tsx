@@ -88,7 +88,7 @@ const VersionRead = ({ documentId, chat, version: { id, by, note, signers, marks
 /** Its text, with the answers and the files it was published with, where her server kept them. */
 const VersionText = ({ content, marks, chatId }: { content: string; marks?: Marks; chatId: string }): JSX.Element => {
   const deciding = useMemo((): Deciding => ({
-    of: (card) => decisionOf(card, { options: [] }, marks?.decisions?.find(({ id }) => id === card.id)?.answer)
+    of: (card) => decisionOf(card, { options: [] }, marks?.decisions?.find(({ id }) => id === card.id)?.answer, false)
   }), [marks]);
   const files = useMemo(() => ({ chatId, files: marks?.files ?? [] }), [chatId, marks]);
   const text = <DecidingContext.Provider value={deciding}><DocumentText text={content} chatId={chatId} /></DecidingContext.Provider>;

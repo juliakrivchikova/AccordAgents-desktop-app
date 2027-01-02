@@ -205,21 +205,23 @@ test("a comment its editor cannot draw is scrolled to once, and the User may scr
   await act(async () => root.unmount());
 });
 
-test("of an answer to a change of locked text only what she would change is edited in the batch, and may be taken out", async () => {
+test("of an answer to a change of locked text only her own words are edited in the batch", async () => {
   const place = { kind: "decision", artifactId: "a", name: "Plan", version: 1, question: "Change locked text?", wording: "Two" } as const;
   const kept = { id: "kept", to: "main", createdAt: "", ...refusal({ ...place, decisionId: "lock 1" }, "Too long") };
   const allowed: ChatComment = { id: "allowed", to: "main", createdAt: "", text: "Allow this change", place: { ...place, decisionId: "lock 2", option: { label: "Allow this change" } } };
-  const h = await mount([kept, allowed], { text: "one\n" });
+  const declined: ChatComment = { ...allowed, id: "declined", text: "Keep as it is", place: { ...place, decisionId: "lock 3", option: { label: "Keep as it is" } } };
+  const h = await mount([kept, allowed, declined], { text: "one\n" });
   await h.press(h.host, "Show the comments");
-  const [first, second] = h.host.querySelectorAll("[data-testid=comment-batch-item]");
-  assert.match(first!.textContent!, /Decline:\s+Too long/);
-  assert.ok(!second!.querySelector("[aria-label=Edit]"), "nothing of it was written");
+  const [first, ...others] = h.host.querySelectorAll("[data-testid=comment-batch-item]");
+  assert.deepEqual([first!, ...others].map((item) => [item.querySelector(".comment-batch-text")?.textContent, Boolean(item.querySelector("[aria-label=Edit]"))]), [["Too long", true], ["Accept", false], ["Decline", false]]);
   await h.press(first!, "Edit");
   const field = h.host.querySelector<HTMLTextAreaElement>("[data-testid=comment-box] textarea")!;
-  assert.deepEqual([field.value, field.placeholder], ["Too long", "What would you change? (optional)"]);
+  assert.deepEqual([field.value, field.placeholder], ["Too long", "Your answer"]);
   await h.write(field, "");
+  assert.ok([...h.host.querySelectorAll("button")].find(({ textContent }) => textContent === "Save")!.disabled, "without a word it is none");
+  await h.write(field, "Say four");
   await h.press(h.host, "Save");
-  assert.deepEqual(h.calls.map(([call, item]) => [call, (item as ChatComment).text]), [["save", "Keep as it is"]]);
+  assert.deepEqual(h.calls.map(([call, item]) => [call, (item as ChatComment).text]), [["save", "Keep as it is:\n\nSay four"]]);
   await h.unmount();
 });
 

@@ -11,6 +11,7 @@ import { CommentItem } from "./comment-item";
 import { useArtifactComments, type ArtifactComments } from "./use-artifact-comments";
 import { useChatComments } from "./use-chat-comments";
 import type { CommentDraft } from "./use-comment-drafts";
+import { waitingRows } from "./waiting-rows-model";
 
 const TEXT = "Saved as a file.";
 const members = [{ id: "main", handle: "main", name: "Main session", provider: { kind: "claude-code" } }, { id: "ann", handle: "ann", name: "Export", provider: { kind: "codex-cli" } }, { id: "bo", handle: "bo", name: "Review", provider: { kind: "codex-cli" } }] as ChatCommentsView["members"];
@@ -151,10 +152,11 @@ test("an answer in a message of hers is sent before the paper says so, another o
     const value = answeredIn("away-chat");
     const { chat, unmount } = await mountChat({ id: "away-chat", metadata: { sentComments }, messages: [] }, [value.summary], { readArtifact: async () => ({ ok: true, value }) });
     await act(async () => undefined);
-    const seen = [chat().waiting.length, chat().underway?.length];
+    const { waiting, sent, read } = chat();
+    const seen = [waiting.length, waitingRows([], waiting, sent, new Map([["paper", value.summary as unknown as ArtifactSummary]]), read).length];
     await unmount();
     return seen;
   };
-  assert.deepEqual([await stands("Friday"), await stands("Saturday"), await stands("Friday", "2026-12-30T19:00:00.000Z")], [[0, 1], [1, 0], [1, 0]]);
-  assert.deepEqual(await stands("Friday", "2026-12-30T19:00:00.000Z", "2026-12-30T20:00:00.000Z"), [0, 1], "by the paper's clock, when this computer's is behind");
+  assert.deepEqual([await stands("Friday"), await stands("Saturday"), await stands("Friday", "2026-12-30T19:00:00.000Z")], [[0, 0], [1, 1], [1, 1]]);
+  assert.deepEqual(await stands("Friday", "2026-12-30T19:00:00.000Z", "2026-12-30T20:00:00.000Z"), [0, 0], "by the paper's clock, when this computer's is behind");
 });

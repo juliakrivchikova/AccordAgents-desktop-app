@@ -6,7 +6,6 @@ import { createRoot } from "react-dom/client";
 import { withWaitingComment } from "../../../shared/chatComments";
 import { lockRequests } from "../../../shared/requestedChange";
 import type { ArtifactDecision, ArtifactLock, ChatComment, PublishedArtifactReadResult, SentComment } from "../../../shared/types";
-import { draftKey, isEmptyDraftList, setStoredDraft } from "../../app/composer-draft-store";
 import "../files/code-editor.test-helpers";
 import { ChatCommentsContext, type ChatCommentsView } from "../comments/chat-comments-context";
 import { useArtifactChanges } from "./artifact-changes";
@@ -20,12 +19,12 @@ const members = [{ id: "main", handle: "main", name: "Main session", provider: {
 let chats = 0;
 
 /** The paper beside its chat's batch: `save`, `remove` and `send` do what the chat does. */
-async function mount(decisions?: ArtifactDecision[], paper: { version?: number; archivedAt?: string; locks?: ArtifactLock[]; owner?: string; keeps?: boolean } = {}) {
+async function mount(decisions?: ArtifactDecision[], paper: { version?: number; archivedAt?: string; locks?: ArtifactLock[]; owner?: string; keeps?: boolean; conversationId?: string } = {}) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const state = { waiting: [] as ChatComment[], sent: [] as SentComment[], taken: [] as string[], decisions, open: 0 };
-  const conversationId = `decisions-${chats += 1}`;
+  const state = { waiting: [] as ChatComment[], sent: [] as SentComment[], decisions, open: 0, isCalledOff: false };
+  const { conversationId = `decisions-${chats += 1}` } = paper;
   const Paper = (): JSX.Element => {
     const { version = 2, archivedAt, locks, owner = "ann", keeps } = paper;
     const value = useArtifactDecisions({
@@ -44,8 +43,8 @@ async function mount(decisions?: ArtifactDecision[], paper: { version?: number; 
     const chat: ChatCommentsView = {
       conversationId, members, ...state, recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
       save: async (item) => { state.waiting = withWaitingComment(state.waiting, item); draw(); },
-      remove: async (id) => { state.taken.push(id); state.waiting = state.waiting.filter((item) => item.id !== id); draw(); },
-      send: async ({ comment }) => { state.sent = [{ ...comment!, messageId: `m${state.sent.length + 1}` }]; state.waiting = []; draw(); return true; }
+      remove: async (id) => { state.waiting = state.waiting.filter((item) => item.id !== id); draw(); },
+      send: async ({ comment }) => { if (state.isCalledOff) return false; state.sent = [{ ...comment!, messageId: `m${state.sent.length + 1}` }]; state.waiting = []; draw(); return true; }
     };
     root.render(<ChatCommentsContext.Provider value={chat}><Paper /></ChatCommentsContext.Provider>);
   };
@@ -76,9 +75,14 @@ async function mount(decisions?: ArtifactDecision[], paper: { version?: number; 
     state.waiting = [];
     await render();
   };
-  const line = () => card().querySelector("[aria-expanded] strong")?.textContent;
+  const line = () => card().querySelector(".decision-card-said strong")?.textContent;
+  /** Its first row, its border, the word at its end, the row that is lit, and both buttons. */
+  const looks = () => [
+    card().querySelector(".card-heading > span")?.textContent, card().dataset.state, card().querySelector(".card-heading-end small")?.textContent, card().querySelector(".chat-choice-option.selected strong")?.parentElement?.textContent,
+    ...[...card().querySelectorAll<HTMLButtonElement>(".card-buttons button")].map((button) => `${button.textContent}${button.disabled ? " off" : button.getAttribute("aria-pressed") === "true" ? " on" : ""}`)
+  ];
   const field = () => card().querySelector("textarea");
-  return { conversationId, state, card, press, write, sendAll, waiting, line, field, render, unmount: () => act(async () => { root.unmount(); host.remove(); }) };
+  return { conversationId, state, card, press, write, sendAll, waiting, line, looks, field, render, unmount: () => act(async () => { root.unmount(); host.remove(); }) };
 }
 
 test("an answer that the paper keeps asks no more before it is sent", async () => {
@@ -88,48 +92,88 @@ test("an answer that the paper keeps asks no more before it is sent", async () =
   await unmount();
 });
 
-test("back at the answer she sent, one picked just before is taken back though the paper does not show it yet", async () => {
-  const { state, press, unmount } = await mount([{ id: "format", question: "Which format?", answer: { option: "PDF", at: "2027-01-01T10:00:00.000Z", messageId: "m1" } }], { keeps: true });
-  await press("Which format?");
-  await press("Write your own answer");
+test("a row she picks is no answer yet; Add to batch makes it one, and another press or another row takes it out again", async () => {
+  const { state, card, press, write, waiting, looks, unmount } = await mount(undefined, { keeps: true });
+  assert.deepEqual([looks(), state.open], [["Decision needed", "open", undefined, undefined, "Add to batch off", "Apply now off"], 1]);
   await press("PDF");
-  assert.deepEqual([state.waiting, [...new Set(state.taken)]], [[], ["answer paper format"]]);
+  assert.deepEqual([looks(), state.open, waiting()], [["Decision needed", "open", undefined, "PDF", "Add to batch", "Apply now"], 1, []]);
+  await press("Add to batch");
+  const batched = ["Decided", undefined, "Not sent", "PDF", "Add to batch on", "Apply now"];
+  assert.deepEqual([looks(), state.open, waiting()], [batched, 0, [["ann", "PDF", "PDF"]]]);
+  await press("Add to batch");
+  assert.deepEqual([looks(), state.open, waiting()], [["Decision needed", "open", undefined, "PDF", "Add to batch", "Apply now"], 1, []]);
+  await press("Add to batch");
+  await press("Recommended");
+  assert.deepEqual([looks()[0], looks()[3], waiting()], ["Decision needed", "MarkdownRecommended", []]);
+  // Words of her own: nothing to add before there are any.
+  await press("Write your own answer");
+  assert.deepEqual(looks().slice(3), ["Write your own answer", "Add to batch off", "Apply now off"]);
+  await write("  Both ");
+  assert.deepEqual([waiting(), state.open], [[], 1]);
+  await press("Add to batch");
+  await write("Both of them");
+  assert.deepEqual([waiting(), looks()[0]], [[["ann", "Both of them", undefined]], "Decided"], "changed, they stay in the batch");
+  await write("");
+  assert.deepEqual([waiting(), state.open, looks().slice(3)], [[], 1, ["Write your own answer", "Add to batch off", "Apply now off"]], "an empty field takes them out");
+  await write("Both");
+  await press("PDF");
+  await press("Write your own answer");
+  assert.equal(card().querySelector("textarea")!.value, "Both", "what she wrote is there again");
   await unmount();
 });
 
-test("what is chosen on a card waits with the comments, one answer to a question, for the paper's owner", async () => {
-  const { state, press, write, waiting, field, unmount } = await mount();
+test("what she picked and not added stays on the card as the paper closes, until she answers anywhere else", async () => {
+  const first = await mount(undefined, { keeps: true });
+  await first.press("PDF");
+  await first.unmount();
+  const again = await mount(undefined, { keeps: true, conversationId: first.conversationId });
+  assert.deepEqual([again.looks().slice(0, 4), again.waiting()], [["Decision needed", "open", undefined, "PDF"], []]);
+  // Added on her phone meanwhile: the batch counts.
+  again.state.waiting = [{ id: "answer paper format", to: "ann", text: "Markdown", createdAt: "2027-01-01T00:00:00.000Z", place: { kind: "decision", artifactId: "paper", name: "Export", version: 2, decisionId: "format", question: "Which format?", option: { label: "Markdown" } } }];
+  await again.render();
+  assert.deepEqual([again.looks().slice(0, 4), again.state.open], [["Decided", undefined, "Not sent", "MarkdownRecommended"], 0]);
+  await again.unmount();
+});
+
+test("Apply now sends what is picked at once, in the batch or not, and nothing else; called off, the card is as it was", async () => {
+  const { state, press, write, waiting, line, looks, unmount } = await mount(undefined, { keeps: true });
+  state.isCalledOff = true;
   await press("PDF");
-  await press("Markdown");
-  assert.deepEqual(waiting(), [["ann", "Markdown", "Markdown"]]);
-  assert.equal(state.open, 1, "an answer that waits decides nothing yet");
+  await press("Apply now");
+  assert.deepEqual([state.sent, looks().slice(0, 4)], [[], ["Decision needed", "open", undefined, "PDF"]]);
+  state.isCalledOff = false;
   await press("Write your own answer");
-  assert.deepEqual(waiting(), [], "an option is given up for words of her own");
-  await write("  Both ");
-  assert.deepEqual(waiting(), [["ann", "Both", undefined]]);
+  await write("Both");
+  await press("Add to batch");
+  await press("Apply now");
+  assert.deepEqual([state.sent.map(({ text }) => text), waiting(), line(), state.open], [["Both"], [], "Both", 0]);
+  // Answered otherwise: its member is told what she had said.
+  await press("Which format?");
   await press("PDF");
-  await press("Write your own answer");
-  assert.deepEqual([field()!.value, waiting()], ["Both", []], "what she wrote is there again");
-  await write("");
-  assert.deepEqual(waiting(), []);
+  assert.deepEqual([line(), looks().slice(0, 3)], ["Both", ["Decided", "decided", undefined]], "only picked, the decision stands");
+  await press("Apply now");
+  const { place } = state.sent[0]!;
+  assert.deepEqual([place.kind === "decision" && place.before, line()], ["Both", "PDF"]);
   await unmount();
 });
 
 test("the answers to a paper whose owner has left are for the main session, and one that waits stays with the member it was turned to", async () => {
-  const { state, press, waiting, render, unmount } = await mount(undefined, { owner: "gone" });
-  await press("PDF");
-  assert.deepEqual(waiting(), [["main", "PDF", "PDF"]]);
+  const { state, press, write, waiting, render, unmount } = await mount(undefined, { owner: "gone" });
+  await press("Write your own answer");
+  await write("PDF and more");
+  await press("Add to batch");
+  assert.deepEqual(waiting(), [["main", "PDF and more", undefined]]);
   state.waiting = [{ ...state.waiting[0]!, to: "ann" }];
   await render();
-  await press("Markdown");
-  assert.deepEqual(waiting(), [["ann", "Markdown", "Markdown"]]);
+  await write("Markdown");
+  assert.deepEqual(waiting(), [["ann", "Markdown", undefined]]);
   await unmount();
 });
 
 test("a sent answer is a decision at once, and choosing it again leaves nothing to send", async () => {
-  const { state, card, press, waiting, line, render, unmount } = await mount();
+  const { state, press, waiting, line, looks, render, unmount } = await mount();
   await press("PDF");
-  await press("Submit");
+  await press("Apply now");
   assert.equal(line(), "PDF", "the message is in the chat before the paper has the answer");
   assert.equal(state.open, 0);
   // Answered again on the phone meanwhile: the paper has the later one.
@@ -138,10 +182,10 @@ test("a sent answer is a decision at once, and choosing it again leaves nothing 
   assert.equal(line(), "Markdown");
   await press("Which format?");
   await press("PDF");
-  assert.deepEqual(waiting(), [["ann", "PDF", "PDF"]]);
-  assert.match(card().textContent!, /PDFNot sent/);
+  await press("Add to batch");
+  assert.deepEqual([waiting(), line(), looks()[2]], [[["ann", "PDF", "PDF"]], "PDF", "Not sent"]);
   await press("Recommended");
-  assert.deepEqual(waiting(), []);
+  assert.deepEqual([waiting(), line(), looks().slice(3)], [[], "Markdown", ["MarkdownRecommended", "Add to batch off", "Apply now off"]]);
   await unmount();
 });
 
@@ -149,7 +193,7 @@ test("a card is only read in an older version and in an archived paper", async (
   const made = [{ id: "format", question: "Which format?", answer: { words: "Both", at: "2026-12-30T20:00:00.000Z", messageId: "m1" } }];
   for (const paper of [{ version: 1 }, { archivedAt: "2026-12-30T20:00:00.000Z" }]) {
     const { state, card, unmount } = await mount(paper.version ? undefined : made, paper);
-    assert.equal(card().querySelectorAll("input:not(:disabled), .chat-choice-actions, textarea").length, 0);
+    assert.equal(card().querySelectorAll("input:not(:disabled), .card-buttons, textarea").length, 0);
     assert.equal(state.open, 0);
     await unmount();
   }
@@ -158,69 +202,45 @@ test("a card is only read in an older version and in an archived paper", async (
 const lock = { id: "l", setAt: "", passage: { from: 0, to: 4, quote: "Text", before: "", after: "" }, asked: { id: "a", to: "Words", by: "main", at: "" } };
 
 test("a change of locked text is answered to the member who asked for it, with the text it would become", async () => {
-  const { state, press, waiting, unmount } = await mount(undefined, { locks: [lock] });
+  const { state, press, waiting, looks, unmount } = await mount(undefined, { locks: [lock] });
   assert.equal(state.open, 2, "beside the question in the text");
+  await press("Accept");
   await press("Add to batch");
-  assert.deepEqual(waiting(), [["main", "Allow this change", "Allow this change"]]);
+  assert.deepEqual([waiting(), looks().slice(0, 4)], [[["main", "Allow this change", "Allow this change"]], ["Changes to locked text requested", undefined, "Not sent", "Accept"]]);
   const { place } = state.waiting[0]!;
   assert.equal(place.kind === "decision" && place.wording, "Words");
   await unmount();
 });
 
-test("declining a change opens a field for what she would change instead, which may stay empty; adding it to the batch closes the field", async () => {
-  const { card, press, write, sendAll, waiting, line, field, unmount } = await mount(undefined, { locks: [lock] });
-  const buttons = () => [...card().querySelectorAll("[aria-pressed]")].map((item) => [item.textContent, item.getAttribute("aria-pressed")]);
-  assert.deepEqual([buttons(), card().dataset.state, Boolean(field())], [[["Decline", "false"], ["Add to batch", "false"]], "open", false]);
+test("Decline says no and nothing else; an answer of her own keeps the text too, and says what she wants instead", async () => {
+  const { press, write, sendAll, waiting, line, looks, field, unmount } = await mount(undefined, { locks: [lock] });
   await press("Decline");
+  assert.deepEqual([looks(), field()], [["Changes to locked text requested", "open", undefined, "Decline", "Add to batch", "Apply now"], null]);
+  await press("Add to batch");
+  assert.deepEqual(waiting(), [["main", "Keep as it is", "Keep as it is"]]);
+  await press("Write your own answer");
   assert.ok(document.activeElement === field());
-  assert.deepEqual([buttons()[0], card().dataset.state], [["Decline", "true"], undefined]);
-  assert.equal(field()!.placeholder, "What would you change? (optional)");
-  assert.deepEqual(waiting(), [["main", "Keep as it is", "Keep as it is"]], "a refusal with nothing written");
-  await write(" It is no text. ");
-  assert.deepEqual(waiting(), [["main", "Keep as it is:\n\nIt is no text.", "Keep as it is"]]);
+  assert.deepEqual([waiting(), looks().slice(4)], [[], ["Add to batch off", "Apply now off"]], "without a word it refuses nothing");
+  await write(" Say four ");
   await press("Add to batch");
-  assert.ok(!field());
-  assert.deepEqual(waiting(), [["main", "Allow this change", "Allow this change"]]);
-  await press("Decline");
-  assert.deepEqual([field()!.value, waiting()], ["It is no text.", [["main", "Keep as it is:\n\nIt is no text.", "Keep as it is"]]], "what she wrote is back with it");
-  await write("Too long");
+  assert.deepEqual(waiting(), [["main", "Keep as it is:\n\nSay four", "Keep as it is"]]);
   await sendAll();
-  assert.deepEqual([line(), card().querySelector(".decision-card-made")!.textContent!.includes("Too long")], ["Decline", true]);
-  // Opened again: taking the words out is a change of the answer, putting them back is none.
-  await press("Change locked text?");
-  await write("");
-  assert.deepEqual(waiting(), [["main", "Keep as it is", "Keep as it is"]]);
-  await write("Too long");
-  assert.deepEqual(waiting(), []);
-  // Other words for it stay until she answers again; then they are gone.
-  await write("Too short");
-  await press("Add to batch");
+  assert.deepEqual([line(), looks()[0]], ["Say four", "Changes to locked text declined"]);
+  // Opened again: the same words are no other answer.
+  await press("Changes to locked text declined");
+  assert.deepEqual([field()!.value, looks().slice(3)], ["Say four", ["Write your own answer", "Add to batch off", "Apply now off"]]);
   await press("Decline");
-  assert.deepEqual(waiting(), [["main", "Keep as it is:\n\nToo short", "Keep as it is"]]);
   await press("Add to batch");
-  await sendAll();
-  await press("Change locked text?");
-  await press("Decline");
-  assert.deepEqual([field()!.value, waiting()], ["", [["main", "Keep as it is", "Keep as it is"]]]);
+  assert.deepEqual([waiting(), line(), looks().slice(0, 3)], [[["main", "Keep as it is", "Keep as it is"]], "Decline", ["Changes to locked text requested", "decided", "Not sent"]]);
   await unmount();
 });
 
-test("a change she answered in her own words before shows them as they are, and waits as what she would change while they are not sent", async () => {
+test("a change she answered in her own words before shows them as they are", async () => {
   const made = [{ id: "lock a", question: "Change locked text?", answer: { words: "Say it shorter", at: "2026-12-30T20:00:00.000Z", messageId: "m1" } }];
-  const { card, press, waiting, line, field, unmount } = await mount(made, { locks: [lock] });
+  const { press, waiting, line, field, unmount } = await mount(made, { locks: [lock] });
   assert.equal(line(), "Say it shorter");
-  await press("Change locked text?");
-  assert.deepEqual([card().querySelector("[aria-pressed=true]")?.textContent, field()!.value, waiting()], ["Decline", "Say it shorter", []]);
-  await unmount();
-});
-
-test("an answer of her own begun without a word before refuses nothing", async () => {
-  const { conversationId, card, press, waiting, field, unmount } = await mount(undefined, { locks: [lock] });
-  const place = { kind: "decision", artifactId: "paper", name: "Export", version: 2, decisionId: "lock a", question: "Change locked text?", wording: "Words" };
-  await act(async () => setStoredDraft(draftKey("comments", `files:${conversationId}`), [{ id: "old", text: "", createdAt: "", place }], [], isEmptyDraftList));
-  assert.deepEqual([card().dataset.state, Boolean(field())], ["open", false]);
-  await press("Decline");
-  assert.deepEqual(waiting(), [["main", "Keep as it is", "Keep as it is"]]);
+  await press("Changes to locked text declined");
+  assert.deepEqual([field()!.value, waiting()], ["Say it shorter", []]);
   await unmount();
 });
 

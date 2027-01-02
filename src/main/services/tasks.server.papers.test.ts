@@ -210,7 +210,7 @@ test("a piece of locked text let change on the task's card is changed by the ser
   const other = await asked("a minute");
   assert.equal(setOf(other).allowsOther, false);
   await answer(other, "Keep as it is", undefined, "It takes five.");
-  assert.deepEqual([await answers(artifactId), await open(taskId)], [[], []], "asked no more");
+  assert.deepEqual([(await answers(artifactId)).map(([, answer]) => answer), await open(taskId)], [["Keep as it is"], []], "answered: the card is gone, the paper keeps what she said");
   assert.match((await context.told("taylor", 2))[1]!, /did not let the locked text change[\s\S]*Keep as it is \(note: It takes five\.\)/);
 });
 

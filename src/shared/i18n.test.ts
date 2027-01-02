@@ -6,7 +6,7 @@ import { zhTWDictionary } from "./i18n/zhTW";
 import { decisionsNeeded } from "./artifacts";
 import { commentWhere } from "./chatComments";
 import { lockedChangeCard } from "./lockedChange";
-import { APPLY_CHANGE } from "./lockedChangeWords";
+import { ADD_TO_BATCH } from "./lockedChangeWords";
 import { ownStepText } from "./sessionsActivity";
 import { taskFailureCard } from "./taskCards";
 import { paperQuestionSet } from "./taskPapers";
@@ -114,7 +114,7 @@ test("the app's own question about locked text is translated around the paper's 
         assert.ok(lines[0]!.endsWith(why ?? "Settings close the menu."), "the wording and the reason come as they were written");
         for (const line of lines) assert.ok(!/Change locked text|Now:/.test(line), line);
       }
-      for (const text of [decisionsNeeded(1), decisionsNeeded(2), APPLY_CHANGE, appSentence(commentWhere([{ kind: "removed", old: 3, text: "" }, { kind: "removed", old: 5, text: "" }])), appSentence(commentWhere([{ new: 7, text: "" }]))] as const) {
+      for (const text of [decisionsNeeded(1), decisionsNeeded(2), ADD_TO_BATCH, appSentence(commentWhere([{ kind: "removed", old: 3, text: "" }, { kind: "removed", old: 5, text: "" }])), appSentence(commentWhere([{ new: 7, text: "" }]))] as const) {
         assert.match(t(text), /\p{Script=Han}/u, text);
       }
     }

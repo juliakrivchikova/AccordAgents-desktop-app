@@ -42,6 +42,8 @@ test("a paper that keeps her answers counts every one that is not sent, a change
   assert.deepEqual(shown([], [answer("made")], [], keeps([], 1)), ["Plan: 1 of 1, 0 + 0"]);
   assert.deepEqual(shown([plan], [answer("day")], [], keeps(["day", "place", "topic"], 2)), ["Plan: 2 of 3, 0 + 0"]);
   assert.deepEqual(shown([], [words], [], new Map([["plan", { ...keeps([], 1)!.get("plan")!, archivedAt: at(7) }]])), ["Plan: 0 of 0, 1 + 0"], "an archived paper sends no answer");
+  const [read] = waitingRows([], [answer("day")], [], keeps(["topic"], 2), new Map([["plan", ["place", "topic"]]]));
+  assert.deepEqual([read!.answered, read!.open], [1, 3], "once it has read the paper, a summary from before says nothing of them");
 });
 
 test("a task waits for her over what its cards ask, not over a paper of it she wrote on", () => {

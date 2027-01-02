@@ -15,9 +15,11 @@ export interface Pick {
   isOwn?: boolean;
   note?: string;
   hasNoteOpen?: boolean;
-  /** A paper's: what its answer reads ("" for none) now that it has this pick. Absent while she is still at it. */
+  /** A document's: it is in the batch, whose answer reads so ("" for none) with this pick. Absent, it is picked on this phone alone, and no answer yet. */
   saved?: string;
-  /** And what it read as she began: another answer since then counts more than a pick that never got there (leftOver). */
+  /** She has changed its words since: the batch gets them once she stops. */
+  isTyping?: true;
+  /** Of one on this phone alone: what she had sent as she picked it. Another answer since then counts more. */
   over?: string;
 }
 

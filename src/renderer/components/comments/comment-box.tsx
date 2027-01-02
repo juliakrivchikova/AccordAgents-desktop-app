@@ -3,8 +3,6 @@ import { useContext, useEffect, useRef, useState, type KeyboardEvent } from "rea
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { batchKey } from "../../../shared/chatComments";
-import { isLockedChange } from "../../../shared/lockedChange";
-import { WHAT_INSTEAD } from "../../../shared/lockedChangeWords";
 import type { ChatComment } from "../../../shared/types";
 import { t, tc, tMessage, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
@@ -60,7 +58,7 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
   const sendable = canSend(draft, pictures) || (dictation.hasPendingSpeech && pictures.every(({ status }) => status === "ready"));
   // An answer that its paper keeps goes with Send all, to the paper's author.
   const isKept = draft.place.kind === "decision" && chat.keepsAnswers(draft.place.artifactId);
-  const isRefusal = draft.place.kind === "decision" && isLockedChange(draft.place);
+  const isAnswer = draft.place.kind === "decision";
   const finish = async (act: (comment: ChatComment) => Promise<unknown>): Promise<void> => {
     if (!sendable || busy) return;
     setBusy(true);
@@ -89,8 +87,8 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
     <div className="comment-box" data-testid="comment-box" data-in-use={isSpeaking || undefined} {...(takesPictures && !busy ? dropped.target : {})}>
       <Textarea
         ref={field}
-        aria-label={t(isRefusal ? WHAT_INSTEAD : "Comment")}
-        placeholder={t(isRefusal ? WHAT_INSTEAD : "Write a comment")}
+        aria-label={t(isAnswer ? "Your answer" : "Comment")}
+        placeholder={t(isAnswer ? "Your answer" : "Write a comment")}
         className="max-h-60 min-h-10 resize-none rounded-none border-0 bg-transparent p-0 focus-visible:ring-0"
         value={draft.text}
         readOnly={busy}

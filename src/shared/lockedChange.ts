@@ -1,4 +1,4 @@
-import { pieceChange } from "./askedPiece";
+import { pieceChange, withoutRequest } from "./askedPiece";
 import { inCodeBlock, leadingFence, openingFence } from "./codeFence";
 import { answerText, decisionCards, decisionsOf, type AnswerWords } from "./decisionCards";
 import { documentWords } from "./documentWords";
@@ -35,18 +35,14 @@ export const askedLocks = (locks: readonly ArtifactLock[] | undefined): AskedLoc
 const CARD_ID = "lock ";
 const cardIdOf = ({ id }: Pick<LockedChangeAsked, "id">): string => `${CARD_ID}${id}`;
 
-/** `confirmedWith`: how this device makes sure that it is the User. */
-export const lockedChangeCard = (lock: AskedLock, confirmedWith = ""): DecisionCard => ({
-  id: cardIdOf(lock.asked), question: LOCKED_CHANGE_QUESTION, lock,
-  options: [{ label: ALLOW_LOCKED_CHANGE, ...(confirmedWith ? { description: `Confirmed with ${confirmedWith}. The lock stays.` } : {}) }, { label: KEEP_LOCKED_TEXT }]
-});
+export const lockedChangeCard = (lock: AskedLock): DecisionCard =>
+  ({ id: cardIdOf(lock.asked), question: LOCKED_CHANGE_QUESTION, lock, options: [{ label: ALLOW_LOCKED_CHANGE }, { label: KEEP_LOCKED_TEXT }] });
 
-export const lockedChangeCards = (locks: readonly ArtifactLock[] | undefined, confirmedWith?: string): DecisionCard[] =>
-  askedLocks(locks).map((lock) => lockedChangeCard(lock, confirmedWith));
+export const lockedChangeCards = (locks: readonly ArtifactLock[] | undefined): DecisionCard[] => askedLocks(locks).map(lockedChangeCard);
 
 /** Every question of a version: those in its text, and the changes of its locked text that are asked for. */
-export const askedCards = (content: string, locks: readonly ArtifactLock[] | undefined, confirmedWith?: string): DecisionCard[] =>
-  [...decisionCards(content), ...lockedChangeCards(locks, confirmedWith)];
+export const askedCards = (content: string, locks: readonly ArtifactLock[] | undefined): DecisionCard[] =>
+  [...decisionCards(content), ...lockedChangeCards(locks)];
 
 /** They with what the User answered of them already. */
 export const askedDecisions = (content: string, locks: readonly ArtifactLock[] | undefined, known: readonly ArtifactDecision[] | undefined): ArtifactDecision[] =>
@@ -61,6 +57,23 @@ export const isUnanswered = (lock: AskedLock, decisions: readonly ArtifactDecisi
 
 /** Whether its member still waits: what she picked and has not sent is no answer yet. */
 export const isUnsettled = (lock: AskedLock, decisions: readonly ArtifactDecision[] | undefined): boolean => lockedChangeAnswer(lock, decisions)?.unsent ?? isUnanswered(lock, decisions);
+
+/**
+ * Whether she declined a request, in words of her own too. It stays in the
+ * paper as one line under the text it is about, until the next version is out,
+ * something else is asked about these words, or they change or are unlocked;
+ * it is no part of what the paper says, and holds nothing (the User's mockup,
+ * 2027-01-02).
+ */
+export const isDeclined = ({ id, answer }: ArtifactDecision): boolean => id.startsWith(CARD_ID) && answer !== undefined && !answer.unsent && answer.option !== ALLOW_LOCKED_CHANGE;
+
+/** The marks of a paper without the requests she declined: the next version has none of them. */
+export function withoutDeclined({ locks, decisions = [] }: { locks?: readonly ArtifactLock[]; decisions?: readonly ArtifactDecision[] }): { locks?: ArtifactLock[]; decisions?: ArtifactDecision[] } {
+  const declined = new Set(decisions.filter(isDeclined).map(({ id }) => id));
+  if (declined.size === 0) return {};
+  const over = askedLocks(locks).filter(({ asked }) => declined.has(cardIdOf(asked)));
+  return { ...(locks ? { locks: over.reduce<readonly ArtifactLock[]>((left, { asked }) => withoutRequest(left, asked.id), locks) as ArtifactLock[] } : {}), decisions: decisions.filter(({ id }) => !declined.has(id)) };
+}
 
 /** A lock as ⌘Z puts it back. What the User answered to a change of its text
  *  went with it: nothing is allowed in it, and its member has to ask anew. */
@@ -78,12 +91,15 @@ export const allowedWordings = (locks: readonly ArtifactLock[] | undefined, deci
     return answer?.option === ALLOW_LOCKED_CHANGE && !answer.unsent ? [[lock.id, lock.asked!.to]] : [];
   }));
 
-/** Whether picking this option opens a field for what she would change instead. */
+/** Whether this option takes words of hers with it: what she would change instead. On a task's card they have a field of their own; the paper's card has a row for them. */
 export const asksWhy = ({ lock }: Pick<DecisionCard, "lock">, option: string | undefined): boolean => lock !== undefined && option === KEEP_LOCKED_TEXT;
 
-/** An answer as its card offers it: words of her own, which a change of locked text took until 2027-01-01, kept the text too. */
-export const offeredAnswer = <T extends AnswerWords>({ lock }: Pick<DecisionCard, "lock">, answer: T): T =>
+/** An answer as it is kept: her own words to a request about locked text keep that text as it is. */
+export const keptAnswer = <T extends AnswerWords>({ lock }: Pick<DecisionCard, "lock">, answer: T): T =>
   (lock && answer.option === undefined ? { ...answer, option: KEEP_LOCKED_TEXT, words: undefined, why: answer.words } : answer);
+/** The same as the paper's card shows it: an option, or words of her own. */
+export const answerOnCard = <T extends AnswerWords>({ lock }: Pick<DecisionCard, "lock">, answer: T): T =>
+  (lock && answer.why?.trim() ? { ...answer, option: undefined, words: answer.why, why: undefined } : answer);
 
 /** Her answer that keeps the locked text as it is, with what she wrote she would change. */
 export const refusal = (place: DecisionPlace, why: string): Pick<DecisionComment, "place" | "text"> =>

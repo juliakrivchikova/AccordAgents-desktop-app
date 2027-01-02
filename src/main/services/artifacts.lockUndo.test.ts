@@ -257,18 +257,18 @@ test("⌘Z keeps what is asked about pieces: a request that stayed on its piece 
   const [refused, open] = await asked();
   assert.deepEqual([refused!.answer, open!.answer], ["Keep as it is", undefined]);
 
-  // A part is unlocked, and the paper has a new version meanwhile.
+  // A part is unlocked, and the paper has a new version meanwhile: what she declined went with the one before.
   expectOk(await locks.unlock(await piece("pictures")));
   assert.deepEqual(await asked(), [refused]);
   expectOk(await revise(`Intro.\n\n${CONTENT}`));
   expectOk(await locks.undo({ ...at, lockId }));
-  assert.deepEqual([await asked(), quotes(await read())], [[refused, open], ["one action: messages and pictures"]]);
+  assert.deepEqual([await asked(), quotes(await read())], [[open], ["one action: messages and pictures"]]);
 
   // Joined by another lock, which is undone.
   await answer("Keep as it is");
   const wide = await lock(locks, "pictures.");
   expectOk(await locks.undo({ ...at, lockId: wide }));
-  assert.deepEqual((await asked()).map(({ id, answer: given }) => [id, given]), [[refused!.id, "Keep as it is"], [open!.id, "Keep as it is"]]);
+  assert.deepEqual((await asked()).map(({ id, answer: given }) => [id, given]), [[open!.id, "Keep as it is"]]);
 
   // Asked anew about the part that stayed: that stands, and nothing asked before it.
   expectOk(await locks.unlock(await piece("one")));

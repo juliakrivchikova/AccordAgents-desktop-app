@@ -2,7 +2,7 @@ import type { AgentContextUsage, ChatMessage, Conversation } from "../../../../s
 import {
   readActiveRunIds, readActiveRunParticipants, withParticipantCompactionStarted, withParticipantCompactionsForRunRemoved
 } from "../../../../shared/chatRunState";
-import { canTakeBack, isRequestsAnswered, isSaidAgain } from "../../../../shared/paperStatus";
+import { canTakeBack, isAnsweredAlone, isSaidAgain } from "../../../../shared/paperStatus";
 import { agentContextUsageByParticipant } from "../compaction/contextUsage";
 import { ARCHIVE_STOP, isRequestWithdrawal, MEMBER_STOP } from "../requests/requestAnswers";
 import { ACTIVE_RUN_OWNERS_KEY } from "./constants";
@@ -171,7 +171,7 @@ export class ActiveRuns {
 
   registerTargetRun(runId: string, controller: AbortController, { message, ...meta }: { conversationId: string; participantId: string; participantHandle: string; message?: ChatMessage }): void {
     this.registerRunController(runId, controller);
-    this.chatRunMeta.set(runId, { ...meta, ...(message && isRequestsAnswered(message) ? { answers: message } : {}) });
+    this.chatRunMeta.set(runId, { ...meta, ...(message && isAnsweredAlone(message) ? { answers: message } : {}) });
     this.chat.workingMembers.changed();
     // Decided as it stops (its × takes a waiting message back; a member Stop
     // removes it from the queue without taking it back), from where its turn
@@ -188,7 +188,7 @@ export class ActiveRuns {
     }
   }
 
-  /** Her answers to requests about locked text that runs of this chat were asked with, or that are saved in it. */
+  /** Her answers sent alone that runs of this chat were asked with, or that are saved in it. */
   private answersAsked(conversationId: string): ChatMessage[] {
     return [
       ...[...this.chatRunMeta.values()].flatMap((meta) => (meta.conversationId === conversationId && meta.answers ? [meta.answers] : [])),

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { artifactAddressee, normalizeArtifactMember } from "../../../../shared/artifacts";
 import { batchKey, decisionKey, lastOfEach, presentRecipient, withUnread } from "../../../../shared/chatComments";
-import { answersToSend, canTakeBack, isRequestsAnswered, withUnreadAnswers } from "../../../../shared/paperStatus";
+import { answersToSend, canTakeBack, isAnsweredAlone, withUnreadAnswers } from "../../../../shared/paperStatus";
 import type { ArtifactSummary, ChatComment, ChatMessage, ChatParticipant, DecisionComment } from "../../../../shared/types";
 import { userQueueOf } from "../../../../shared/waitingMessages";
 
@@ -14,10 +14,10 @@ export function queuedSends(messages: readonly ChatMessage[], batch: string): Ch
   return messages.filter((message) => message.metadata?.sentAll && queued.has(message.id) && canTakeBack(message) && message.metadata.comments?.some(({ place }) => batchKey(place) === batch));
 }
 
-/** Her answers to requests about locked text, sent from their cards, that no member has taken yet: the next one takes them along, and its member is woken once. */
-export function queuedRequestAnswers(messages: readonly ChatMessage[], to: string): ChatMessage[] {
+/** Her answers sent alone, from their cards, that this member has not taken yet: the next one takes them along, and it is woken once. */
+export function queuedAnswers(messages: readonly ChatMessage[], to: string): ChatMessage[] {
   const { queued } = userQueueOf(messages);
-  return messages.filter((message) => queued.has(message.id) && isRequestsAnswered(message) && message.metadata!.comments!.every((comment) => comment.to === to));
+  return messages.filter((message) => queued.has(message.id) && isAnsweredAlone(message) && message.metadata!.comments!.every((comment) => comment.to === to));
 }
 
 /** What one press sends: the comments of the batch that wait, and the answers she picked in its paper. */
@@ -29,11 +29,11 @@ export function batchOf(waiting: readonly ChatComment[], papers: readonly Answer
   return lastOfEach(comments, answers);
 }
 
-/** Her answer to a request sent from its card, as its message has it: `pickedAt` by the paper, whose clock says whether the paper has it. After those in `earlier`, which its member has not read. */
-export function requestAnswered(answer: DecisionComment, earlier: readonly ChatMessage[], papers: readonly AnsweredPaper[], members: readonly ChatParticipant[]): ChatComment[] {
+/** Her answer sent alone, as its message has it: `pickedAt` by the paper, whose clock says whether the paper has it. After those in `earlier`, which its member has not read. */
+export function answeredAlone(answer: DecisionComment, earlier: readonly ChatMessage[], papers: readonly AnsweredPaper[], members: readonly ChatParticipant[]): ChatComment[] {
   const picked = batchOf([], papers, members, answer.place.artifactId).find(({ place }) => place.kind === "decision" && decisionKey(place) === decisionKey(answer.place));
   const sent = { ...answer, createdAt: new Date().toISOString(), pickedAt: picked?.createdAt ?? answer.createdAt };
-  return withUnreadAnswers(earlier.flatMap(({ metadata }) => metadata?.comments ?? []), [sent]);
+  return withUnreadAnswers(earlier.flatMap(({ metadata }) => metadata?.comments ?? []), sent);
 }
 
 /** The batch with what the messages it takes the place of carried. */

@@ -3,7 +3,7 @@ import { batchKey, commentImages, commentPlaceName, commentQuote, decisionKey, i
 import { APP_COMMENT_DONE_TOOL } from "../../../../shared/appMcpToolContracts";
 import { chatMessageVisualThreadRootId } from "../../../../shared/chatParticipantRequestThreads";
 import { CHAT_ATTACHMENTS_MAX_TOTAL_BYTES, CHAT_FILE_MAX_ATTACHMENTS } from "../../../../shared/chatAttachments";
-import { endsRequest, isRequestAnswer, lockedChangeAnswers } from "../../../../shared/lockedChange";
+import { endsRequest, letsPieceChange, lockedChangeAnswers } from "../../../../shared/lockedChange";
 import { isMainSessionChat } from "../../../../shared/mainSession";
 import { messageDelivery } from "../../../../shared/messageDelivery";
 import { waitingMessagesOfAll } from "../../../../shared/waitingMessages";
@@ -13,7 +13,7 @@ import { runningReplyOf } from "../tools/runningReply";
 import type { ChatAppMcpActor, ChatDispatchReplyContext, ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
-import { type AnsweredPaper, batchOf, queuedRequestAnswers, queuedSends, requestAnswered, withQueued } from "./batch";
+import { type AnsweredPaper, answeredAlone, batchOf, queuedAnswers, queuedSends, withQueued } from "./batch";
 
 /** How long a send waits for the server's word on a message before it: one sent anew leaves its member's queue first, on another device too. */
 const SERVER_SAYS_MS = 10_000;
@@ -129,7 +129,7 @@ export class ChatComments {
   /** A batch, or one comment with the pictures it has now. */
   private async sendAsNow(request: { conversationId: string } & SendCommentsRequest, signal?: AbortSignal, progress?: ProgressCallback): Promise<ChatCommentsResult> {
     const { conversationId, comment, images, batch } = request;
-    if (comment && isRequestAnswer(comment)) return this.answerRequest(comment, request, signal, progress);
+    if (comment && isDecisionComment(comment)) return this.answerAlone(comment, request, signal, progress);
     // It may wait already, since a send that failed: with other pictures.
     const [before, one] = await this.chat.store.withSavedConversation(conversationId, async (conversation) => {
       const waiting = waitingCommentsOf(conversation?.metadata);
@@ -204,24 +204,26 @@ export class ChatComments {
   }
 
   /**
-   * Her answer to a request about locked text sent from its card: once
-   * she confirmed a change, and with nothing else of hers. Its member is woken
+   * Her answer to a question of a paper, or to a request about its locked text,
+   * sent from its card: with nothing else of hers, a change of locked text once
+   * she confirmed it. It stays on its card when it does not go. Its member is woken
    * once: her answers that it has not taken yet go in this message again, and
    * leave its queue only then, for what they say is done already. One it takes
    * in that very moment it reads twice: better than never.
    */
-  private async answerRequest(answer: DecisionComment, { conversationId, runId }: { conversationId: string; runId: string }, signal?: AbortSignal, progress?: ProgressCallback): Promise<ChatCommentsResult> {
+  private async answerAlone(answer: DecisionComment, { conversationId, runId }: { conversationId: string; runId: string }, signal?: AbortSignal, progress?: ProgressCallback): Promise<ChatCommentsResult> {
     const conversation = await this.chat.store.requireChat(conversationId);
-    // Pressed again before the paper shows it, or sent with the batch a moment ago: a request is answered once.
-    const isOver = sentAnswers(conversation.messages).some((sent) => endsRequest(sent) && decisionKey(sent.place) === decisionKey(answer.place));
+    // Pressed again before the paper shows it, or sent with the batch a moment ago: a request is answered so once, and a change that is made is made.
+    const isOver = sentAnswers(conversation.messages).some((sent) =>
+      endsRequest(sent) && decisionKey(sent.place) === decisionKey(answer.place) && (letsPieceChange(sent) || sent.text === answer.text));
     if (isOver || leftToSend([answer], conversation.messages).length === 0) return commentsOf(conversation);
     const members = chatParticipants(conversation);
     const to = presentRecipient(members, answer.to)?.id;
     if (!to) throw new Error("This chat has no member to answer.");
     if (!await this.confirmed(lockedChangeAnswers([answer]))) return { ...commentsOf(conversation), declined: true };
     const papers = await this.answeredPapers?.(conversationId) ?? [];
-    const earlier = endsRequest(answer) ? queuedRequestAnswers((await this.chat.store.requireChat(conversationId)).messages, to) : [];
-    const comments = requestAnswered({ ...answer, to }, earlier, papers, members);
+    const earlier = queuedAnswers((await this.chat.store.requireChat(conversationId)).messages, to);
+    const comments = answeredAlone({ ...answer, to }, earlier, papers, members);
     const sent = await this.chat.messageSending.sendMessage({ conversationId, content: "", comments, targetParticipantIds: [to], runId }, signal, progress);
     for (const message of earlier) await this.takeOutOfQueue(sent.conversation, message.id);
     return { ...commentsOf(await this.chat.store.requireChat(conversationId)), warnings: sent.warnings };

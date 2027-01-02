@@ -331,8 +331,29 @@ test("an answer to a request goes alone and leaves the rest picked; said again b
   assert.match((await takeBack(first.message))!, /is done: it cannot be taken back/);
   const next = await sendAll({ only: tea, comments: first.message.metadata!.comments });
   assert.deepEqual([next.refused, await takeBack(first.message), await text()], [undefined, undefined, "Meet at one. Bring tea.\n\nFood."]);
-  assert.deepEqual([await answers(), (await messages()).some((message) => message.id === first.message.id)], [{ day: "Friday?" }, false]);
+  assert.deepEqual([await answers(), (await messages()).some((message) => message.id === first.message.id)], [{ day: "Friday?", [tea]: "Keep as it is" }, false]);
   assert.match((await takeBack(next.message))!, /is done: it cannot be taken back/, "a refusal too: the request is over");
+});
+
+test("answers to questions sent alone are one message too: the next one has them from then on, and takes them back as it leaves the queue", async (t) => {
+  const { act, pick, read, sendAll, takeBack, answers } = await askedStand(t);
+  await pick("day", "Friday");
+  const first = await sendAll({ only: "day" });
+  await pick("day", "Saturday");
+  const second = await sendAll({ only: "day" });
+  assert.deepEqual([await takeBack(first.message), await answers()], [undefined, { day: "Saturday" }], "changed since, the first says nothing more");
+  // A request about all of the locked text, as older programs ask: its member makes that change, so it is taken back too.
+  assert.equal(await act("ask", "desk", { lockId: (await read()).locks![0]!.id, to: "Lunch at one." }), undefined);
+  const whole = `lock ${(await read()).locks![0]!.asked!.id}`;
+  await pick(whole, "Allow this change");
+  const third = await sendAll({ only: whole, comments: second.message.metadata!.comments });
+  assert.deepEqual([third.refused, await takeBack(second.message), await answers()], [undefined, undefined, { day: "Saturday", [whole]: "Allow this change" }]);
+  assert.deepEqual([await takeBack(third.message), await answers()], [undefined, { day: "Saturday?", [whole]: "Allow this change?" }]);
+  // What she put into the batch since she sent it is not lost as the next one takes the former answer along.
+  const fourth = await sendAll({ only: "day" });
+  await pick("day", "Friday");
+  const fifth = await sendAll({ only: whole, comments: fourth.message.metadata!.comments });
+  assert.deepEqual([await answers(), await takeBack(fourth.message), await takeBack(fifth.message), await answers()], [{ day: "Friday?/Saturday", [whole]: "Allow this change" }, undefined, undefined, { day: "Friday?", [whole]: "Allow this change?" }]);
 });
 
 test("taken out of the queue, a batch leaves the requests she declined in it asked as before, each declined in her words and not sent", async (t) => {
@@ -346,7 +367,7 @@ test("taken out of the queue, a batch leaves the requests she declined in it ask
   for (const [decisionId, why] of [[meet, ""], [noon, "Later is better"]]) await act("answer", "user", { decisionId, question: "Change locked text?", answer: { option: "Keep as it is", ...(why ? { why } : {}) } });
   const picked = (await read()).decisions;
   const first = await sendAll();
-  assert.deepEqual([await answers(), (await read()).locks![0]!.asks!.map(({ to }) => to)], [{ day: "Friday", [tea]: "-" }, ["coffee"]]);
+  assert.deepEqual(await answers(), { day: "Friday", [noon]: "Keep as it is", [tea]: "-", [meet]: "Keep as it is" });
   assert.equal(await takeBack(first.message), undefined);
   const now = await read();
   assert.deepEqual([now.locks, now.decisions!.map(({ id: name, answer }) => [name, answer?.option, answer?.why, answer?.unsent])], [before, picked!.map(({ id: name, answer }) => [name, answer?.option, answer?.why, answer?.unsent])]);
@@ -354,20 +375,53 @@ test("taken out of the queue, a batch leaves the requests she declined in it ask
   // The Draft was there for the requests alone: declined, it is gone with them, and it is back with them.
   await act("answer", "user", { decisionId: tea, question: "Change locked text?", answer: { option: "Keep as it is" } });
   const all = await sendAll();
-  assert.deepEqual([await stands(), await answers()], ["v1 published", { day: "Friday" }]);
+  assert.deepEqual([await stands(), await answers()], ["v1 published", { day: "Friday", [noon]: "Keep as it is", [tea]: "Keep as it is", [meet]: "Keep as it is" }]);
   assert.equal(await takeBack(all.message), undefined);
   assert.deepEqual([await stands(), await answers(), (await read()).locks], ["Draft beside v1", { day: "Friday", [noon]: "Keep as it is?", [tea]: "Keep as it is?", [meet]: "Keep as it is?" }, before]);
 });
 
+test("a request she declined stays under its text and holds nothing: gone with the next version, with another request about its words, or with the lock", async (t) => {
+  const { ask, act, pick, sendAll, answers, read, stands, publish, sign, write, messages } = await askedStand(t);
+  await pick("day", "Friday");
+  await sendAll();
+  await publish("desk");
+  await sign("desk", 1);
+  const [noon, tea] = [await ask("noon", "one"), await ask("tea", "coffee")];
+  for (const one of [noon, tea]) await pick(one, "Keep as it is");
+  await sendAll();
+  const declined = { day: "Friday", [noon]: "Keep as it is", [tea]: "Keep as it is" };
+  const { summary } = await read();
+  assert.deepEqual([await stands(), await answers(), summary.openDecisionIds ?? [], summary.paper!.unsentAnswers], ["v1 published", declined, [], undefined]);
+  assert.equal(await sign("user", 1), undefined, "the version they stand in is signed as ever");
+  // She may change her mind, and let one through after all.
+  await pick(tea, "Allow this change");
+  const changed = await sendAll({ only: tea });
+  assert.deepEqual([changed.refused, (await read()).version.content.startsWith("Meet at noon. Bring coffee."), await answers()], [undefined, true, { day: "Friday", [noon]: "Keep as it is" }]);
+  const other = await ask("noon", "two");
+  assert.deepEqual(await answers(), { day: "Friday", [other]: "-" }, "asked about the same words again");
+  await pick(other, "Keep as it is");
+  await sendAll({ only: other });
+  assert.equal(await publish("desk"), undefined);
+  assert.deepEqual([await stands(), await answers(), (await read()).locks![0]!.asks], ["v2 published", { day: "Friday" }, undefined]);
+  const last = await ask("noon", "three");
+  await pick(last, "Keep as it is");
+  await sendAll();
+  assert.equal(await write("desk", (content) => content.replace("Food.", "Food and drinks.")), undefined);
+  assert.equal((await answers())[last], "Keep as it is", "text changed beside it leaves it");
+  const before = (await messages()).length;
+  assert.equal(await act("unlock", "user", { lockId: (await read()).locks![0]!.id }), undefined);
+  assert.deepEqual([await answers(), (await messages()).length], [{ day: "Friday" }, before], "no member hears of it: it was answered");
+});
+
 test("a request she declined comes back only once no message of hers declines it, and where nothing else is asked about its words", async (t) => {
-  const { h, ask, act, pick, read, sendAll, takeBack, answers, messages } = await askedStand(t);
+  const { h, ask, act, pick, publish, read, sendAll, takeBack, answers, messages } = await askedStand(t);
   const [noon, tea] = [await ask("noon", "one"), await ask("tea", "coffee")];
   await pick(tea, "Keep as it is");
   const first = await sendAll();
   // Her phone sends the next batch before the one it takes the place of is out of the queue.
   await pick("day", "Friday");
   const second = await sendAll({ comments: first.message.metadata!.comments });
-  assert.deepEqual([second.refused, await takeBack(first.message), await answers()], [undefined, undefined, { day: "Friday", [noon]: "-" }]);
+  assert.deepEqual([second.refused, await takeBack(first.message), await answers()], [undefined, undefined, { day: "Friday", [noon]: "-", [tea]: "Keep as it is" }]);
   // Her computer writes the message again, without what only the server knows of it.
   const { message } = second;
   assert.equal((await h.write(h.owner, { opId: id("op"), kind: "message.update", conversationId: "chat", message })).body.results[0]!.status, "accepted");
@@ -382,9 +436,14 @@ test("a request she declined comes back only once no message of hers declines it
   const { locks } = await read();
   await pick(`lock ${locks![0]!.asked!.id}`, "Keep as it is");
   const whole = await sendAll();
-  assert.equal((await read()).locks![0]!.asked, undefined);
   await takeBack(whole.message);
   assert.deepEqual([(await read()).locks, Object.values(await answers())], [locks, ["Friday?", "Keep as it is?"]]);
+  // The next version came out while the message waited: it has the request no more, and gets it back from the message.
+  const late = await sendAll();
+  assert.equal(await publish("desk"), undefined);
+  assert.equal((await read()).locks![0]!.asked, undefined);
+  await takeBack(late.message);
+  assert.deepEqual([(await read()).locks, Object.values(await answers())], [locks, ["Friday", "Keep as it is?"]]);
 });
 
 test("what a message says again is not done anew: no second line of a change that was not made, and a signature asked for since still waits", async (t) => {

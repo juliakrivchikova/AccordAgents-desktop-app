@@ -1,6 +1,6 @@
 import type { AwaitingPaper } from "../../../shared/awaitingItems";
 import { batchKey, isDecisionComment, ON_FILES } from "../../../shared/chatComments";
-import type { ArtifactSummary, ChatComment, DecisionComment, SentComment } from "../../../shared/types";
+import type { ArtifactSummary, ChatComment, SentComment } from "../../../shared/types";
 
 /** One line above the composer: a paper that asks the User or that she wrote on, or her comments on files and replies. */
 export interface WaitingRow {
@@ -23,8 +23,8 @@ export const hasUnsent = ({ answered, comments, answers }: WaitingRow): boolean 
 type Papers = ReadonlyMap<string, Pick<ArtifactSummary, "name" | "openDecisionIds" | "paper" | "archivedAt"> & Partial<Pick<ArtifactSummary, "createdAt">>>;
 
 /** The lines, the papers that ask first and what is on files and replies last. `waiting`: her batch, `sent`: what went out of it, which the cards of the task may not know yet,
- *  `underway`: answers in a message that the papers still count as not sent (ChatCommentsView). */
-export function waitingRows(asked: readonly AwaitingPaper[], waiting: readonly ChatComment[], sent: readonly SentComment[], papers: Papers | undefined, underway: readonly DecisionComment[] = []): WaitingRow[] {
+ *  `read`: the papers `waiting` has the answers of, which a summary may be older than (ChatCommentsView). */
+export function waitingRows(asked: readonly AwaitingPaper[], waiting: readonly ChatComment[], sent: readonly SentComment[], papers: Papers | undefined, read?: ReadonlyMap<string, readonly string[] | undefined>): WaitingRow[] {
   const paperOf = ({ place }: ChatComment): { artifactId: string; name: string } | undefined => (place.kind === "file" || place.kind === "reply" ? undefined : place);
   const paperRow = (artifactId: string): WaitingRow => {
     const ask = asked.find((paper) => paper.artifactId === artifactId);
@@ -33,10 +33,10 @@ export function waitingRows(asked: readonly AwaitingPaper[], waiting: readonly C
     const own = waiting.filter((comment) => paperOf(comment)?.artifactId === artifactId);
     const answers = own.filter(isDecisionComment);
     const known = papers?.get(artifactId);
-    const asks = questions?.map(({ decisionId }) => decisionId) ?? known?.openDecisionIds ?? [];
+    const asks = questions?.map(({ decisionId }) => decisionId) ?? read?.get(artifactId) ?? known?.openDecisionIds ?? [];
     const open = known?.paper ? [...new Set([...asks, ...answers.map(({ place }) => place.decisionId)])] : asks;
     // Counted by the paper, and not read here (yet); an archived one sends none. The cards of a task count them among what it asks.
-    const counted = (known?.archivedAt ? 0 : known?.paper?.unsentAnswers ?? 0) - underway.filter(({ place }) => place.artifactId === artifactId).length;
+    const counted = known?.archivedAt || read?.has(artifactId) ? 0 : known?.paper?.unsentAnswers ?? 0;
     const unread = Math.max(0, counted - answers.length);
     const answered = open.filter((id) => answers.some(({ place }) => place.decisionId === id)).length + unread;
     return {

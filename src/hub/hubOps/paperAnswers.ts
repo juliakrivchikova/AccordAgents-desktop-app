@@ -1,22 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { type ArtifactRecord, paperMoveSql } from "../../main/services/artifactStore";
 import { concerned, freed, keptFrom, notNow } from "../../main/services/artifacts/paperGate";
-import { moveOf, type PaperAt, renewed, withAnswers, withLocks, withoutIdleDraft, withSignature, withState } from "../../main/services/artifacts/paperMoves";
+import { inDraft, moveOf, type PaperAt, renewed, withAnswers, withoutIdleDraft, withSignature, withState } from "../../main/services/artifacts/paperMoves";
 import { paperNow } from "../../main/services/artifacts/paperNow";
 import { asNextVersion } from "../../main/services/artifacts/paperPublishing";
 import { artifactApprovalShortLabel, artifactReference, computeArtifactApproval, normalizeArtifactMember } from "../../shared/artifacts";
-import { withoutRequest } from "../../shared/askedPiece";
 import { decisionKey } from "../../shared/chatComments";
 import { answerOf, answerText, decisionsWith, sentAnswer } from "../../shared/decisionCards";
 import type { HubDevice } from "../../shared/hubProtocol";
 import type { HubCardOutcome } from "../../shared/hubCards";
 import { type HubCard, type HubFeedEntry, type HubOpEffect, type HubOpResult, isHubOpId, isPhoneConfirmation } from "../../shared/hubOps";
-import { ALLOWED_CHANGE_NOTE, askedCards, askedDecisions, askedLockOf } from "../../shared/lockedChange";
+import { ALLOWED_CHANGE_NOTE, askedCards, askedDecisions, askedLockOf, endsRequest, isDeclined } from "../../shared/lockedChange";
 import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "../../shared/lockedChangeWords";
 import { sha256Hex } from "../../main/services/hubAuth";
 import { isConfirmedOnPhone } from "../../main/services/phoneConfirmation";
 import { lockedChangeLine } from "../../shared/confirmedChange";
-import { canTakeBack, isRequestsAnswered, isSaidAgain, withQuestion } from "../../shared/paperStatus";
+import { canTakeBack, isAnsweredAlone, isSaidAgain, withQuestion } from "../../shared/paperStatus";
 import { paperAsked, TASK_CARD_QUESTION_ID, taskBlockOf } from "../../shared/taskCards";
 import { paperNoteMessage } from "../../shared/paperNoteMessage";
 import { paperAnswer, signAnswer } from "../../shared/taskPapers";
@@ -99,13 +98,15 @@ const withItsAnswers = (message: ChatMessage): ChatMessage => {
 };
 
 /**
- * Her answers to requests about locked text that a message says again, for her
- * member had not read them yet: what the server made of each as an earlier
- * message brought it. They are done, so nothing of a paper is looked at anew.
+ * Her answers that ended a request about locked text and that a message says
+ * again, for her member had not read them yet: what the server made of each as
+ * an earlier message brought it. They are done, so nothing of a paper is
+ * looked at anew. Any other answer is this message's from now on: taken out of
+ * the queue, it takes that one back too.
  */
 function takenBefore(messages: readonly ChatMessage[], message: ChatMessage): Map<string, LockedChangeOutcome | undefined> {
-  if (!isRequestsAnswered(withItsAnswers(message))) return new Map();
-  const again = new Set(answersIn(message).map(({ id }) => id));
+  if (!isAnsweredAlone(withItsAnswers(message))) return new Map();
+  const again = new Set(answersIn(message).filter(endsRequest).map(({ id }) => id));
   return new Map(messages.filter(({ id }) => id !== message.id).flatMap((earlier) =>
     answersIn(earlier).flatMap(({ id }): [string, LockedChangeOutcome | undefined][] => (again.has(id) ? [[id, earlier.metadata?.lockedChanges?.[id]]] : []))));
 }
@@ -215,7 +216,7 @@ export class PaperAnswers {
 
   /** What `message`, just taken out of the chat, leaves of the answers it carried: they are
    *  picked and not sent, as they were before she sent it, and the requests it declined are
-   *  asked again. Nothing else, in a version that is out, nor anything where another message
+   *  asked again, those a later version took out too. Nothing else, in a version that is out, nor anything where another message
    *  of hers says them again. */
   async takenBack(conversation: Conversation, message: ChatMessage, place: Place): Promise<PaperAnswersChange | { refused: string } | undefined> {
     const answers = answersIn(message);
@@ -227,7 +228,10 @@ export class PaperAnswers {
       const at = await this.open(artifactId, conversation.id);
       if (!at) continue;
       const own = answers.filter(({ id, place: about }) => about.artifactId === artifactId && !again[id]);
-      const next = withRequestsBack(withAnswersBack(at, message.id, conversation.messages, place.at), own, message.metadata?.declinedRequests ?? {}, place.at);
+      // With nothing else in it the Draft went as she declined: the request stands in one.
+      const isDeclinedHere = own.some(({ place: about }) => at.record.decisions?.some((decision) => decision.id === about.decisionId && isDeclined(decision) && decision.answer!.messageId === message.id));
+      const stands = isDeclinedHere ? inDraft(at, ARTIFACT_USER_MEMBER, place.at) : at;
+      const next = withRequestsBack(withAnswersBack(stands, message.id, conversation.messages, place.at), own, message.metadata?.declinedRequests ?? {}, place.at);
       if (next !== at) papers.push({ at: next, lines: [], outcomes: {} });
     }
     return papers.length === 0 ? undefined : this.written(conversation, papers, [], place);
@@ -302,17 +306,13 @@ export class PaperAnswers {
       if (record.paper.head === "published" && told && !before.answer?.unsent && answerText(told) === answerText(given)) continue;
       if (told && answerText(told) !== answerText(given)) altered.push(withQuestion(about.question, `${answerText(told)} → ${answerText(given)}`));
       if (request && about.option?.label === KEEP_LOCKED_TEXT) declined[answer.id] = declinedRequest(request);
-      decisions = taken;
+      // Sent before, it goes along with the next one for its member had not read it yet: what she put into the batch since stays there.
+      const since = told && before.answer?.unsent && answerText(told) === answerText(given) && answerText(before.answer) !== answerText(given) ? before.answer : undefined;
+      decisions = since ? taken.map((decision) => (decision.id === about.decisionId ? { ...decision, answer: since, sent: given } : decision)) : taken;
     }
     let next = decisions === known ? at : withAnswers(at, decisions, ARTIFACT_USER_MEMBER, now);
     const allowed = allowedChanges(next, answers, { at: now, messageId });
     if (allowed) next = allowed.at;
-    // A request she refused is over: what is asked about that text next is another one.
-    const ended = Object.values(declined);
-    if (ended.length > 0) {
-      const locks = ended.reduce((left, { asked: { id } }) => withoutRequest(left, id), next.record.locks ?? []);
-      next = withLocks(next, locks, askedDecisions(next.head.content, locks, next.record.decisions));
-    }
     const isRewritten = next.head.contentHash !== head.contentHash;
     const onTop = isRewritten && change && allowed ? await withChangeOnTop(this.deps.artifacts.store, at, next, allowed.requests) : undefined;
     const overtaken = isRewritten && change && !onTop ? [{ kind: "overtaken" as const, to: change.by, askedAt: change.at }, ...freed(record, change.by)] : [];

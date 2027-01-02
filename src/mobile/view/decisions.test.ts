@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { lockedChangeCards } from "../../shared/lockedChange";
 import type { ArtifactDecision, DecisionCard, DecisionPlace, PhoneConfirmation } from "../../shared/types";
-import type { Draft } from "../data/drafts";
+import type { Draft, Pick as Picked } from "../data/drafts";
 import type { Chat } from "../protocol/chats";
 import type { NewEntry, QueueEntry } from "../queue/entry";
 import { sendMessage } from "../queue/operations";
-import { addresseeOf, allowedChanges, answersMessages, applyingNow, decisionsIn, unreadAnswers, withDecision } from "./decisions";
+import { addresseeOf, allowedChanges, answersMessages, decisionsIn, unreadAnswers, withPick } from "./decisions";
 
 const at = (minute: number): string => new Date(Date.UTC(2026, 11, 31, 10, minute)).toISOString();
 const FORMAT: DecisionCard = { id: "format", question: "Which format?", options: [{ label: "Markdown", description: "Reads anywhere" }, { label: "HTML" }], recommended: 0 };
@@ -14,8 +14,8 @@ const STEPS: DecisionCard = { id: "steps", question: "Keep the steps?", options:
 const PAPER = { artifactId: "a", name: "Plan", version: 2 };
 const open = [FORMAT, STEPS].map(({ id, question }): ArtifactDecision => ({ id, question }));
 
-const picked = (draft: Draft | undefined, card: DecisionCard, change: Parameters<typeof withDecision>[2]): Draft =>
-  ({ ...draft, ...withDecision(draft, decisionsIn([card], undefined, draft, [])[0]!, change) });
+const picked = (draft: Draft | undefined, card: DecisionCard, change: Partial<Picked>): Draft =>
+  ({ ...draft, ...withPick(draft, card, { ...decisionsIn([card], undefined, draft, [])[0]!.pick, ...change }) });
 const sent = (draft: Draft, status: QueueEntry["status"], minute: number): QueueEntry => {
   const [entry] = sendMessage({ id: "c", members: [] }, [], answersMessages(decisionsIn([FORMAT, STEPS], open, draft, []), PAPER, () => "p-1")[0]!) as [NewEntry & { kind: "message.created" }];
   const comments = entry.payload.comments!.map((comment) => ({ ...comment, createdAt: at(minute) }));
@@ -63,10 +63,10 @@ test("what she sent stands on its card before the document has it, unless her se
 
 test("a decision is changed by another pick; the same one again leaves nothing to send", () => {
   const known = [{ ...open[1]!, answer: { words: "Only the failed ones", at: at(1), messageId: "m" } }];
-  const given = (change: Parameters<typeof withDecision>[2]) => {
+  const given = (change: Partial<Picked>) => {
     const [decision] = decisionsIn([STEPS], known, undefined, []);
     assert.deepEqual([decision!.pick.isOwn, decision!.pick.own, decision!.given], [true, "Only the failed ones", undefined]);
-    return decisionsIn([STEPS], known, withDecision(undefined, decision!, change), [])[0]!.given;
+    return decisionsIn([STEPS], known, withPick(undefined, STEPS, { ...decision!.pick, ...change }), [])[0]!.given;
   };
   assert.deepEqual(given({ options: ["No"], isOwn: false }), { option: "No" });
   assert.deepEqual(given({ own: "Only the failed ones " }), undefined);
@@ -76,7 +76,7 @@ test("a decision is changed by another pick; the same one again leaves nothing t
 
 test("a change of locked text goes to the member who asked for it, with the phone's word on it alone", () => {
   const lock = { id: "l", setAt: "", passage: { from: 0, to: 3, quote: "One", before: "", after: "" }, asked: { id: "a1", to: "Two", by: "drew", at: "" } };
-  const [change] = lockedChangeCards([lock], "Face ID") as [DecisionCard];
+  const [change] = lockedChangeCards([lock]) as [DecisionCard];
   const draft = picked(picked(undefined, FORMAT, { options: ["HTML"] }), change, { options: ["Allow this change"] });
   const decisions = decisionsIn([FORMAT, change], undefined, draft, []);
   assert.deepEqual(allowedChanges(decisions), [lock.asked]);
@@ -91,30 +91,31 @@ test("a change of locked text goes to the member who asked for it, with the phon
 test("two pieces of one locked text are two cards: one is allowed, with both wordings in the answer, the other kept", () => {
   const passage = { from: 0, to: 9, quote: "One, five", before: "", after: "" };
   const asks = [{ id: "a1", from: "One", to: "Two", by: "drew", at: "", passage: { ...passage, to: 3, quote: "One" } }, { id: "a2", from: "five", to: "", by: "drew", at: "", passage: { ...passage, from: 5, quote: "five" } }];
-  const cards = lockedChangeCards([{ id: "l", setAt: "", passage, asks }], "Face ID") as [DecisionCard, DecisionCard];
+  const cards = lockedChangeCards([{ id: "l", setAt: "", passage, asks }]) as [DecisionCard, DecisionCard];
   const decisions = decisionsIn(cards, undefined, picked(picked(undefined, cards[0], { options: ["Allow this change"] }), cards[1], { options: ["Keep as it is"] }), []);
   assert.deepEqual(allowedChanges(decisions), [asks[0]]);
   const [message] = answersMessages(decisions, PAPER, () => "drew-id", { deviceId: "phone" } as PhoneConfirmation);
   assert.deepEqual(message!.comments!.map(({ place, confirmation }) => [(place as DecisionPlace).replaces, (place as DecisionPlace).wording, confirmation?.deviceId]), [["One", "Two", "phone"], ["five", "", undefined]]);
 });
 
-test("what is wrong with a change she keeps out goes with the refusal; an empty field is the plain one, and allowing it leaves the words behind", () => {
+test("her own answer to a request keeps the text as it is, in her words; Decline says no more than that, and leaves her words on the card", () => {
   const asked = { id: "a1", to: "Two", by: "drew", at: "" };
   const [change] = lockedChangeCards([{ id: "l", setAt: "", passage: { from: 0, to: 3, quote: "One", before: "", after: "" }, asked }]) as [DecisionCard];
-  const KEEP = { options: ["Keep as it is"], isOwn: false };
   const text = (draft: Draft, known?: ArtifactDecision[]) => answersMessages(decisionsIn([change], known, draft, []), PAPER, () => "drew-id")[0]?.comments![0]!.text;
-  const why = picked(picked(undefined, change, KEEP), change, { own: " Too long " });
-  assert.deepEqual([text(picked(undefined, change, KEEP)), text(why), text(picked(why, change, { options: ["Allow this change"] }))], ["Keep as it is", "Keep as it is:\n\nToo long", "Allow this change"]);
-  // Applied at once: it goes so whatever is picked, and the pick is not touched.
-  const [refused] = decisionsIn([change], undefined, why, []);
-  assert.deepEqual([allowedChanges([applyingNow(refused!)]), answersMessages([applyingNow(refused!)], PAPER, () => "drew-id")[0]!.comments![0]!.text, refused!.given], [[asked], "Allow this change", { option: "Keep as it is", why: "Too long" }]);
-  // Begun in the app of before, in words of her own; without words nothing was answered.
-  assert.deepEqual([text(picked(undefined, change, { options: [], isOwn: true, own: "Too long" })), text(picked(undefined, change, { options: [], isOwn: true }))], ["Keep as it is:\n\nToo long", undefined]);
-  // Decided: the same words leave nothing to send, others do, also where she gave them as her own answer before.
+  const own = picked(undefined, change, { options: [], isOwn: true, own: " Too long " });
+  const declined = picked(own, change, { options: ["Keep as it is"], isOwn: false });
+  assert.deepEqual([text(own), text(declined), text(picked(declined, change, { options: [], isOwn: true })), text(picked(undefined, change, { options: [], isOwn: true }))],
+    ["Keep as it is:\n\nToo long", "Keep as it is", "Keep as it is:\n\nToo long", undefined]);
+  // Sent: the same words leave nothing to send, others do, also where the paper keeps them as it did before.
   for (const answer of [{ option: "Keep as it is", why: "Too long" }, { words: "Too long" }]) {
     const known = [{ id: change.id, question: change.question, answer: { ...answer, at: at(1), messageId: "m" } }];
     const [decision] = decisionsIn([change], known, undefined, []);
-    assert.deepEqual([decision!.pick.options, decision!.pick.own, decision!.given], [["Keep as it is"], "Too long", undefined]);
-    assert.deepEqual([text(why, known), text(picked(undefined, change, { ...KEEP, own: "" }), known)], [undefined, "Keep as it is"]);
+    assert.deepEqual([decision!.pick.options, decision!.pick.isOwn, decision!.pick.own, decision!.given], [[], true, "Too long", undefined]);
+    assert.deepEqual([text(own, known), text(declined, known)], [undefined, "Keep as it is"]);
   }
+});
+
+test("on a server of before, a row she picked goes with nothing until she adds it to the batch", () => {
+  const batched = (saved?: string) => decisionsIn([FORMAT], open, picked(undefined, FORMAT, { options: ["HTML"], ...(saved === undefined ? {} : { saved }) }), [])[0]!.isBatched;
+  assert.deepEqual([batched(), batched("")], [false, true]);
 });
