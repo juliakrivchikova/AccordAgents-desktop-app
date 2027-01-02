@@ -2,13 +2,11 @@ import { useId, useState, type ComponentProps, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
-import { askedSignatureOf } from "../../../shared/awaitingItems";
 import { machineAnswerPendingText } from "../../../shared/machineWaitingText";
 import { isWaitingMentionApproval } from "../../../shared/mainSessionView";
 import { chatUserQuestionSet, detachedQuestionLine } from "../../../shared/userQuestions";
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatParticipantConfig, ChatRoleConfig, ChatUserQuestionAnswers, ChatUserQuestionSet, CliProviderHost } from "../../../shared/types";
 import { taskBlockOf } from "../../../shared/taskCards";
-import { PaperSignBlock } from "../artifacts/paper-sign-card";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { ChatAppToolApprovalList } from "../chat/chat-app-tool-approvals";
 import type { ChatChoiceResponse } from "../chat/chat-message-item";
@@ -25,8 +23,6 @@ import { choiceDraft, choiceQuestion, choiceResponse } from "./task-wait-answers
 type ApprovalRespond = ComponentProps<typeof ChatAppToolApprovalList>["onRespond"];
 
 export interface TaskWaitCardsProps {
-  /** The task's chat. */
-  conversationId: string;
   waits: TaskWaits;
   participants: ChatParticipant[];
   savedParticipants: ChatParticipantConfig[];
@@ -48,10 +44,10 @@ export interface TaskWaitCardsProps {
  *  (mockup v5, 02): each card as its question and its answers, no frame of
  *  its own, a hairline between cards; its buttons in one row, the main one
  *  at the right end (the User, 2026-12-26). Answered through the same calls as the chat's cards.
- *  What its papers ask is answered in them: a row for each. */
+ *  What its papers wait for is given in them: a row for each. */
 export const TaskWaitCards = (props: TaskWaitCardsProps): JSX.Element => (
   <div className="task-cards" data-card-copy data-testid="task-cards">
-    <TaskPaperRows rows={props.waits.papers} />
+    {props.waits.papers.length > 0 && <TaskPaperRows rows={props.waits.papers} />}
     {props.waits.cards.map((card) => (
       <div className="task-card" key={taskCardKey(card)} data-testid="task-card">
         <TaskWaitCard card={card} {...props} />
@@ -63,8 +59,6 @@ export const TaskWaitCards = (props: TaskWaitCardsProps): JSX.Element => (
 const TaskWaitCard = (props: TaskWaitCardsProps & { card: TaskCard }): JSX.Element => {
   const { card } = props;
   const open = <OpenInChat onOpen={() => props.onOpenInChat(card)} />;
-  const sign = card.kind === "approval" ? askedSignatureOf(card.approval) : undefined;
-  if (sign) return <PaperSignBlock sign={sign} conversationId={props.conversationId} />;
   if (card.kind === "approval") {
     const set = chatUserQuestionSet(card.approval.request);
     if (set) return <TaskQuestion approval={card.approval} set={set} submitting={props.submitting.has(card.approval.id)} onRespond={props.onRespondApproval} open={open} />;

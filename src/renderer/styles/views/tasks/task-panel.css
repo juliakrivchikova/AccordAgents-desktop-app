@@ -254,14 +254,17 @@
   margin-left: 2px;
 }
 
-/* What she has to answer (mockup v5, 02). */
-.task-waitbox {
-  /* Grey, as in mockup v5, what the chat's cards tint purple: a chosen
-     option, an approval card's label and marks. Purple stays for
-     "Running" (the User, 2026-12-02). */
+/* Grey, as in mockup v5, what the chat's cards tint purple: a chosen
+   option, an approval card's label and marks. Purple stays for
+   "Running" (the User, 2026-12-02). */
+.task-cards {
   --ui-select-bg: var(--ui-bg-muted);
   --ui-select-fg: var(--ui-text);
   --ui-link: var(--ui-text-2);
+}
+
+/* What she has to answer (mockup v5, 02). */
+.task-waitbox {
   display: grid;
   gap: 10px;
   padding: 12px 14px;
@@ -345,15 +348,43 @@
   border-top: 1px solid color-mix(in srgb, var(--ui-warning) 25%, transparent);
 }
 
-/* A paper that asks: the composer's line (comments.css) as a row of the box, its press a little past its text. */
-.task-paper {
+/* The papers that hold it: the composer's line (comments.css) as a row of the box, its press a little past its text. */
+.task-held {
+  --task-held-inset: 8px;
+  container-type: inline-size;
+  gap: 0;
+  margin: -4px calc(-1 * var(--task-held-inset));
   font-size: 13px;
 }
 
-.task-paper > .comment-batch-paper:last-child {
-  min-height: 32px;
-  margin: -6px -8px;
-  padding: 0 8px;
+.task-held-paper {
+  display: grid;
+}
+
+.task-held-paper > .comment-batch-paper:last-child {
+  min-height: 34px;
+  margin: 0;
+  padding: 0 var(--task-held-inset);
+}
+
+/* Too narrow for the name beside it: what it waits for stands under the name. */
+@container (max-width: 290px) {
+  .task-held-paper > .comment-batch-paper:last-child {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0 8px;
+    padding-block: 6px;
+  }
+
+  .task-held-paper .comment-batch-paper > strong {
+    grid-area: 2 / 2;
+    justify-self: start;
+    line-height: 18px;
+  }
+
+  .task-held-paper .comment-batch-paper > svg:last-child {
+    grid-area: 1 / 3 / 3;
+  }
 }
 
 /* Answered, its member not on it yet (task-answered-cards.tsx). */
@@ -643,13 +674,6 @@
   font-size: 13px;
 }
 
-.task-link > button.message-link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font: inherit;
-}
-
 .task-link .message-link {
   flex: none;
   max-width: 50%;
@@ -680,6 +704,109 @@
 .task-link:hover .task-link-remove,
 .task-link:focus-within .task-link-remove {
   opacity: 1;
+}
+
+/* The papers of a task (the User, 2027-01-02): a row each, its press a little past its text. */
+.task-papers {
+  display: grid;
+  container-type: inline-size;
+  gap: 8px;
+}
+
+.task-papers > ul {
+  display: grid;
+  gap: 2px;
+  margin: 0 -20px 0 -10px;
+  padding: 0;
+  list-style: none;
+}
+
+.task-papers li {
+  position: relative;
+  display: grid;
+}
+
+.task-paper-open {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 20px 0 10px;
+  border: 0;
+  border-radius: var(--ui-radius-8);
+  background: transparent;
+  color: var(--ui-text-3);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+.task-papers li:hover > .task-paper-open {
+  background: var(--ui-row-hover);
+}
+
+.task-paper-open:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.task-paper-open > svg {
+  flex: none;
+}
+
+.task-paper-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-paper-state {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.task-paper-state > strong {
+  color: var(--ui-warning);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* In the panel's margin, past the row's end: nothing makes room for it. */
+.task-paper-remove {
+  position: absolute;
+  top: calc(50% - var(--ui-control-xs) / 2);
+  right: 0;
+  opacity: 0;
+}
+
+.task-papers li:hover .task-paper-remove,
+.task-papers li:focus-within .task-paper-remove {
+  opacity: 1;
+}
+
+/* Too narrow for the name beside them: they stand under it. */
+@container (max-width: 400px) {
+  .task-paper-open {
+    flex-wrap: wrap;
+    gap: 3px 10px;
+    padding-block: 6px;
+  }
+
+  .task-paper-open > .task-paper-name {
+    flex-basis: calc(100% - 24px);
+  }
+
+  .task-paper-state {
+    margin-left: 24px;
+  }
 }
 
 .task-add {
@@ -755,7 +882,8 @@
 
 @media (hover: none) {
   .task-title-row .aa-icon-button,
-  .task-link .task-link-remove {
+  .task-link .task-link-remove,
+  .task-paper-remove {
     opacity: 1;
   }
 }

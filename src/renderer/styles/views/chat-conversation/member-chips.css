@@ -84,3 +84,16 @@ button.member-chip:focus-visible {
   background: var(--ui-bg-muted);
   color: var(--ui-text-2);
 }
+
+.status-pill.is-outline-strong {
+  background: var(--ui-bg-muted);
+  box-shadow: inset 0 0 0 1px var(--ui-border-strong);
+  color: var(--ui-text);
+}
+
+.status-pill.is-outline-subtle {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--ui-border-subtle);
+  color: var(--ui-text-3);
+  font-weight: 400;
+}

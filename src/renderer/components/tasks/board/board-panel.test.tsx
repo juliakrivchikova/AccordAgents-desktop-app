@@ -306,6 +306,7 @@ test("a paper linked in a task's description, checklist or comment opens in its 
     // A chat the server knows and this computer does not have: from the chat's name, and from a paper attached.
     await view.elsewhere({ conversationId: "elsewhere", papers: [{ artifactId: "far", conversationId: "elsewhere", name: "Far", version: 1 }] });
     await view.click("[data-testid=tasks-board-open-in-chat]");
+    await view.openTab("Papers1");
     await view.click("[data-testid=task-paper] button");
     assert.deepEqual([view.opened.length, ...toast.getHistory().slice(said + 1).map((one) => "title" in one && one.title)],
       [2, "Not found: Its chat is not on this computer.", "Not found: Its chat is not on this computer."]);

@@ -227,15 +227,42 @@
   background: transparent;
 }
 
+.tasks-board-questions .task-held {
+  --task-held-inset: 12px;
+  margin: -8px -14px;
+}
+
+.tasks-board-questions .task-held .comment-batch-paper {
+  border-radius: 0;
+}
+
+/* A split task: its members under who leads it, in the same box, their arrows in one column. */
+.tasks-board-agent[data-split] .tasks-board-agent-open {
+  margin-right: -4px;
+}
+
+.tasks-board-agent > .task-members {
+  margin: 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-2));
+  border-width: 1px 0 0;
+  border-color: var(--ui-border);
+  border-radius: 0 0 7px 7px;
+  background: transparent;
+}
+
 .tasks-board-tabs-head {
   position: sticky;
   z-index: 1;
   /* Over the body's own padding, which scrolls away under it. */
   top: calc(-1 * var(--space-4));
-  padding-bottom: 1px;
-  border-bottom: 1px solid var(--ui-border);
+  /* With long counts the last tab of a narrow panel is scrolled to. The line
+     is drawn inside, for the open tab's own to lie over it. */
+  overflow: auto hidden;
+  scrollbar-width: none;
+  padding-bottom: 2px;
   background: var(--ui-bg);
+  box-shadow: inset 0 -1px 0 var(--ui-border);
 }
+
 
 .tasks-board-tab {
   display: grid;

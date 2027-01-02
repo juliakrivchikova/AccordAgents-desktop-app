@@ -1,79 +1,78 @@
 /* A task split among members (mockup v7, 13 and 14; the User, 2026-12-03). */
 
-/* The task view's Members: a row each, its plan under the running one. */
-/* One framed list, a 40px row each with a line between (mockup v7, 13). */
+/* The task's members: a row each with a line between, under one that waits
+   for her what holds it, on an amber ground (the User, 2027-01-02). */
 .task-members {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--ui-border-subtle);
-  border-radius: var(--ui-radius-12);
-  background: var(--ui-bg-elevated);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg-panel);
   list-style: none;
 }
 
+.task-member {
+  background: var(--ui-bg-panel);
+}
+
 .task-member + .task-member {
-  border-top: 1px solid var(--ui-border-subtle);
+  border-top: 1px solid var(--ui-border);
+}
+
+.task-member[data-waits] {
+  background: color-mix(in srgb, var(--ui-warning-dot) 6%, var(--ui-bg));
 }
 
 .task-member-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 40px;
-  padding: 0 8px 0 10px;
-  font-size: 13px;
-  transition: background-color var(--ui-duration-fast) var(--ui-ease-out);
-}
-
-/* An opaque hover (mockup v7, 13), so a running member's dot keeps its
-   cut-out ring the row's own colour. */
-.task-member-row:hover {
-  background: var(--ui-bg-muted);
-}
-
-.task-member-row .chat-agent-dot {
-  border-color: var(--ui-bg-elevated);
-}
-
-.task-member-row:hover .chat-agent-dot {
-  border-color: var(--ui-bg-muted);
-}
-
-.task-member-row .grow {
-  flex: 1;
-}
-
-.task-member-caret {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 12px;
-  height: 16px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--ui-radius-6);
-  background: transparent;
+  padding: 0 8px 0 12px;
   color: var(--ui-text-3);
-  cursor: pointer;
+  font-size: 13px;
 }
 
-span.task-member-caret {
-  cursor: default;
+/* What stands at the row's end: its plan's count, or the way into its session. */
+.task-member-row > :is(.task-member-progress, .task-member-open) {
+  margin-left: auto;
 }
 
-.task-member-caret svg {
-  transition: transform var(--ui-duration-fast) var(--ui-ease-out);
+.task-member-row > .task-member-progress + .task-member-open {
+  margin-left: 0;
 }
 
-.task-member-caret[aria-expanded="true"] svg {
-  transform: rotate(90deg);
+/* Its cards start under its handle. */
+.task-member-held {
+  --task-member-indent: 34px;
+  padding: 0 12px 0 var(--task-member-indent);
 }
 
-.task-member-caret:focus-visible,
+.task-member-held > :is(.task-cards, .tasks-board-questions) {
+  margin: 0;
+  padding: 0 0 8px;
+  border: 0;
+}
+
+.task-member-held .task-cards > .task-held {
+  margin: 0 -12px 0 calc(-1 * var(--task-member-indent));
+}
+
+.task-member-held .task-cards > .task-held:last-child {
+  margin-bottom: -4px;
+}
+
+.task-member-held .task-held > .task-held-paper > .comment-batch-paper {
+  min-height: 30px;
+  padding-inline: var(--task-member-indent) 12px;
+  border-radius: 0;
+}
+
 .task-member-handle:focus-visible,
+.task-member-progress:focus-visible,
 .chat-task-member:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
@@ -81,6 +80,7 @@ span.task-member-caret {
 
 .task-member-handle {
   flex: none;
+  min-width: 0;
   padding: 0;
   border: 0;
   border-radius: var(--ui-radius-6);
@@ -104,7 +104,17 @@ button.task-member-handle:hover {
   font-size: 12px;
 }
 
+.task-member-row .chat-task-status {
+  min-width: 0;
+  overflow: hidden;
+  margin-left: 6px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Its step gives way first, then its state. */
 .task-member-row .chat-task-detail {
+  flex-shrink: 1000;
   min-width: 0;
   overflow: hidden;
   color: var(--ui-text-3);
@@ -112,10 +122,54 @@ button.task-member-handle:hover {
   white-space: nowrap;
 }
 
-.task-member-progress {
+/* That it waits for her and how long is never cut: a long handle is. */
+.task-member[data-waits] :is(.chat-task-status, .chat-task-detail) {
   flex: none;
+}
+
+.task-member[data-waits] .chat-task-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.task-member[data-waits] .task-member-handle {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Its plan's count: pressed, the plan unfolds under the row. */
+.task-member-progress {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--ui-radius-6);
+  background: transparent;
   color: var(--ui-text-3);
+  font: inherit;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+button.task-member-progress {
+  cursor: pointer;
+}
+
+button.task-member-progress:hover {
+  color: var(--ui-text);
+}
+
+.task-member-progress > svg {
+  transition: transform var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+.task-member-progress[aria-expanded="true"] > svg {
+  transform: rotate(90deg);
 }
 
 /* The way into its session: a quiet arrow, not a repeated "Open session". */
@@ -124,9 +178,9 @@ button.task-member-handle:hover {
   color: var(--ui-text-3);
 }
 
-/* Under its row, past the caret and the mark; on the page's own ground. */
+/* Under its row, past the mark; on the page's own ground. */
 .task-member-plan {
-  padding: 0 12px 12px 40px;
+  padding: 0 12px 12px 34px;
 }
 
 .task-member-plan .task-plan {

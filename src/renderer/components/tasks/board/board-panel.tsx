@@ -17,17 +17,16 @@ import { openTaskChat } from "../open-task-chat";
 import { TaskChecklist } from "../task-checklist";
 import { TaskComments, TaskSubscribers } from "../task-comments";
 import { TaskFieldRow, TaskSelect, taskColumnOptions, type TaskUpdate } from "../task-fields";
-import { TaskMembers } from "../task-members";
+import { TaskPapers, usePapersNow } from "../task-papers";
 import { TaskHistoryList, TaskLinks, TaskPlan } from "../task-sections";
 import { sayTask } from "../task-status-parts";
 import { TaskTextLinks } from "../task-text-links";
 import { useTaskRecord, type TaskRecordState } from "../use-tasks";
 import { boardProjectLabel } from "./board-projects";
-import { chatMember } from "./board-card";
 import { ColumnIcon, priorityOptions, typeOptions } from "./board-icons";
 import { BoardTaskAgent, type TaskStartControls } from "./board-task-agent";
 import { BoardTaskNotes, BoardTaskTitle } from "./board-task-text";
-import { boardLive, boardTaskLive, CHATS_NOT_READ, useHeldValue } from "./use-board";
+import { boardTaskLive, CHATS_NOT_READ, useHeldValue } from "./use-board";
 import type { BoardData } from "./use-board-data";
 
 export interface BoardPanelProps {
@@ -90,6 +89,8 @@ const openChat = (conversationId: string): void => void openTaskChat({ conversat
 
 /** The task's column, priority and type under its title. */
 const PICKER = "h-7 border-ui-border";
+/** All five fit in the narrowest panel. */
+const TAB = "@max-[360px]/details:px-1 @max-[360px]/details:text-ui-12 @max-[320px]/details:px-0.5";
 
 interface BoardTaskProps {
   task: TaskRecord;
@@ -115,7 +116,8 @@ const BoardTask = ({ task, board, chat, update, rewrite, openInChat, start, relo
   const live = boardTaskLive(task, chat);
   const status = taskStatus(task, live, Date.now(), "board", sayTask);
   const notStarted = task.labels.columnKind === "backlog" && !task.assignee;
-  const { members } = task;
+  const papersNow = usePapersNow(task.papers);
+  const paperCount = task.papers?.length ?? 0;
   // Above the plan (the User, 2026-12-03), but an empty one, or one of a task
   // not started, after what the task is. It keeps its place while the task is
   // open; a server from before checklists gives none.
@@ -133,30 +135,29 @@ const BoardTask = ({ task, board, chat, update, rewrite, openInChat, start, relo
           <TaskSelect value={task.type ?? ""} options={typeOptions(board)} placeholder={t("Type")} ariaLabel={t("Type")} testId="task-type" className={PICKER} onChange={(type) => change({ type })} />
         )}
       </div>
-      <BoardTaskAgent task={task} chat={chat} live={live} status={status} update={change} onOpenInChat={openInChat} start={start} />
+      <BoardTaskAgent task={task} chat={chat} live={live} status={status} update={change} onOpenInChat={openInChat} start={start} papersNow={papersNow} />
       <TaskTextLinks conversationId={task.conversationId}>
-        <Tabs defaultValue="overview" className="min-w-0 gap-4">
+        <Tabs defaultValue="overview" className="@container/details min-w-0 gap-4">
           <div className="tasks-board-tabs-head">
-            <TabsList variant="line" aria-label={t("Task details")}>
-              <TabsTrigger value="overview">{t("Overview")}</TabsTrigger>
-              <TabsTrigger value="properties">{t("Properties")}</TabsTrigger>
-              <TabsTrigger value="comments">{t("Comments")}{(task.commentCount ?? 0) > 0 && <span className="tasks-board-count">{task.commentCount}</span>}</TabsTrigger>
-              <TabsTrigger value="history">{t("History")}</TabsTrigger>
+            <TabsList variant="line" aria-label={t("Task details")} className="@max-[400px]/details:gap-0 @max-[400px]/details:px-0">
+              <TabsTrigger className={TAB} value="overview">{t("Overview")}</TabsTrigger>
+              {/* Without a chat there is none to attach. */}
+              {(paperCount > 0 || task.conversationId) && <TabsTrigger className={TAB} value="papers">{t("Papers")}{paperCount > 0 && <span className="tasks-board-count">{paperCount}</span>}</TabsTrigger>}
+              <TabsTrigger className={TAB} value="properties">{t("Properties")}</TabsTrigger>
+              <TabsTrigger className={TAB} value="comments">{t("Comments")}{(task.commentCount ?? 0) > 0 && <span className="tasks-board-count">{task.commentCount}</span>}</TabsTrigger>
+              <TabsTrigger className={TAB} value="history">{t("History")}</TabsTrigger>
             </TabsList>
           </div>
           {/* The tabs with something to write in stay while another is open: it is not lost. */}
           <TabsContent value="overview" forceMount className="tasks-board-tab">
             {checklistFirst && checklist}
-            {members?.length ? (
-              <TaskMembers members={members} cards={task.cards} liveOf={(id) => boardLive(members.find((member) => member.participantId === id)?.live, chat)}
-                kindOf={(id) => chatMember(chat, members.find((member) => member.participantId === id)?.handle ?? "")?.kind}
-                onOpenMember={task.conversationId ? (participantId) => openInChat({ participantId }) : undefined} />
-            ) : task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}
+            {!task.members?.length && task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}
             <BoardTaskNotes task={task} rewrite={rewrite} />
             {!checklistFirst && checklist}
-            <TaskLinks task={task} onPapers={(delta) => void change(delta)} onAdd={(link) => update({ addLinks: [link] })}
+            <TaskLinks links={task.links} onAdd={(link) => update({ addLinks: [link] })}
               onRemove={(index) => change({ links: task.links.filter((_, at) => at !== index), baseVersion: task.version })} />
           </TabsContent>
+          <TabsContent value="papers" className="tasks-board-tab"><TaskPapers task={task} now={papersNow} onPapers={(delta) => void change(delta)} /></TabsContent>
           <TabsContent value="properties" forceMount className="tasks-board-tab">
             <dl className="task-fields">
               <dt>{t("Project")}</dt><dd className="tasks-board-project-value">{boardProjectLabel(task.project)}</dd>
