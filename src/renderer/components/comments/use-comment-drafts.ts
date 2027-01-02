@@ -4,6 +4,7 @@ import { draftKey, isEmptyDraftList, setStoredDraft, storedDraft, useStoredDraft
 import { answerWords, type AnswerWords } from "../../../shared/decisionCards";
 import { allowsLockedChange, isLockedChange, refusal } from "../../../shared/lockedChange";
 import type { ChatComment, ChatImageAttachment, DecisionPlace } from "../../../shared/types";
+import { heldNames, holdNames } from "../../lib/held-names";
 import { spokenInto } from "../chat/microphone-lock";
 import { isSpeakingInto } from "../chat/speaking-field";
 import { revokePendingImageUrls, storedDraftImages, type PendingChatImage } from "../chat/use-chat-composer-images";
@@ -15,6 +16,8 @@ export interface CommentDraft extends Omit<ChatComment, "to"> {
   to?: string;
   /** Where its box is: under the lines, or in the batch above the composer. */
   editing?: "place" | "batch";
+  /** Its words stand in an earlier text of the paper alone: it began there, or she took them out herself. */
+  isOnEarlier?: true;
 }
 
 /** Whether what is written can be sent: what is wrong with a change of locked text is up to her to say. `pictures` say it without words. */
@@ -94,14 +97,44 @@ const NONE: readonly CommentDraft[] = [];
 
 const draftsKey = (conversationId: string): string => draftKey("comments", `files:${conversationId}`);
 
-function closeDraft(conversationId: string, id: string): void {
+/** The comments being written in a chat, as they stand now. */
+export const draftsNow = (conversationId: string): readonly CommentDraft[] => storedDraft(draftsKey(conversationId), NONE);
+
+export function closeDraft(conversationId: string, id: string): void {
   setStoredDraft(draftsKey(conversationId), (current) => current.filter((item) => item.id !== id), NONE, isEmptyDraftList);
   keepPictures(conversationId, id, NO_PICTURES);
 }
 
 /** A comment being written as it stands now, whoever draws it; none once it is closed. */
 export const draftNow = (conversationId: string, id: string): CommentDraft | undefined =>
-  storedDraft(draftsKey(conversationId), NONE).find((draft) => draft.id === id);
+  draftsNow(conversationId).find((draft) => draft.id === id);
+
+/** Whether these stand on an earlier text of their paper alone (CommentDraft). */
+export function keepOnEarlier(conversationId: string, ids: readonly string[], isOnEarlier: boolean): void {
+  if (!ids.length) return;
+  setStoredDraft(draftsKey(conversationId), (current) => current.map(({ isOnEarlier: was, ...item }) => ((ids.includes(item.id) ? isOnEarlier : was) ? { ...item, isOnEarlier: true as const } : item)), NONE, isEmptyDraftList);
+}
+
+const GOING = "accordagents-comment";
+const going = new Set<string>();
+
+/** A comment is being added or sent: its draft stays until that is done. */
+export async function whileGoing<Done>(id: string, act: () => Promise<Done>): Promise<Done> {
+  going.add(id);
+  const end = holdNames([`${GOING} ${id}`]);
+  try {
+    return await act();
+  } finally {
+    going.delete(id);
+    end();
+  }
+}
+
+/** Whether a comment is being added, sent or dictated into, in whichever window. */
+export async function commentsInUse(): Promise<(id: string) => boolean> {
+  const [isHeld, isSpoken] = await Promise.all([heldNames(), spokenInto()]);
+  return (id) => going.has(id) || isHeld(`${GOING} ${id}`) || isSpeakingInto(id) || isSpoken(id);
+}
 
 /** Adds words she said to a comment whose field is gone by now. One closed meanwhile stays closed, or begins again as `closed`. */
 export function addWords(conversationId: string, id: string, add: (text: string) => string, closed?: CommentDraft): CommentDraft | undefined {
@@ -153,7 +186,7 @@ export function useCommentDrafts(conversationId: string | undefined) {
     keepPictures(conversationId, draft.id, pictures);
     const isBlank = (item: CommentDraft): boolean => item.id !== draft.id && !item.editing && !item.text.trim()
       && !isSpeakingInto(item.id) && draftPictures(conversationId, item.id).length === 0;
-    const ofOthers = storedDraft(draftsKey(conversationId), NONE).filter((item) => isBlank(item) && !isOpenedHere(item.id)).map(({ id }) => id);
+    const ofOthers = draftsNow(conversationId).filter((item) => isBlank(item) && !isOpenedHere(item.id)).map(({ id }) => id);
     setDrafts((current) => [...current.filter((item) => item.id !== draft.id && !(isOpenedHere(item.id) && isBlank(item))), draft]);
     if (ofOthers.length === 0) return;
     void spokenInto().then((isSpoken) => setDrafts((current) => current.filter((item) => !ofOthers.includes(item.id) || isSpoken(item.id) || !isBlank(item))));

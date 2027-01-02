@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { CommandError, type CommandResult } from "../main/services/command";
+import type { PaperViewRequest } from "../shared/types";
 import { HubOps } from "./hubOps";
-import { id, userMessage } from "./hubOps/test/hubOpsFixtures";
+import { artifactOp, id, userMessage } from "./hubOps/test/hubOpsFixtures";
+import { PaperViews } from "./paperViews";
 import { DAY, paperStand, PLACE, question } from "./hubOps/test/paperStand";
 
 test("a Draft has no number that grows; the version in force and its signatures hold beside the next one until that is published", async (t) => {
@@ -414,4 +417,30 @@ test("a file added to a published paper comes with its next version", async (t) 
   assert.deepEqual([await stands(), (await read()).files?.length, (await read(1)).files?.length ?? 0], ["Draft beside v1", 1, 0]);
   assert.equal(await publish("desk"), undefined);
   assert.deepEqual([(await read(2)).files?.length, (await read(1)).files?.length ?? 0], [1, 0]);
+});
+
+test("what she did on her phone is in the chat, and its member hears it, also when the server could not write the chat at first", async (t) => {
+  const { h, artifactId, publish, messages, told } = await paperStand(t, "Meet.");
+  await publish("desk");
+  const notes = async () => (await messages()).flatMap(({ content, metadata }) => (metadata?.artifactEventId ? [content] : []));
+  const before = (await notes()).length;
+  const save = h.storage.saveConversation.bind(h.storage);
+  let isFull = true;
+  h.storage.saveConversation = (...saved) => (isFull ? Promise.reject(new CommandError("disk full", { stdout: "", stderr: "", exitCode: 13 } as CommandResult)) : save(...saved));
+  const signs = artifactOp("artifact.sign", "chat", "user", { artifactId, version: 1 });
+  assert.equal((await h.write(h.phone, signs)).status, 500, "her phone sends it again");
+  isFull = false;
+  for (const _again of [1, 2]) assert.equal((await h.write(h.phone, signs)).body.results[0]!.status, "duplicate");
+  assert.deepEqual([(await notes()).slice(before).map((line) => /signed/.test(line)), await told()], [[true], ["signed p-desk"]]);
+});
+
+test("what a device said of a paper before it closed it, and came after, holds nobody", () => {
+  const edited: string[] = [];
+  const views = new PaperViews((artifactId) => void edited.push(artifactId));
+  const say = (view: PaperViewRequest["view"], at?: number, device = "phone") => { views.tell(device, "plan", view, at); return views.of("plan"); };
+  assert.deepEqual([say("reading", 2), say("closed", 4), say("reading", 3)], ["reading", undefined, undefined]);
+  assert.deepEqual([say("editing", 5), say("closed", 6), say("editing", 5), edited], ["editing", undefined, undefined, ["plan"]]);
+  assert.deepEqual([say("reading", 1, "desktop"), say("closed", 7), say("closed", 0, "desktop"), say("closed", 2, "desktop")], ["reading", "reading", "reading", undefined]);
+  // A program of before says no time: as it comes.
+  assert.deepEqual([say("reading"), say("closed")], ["reading", undefined]);
 });

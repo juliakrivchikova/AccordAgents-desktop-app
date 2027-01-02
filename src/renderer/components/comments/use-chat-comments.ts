@@ -120,7 +120,8 @@ export function useChatComments(props: {
       send: async ({ comment, batch, papers: published }) => {
         const going = comment ? [comment] : waiting.filter(({ place }) => batchKey(place) === batch);
         const ids = [...going.map(({ id }) => id), ...(comment ? [] : [batch])];
-        const isAnswered = answers.waiting.some(({ place }) => place.artifactId === batch);
+        // One that is on its way may be there before its dictation ends.
+        const isAnswered = [...answers.waiting, ...picking.current.values()].some(({ place }) => place.artifactId === batch);
         let picks: Promise<void>[] = [];
         setSending((others) => [...others, ...ids]);
         try {

@@ -1,5 +1,6 @@
 import { createHubDeviceClient, type HubDeviceIdentity } from "../../shared/hubDeviceClient";
-import { HUB_ARTIFACT_PATH, HUB_PAPER_VIEW_PATH, type HubOp } from "../../shared/hubOps";
+import { HUB_ARTIFACT_PATH, type HubOp } from "../../shared/hubOps";
+import { HUB_PAPER_VIEW_PATH, saidAt } from "../../shared/paperView";
 import { MACHINE_STARTS_CONFIRM_PATH, MACHINE_STARTS_PATH, MACHINE_STARTS_REMOVE_PATH } from "../../shared/machineDiskKey";
 import type { PaperViewRequest } from "../../shared/types";
 import { HUB_ALERTS_PATH, type HubAlertRequest } from "../../shared/urgentAlerts";
@@ -91,7 +92,7 @@ export const createServer = (options: {
     artifact: (artifactId: string) => get(readArtifact, HUB_ARTIFACT_PATH, { artifactId }),
     artifactRevision: (artifactId: string, revision: string) => get(readRevision, HUB_ARTIFACT_PATH, { artifactId, revision }),
     /** What she has of a paper on this screen. */
-    paperView: (request: PaperViewRequest) => post(readDone, HUB_PAPER_VIEW_PATH, request),
+    paperView: (request: PaperViewRequest) => post(readDone, HUB_PAPER_VIEW_PATH, { ...request, at: saidAt() }),
     /** Got it, or the cross of one that waits for none. Resolves with the alert as it is then. */
     closeAlert: async (alertId: string) => checked(readUrgentAlert, await alert({ action: "close", alertId })),
     /** The number her alert calls come from. A server before 1.11.12 refuses with the code `access_denied`. */

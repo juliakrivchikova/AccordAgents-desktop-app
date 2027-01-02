@@ -168,7 +168,7 @@ export function ArtifactDetailView(props: ArtifactDetailViewProps): JSX.Element 
     <PaperActions content={wide ? readContent : detail.version.content} floating={!wide && !hasActionsInStrip} size={hasActionsInStrip ? "xs" : "sm"} disabled={props.busy} publish={props.publish} onSign={props.signVersion === undefined ? undefined : props.onSign}
       isRevising={isRevising} onRevise={props.canEdit && !selectedDraft && !(viewingOlder && detail.summary.paper) ? props.onStartRevise : undefined} />
   );
-  useGoneWords(detail);
+  useGoneWords(detail, reading && isAsking && detail.version.version === headVersion, beside);
   // Over its differences too: the server holds the change for as long as the Draft is on screen in any way.
   const change = !selectedDraft && !viewingOlder && props.mode !== "revise" ? detail.summary.paper?.change : undefined;
   // Asked here, it stays with what she has written of it, though she looks at the paper in another window meanwhile.
