@@ -119,6 +119,11 @@
 .chat-accord-dock-wrap {
   position: relative;
   z-index: 20;
+  /* In a low window it gives way as the cards under it do (awaiting-dock.css). */
+  display: flex;
+  min-height: 0;
+  flex-shrink: 99;
+  flex-direction: column;
   padding: 8px 28px 0;
   background: var(--app-surface);
 }

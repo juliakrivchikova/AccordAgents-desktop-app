@@ -357,6 +357,7 @@ const bridge: AppBridge = {
     ipcRenderer.on("app:full-screen-changed", listener);
     return () => ipcRenderer.removeListener("app:full-screen-changed", listener);
   },
+  setWindowNeedsRoom: (needed: boolean) => ipcRenderer.send("app:window-needs-room", needed),
   getAppUpdateState: () => ipcRenderer.invoke("app-update:state"),
   onAppUpdateState: (callback: (state: AppUpdateState) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, state: AppUpdateState) => callback(state);
