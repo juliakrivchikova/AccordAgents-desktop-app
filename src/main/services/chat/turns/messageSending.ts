@@ -361,6 +361,8 @@ export class MessageSending {
     const serverTargetRunIds = this.chat.serverLink.current && ingest.userMessage
       ? new Map(ingest.dispatch.targets.map((target) => [target.id, hubTurnRunId(ingest.userMessage!.id, target.id)] as const))
       : undefined;
+    const { comingMessageIds } = this.chat.activeRuns;
+    comingMessageIds.add(ingest.userMessage.id);
     const dispatchPromise = this.chat.participantBatch.runParticipantBatch(
       ingest.conversation,
       ingest.dispatch.targets,
@@ -393,6 +395,7 @@ export class MessageSending {
         }
       })
       .finally(async () => {
+        comingMessageIds.delete(ingest.userMessage.id);
         if (dispatchWarnings.length > 0) {
           await this.chat.store.appendConversationWarnings(ingest.conversation, dispatchWarnings);
         }

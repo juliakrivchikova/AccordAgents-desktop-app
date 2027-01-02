@@ -1,8 +1,8 @@
 import { answerOf, answerText, answerWords, decisionsOf, decisionsPicked, isAnswerTo, sentAnswer, type AnswerWords } from "../../shared/decisionCards";
-import { batchKey, commentsText, isDecisionComment, withUnread } from "../../shared/chatComments";
+import { batchKey, commentsText, isDecisionComment, withoutOldAnswers, withUnread } from "../../shared/chatComments";
 import { keptAnswer } from "../../shared/lockedChange";
 import { canTakeBack, isAnsweredAlone, publishBlockers, sendsAndSigns, withUnreadAnswers, type PaperAsRead } from "../../shared/paperStatus";
-import type { ArtifactDecision, DecisionCard, DecisionComment, PaperBlocker, PaperSummary } from "../../shared/types";
+import type { ArtifactDecision, ChatComment, DecisionCard, DecisionComment, PaperBlocker, PaperSummary } from "../../shared/types";
 import type { Draft, Pick as Picked } from "../data/drafts";
 import { isKind, isOwed, type OfKind, type PaperAct, type Payloads, type QueueEntry, type TurnName } from "../queue/entry";
 import { decisionOf, pickOf, questionKey, type Decision } from "./decisions";
@@ -112,8 +112,8 @@ const isSentAlone = (entry: QueueEntry): boolean => isKind(entry, "message.creat
 /**
  * What she sends, in one message with what this phone sent that member before
  * and it has not read. Send all (`sentAll`) takes in those of the same paper:
- * of each question the last answer counts, and what already changed a paper
- * stays. An answer sent from its card takes in the other ones sent so. `waitingIn`: the turns a message still waits in.
+ * of each question the last answer counts, one sent from its card since too, and what already changed a paper
+ * stays. An answer sent from its card takes in the other ones sent so, but not one that Send all has answered anew. `waitingIn`: the turns a message still waits in.
  */
 export const inOneMessage = (message: Payloads["message.created"], entries: readonly QueueEntry[], waitingIn: (sent: QueueEntry) => readonly TurnName[]): Resent => {
   const { comments = [], sentAll, targetParticipantIds: [to] = [] } = message;
@@ -121,10 +121,12 @@ export const inOneMessage = (message: Payloads["message.created"], entries: read
   const goesAlong = (entry: OfKind<QueueEntry, "message.created">): boolean => (sentAll
     ? entry.payload.sentAll !== undefined && canTakeBack({ metadata: entry.payload }) && Boolean(entry.payload.comments?.some(({ place }) => about.has(batchKey(place))))
     : isAnsweredAlone({ metadata: message }) && isAnsweredAlone({ metadata: entry.payload }));
-  const earlier = entries.filter((entry) => isKind(entry, "message.created"))
-    .filter((entry) => entry.status !== "refused" && entry.status !== "superseded" && entry.payload.targetParticipantIds?.[0] === to && goesAlong(entry) && waitingIn(entry).length > 0)
-    .sort((left, right) => left.order - right.order);
-  const unread = earlier.flatMap(({ payload }) => payload.comments ?? []);
+  const sent = entries.filter((entry) => isKind(entry, "message.created")).filter(({ status }) => status !== "refused" && status !== "superseded");
+  const along = new Set(sent.filter((entry) => entry.payload.targetParticipantIds?.[0] === to && goesAlong(entry) && waitingIn(entry).length > 0));
+  const others = sent.filter((entry) => !along.has(entry)).map(({ eventId, payload }) => ({ id: eventId, role: "user" as const, metadata: payload }));
+  const stillSaid = ({ payload }: OfKind<QueueEntry, "message.created">): ChatComment[] => withoutOldAnswers(payload.comments ?? [], others);
+  const earlier = [...along].filter((entry) => sentAll || stillSaid(entry).length === entry.payload.comments!.length).sort((left, right) => left.order - right.order);
+  const unread = earlier.flatMap(stillSaid);
   const all = sentAll ? withUnread(comments, unread) : (comments as readonly DecisionComment[]).reduce(withUnreadAnswers, unread);
   return { ...(all.length > 0 ? { message: { ...message, comments: all, content: commentsText(all) } } : {}), replaces: earlier.flatMap(waitingIn) };
 };

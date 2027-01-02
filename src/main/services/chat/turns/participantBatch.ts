@@ -13,7 +13,7 @@ import { promptContextScopeForTrigger } from "./promptContextRecords";
 import { emitProgress } from "./replyMessages";
 import { memberStoppedText } from "../../machineTurnOutcome";
 import { removeTakenBackMessage, takenBackLine, takenBackMark } from "./takenBackMessages";
-import { canLeaveQueue, hasReplyPending } from "../../../../shared/waitingMessages";
+import { canLeaveQueue } from "../../../../shared/waitingMessages";
 import { remotePlaceholderMarks } from "../../../../shared/remotePlaceholders";
 import type { ProgressCallback, ServerTurnOpen } from "../types";
 import type { ChatModules } from "../modules";
@@ -75,7 +75,7 @@ export class ParticipantBatch {
     // The members' runs are known meanwhile, and a Stop of any ends the wait.
     const stopped = new AbortController();
     const { papers, turn } = this.papersFirst.wait(conversation.id, triggerMessage, this.chat.serverLink.current, stopped.signal,
-      participants.every(({ id }) => hasReplyPending(conversation.messages, id)));
+      participants.every(({ id }) => this.chat.activeRuns.isAtWork(conversation, id)));
     let prepared = papers ? undefined : prepare();
     await prepared?.catch((error: unknown) => {
       for (const release of memberClaims.values()) release();
@@ -239,6 +239,7 @@ export class ParticipantBatch {
             conversation.updatedAt = new Date().toISOString();
             this.chat.store.queueSnapshot(conversation);
           });
+          void this.chat.store.waitForQueuedSave(conversation.id).finally(() => this.chat.activeRuns.comingMessageIds.delete(triggerMessage.id));
           if (papers) await papers;
           // One that is stopped by now, as an answer her next one took along, is not got ready: it only leaves the queue.
           const prompt = targetController.signal.aborted ? {} : await (prepared ??= prepare());

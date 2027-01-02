@@ -118,6 +118,14 @@ test("an answer sent from its card takes along those sent so before, leaves Send
   const day = (id: string, option: string) => ({ ...saying(id, option), comments: [{ ...saying(id, option).comments[0]!, place: { kind: "decision" as const, artifactId: "a", name: "Meeting", version: 1, decisionId: "day", question: "Which day?", option: { label: option }, before: id } }] });
   const again = inOneMessage(day("7", "Saturday"), [entries[0]!, sent(day("6", "Friday"))], turnsOf);
   assert.deepEqual([again.message?.comments?.map(({ id, place }) => [id, (place as DecisionPlace).before]), again.replaces.length], [[["1", undefined], ["7", "6"]], 2]);
+  // Answered anew since the other way: neither says its old words again.
+  const later = ({ comments, ...rest }: ReturnType<typeof day>, more = {}) => ({ ...rest, ...more, comments: [...comments.map((one) => ({ ...one, createdAt: at(2) }))] });
+  const idsOf = ({ message: next, replaces: left }: ReturnType<typeof inOneMessage>) => [next?.comments?.map(({ id }) => id), left.length];
+  const batch = (...comments: ReturnType<typeof day>["comments"]) => ({ ...saying("9", "", { sentAll: true as const }), comments: [...comments, ...saying("9", KEEP_LOCKED_TEXT).comments] });
+  const inBatch = sent({ ...day("6", "Friday"), ...{ sentAll: true as const } });
+  assert.deepEqual(idsOf(inOneMessage(batch(), [inBatch, sent(later(day("7", "Saturday")))], turnsOf)), [["9"], 1]);
+  assert.deepEqual(idsOf(inOneMessage(batch(), [inBatch], turnsOf)), [["6", "9"], 1]);
+  assert.deepEqual(idsOf(inOneMessage(saying("8", KEEP_LOCKED_TEXT), [entries[0]!, sent(day("6", "Friday")), sent(later(day("7", "Saturday"), { sentAll: true }))], turnsOf)), [["1", "8"], 1], "the older one is read first, where it stands");
   const alone = kept(sendMessage({ id: "c", members: [] }, [], saying("5", ALLOW_LOCKED_CHANGE)));
   assert.deepEqual([pressOnItsWay([alone], "a", at(0)), owedByButton([alone], "a").length, owedOf([alone], "a").length], [undefined, 0, 1]);
 });
