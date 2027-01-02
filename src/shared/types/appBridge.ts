@@ -27,7 +27,7 @@ import type {
 import type {
   AnswerDecisionRequest, DecidePaperChangeRequest, DeclinePaperSignatureRequest, PaperViewRequest, PublishPaperRequest, SetPaperSignableRequest
 } from "./papers";
-import type { OpenPaperRequest, PaperChat, PaperTabsChange, PaperWindowState } from "./paperWindows";
+import type { OpenPaperRequest, PaperChat, PapersInWindows, PaperTabsChange, PaperWindowState } from "./paperWindows";
 import type {
   AwsDiskChangeResult, AwsDiskChosenWork, AwsDiskCleanCategory, AwsDiskListing, AwsDiskReport, AwsInstanceProjectProgress,
   AwsInstanceProjects
@@ -470,8 +470,8 @@ export interface AppBridge {
   onPaperWindow(callback: (state: PaperWindowState) => void): () => void;
   changePaperTabs(change: PaperTabsChange): void;
   /** The papers that stand in a window of their own. */
-  getPapersInWindows(): Promise<string[]>;
-  onPapersInWindows(callback: (artifactIds: string[]) => void): () => void;
+  getPapersInWindows(): Promise<PapersInWindows>;
+  onPapersInWindows(callback: (papers: PapersInWindows) => void): () => void;
   /** None: the chat is gone. */
   getPaperChat(conversationId: string): Promise<PaperChat | undefined>;
   onPaperChat(callback: (chat: PaperChat) => void): () => void;

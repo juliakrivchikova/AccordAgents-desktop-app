@@ -18,18 +18,18 @@ interface Reading {
   shown?: string;
   /** What she picked to compare with, until the next version. */
   picked?: PaperTextId;
-  /** She hid the marks of what is new in it; she can have them back until the next one comes. */
-  hidden?: boolean;
 }
 
 const readings = storedValue<Readonly<Record<string, Reading>>>("accordagents.papers.read.v1", (kept) =>
   Object.fromEntries(Object.entries(kept ?? {}).filter(([, reading]) => typeof (reading as Partial<Reading> | null)?.head === "string")) as Record<string, Reading>);
 
+/** The papers whose changes she has marked. Apart from what she read: only her press on Show changes moves it (the User, 2027-01-02). */
+const marked = storedValue<readonly string[]>("accordagents.papers.marked.v1", (kept) => (Array.isArray(kept) ? kept.filter((id): id is string => typeof id === "string") : []));
+
 /** The same by version numbers, as it was kept until 2027-01. */
 const numbers = (key: string) => storedValue<Record<string, unknown>>(`accordagents.artifacts.${key}.v1`, (kept) => ({ ...(kept ?? {}) as object }));
 const seenVersions = numbers("seenVersions");
 const shownVersions = numbers("shownVersions");
-const hiddenVersions = numbers("hiddenChanges");
 
 function keep(artifactId: string, reading: Reading): void {
   const { [artifactId]: _, ...others } = readings.read();
@@ -49,7 +49,7 @@ function readingOf(detail: PublishedArtifactReadResult): Reading {
   if (before?.head === head) return before;
   const reading: Reading = before
     ? { head, version, since: before.shown ?? before.since, shown: before.shown, picked: before.version === version ? before.picked : undefined }
-    : { head, version, since: readBefore(detail), hidden: hiddenVersions.read()[id] === version };
+    : { head, version, since: readBefore(detail) };
   keep(id, reading);
   return reading;
 }
@@ -79,8 +79,7 @@ export function isNewestOpened({ summary: { id, headVersion, paper }, version: {
 /** She wrote this text herself: nothing in it is new to her. */
 export function markPaperWritten({ summary: { id }, version: { version, versionEventId: head } }: PublishedArtifactReadResult): void {
   const before = readings.read()[id];
-  const { picked, hidden } = before?.version === version ? before : {} as Partial<Reading>;
-  keep(id, { head, version, shown: head, picked, hidden });
+  keep(id, { head, version, shown: head, picked: before?.version === version ? before.picked : undefined });
 }
 
 /** It stood on screen for a while. */
@@ -92,16 +91,14 @@ export function markPaperShown(artifactId: string, versionEventId: string): void
 /** Compares with what she picked until the next version comes. She reads the newest one by that, so it is what she saw last. */
 export function comparePaperWith(artifactId: string, picked: PaperTextId): void {
   const reading = readings.read()[artifactId];
-  if (reading) keep(artifactId, { ...reading, picked, shown: reading.head, hidden: false });
+  if (reading) keep(artifactId, { ...reading, picked, shown: reading.head });
 }
 
-/** Only whether the marks are drawn: what this text or the next is compared with never depends on it (the User, 2027-01-01). */
-export function hidePaperMarks(artifactId: string, hidden: boolean): void {
-  const reading = readings.read()[artifactId];
-  if (reading) keep(artifactId, { ...reading, hidden });
+/** Only whether the marks are drawn: what a text is compared with never depends on it (the User, 2027-01-01). */
+export function markPaperChanges(artifactId: string, isMarked: boolean): void {
+  const others = marked.read().filter((id) => id !== artifactId);
+  marked.write(isMarked ? [...others.slice(1 - KEPT_MAX), artifactId] : others);
 }
 
-export function usePaperMarksHidden(artifactId: string, versionEventId: string): boolean {
-  const reading = readings.use()[artifactId];
-  return reading?.head === versionEventId && Boolean(reading.hidden);
-}
+/** Off in a paper she never pressed the switch in. */
+export const usePaperChangesMarked = (artifactId: string): boolean => marked.use().includes(artifactId);

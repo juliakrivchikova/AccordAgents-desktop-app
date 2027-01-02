@@ -10,7 +10,7 @@ export function registerPapersIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("papers:open-window", ({ sender }, request: OpenPaperRequest) => papers().open(sender, request));
   ipcMain.handle("papers:window", ({ sender }) => papers().stateOf(sender));
   ipcMain.on("papers:tabs", ({ sender }, change: PaperTabsChange) => papers().change(sender, change));
-  ipcMain.handle("papers:in-windows", () => papers().papers());
+  ipcMain.handle("papers:in-windows", () => papers().inWindows());
   ipcMain.handle("papers:chat", (_event, conversationId: string) => papers().chat(conversationId));
 
   const viewing = new Set<number>();

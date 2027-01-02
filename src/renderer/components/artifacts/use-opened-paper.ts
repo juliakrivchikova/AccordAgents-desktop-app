@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import type { OnScreenSince } from "../../../shared/newerText";
 import type { ArtifactDraftView, ArtifactError, ArtifactReadResult, PublishedArtifactReadResult } from "../../../shared/types";
 import type { OpenedArtifact } from "./artifact-changes";
 import { loadArtifactDetail } from "./artifact-detail-loader";
@@ -11,6 +12,8 @@ interface OpenedPaperArgs {
   selectedId: string | undefined;
   /** Its text is read: neither edited nor a proposal is on screen over it. */
   isRead: boolean;
+  /** When it came on her screen; none while it is not there. */
+  since: () => OnScreenSince;
   /** What the text on screen is compared with where nothing in it is new to her; none, with nothing. */
   offered?: (detail: PublishedArtifactReadResult) => PaperTextId | undefined;
   /** Shows a version, as her pick of it does. */
@@ -20,7 +23,7 @@ interface OpenedPaperArgs {
 }
 
 /** The paper in the panel as it was read last, with its proposals, and reading it again. */
-export function useOpenedPaper({ conversationId, selectedId, isRead, offered, showVersion, setViewVersion, setError }: OpenedPaperArgs) {
+export function useOpenedPaper({ conversationId, selectedId, isRead, since, offered, showVersion, setViewVersion, setError }: OpenedPaperArgs) {
   const [detail, setDetail] = useState<OpenedArtifact | undefined>(undefined);
   const [drafts, setDrafts] = useState<ArtifactDraftView[]>([]);
   const [draftError, setDraftError] = useState<ArtifactError | undefined>(undefined);
@@ -30,7 +33,7 @@ export function useOpenedPaper({ conversationId, selectedId, isRead, offered, sh
   const generations = useRef(0);
   const selected = useRef(selectedId);
   selected.current = selectedId;
-  const newerText = useNewerText(detail, isRead, showVersion);
+  const newerText = useNewerText(detail, isRead, since, showVersion);
   const keepsFrom = useRef(newerText.keepsFrom);
   keepsFrom.current = newerText.keepsFrom;
   const offers = useRef(offered);

@@ -224,7 +224,7 @@
   background: var(--ui-border);
 }
 
-/* The row of the signers, in the one with the status: it stands in one line, its button last. */
+/* The row of the signers, in the one with the status: it stands in one line, "Signed 1/2" last. */
 .paper-pane .signable-row {
   display: flex;
   min-width: 0;

@@ -1,5 +1,4 @@
 import { useId, useState } from "react";
-import { SealCheckIcon } from "@phosphor-icons/react";
 
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -8,7 +7,6 @@ import { ARTIFACT_USER_MEMBER, type ArtifactApproval, type ChatParticipant } fro
 import { t, useLocale } from "../../lib/i18n";
 import { useMachineList } from "../chat/use-cli-start-defaults";
 import { MemberChipContent, MemberChipName, StatusPill, memberChipClassName } from "../members/member-chips";
-import { PaperActButton } from "./paper-act-button";
 
 interface SignableRowProps {
   signable: boolean;
@@ -19,15 +17,10 @@ interface SignableRowProps {
   participants?: ChatParticipant[];
   /** Absent: the paper is archived, and only says it. */
   onChange?: (signable: boolean) => Promise<unknown>;
-  busy?: boolean;
-  /** Signs the version on screen; absent where the User has signed it, and where nobody does. */
-  onSign?: () => void;
-  /** Of the button. */
-  size?: "sm" | "xs";
 }
 
-/** Whether the paper is there to be signed, which the User switches herself, who signs it, and her own Sign. Off, nothing else of signatures is on screen (2027-01-01). */
-export const SignableRow = ({ signable, hasText, approval, participants, onChange, busy, onSign, size = "xs" }: SignableRowProps): JSX.Element => {
+/** Whether the paper is there to be signed, which the User switches herself, and who signs it. Off, nothing else of signatures is on screen (2027-01-01). */
+export const SignableRow = ({ signable, hasText, approval, participants, onChange }: SignableRowProps): JSX.Element => {
   useLocale();
   const id = useId();
   const machines = useMachineList();
@@ -46,7 +39,6 @@ export const SignableRow = ({ signable, hasText, approval, participants, onChang
       {signers.length > 0 && (
         <div className="signable-row-signed">
           <StatusPill complete={approval.state === "approved"}>{t("Signed {signed}/{required}", { signed: signers.filter(({ signed }) => signed).length, required: signers.length })}</StatusPill>
-          {onSign && <PaperActButton icon={SealCheckIcon} name={t("Sign")} size={size} disabled={busy} testId="paper-sign" onPress={onSign} />}
         </div>
       )}
       {signers.length > 0 && (

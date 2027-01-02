@@ -6,6 +6,11 @@ import { ALLOWED_CHANGE_NOTE } from "../../shared/lockedChange";
 import { firstOpened, newerIn, openedNewer, readAgain, stayedWith } from "./opened-text";
 import { readDocument } from "./read-document";
 
+const WRITTEN = "2027-01-02T12:00:00.000Z";
+/** She has had it before her since before all that is written here, or came to it after that. */
+const READING = Date.parse(WRITTEN) - 1;
+const BACK = Date.parse(WRITTEN) + 1;
+
 interface Written {
   by?: string;
   note?: string;
@@ -24,13 +29,13 @@ const reader = () => {
     texts.push({ id, ...written });
     isDraft = draft;
   };
-  const published = ({ publishedBy = "taylor" }: Written) => ({ by: publishedBy, at: "" });
+  const published = ({ publishedBy = "taylor" }: Written) => ({ by: publishedBy, at: WRITTEN });
   const state = (): HubArtifactState => ({
     record: {
       id: "p", name: "Plan", archivedAt, lifecycle: "published", headVersion: texts.length, requiredSigners: ["user"], requiredDraftAuthors: [], decisions: [{ id: "day", question: "Which day?", answer: { option: texts.at(-1)!.id, at: "", messageId: "" } }],
       paper: { head: isDraft ? "draft" : "published", signable: true, ...(isDraft ? {} : { published: published(texts.at(-1)!) }) }
     },
-    revisions: texts.map(({ id, by = "taylor", note, ...rest }) => ({ versionEventId: id, contentHash: id, author: by, createdAt: "", ...(note ? { note } : {}), published: published(rest) })),
+    revisions: texts.map(({ id, by = "taylor", note, ...rest }) => ({ versionEventId: id, contentHash: id, author: by, createdAt: WRITTEN, ...(note ? { note } : {}), published: published(rest) })),
     projection: texts.map(({ id }, index) => ({ version: index + 1, versionEventId: id })), signatures: [], drafts: [], sources: []
   } as unknown as HubArtifactState);
   const server = {
@@ -49,7 +54,7 @@ const reader = () => {
 };
 
 type Opened = ReturnType<typeof firstOpened>;
-const againIn = (paper: ReturnType<typeof reader>) => async (opened: Opened) => readAgain(opened, await paper.read(opened.of));
+const againIn = (paper: ReturnType<typeof reader>, { since }: { since?: number } = { since: READING }) => async (opened: Opened) => readAgain(opened, await paper.read(opened.of), since);
 const answerIn = ({ shown }: Opened) => shown.marks.decisions?.[0]?.answer?.option;
 /** The text on screen with where it stands, whether she is asked, and what came out since. */
 const seen = (opened: Opened): (string | undefined)[] => {
@@ -83,16 +88,33 @@ test("a version stays on screen while the next one is written, and each kind of 
   assert.deepEqual(seen(await again(opened)), ["Text v3", "v3 · Published", "asked: version 4"], "told anew of the one she opened");
 });
 
-test("a phone that was away gets the version and the Draft after it at once, and she opens the one and then the other", async () => {
+test("what came out while she was not reading takes the place of the version at once, and where she had stayed on that only the line says it", async () => {
+  // Under another screen; the app put away, which reads the paper once she is back.
+  for (const since of [undefined, BACK]) {
+    const paper = reader();
+    const away = againIn(paper, { since });
+    paper.write("v1");
+    const first = await paper.open();
+    paper.write("d1", {}, true);
+    assert.deepEqual(seen(await away(first)), ["Text d1", "Draft", undefined]);
+    const asked = await againIn(paper)(first);
+    paper.write("v2");
+    assert.deepEqual(seen(await away(first)), ["Text v2", "v2 · Published", undefined]);
+    assert.deepEqual(seen(await away(stayedWith(asked, "draft"))), ["Text v1", "v1 · Published", "version 2"]);
+    assert.deepEqual(seen(await away(asked)), ["Text v1", "v1 · Published", "asked: version 2"], "the window was up as she left");
+  }
+});
+
+test("a phone that was offline gets the version and the Draft after it at once, and she opens the one and then the other", async () => {
   const paper = reader();
   paper.write("v1");
   let opened = await paper.open();
   paper.write("v2");
   paper.write("d3", {}, true);
-  opened = readAgain(opened, await paper.read(opened.of));
+  opened = readAgain(opened, await paper.read(opened.of), READING);
   assert.deepEqual(seen(opened), ["Text v1", "v1 · Published", "asked: version 2"]);
   paper.write("d4", {}, true);
-  opened = openedNewer(readAgain(opened, await paper.read(opened.of)));
+  opened = openedNewer(readAgain(opened, await paper.read(opened.of), READING));
   assert.deepEqual(seen(opened), ["Text v2", "v2 · Published", "draft 3"]);
   assert.deepEqual(seen(openedNewer(opened)), ["Text d4", "Draft", undefined]);
   assert.deepEqual(paper.asked, ["v1", "d3", "v2", "d4"], "no text is read twice");
@@ -104,10 +126,10 @@ test("what she wrote, allowed or published herself takes the place of the versio
     paper.write("v1");
     const first = await paper.open();
     paper.write("d1", {}, true);
-    const stays = stayedWith(readAgain(first, await paper.read(first.of)), "draft");
+    const stays = stayedWith(readAgain(first, await paper.read(first.of), READING), "draft");
     paper.write(id, written, isDraft);
-    assert.deepEqual(seen(readAgain(first, await paper.read(first.of))), [`Text ${id}`, isDraft ? "Draft" : "v2 · Published", undefined]);
-    assert.deepEqual(seen(readAgain(stays, await paper.read(stays.of))), ["Text v1", "v1 · Published", isDraft ? "draft 2" : "version 2"]);
+    assert.deepEqual(seen(readAgain(first, await paper.read(first.of), READING)), [`Text ${id}`, isDraft ? "Draft" : "v2 · Published", undefined]);
+    assert.deepEqual(seen(readAgain(stays, await paper.read(stays.of), READING)), ["Text v1", "v1 · Published", isDraft ? "draft 2" : "version 2"]);
   }
 });
 
