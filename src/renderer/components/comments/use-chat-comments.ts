@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { batchKey, decisionKey, isDecisionComment, presentRecipient, waitingCommentsOf } from "../../../shared/chatComments";
-import type { ArtifactSummary, ChatComment, ChatCommentsRequest, ChatParticipant, Conversation, DecisionComment, SentComment } from "../../../shared/types";
+import type { ArtifactSummary, ChatComment, ChatCommentsRequest, ChatParticipant, Conversation, DecisionComment, DecisionPlace, SentComment } from "../../../shared/types";
 import { sessionsViewLabel, type SessionsViewNames } from "../../../shared/sessionsViewText";
 import { t, useLocale } from "../../lib/i18n";
 import { doing, endPaperSteps, recordComments } from "../artifacts/paper-steps";
@@ -14,6 +14,7 @@ import { draftPictures, keepEdits } from "./use-comment-drafts";
 
 const NONE: readonly SentComment[] = [];
 const NOTHING_SENT: readonly string[] = [];
+const NOTHING_PICKED: ReadonlyMap<string, DecisionComment | undefined> = new Map();
 
 /** The pictures a comment has now in its box. */
 const picturesOf = (conversationId: string, { id }: ChatComment) => ({ images: imageInputsOf(draftPictures(conversationId, id)) });
@@ -57,13 +58,19 @@ export function useChatComments(props: {
   const answers = usePaperAnswers(conversationId, papers, members);
   const comments = current?.waiting ?? waitingCommentsOf({ waitingComments });
   const sent = current?.sent ?? sentComments ?? NONE;
-  const { waiting, underway } = useMemo(() => {
+  /** What she puts into a paper, or (none) takes out of it, shows at once, everywhere in the same moment: by its id, until her server has it. */
+  const [picked, setPicked] = useState(NOTHING_PICKED);
+  const { waiting, read } = useMemo(() => {
     // What a message of hers carries is sent, as the chat shows, though its paper does not say so yet: her server cannot be reached, or it has the message and the paper is read again.
     const isCarried = ({ place, text, createdAt }: DecisionComment): boolean => sent.some((comment) =>
       isDecisionComment(comment) && decisionKey(comment.place) === decisionKey(place) && comment.text === text && (comment.pickedAt ?? comment.createdAt) >= createdAt);
-    const left = answers.waiting.filter((answer) => !isCarried(answer));
-    return { waiting: left.length ? [...comments, ...left] : comments, underway: answers.waiting.filter(isCarried) };
-  }, [comments, answers.waiting, sent]);
+    const kept = new Map<string, DecisionComment | undefined>([...answers.waiting.map((answer) => [answer.id, answer] as const), ...picked]);
+    const left = [...kept.values()].flatMap((answer) => (answer && !isCarried(answer) ? answer : []));
+    // A question whose first answer she takes out asks again.
+    const asksAgain = answers.waiting.filter(({ id, place }) => !kept.get(id) && place.before === undefined).map(({ place }) => place);
+    const asks = new Map([...answers.read].map(([id, open]) => [id, open && [...open, ...asksAgain.flatMap(({ artifactId, decisionId }) => (artifactId === id ? decisionId : []))]]));
+    return { waiting: left.length ? [...comments, ...left] : comments, read: asks };
+  }, [comments, answers.waiting, answers.read, picked, sent]);
 
   const waitingNow = useRef({ waiting, comments });
   waitingNow.current = { waiting, comments };
@@ -93,7 +100,14 @@ export function useChatComments(props: {
         if (old) await change({ conversationId, action: "remove", id: old.id }, true);
       })());
       picking.current.set(pick, comment);
-      const done = (): void => void picking.current.delete(pick);
+      const id = answerId(comment.place);
+      setPicked((others) => new Map(others).set(id, text === undefined ? undefined : { ...comment, id }));
+      const done = (): void => {
+        picking.current.delete(pick);
+        // She may have changed it again meanwhile.
+        const isLast = ![...picking.current.values()].some(({ place }) => answerId(place) === id);
+        if (isLast) setPicked((others) => new Map([...others].filter(([other]) => other !== id)));
+      };
       pick.then(done, done);
       return pick;
     };
@@ -107,7 +121,7 @@ export function useChatComments(props: {
       recipient: (to) => presentRecipient(members, to),
       waiting,
       sent,
-      underway,
+      read,
       hasUnsent: (artifactId) => [...comments, ...answers.waiting, ...picking.current.values()].some(({ place }) => batchKey(place) === artifactId),
       keepsAnswers: answers.keeps,
       signs: (artifactId) => answers.signs(artifactId, comments.filter(({ place }) => batchKey(place) === artifactId)),
@@ -120,6 +134,8 @@ export function useChatComments(props: {
       send: async ({ comment, batch, papers: published }) => {
         const going = comment ? [comment] : waiting.filter(({ place }) => batchKey(place) === batch);
         const ids = [...going.map(({ id }) => id), ...(comment ? [] : [batch])];
+        /** What she picked for it a moment ago goes to the paper before it. */
+        const isOfIt = (place: DecisionPlace): boolean => (!comment ? place.artifactId === batch : isDecisionComment(comment) && decisionKey(place) === decisionKey(comment.place));
         const isAnswered = answers.waiting.some(({ place }) => place.artifactId === batch);
         let picks: Promise<void>[] = [];
         setSending((others) => [...others, ...ids]);
@@ -128,7 +144,7 @@ export function useChatComments(props: {
           if (!comment && !(await endSpeaking(batch))) throw new Error(NOT_RECOGNIZED);
           if (!comment) await keepEdits(conversationId, going, save);
           // One that failed is told on its card and here: nothing goes without it.
-          picks = [...picking.current].filter(([, { place }]) => place.artifactId === batch).map(([pick]) => pick);
+          picks = [...picking.current].filter(([, { place }]) => isOfIt(place)).map(([pick]) => pick);
           await Promise.all(picks);
           const { declined } = await change({
             conversationId, action: "send", runId: crypto.randomUUID(),
@@ -138,11 +154,10 @@ export function useChatComments(props: {
         } finally {
           setSending((all) => all.filter((id) => !ids.includes(id)));
         }
-        if (comment) return true;
-        if (isAnswered || picks.length > 0) endPaperSteps(batch);
+        if (!comment && (isAnswered || picks.length > 0)) endPaperSteps(batch);
         answers.sent();
         return true;
       }
     };
-  }, [conversationId, members, waiting, underway, comments, sent, sending, answers, change]);
+  }, [conversationId, members, waiting, read, comments, sent, sending, answers, change]);
 }

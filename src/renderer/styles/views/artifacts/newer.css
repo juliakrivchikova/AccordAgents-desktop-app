@@ -75,9 +75,8 @@
   border-color: color-mix(in srgb, var(--ui-success) 45%, transparent);
 }
 
-.comparison-text .decision-card-head small {
+.comparison-text .decision-card-head .card-heading-end {
   flex: 0 1 auto;
-  max-width: 50%;
   overflow-wrap: anywhere;
 }
 

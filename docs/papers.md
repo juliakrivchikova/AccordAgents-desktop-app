@@ -42,19 +42,43 @@ by every device in `src/shared/paperStatus.ts` and `src/shared/paperSummary.ts`.
 
 ## The User's answers
 
-- A pick is in the paper at once (`artifact.answer`) and wakes nobody; members
-  read it as not sent. It becomes an answer with her message (Send all), which
-  the server takes in the same commit (`hub/hubOps/paperAnswers.ts`).
+- A row she picks on a card is no answer yet: it is on that device alone, as
+  her unfinished words are (desktop: a comment draft, `pickId` in
+  `use-comment-drafts.ts`; phone: a `Pick` without `saved`, `data/drafts.ts`).
+  It counts only over the answer that stood as she picked it. What is in the
+  paper counts before it.
+- Add to batch puts it into the paper (`artifact.answer`) and wakes nobody;
+  members read it as not sent. It becomes an answer with her message (Send
+  all), which the server takes in the same commit
+  (`hub/hubOps/paperAnswers.ts`). An app of before 2027-01-02 puts every pick
+  there at once.
 - "Send and sign" is one commit: her answers, the allowed changes of locked
   text, the version and her signature, or none of it.
+- A request about locked text that she declined stays in the paper with her
+  answer, until the next version is out, something else is asked about the same
+  words, or they change or are unlocked. It is no part of what the paper says
+  (`isDeclined` in `shared/lockedChange.ts`, `ofText` in
+  `artifacts/paperMoves.ts`): it holds neither publishing nor signing, and a
+  Draft that has nothing else in it goes.
 - Her message taken out of the queue leaves everything as it was before she
-  sent it. What it published, signed or changed in locked text is done: such a
-  message has no cross (`canTakeBack`).
+  sent it. A request it declined may have gone with a version meanwhile, so the
+  message keeps it (`metadata.declinedRequests`) and gives it back, declined
+  and not sent (`hub/hubOps/declinedRequests.ts`). What it published, signed or
+  changed in locked text is done: such a message has no cross (`canTakeBack`).
 - Send all is of one paper, or of the comments on files and replies
   (`batchKey`): nothing sends all that waits in the chat. Pressed again while
   its message waits, it leaves one message with her last answers
   (`chat/comments/chatComments.ts`); what waits about another paper stays a
   message of its own, with its own cross.
+- Apply now sends one answer alone, to a question or to a request about locked
+  text: that message has nothing but answers and no `sentAll`
+  (`isAnsweredAlone`). The next one sent so to the same member takes along those
+  it has not read, of each question the last one, goes first, and only then do
+  they leave the queue (`isSaidAgain`). What she has put into the batch to such
+  a question since stays there. An answer that ended a request is done:
+  it is not done again when the server takes the next message (`takenBefore`),
+  and a message with one has no cross, a refusal neither. One with answers to
+  questions alone has it.
 - An answer she changed after it was sent gives the Draft another id, so a text
   written for the former answer is refused with what she says now.
 - A question is never reworded. A member takes it out and asks a new one.
@@ -64,7 +88,9 @@ by every device in `src/shared/paperStatus.ts` and `src/shared/paperSummary.ts`.
 Her devices tell the server what she has open (`/v3/paper-view`, a lease in
 memory, `hub/paperViews.ts`). While she reads the Draft, a member's change
 waits beside it (`PaperState.change`) until she accepts or declines it; it is
-stored with the paper and outlives a restart. Other members are refused
+stored with the paper and outlives a restart. Her own text takes its place,
+but a change of locked text she applies beside it leaves it waiting, on top of
+the new text (`hub/hubOps/waitingChange.ts`). Other members are refused
 meanwhile, and so is everyone while she edits the text; the server writes to
 each of them once she is done.
 

@@ -43,6 +43,10 @@ export function hasReplyBeingWritten(messages: readonly WaitingSource[]): boolea
   return messages.some((message) => message.role === "participant" && message.status === "pending" && !isWaitingReply(message));
 }
 
+/** Whether a member has a reply to write, started or not: what is sent to it now waits. */
+export const hasReplyPending = (messages: readonly WaitingSource[], participantId: string): boolean =>
+  messages.some((message) => message.role === "participant" && message.status === "pending" && message.participantId === participantId);
+
 /** The reply a member is writing now (its first one started). */
 export function runningReplyOf<T extends WaitingSource>(messages: readonly T[], participantId: string): T | undefined {
   return messages.find((message) => message.role === "participant" && message.status === "pending" && message.participantId === participantId &&

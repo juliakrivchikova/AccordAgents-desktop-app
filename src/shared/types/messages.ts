@@ -1,6 +1,6 @@
 import type { DeviceEventBlobReference } from "../deviceEventBlobs";
 import type { UrgentAlertView } from "../urgentAlerts";
-import type { LockedChangeOutcome } from "./artifacts";
+import type { DeclinedRequest, LockedChangeOutcome } from "./artifacts";
 import type { ChatCardRefusal, ChatPendingChoice, ChatPendingMention, ChatServerCardMark } from "./cards";
 import type { ChatImportNotice } from "./cliImport";
 import type { ChatParticipantRequestBatch, ChatRequestAnswer } from "./memberRequests";
@@ -293,6 +293,10 @@ export interface ChatMessageMetadata {
    *  through, by the answer's id: the server made them as it took the message
    *  in, and only it writes this (hub/hubOps/allowedChanges.ts). */
   lockedChanges?: Record<string, LockedChangeOutcome>;
+  /** The requests about locked text its answers declined, by the answer's id:
+   *  the server's too, which gives them back to the paper when the message is
+   *  taken out of the queue (hub/hubOps/declinedRequests.ts). */
+  declinedRequests?: Record<string, DeclinedRequest>;
   /** When a reply that waited behind its member's turn before it began its
    *  own turn: its "Working for …" counts from here, not from when it was
    *  queued (desktop and phone). */

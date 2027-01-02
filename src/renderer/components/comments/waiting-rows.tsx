@@ -2,9 +2,7 @@ import { useContext, useState, type MouseEvent } from "react";
 import { CaretDownIcon, CaretRightIcon, CaretUpIcon, ChatTextIcon, FileTextIcon, PencilSimpleIcon, QuestionIcon, TrashIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import { useDelayedFlag } from "@/components/ui/delayed";
 import { Fold } from "@/components/ui/fold";
-import { Spinner } from "@/components/ui/spinner";
 import { useArrivalClass } from "@/components/ui/use-arrival";
 import { cn } from "@/lib/utils";
 import { decisionsNeeded } from "../../../shared/artifacts";
@@ -17,7 +15,7 @@ import { useMinuteNow } from "../../lib/use-minute-now";
 import { ChatProviderMark } from "../chat/chat-member-mark";
 import { useFocusChatMessage } from "../content/markdown-links";
 import { FileChangesPanelContext } from "../files/file-panel-context";
-import { IconButton } from "../primitives";
+import { ButtonWords, IconButton } from "../primitives";
 import { useOpenPaper } from "../artifacts/open-paper";
 import { ChatCommentsContext, type CommentMember } from "./chat-comments-context";
 import { CommentBox } from "./comment-box";
@@ -91,7 +89,6 @@ function useBatch(batch: string, onSent?: () => void) {
   const [problem, setProblem] = useState<string>();
   // A paper has two of these buttons, on its line and in the panel: they are busy together.
   const sending = chat?.sending?.includes(batch) ?? false;
-  const isSlow = useDelayedFlag(sending);
   const signs = chat?.signs(batch) ?? [];
   const sendAll = async (): Promise<void> => {
     setProblem(undefined);
@@ -101,8 +98,7 @@ function useBatch(batch: string, onSent?: () => void) {
       setProblem(cleanIpcError(cause));
     }
   };
-  // In the place of the words: nothing beside them moves.
-  const words = <><span className={cn(isSlow && "opacity-0")}>{t(signs.length ? "Send and sign" : "Send all")}</span>{isSlow && <Spinner size={14} className="absolute" />}</>;
+  const words = <ButtonWords isWaiting={sending}>{t(signs.length ? "Send and sign" : "Send all")}</ButtonWords>;
   // What is sent leaves, and the line above it comes down under the pointer: the second click of a double one is not for that.
   const press = ({ detail }: MouseEvent): void => { if (detail < 2) void sendAll(); };
   return { words, sending, problem, press, waiting: chat?.waiting.filter(({ place }) => batchKey(place) === batch) };

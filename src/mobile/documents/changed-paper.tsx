@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { ComparedTexts } from "../../shared/documentComparison";
+import { WHAT_INSTEAD } from "../../shared/lockedChangeWords";
 import type { PaperChange } from "../../shared/types";
 import { usePhone } from "../app/nav";
 import { ReadState } from "../app/read-state";
@@ -75,7 +76,7 @@ const Decide = ({ change, artifactId, chatId, isRead, refusal }: DecideProps): J
   return (
     <div data-foot className="flex shrink-0 flex-col gap-2 border-t border-ui-border px-4 py-3 short:py-1">
       {refusal && <StatusLine tone="danger">{refusal}</StatusLine>}
-      {isDeclining && <Field kind="lines" autoFocus label="What's wrong? (optional)" value={words} onChange={setWords} />}
+      {isDeclining && <Field kind="lines" autoFocus label={WHAT_INSTEAD} value={words} onChange={setWords} />}
       <div className="flex gap-2 *:flex-1 *:basis-0">
         {/* Each its own button: a second tap on Decline does not send what she had no time to write. */}
         {isDeclining ? (

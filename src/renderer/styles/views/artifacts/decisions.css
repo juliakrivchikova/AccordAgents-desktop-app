@@ -1,9 +1,65 @@
-/* A question to the User in the text of an artifact (decision-card.tsx): the
-   chat's question card, amber while nothing is chosen.
+/* A question to the User in the text of an artifact (decision-card.tsx), and
+   what it has in common with a request about locked text (lock-request.css):
+   its first row, the rows she picks from, the buttons, the line of an answer.
+   Everything stands 14px from the card's edge, the lit row 8px further out.
    Approved mockups: docs/design/comments-and-decisions. */
+
+/* How it stands: amber while it waits for her, green once she has decided, grey where she left locked text as it is. */
+.card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
+  min-width: 0;
+  min-height: 20px;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.card-heading[data-tone="asks"] {
+  color: var(--ui-warning);
+}
+
+.card-heading[data-tone="decided"] {
+  color: var(--ui-success);
+}
+
+.card-heading[data-tone="kept"] {
+  color: var(--ui-text-2);
+}
+
+.card-heading > svg {
+  flex: none;
+}
+
+.card-heading > span {
+  min-width: 0;
+}
+
+.card-heading > .file-change-counts {
+  margin-left: 4px;
+}
+
+.card-heading-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--ui-text-3);
+  font-weight: 400;
+}
+
+.card-heading-end > :is(small, time) {
+  color: inherit;
+  font-size: 12px;
+}
 
 .decision-card.chat-choice-card {
   margin-top: 0;
+  padding: 10px 14px;
   gap: 0;
   font-size: 13px;
   line-height: 20px;
@@ -16,58 +72,65 @@
 }
 
 .decision-card-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 0 8px;
+  display: grid;
+  gap: 3px;
 }
 
-.decision-card-head h5 {
-  flex: 1;
+.decision-card-head h5,
+.artifact-content-markdown .decision-card-head h5 {
   min-width: 0;
   margin: 0;
   color: var(--ui-text);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 20px;
   overflow-wrap: anywhere;
 }
 
-.decision-card-head small {
-  flex: none;
-  color: var(--ui-text-3);
-  font-size: 12px;
-  line-height: 16px;
-}
-
 .decision-card-body {
-  display: grid;
-  gap: 10px;
   padding-top: 10px;
 }
 
-.artifact-content-markdown .decision-card .chat-choice-option-title strong {
+/* The rows, her own words and the buttons. */
+.card-answering {
+  display: grid;
+  gap: 10px;
+}
+
+.card-answering > .chat-choice-options {
+  margin-inline: -8px;
+}
+
+.card-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.artifact-content-markdown .card-answering .chat-choice-option-title strong {
   color: var(--ui-text);
+  font-size: 13px;
   font-weight: 500;
 }
 
-.decision-card .chat-choice-option-title small {
+.card-answering .chat-choice-option-title small {
   background: transparent;
 }
 
-.decision-card .chat-choice-option:has(input:disabled) {
+.card-answering .chat-choice-option:has(input:disabled) {
   cursor: default;
 }
 
-.decision-card .chat-choice-option:not(.selected):has(input:disabled):hover {
+.card-answering .chat-choice-option:not(.selected):has(input:disabled):hover {
   background: transparent;
 }
 
-.decision-card .chat-choice-option:has(input:focus-visible) {
+.card-answering .chat-choice-option:has(input:focus-visible) {
   box-shadow: var(--focus-ring);
 }
 
-/* A decision she made: one line, which opens to what was asked. */
+/* An answer she sent: what was asked and what she said, which opens to all of it. */
 .decision-card[data-state="decided"].chat-choice-card {
   padding: 0;
   border-color: var(--ui-border-subtle);
@@ -76,15 +139,14 @@
 }
 
 .decision-card[data-state="decided"] .decision-card-body {
-  padding: 2px 12px 12px;
+  padding: 0 14px 10px;
 }
 
 .decision-card-made {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  display: grid;
+  gap: 4px;
   width: 100%;
-  padding: 8px 12px;
+  padding: 10px 14px;
   border: 0;
   border-radius: var(--ui-radius-8);
   background: transparent;
@@ -103,27 +165,26 @@
   box-shadow: var(--focus-ring);
 }
 
-.decision-card-made > svg {
-  flex: none;
+.decision-card-said {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
-.decision-card-made > svg[data-sent] {
-  color: var(--ui-success);
-}
-
-.decision-card-made > span {
+.decision-card-said > span {
   display: grid;
   flex: 1;
   min-width: 0;
 }
 
-.decision-card-made small {
+.decision-card-said small {
   font-size: 12px;
   line-height: 18px;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
-.artifact-content-markdown .decision-card .decision-card-made strong {
+.artifact-content-markdown .decision-card .decision-card-said strong {
   color: var(--ui-text);
   font-size: 13px;
   font-weight: 500;
@@ -131,30 +192,10 @@
   white-space: pre-wrap;
 }
 
-/* What she wrote is wrong with a change of locked text. */
-.decision-card-made > span > span {
-  color: var(--ui-text-2);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-.decision-card-made > :is(small, time) {
-  flex: none;
-  font-size: 12px;
-  line-height: 18px;
-}
-
-/* Beside a narrow chat the words need the room more than the time. */
-@container (width < 260px) {
-  .decision-card-made > time {
-    display: none;
-  }
-}
-
 .decision-card-caret {
   transition: rotate var(--ui-duration-fast) var(--ui-ease-out);
 }
 
-[aria-expanded="true"] > .decision-card-caret {
+[aria-expanded="true"] .decision-card-caret {
   rotate: 180deg;
 }

@@ -7,7 +7,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { ShownPiece } from "../../../shared/foldedPieces";
 import type { ChangedPiece, RestoredLockedText } from "../../../shared/types";
 import { t, useLocale, type AppText } from "../../lib/i18n";
-import { isWindowsPlatform } from "../../lib/platform";
 import { ChatTime } from "../chat/chat-time";
 import { IconButton } from "../primitives/icon-button";
 
@@ -137,9 +136,6 @@ const Piece = ({ kind, text, next }: ChangedPiece & { next?: ChangedPiece }): JS
 
 const Pieces = ({ pieces }: { pieces: readonly ChangedPiece[] }): JSX.Element =>
   <>{pieces.map((piece, place) => <Piece key={place} {...piece} next={pieces[place + 1]} />)}</>;
-
-/** What the system asks the User for on this computer (userPresence.ts). */
-export const PRESENCE_NAME = isWindowsPlatform() ? "Windows Hello" : "Touch ID";
 
 /** Locked text, or its lock, was changed around the app: it is back, and this is what stood there. */
 export const RestoredText = ({ restored: { at, changes, unverified }, onSeen }: { restored: RestoredLockedText; onSeen: () => void }): JSX.Element => {

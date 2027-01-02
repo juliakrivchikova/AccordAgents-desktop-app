@@ -1,3 +1,4 @@
+import { shownRequestAnswer } from "../../shared/lockedChangeWords";
 import { linkedQuestion } from "../../shared/signedPaperWords";
 import type { ChatImageAttachment, ChatUserQuestionAnswers } from "../../shared/types";
 import { USER_QUESTION_ANSWER_MAX_CHARS } from "../../shared/userQuestions";
@@ -20,7 +21,7 @@ export interface Question {
   isSecret?: boolean;
   /** Its answer takes files: not a secret one, nor one that a paper keeps. */
   takesFiles?: boolean;
-  /** With this option alone it takes a note: what is wrong with a change of locked text that she does not allow. */
+  /** With this option alone it takes a note: what she would change instead of a change of locked text. */
   asksWhy?: string;
 }
 
@@ -35,7 +36,7 @@ export const questionsOf = (card: Card): Question[] => {
   const allows = card.blocksTask?.lockedChange?.option;
   return (card.questions ?? []).map(({ id, header, question, paper, multiSelect, options, allowsOther, secret }) => ({
     // A CLI knows its options by their words.
-    id, header, question, linked: linkedQuestion({ question, paper }), many: multiSelect, options: options.map((option) => ({ ...option, id: option.label })),
+    id, header, question, linked: linkedQuestion({ question, paper }), many: multiSelect, options: options.map((option) => ({ ...option, id: option.label, ...(allows ? { label: shownRequestAnswer(option.label) } : {}) })),
     // Without options there is nothing else to answer with.
     takesOwn: (allowsOther && !allows) || options.length === 0,
     ...(allows ? { asksWhy: options.find(({ label }) => label !== allows)?.label } : {}),

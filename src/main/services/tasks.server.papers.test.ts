@@ -170,8 +170,8 @@ test("a change of locked text is let by the User alone: on the computer, or with
   const phone = { originId: "phone-1", publicKeyDerBase64: keys.publicKey.export({ type: "spki", format: "der" }).toString("base64"), privateKeyDerBase64: keys.privateKey.export({ type: "pkcs8", format: "der" }).toString("base64") };
   const device = { deviceId: phone.originId, publicKeyDerBase64: phone.publicKeyDerBase64, role: "phone" as const, name: "Phone", addedAt: "" };
   const byPhone = async (confirmation?: unknown) => (await apply({ kind: "card.answer", cardId: approval.id, answer: { approve: true, questionAnswers: { q1: { selected: ["Allow this change"] } }, ...(confirmation ? { confirmation } : {}) } }, device)) as { status: string; reason?: string };
-  assert.match((await byPhone()).reason ?? "", /Face ID/);
-  assert.match((await byPhone(phoneConfirmed(phone as never, artifactId, { ...(await lock()).asked!, to: "Anything." }))).reason ?? "", /Face ID/);
+  assert.match((await byPhone()).reason ?? "", /needs your confirmation/);
+  assert.match((await byPhone(phoneConfirmed(phone as never, artifactId, { ...(await lock()).asked!, to: "Anything." }))).reason ?? "", /needs your confirmation/);
   assert.deepEqual((await answers(artifactId)).map(([, given]) => given), [undefined]);
   assert.equal((await byPhone(phoneConfirmed(phone as never, artifactId, (await lock()).asked!))).status, "accepted");
   assert.deepEqual((await answers(artifactId)).map(([, given]) => given), ["Allow this change"]);
@@ -210,7 +210,7 @@ test("a piece of locked text let change on the task's card is changed by the ser
   const other = await asked("a minute");
   assert.equal(setOf(other).allowsOther, false);
   await answer(other, "Keep as it is", undefined, "It takes five.");
-  assert.deepEqual([await answers(artifactId), await open(taskId)], [[], []], "asked no more");
+  assert.deepEqual([(await answers(artifactId)).map(([, answer]) => answer), await open(taskId)], [["Keep as it is"], []], "answered: the card is gone, the paper keeps what she said");
   assert.match((await context.told("taylor", 2))[1]!, /did not let the locked text change[\s\S]*Keep as it is \(note: It takes five\.\)/);
 });
 
@@ -294,6 +294,59 @@ test("locked text a member asked to change is unlocked: it goes on with the same
 });
 
 /** The User's Send all: her answers to the questions of papers, in one message to a member. */
+test("a request she declined with Send all blocks the task again once that message is out of the queue", async (t) => {
+  const context = await stand(t);
+  const { write, update, open, ops } = context;
+  const taskId = await context.started();
+  const { value } = await write("artifact.create", "taylor", { name: "Plan", content: "The export is a folder." });
+  const artifactId = value!.summary!.id;
+  ok(await update(taskId, { addPapers: [artifactId] }));
+  assert.ok((await write("artifact.lock", "user", { artifactId, versionEventId: value!.version!.versionEventId, from: 0, to: 23 })).ok);
+  assert.ok((await write("artifact.ask", "taylor", { artifactId, lockId: "", piece: { oldText: "a folder", newText: "one file" } })).ok);
+  await until(() => open(taskId), (list) => list.length === 1);
+  const before = (await ops.artifacts.store.getById(artifactId))!.locks;
+  const [id, createdAt] = [`answer-${randomUUID()}`, new Date().toISOString()];
+  const place: DecisionPlace = { kind: "decision", artifactId, name: "Plan", version: 1, decisionId: `lock ${before![0]!.asks![0]!.id}`, question: "Change locked text?", option: { label: "Keep as it is" }, wording: "one file", replaces: "a folder" };
+  const message = { id, role: "user", content: "", createdAt, metadata: { deliveryTargets: [main.id], sentAll: true, comments: [{ id: `c-${id}`, to: main.id, text: "Keep as it is", createdAt, place }] } };
+  assert.equal((await context.apply({ kind: "message.create", message })).status, "accepted");
+  await until(() => open(taskId), (list) => list.length === 0);
+  assert.equal((await context.apply({ kind: "message.remove", messageId: id })).status, "accepted");
+  await until(() => open(taskId), (list) => list.length === 1);
+  assert.deepEqual((await ops.artifacts.store.getById(artifactId))!.locks, before);
+});
+
+test("her answers to requests sent one by one to a busy member are one message: the task of the first goes on with the turn that takes it", async (t) => {
+  let finish = () => {};
+  const busy = new Promise<void>((resolve) => { finish = resolve; });
+  const context = await stand(t, { taylor: async (prompt) => { if (prompt.includes("Hold on")) await busy; return "Noted."; } });
+  const { write, update, read, desktopChat } = context;
+  desktopChat.comments.confirmLockedChanges = async () => true;
+  const asking = async (name: string): Promise<DecisionPlace> => {
+    const { value } = await write("artifact.create", "taylor", { name, content: "The export is a folder." });
+    const artifactId = value!.summary!.id;
+    assert.ok((await write("artifact.lock", "user", { artifactId, versionEventId: value!.version!.versionEventId, from: 0, to: 23 })).ok);
+    assert.ok((await write("artifact.ask", "taylor", { artifactId, lockId: "", piece: { oldText: "a folder", newText: "one file" } })).ok);
+    const [lock] = (await context.ops.artifacts.store.getById(artifactId))!.locks!;
+    return { kind: "decision", artifactId, name, version: 1, decisionId: `lock ${lock!.asks![0]!.id}`, question: "Change locked text?", option: { label: "Allow this change" }, wording: "one file", replaces: "a folder" };
+  };
+  const [onTask, other] = [await asking("Plan"), await asking("Rules")];
+  // It is at work on another task too, so this one goes on only with its own answer.
+  const [taskId] = [await context.started(), await context.started()];
+  ok(await update(taskId, { addPapers: [onTask.artifactId] }));
+  await context.inColumn(taskId, "blocked");
+  await desktopChat.sendMessage({ conversationId: CHAT_E, content: "@taylor Hold on", runId: randomUUID() });
+  await context.told("taylor", 1);
+  const send = (place: DecisionPlace) => desktopChat.comments.change({ conversationId: CHAT_E, action: "send", runId: randomUUID(), comment: { id: randomUUID(), to: taylor.id, text: "Allow this change", createdAt: new Date().toISOString(), place } });
+  await send(onTask);
+  await until(() => read(taskId), (task) => openTaskCards(task).length === 0);
+  await send(other);
+  await until(() => context.page(CHAT_E), ({ messages = [] }) => messages.filter(({ metadata }) => metadata?.comments?.length).length === 1);
+  await quiet();
+  assert.equal((await read(taskId)).labels.columnKind, "blocked");
+  finish();
+  await context.inColumn(taskId, "working");
+});
+
 async function sendAll(context: Awaited<ReturnType<typeof stand>>, answers: ReadonlyArray<[artifactId: string, decisionId: string, question: string, label: string]>, to: ChatParticipant = taylor, chat = CHAT_E): Promise<string> {
   const [id, createdAt] = [`answer-${randomUUID()}`, new Date().toISOString()];
   const comments = answers.map(([artifactId, decisionId, question, label], index) =>

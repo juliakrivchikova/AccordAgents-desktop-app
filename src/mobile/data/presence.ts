@@ -7,9 +7,6 @@ import type { KeptPasskey, LocalStore } from "../storage/local";
 /** She may have deleted it in the phone's settings, which looks the same as her saying no: after so many, another is made. */
 const MISSES = 2;
 
-/** What the system asks with, by the name she knows it by. */
-export const PRESENCE_NAME = /iPhone|iPad|Macintosh/.test(navigator.userAgent) ? "Face ID" : "your screen lock";
-
 const encoder = new TextEncoder();
 const passkeyIn = (kept: unknown): KeptPasskey | undefined => typeof (kept as KeptPasskey | undefined)?.id === "string" ? kept as KeptPasskey : undefined;
 
@@ -22,7 +19,7 @@ export interface Presence {
 export const createPresence = ({ local, identity }: { local: Pick<LocalStore, "read" | "write">; identity: () => Promise<HubDeviceIdentity> }): Presence => ({
   confirm: async (covers) => {
     if (!window.PublicKeyCredential || !await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()) {
-      throw new AnswerError("This phone has no way to confirm that it is you. Allow the change on your computer.");
+      throw new AnswerError("This phone has no way to confirm that it is you. Apply the change on your computer.");
     }
     const own = await identity();
     const challenge = await crypto.subtle.digest("SHA-256", encoder.encode(confirmedText(covers)));
@@ -34,7 +31,8 @@ export const createPresence = ({ local, identity }: { local: Pick<LocalStore, "r
     } catch (error) {
       if (known) local.write("passkey", { ...known, misses: known.misses + 1 });
       console.warn("The system did not confirm that it is her.", error);
-      throw new AnswerError(`${PRESENCE_NAME.replace("your", "Your")} did not confirm that it is you.`);
+      // Without the name of what the phone asks with (the User, 2027-01-02).
+      throw new AnswerError("The confirmation did not go through.");
     }
     local.write("passkey", { id: credential.id, misses: 0 });
     const { response } = credential;

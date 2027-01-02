@@ -10,7 +10,7 @@ import type { MarkdownParts } from "./markdown";
 export interface ComparisonWords {
   before: string;
   after: string;
-  /** Under a long one that is cut. */
+  /** Under a long one, which scrolls in its place. */
   open: string;
   unchanged: (lines: number) => string;
   removed: (lines: number) => string;
@@ -18,9 +18,8 @@ export interface ComparisonWords {
 
 type SideParts = Record<Side, MarkdownParts>;
 
-/** Higher than the first it is cut to the second; the lines under the cut fade out. */
-const CUT_OVER = 440;
-const CUT_TO = 400;
+/** A higher one scrolls in its place, 400 high (document-comparison.css). */
+const SCROLLS_OVER = 440;
 
 export type ComparisonQuestion = (card: DecisionCard, side: Side) => JSX.Element;
 
@@ -35,7 +34,7 @@ interface DocumentComparisonViewProps {
   own?: OwnMarks;
   /** By itself in a window: with the numbers of the lines. */
   whole?: boolean;
-  /** Opens it whole: then a long one is cut. */
+  /** Opens it whole: then a long one scrolls in its place, with a button for that under it. */
   onOpen?: () => void;
   /** Draws a question to the User that one of the texts has; without it, its words alone. */
   question?: ComparisonQuestion;
@@ -45,7 +44,9 @@ interface DocumentComparisonViewProps {
  * Two texts of a document side by side as they read, one under the other
  * where there is no room: what a member asks to change in locked text, and
  * what a new version changed. Its words are no text of the paper it stands in:
- * they are not commented on or locked there (`data-apart`).
+ * they are not commented on or locked there (`data-apart`). A long one
+ * scrolls where it stands (the User, 2027-01-02), and at its end the paper
+ * goes on.
  */
 export const DocumentComparisonView = ({ comparison, parts, words, own = NO_MARKS, whole = false, onOpen, question }: DocumentComparisonViewProps): JSX.Element => {
   const { places, folds } = comparison;
@@ -53,13 +54,15 @@ export const DocumentComparisonView = ({ comparison, parts, words, own = NO_MARK
     const partsOf = (side: Side): MarkdownParts => ({ ...parts, code: drawCode, card: question ? (card) => question(card, side) : drawQuestion, table: (table) => table });
     return { before: partsOf("before"), after: partsOf("after") };
   }, [parts, question]);
+  const area = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLDivElement>(null);
-  const isCut = useCut(rows, Boolean(onOpen), comparison);
-  // Of several places in a long one the largest goes first: it is what is seen over the cut.
+  const isLong = useLong(rows, Boolean(onOpen), comparison);
+  const showMore = useMore(area, rows, isLong);
+  // Of several places in a long one the largest goes first: it is what is seen before it is scrolled.
   const main = places.reduce((best, { size }, index) => (size > places[best]!.size ? index : best), 0);
   // What she opened in it keeps its place.
   const [kept, setKept] = useState<{ comparison: DocumentComparison; isReordered: boolean }>();
-  const isReordered = kept?.comparison === comparison ? kept.isReordered : isCut && main > 0;
+  const isReordered = kept?.comparison === comparison ? kept.isReordered : isLong && main > 0;
   const order = isReordered ? [main, ...places.keys()].filter((index, at) => at === 0 || index !== main) : [...places.keys()];
   const drawRows = (rowsOf: readonly ComparedRow[], headed = headedRows(rowsOf)): JSX.Element => <Rows rows={rowsOf} headed={headed} parts={drawn} own={own} whole={whole} />;
   const drawFold = (fold: ComparisonPart | undefined): JSX.Element | null => (fold && "lines" in fold ? <Folded part={fold} words={words} draw={drawRows} onOpen={() => setKept({ comparison, isReordered })} /> : null);
@@ -68,12 +71,13 @@ export const DocumentComparisonView = ({ comparison, parts, words, own = NO_MARK
     return all.map((part, index) => <Fragment key={index}>{"lines" in part ? drawFold(part) : drawRows(part.rows, headed)}</Fragment>);
   };
   const names = <div className="comparison-names" aria-hidden><span>{words.before}</span><span>{words.after}</span></div>;
+  const scrolls = whole || isLong;
   return (
-    <div className="comparison" data-apart="" data-whole={whole || undefined}>
-      {!whole && names}
-      <div className="comparison-window" data-cut={isCut || undefined} tabIndex={whole ? 0 : undefined}>
+    <div className="comparison" data-apart="" data-whole={whole || undefined} data-scrolls={scrolls || undefined}>
+      {!scrolls && names}
+      <div ref={area} className="comparison-window" data-long={isLong || undefined} tabIndex={scrolls ? 0 : undefined} onScroll={isLong ? showMore : undefined}>
         {/* In what scrolls, so that they stand over their columns beside its scrollbar too. */}
-        {whole && names}
+        {scrolls && names}
         <div ref={rows}>
           {order.map((index, at) => (
             <Fragment key={index}>
@@ -84,29 +88,37 @@ export const DocumentComparisonView = ({ comparison, parts, words, own = NO_MARK
           {!isReordered && drawFold(folds[places.length])}
         </div>
       </div>
-      {isCut && <button type="button" className="comparison-open" onClick={onOpen}><ArrowsOutSimpleIcon size={14} aria-hidden />{words.open}</button>}
+      {isLong && <button type="button" className="comparison-open" onClick={onOpen}><ArrowsOutSimpleIcon size={14} aria-hidden />{words.open}</button>}
     </div>
   );
 };
 
-/** Whether it is cut. What stands under the cut takes no focus. */
-function useCut(rows: RefObject<HTMLDivElement>, canCut: boolean, comparison: DocumentComparison): boolean {
-  const [isCut, setCut] = useState(false);
+/** Runs at once, and again whenever `rows` have another height. */
+function useHeight(rows: RefObject<HTMLDivElement>, measure: () => void, when: readonly unknown[]): void {
   useLayoutEffect(() => {
-    const all = rows.current!;
-    const measure = (): void => {
-      const cut = canCut && all.offsetHeight > CUT_OVER;
-      setCut(cut);
-      const edge = all.getBoundingClientRect().top + CUT_TO;
-      for (const row of all.querySelectorAll(".comparison-cell, .comparison-fold")) row.toggleAttribute("inert", cut && row.getBoundingClientRect().top >= edge);
-    };
     measure();
     if (typeof ResizeObserver === "undefined") return undefined;
     const sizes = new ResizeObserver(measure);
-    sizes.observe(all);
+    sizes.observe(rows.current!);
     return () => sizes.disconnect();
-  }, [rows, canCut, isCut, comparison]);
-  return isCut;
+  }, when);
+}
+
+/** Whether it is too long to stand whole where it is. */
+function useLong(rows: RefObject<HTMLDivElement>, canOpen: boolean, comparison: DocumentComparison): boolean {
+  const [isLong, setLong] = useState(false);
+  useHeight(rows, () => setLong(canOpen && rows.current!.offsetHeight > SCROLLS_OVER), [canOpen, comparison]);
+  return isLong;
+}
+
+/** Marks what scrolls while there is more under it: its last lines fade out then. Call the answer as it scrolls. */
+function useMore(area: RefObject<HTMLDivElement>, rows: RefObject<HTMLDivElement>, isLong: boolean): () => void {
+  const show = (): void => {
+    const { scrollHeight, scrollTop, clientHeight } = area.current!;
+    area.current!.toggleAttribute("data-more", isLong && scrollHeight - scrollTop - clientHeight > 1);
+  };
+  useHeight(rows, show, [isLong]);
+  return show;
 }
 
 /** Lines folded to one, until they are asked for. */

@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { confirmedWords, lockedChangeLine } from "../../shared/confirmedChange";
 import { sha256Hex } from "../../shared/hubDeviceClient";
+import { answerText, type AnswerWords } from "../../shared/decisionCards";
 import { allowsLockedChange, askedCards } from "../../shared/lockedChange";
 import { answersToSend } from "../../shared/paperStatus";
-import type { ArtifactFile, DecisionCard, PaperBlocker, PaperSummary } from "../../shared/types";
+import type { ArtifactFile, DecisionCard, PaperBlocker, PaperSummary, PhoneConfirmation } from "../../shared/types";
 import { usePhone } from "../app/nav";
 import type { DraftPlace, Pick as Picked } from "../data/drafts";
-import { PRESENCE_NAME } from "../data/presence";
 import { useStore } from "../data/store";
 import type { Chat } from "../protocol/chats";
 import { AnswerError, failureOf } from "../protocol/failures";
 import { isOwed, type PaperAct } from "../queue/entry";
 import { actOnPaper, sendMessage, stopTurn } from "../queue/operations";
 import type { Queue } from "../queue/queue";
-import { addresseeOf, allowedChanges, byMember, questionKey, withDecision, type Decision } from "../view/decisions";
+import { addresseeOf, allowedChanges, answerBy, byMember, questionKey, withoutPicks, withPick, type Decision } from "../view/decisions";
 import { memberNamed } from "../view/names";
-import { answersNow, answersOf, areAnswersIn, decisionsNow, footOf, inOneMessage, leftOver, owedOf, pressOnItsWay, progressOf, refusalSince, saysNow, signableNow, toSave, type AnswerNow, type Foot, type Resent } from "../view/paper";
+import { answersNow, answersOf, areAnswersIn, decisionsNow, footOf, inOneMessage, isInBatch, leftOver, owedByButton, owedOf, pressOnItsWay, progressOf, refusalSince, saysNow, sentTo, signableNow, type AnswerNow, type Foot, type Resent } from "../view/paper";
 import { notesOf } from "../view/timeline";
 import { readDocument, readRevision, type FoundDocument } from "./read-document";
 import type { Answering, Deciding } from "./use-deciding";
@@ -25,6 +25,7 @@ const TYPED_MS = 600;
 /** So long her server may take to have all she did, while she waits to sign. */
 const TAKEN_MS = 20_000;
 
+const FAILED: Record<Foot["act"], string> = { send: "Not sent.", "send-and-sign": "Not sent.", publish: "Not published.", sign: "Not signed." };
 const LABELS: Record<Foot["act"], string> = { send: "Send all", "send-and-sign": "Send and sign", publish: "Publish", sign: "Sign" };
 
 /** What the strip above the text does not say: the open questions are counted there. */
@@ -38,9 +39,10 @@ export interface PaperAnswering extends Answering {
 }
 
 /**
- * A paper that stands somewhere (PaperSummary): her picks go into it at once,
- * where every device of hers has them and nobody is woken, and one button
- * under the text sends them, publishes the Draft or signs the version.
+ * A paper that stands somewhere (PaperSummary). What she picks on a card stays
+ * on this phone; Add to batch puts it into the paper, where every device of
+ * hers has it and nobody is woken, and one button under the text sends all of
+ * that, publishes the Draft or signs the version. Apply now sends one answer.
  */
 export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat): PaperAnswering => {
   const { data, documents, drafts, presence, queue, rows, server } = usePhone();
@@ -52,11 +54,12 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
   const place: DraftPlace = `document:${id}`;
   const draft = useStore(drafts.all, (all) => all[place]);
   const { entries } = useStore(queue.state);
-  const cards = useMemo(() => askedCards(content, locks, PRESENCE_NAME), [content, locks]);
+  const cards = useMemo(() => askedCards(content, locks), [content, locks]);
   const decisions = useMemo(() => decisionsNow(cards, answersNow(cards, marks.decisions, isOlder ? [] : entries, id, readAt), isOlder ? undefined : draft), [cards, marks, isOlder, entries, id, readAt, draft]);
   const signed = useSigned(found, paper);
   const [openedAt] = useState(() => new Date().toISOString());
-  const [isActing, setActing] = useState(false);
+  /** The button under the paper, or the answer that goes alone. */
+  const [acting, setActing] = useState<"button" | Decision>();
   const isRead = Boolean(record.archivedAt) || isOlder;
 
   const act = useCallback((did: PaperAct): Promise<void> => queue.add(actOnPaper(chat.id, did)), [queue, chat.id]);
@@ -69,33 +72,63 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
     return answersNow([card], known, queue.state.get().entries, id, at)[0]!;
   }, [queue, id]);
   const saving = useRef(Promise.resolve());
-  /** Gives the paper every pick it does not have yet, one after another. */
-  const save = useCallback((): Promise<void> => {
-    const each = async (): Promise<void> => {
-      for (const card of now.current.cards) {
-        const key = questionKey(card);
-        const pick = drafts.all.get()[place]?.picks?.[key];
-        if (!pick || pick.saved !== undefined) continue;
-        const { saved, answer: given } = toSave(card, pick, answerNow(card));
-        if (given !== undefined) await act({ op: "artifact.answer", artifactId: id, request: { decisionId: card.id, question: card.question, answer: given } });
-        // She may have gone on typing meanwhile: then the next stop saves it.
-        const picks = drafts.all.get()[place]?.picks;
-        if (picks?.[key] === pick) drafts.change(place, { picks: { ...picks, [key]: { ...pick, saved } } });
-      }
-    };
-    saving.current = saving.current.then(each).catch((error: unknown) => fail("Not saved.", error));
+  /** One after another, as she did it. */
+  const inTurn = useCallback((does: () => Promise<void>): Promise<void> => {
+    saving.current = saving.current.then(does).catch((error: unknown) => fail("Not saved.", error));
     return saving.current;
-  }, [drafts, place, id, act, fail, answerNow]);
+  }, [fail]);
+  /** What the batch has to this question from now on; none, she takes it out. */
+  const tell = useCallback((card: DecisionCard, answer: AnswerWords | null): Promise<void> =>
+    act({ op: "artifact.answer", artifactId: id, request: { decisionId: card.id, question: card.question, answer } }), [act, id]);
+  const pickNow = useCallback((card: DecisionCard): Picked | undefined => drafts.all.get()[place]?.picks?.[questionKey(card)], [drafts, place]);
+  const keepPick = useCallback((card: DecisionCard, pick: Picked): void => drafts.change(place, withPick(drafts.all.get()[place], card, pick)), [drafts, place]);
+  /** Of a pick that is on this phone alone. */
+  const picked = useCallback((card: DecisionCard, { saved: _saved, isTyping: _isTyping, ...pick }: Picked): void => keepPick(card, { ...pick, over: sentTo(card, answerNow(card)) }), [keepPick, answerNow]);
+  /** Gives the batch the words she has changed in it. Without any left there is no answer: it is picked here alone. */
+  const save = useCallback((): Promise<void> => inTurn(async () => {
+    for (const card of now.current.cards) {
+      const pick = pickNow(card);
+      if (!pick?.isTyping) continue;
+      const [given, is] = [answerBy(card, pick), answerNow(card)];
+      if (!given || !isInBatch(is)) {
+        picked(card, pick);
+        if (isInBatch(is)) await tell(card, null);
+        continue;
+      }
+      if (answerText(given) !== saysNow(card, is)) await tell(card, given);
+      // She may have gone on typing meanwhile: then the next stop saves it.
+      if (pickNow(card) === pick) keepPick(card, { ...pick, isTyping: undefined, saved: answerText(given) });
+    }
+  }), [inTurn, answerNow, pickNow, picked, tell, keepPick]);
 
   const timer = useRef<ReturnType<typeof setTimeout>>();
-  const change = useCallback((decision: Decision, picked: Partial<Picked>): void => {
-    const { card } = decision;
-    drafts.change(place, withDecision(drafts.all.get()[place], decision, { ...picked, over: saysNow(card, answerNow(card)) }));
+  /** What she typed goes before what she does next. */
+  const flush = useCallback((): void => {
+    if (timer.current === undefined) return;
     clearTimeout(timer.current);
     timer.current = undefined;
-    if (picked.own === undefined) void save();
-    else timer.current = setTimeout(() => void save(), TYPED_MS);
-  }, [drafts, place, save, answerNow]);
+    void save();
+  }, [save]);
+  const change = useCallback(({ card, pick, isBatched }: Decision, next: Partial<Picked>): void => {
+    if (next.own !== undefined && isBatched) {
+      keepPick(card, { ...pick, ...next, isTyping: true, saved: pick.saved ?? saysNow(card, answerNow(card)) });
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => void save(), TYPED_MS);
+      return;
+    }
+    picked(card, { ...pick, ...next });
+    flush();
+    if (isInBatch(answerNow(card))) void inTurn(() => tell(card, null));
+  }, [keepPick, picked, save, flush, answerNow, inTurn, tell]);
+  const batch = useCallback(({ card, pick, given, isBatched }: Decision): void => {
+    flush();
+    if (isBatched) picked(card, pick);
+    const begun = pickNow(card);
+    void inTurn(async () => {
+      await tell(card, isBatched ? null : given ?? null);
+      if (!isBatched && given && pickNow(card) === begun) keepPick(card, { ...pick, saved: answerText(given) });
+    });
+  }, [flush, picked, pickNow, inTurn, tell, keepPick]);
   // What she was still at as the app was closed. Before the first picture: a pick that counts no more is never seen.
   useLayoutEffect(() => {
     if (isRead) return;
@@ -103,31 +136,20 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
     const left = now.current.cards.flatMap((card) => {
       const key = questionKey(card);
       const pick = picks[key];
-      if (!pick || pick.saved !== undefined) return [];
+      if (!pick) return [];
       const does = leftOver(card, pick, answerNow(card));
       if (does === "drop") delete picks[key];
       return does;
     });
     if (left.includes("drop")) drafts.change(place, { picks });
     if (left.includes("save")) void save();
-    const leave = (): void => {
-      if (timer.current === undefined) return;
-      clearTimeout(timer.current);
-      timer.current = undefined;
-      void save();
-    };
-    const hide = (): void => { if (document.visibilityState === "hidden") leave(); };
+    const hide = (): void => { if (document.visibilityState === "hidden") flush(); };
     document.addEventListener("visibilitychange", hide);
     return () => {
       document.removeEventListener("visibilitychange", hide);
-      leave();
+      flush();
     };
-  }, [drafts, place, save, answerNow, isRead]);
-
-  const deciding = useMemo((): Deciding => ({
-    of: (card) => decisions.find((decision) => decision.card.id === card.id),
-    ...(isRead ? {} : { change })
-  }), [decisions, isRead, change]);
+  }, [drafts, place, save, flush, answerNow, isRead]);
 
   const to = addresseeOf(record, chat);
   const recipient = (asker: string | undefined): string | undefined => (asker && memberNamed(chat, asker)?.id) ?? to;
@@ -160,26 +182,42 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
     await data.readNewest(chat.id);
     return now(data.opened.get()[chat.id]?.newest.state !== "failed");
   };
-  const send = async (signs: boolean): Promise<void> => {
-    const changes = allowedChanges(decisions);
-    // First: the system opens its window only straight from her tap.
-    const confirmation = changes.length === 0 ? undefined
-      : await presence.confirm(await Promise.all(changes.map(async (asked) => lockedChangeLine(id, asked, await sha256Hex(confirmedWords(asked))))));
+  /** The phone's word for the changes of locked text among them. First of all: the system opens its window only straight from her tap. */
+  const confirmed = async (sent: readonly Decision[]): Promise<PhoneConfirmation | undefined> => {
+    const changes = allowedChanges(sent);
+    return changes.length === 0 ? undefined : presence.confirm(await Promise.all(changes.map(async (asked) => lockedChangeLine(id, asked, await sha256Hex(confirmedWords(asked))))));
+  };
+  /** Her answers stand in the Draft; where there was none, they have begun the next version's. */
+  const draftVersion = paper.status === "draft" ? headVersion : headVersion + 1;
+  const messagesOf = (sent: readonly Decision[], answered: number, confirmation: PhoneConfirmation | undefined): ReturnType<typeof byMember> => byMember(
+    answersToSend({ artifactId: id, name: record.name, version: answered, draft: true, content, decisions: answersOf(sent, new Date().toISOString()), locks }, recipient, () => crypto.randomUUID())
+      .map((comment) => (confirmation && allowsLockedChange(comment.place) ? { ...comment, confirmation } : comment)));
+  /** One answer, whether it is in the batch or not. What the earlier ones did is done, so they leave the queue only once her server has this one, which says it too. */
+  const sendOne = async (one: Decision): Promise<void> => {
+    const confirmation = await confirmed([one]);
     await save();
-    const picked = drafts.all.get()[place];
+    const sent = drafts.all.get()[place];
+    const resent = await unreadWith(messagesOf([{ ...one, isBatched: true }], draftVersion, confirmation));
+    await queue.add(resent.flatMap(({ message, replaces }) => {
+      const created = message ? sendMessage(chat, rows.get(), message) : [];
+      return [...created, ...replaces.flatMap((turn) => stopTurn(chat.id, turn)).map((stop) => ({ ...stop, dependsOn: created[0]?.eventId }))];
+    }));
+    drafts.change(place, withoutPicks(drafts.all.get()[place], [one.card], sent));
+  };
+  const send = async (signs: boolean): Promise<void> => {
+    const batched = decisions.filter(({ isBatched }) => isBatched);
+    const confirmation = await confirmed(batched);
+    await save();
+    const sent = drafts.all.get()[place];
     const signing = signs ? await draftToSign() : undefined;
-    // Her answers stand in the Draft; where there was none, they have begun the next version's.
-    const answered = signing?.headVersion ?? (paper.status === "draft" ? headVersion : headVersion + 1);
-    const comments = answersToSend({ artifactId: id, name: record.name, version: answered, draft: true, content, decisions: answersOf(decisions, new Date().toISOString()), locks }, recipient, () => crypto.randomUUID())
-      .map((comment) => (confirmation && allowsLockedChange(comment.place) ? { ...comment, confirmation } : comment));
-    const resent = await unreadWith(byMember(comments));
+    const resent = await unreadWith(messagesOf(batched, signing?.headVersion ?? draftVersion, confirmation).map((message) => ({ ...message, sentAll: true })));
     const last = resent.filter(({ message }) => message).at(-1);
     await queue.add(resent.flatMap((one) => [...one.replaces.flatMap((turn) => stopTurn(chat.id, turn)), ...(one.message ? sendMessage(chat, rows.get(), {
-      ...one.message, sentAll: true,
+      ...one.message,
       ...(signing && one === last ? { papersSent: [{ artifactId: id, versionEventId: signing.versionEventId, sign: true }] } : {})
     }) : [])]));
-    // What she went on typing meanwhile stays.
-    drafts.clear(place, picked);
+    // What she only picked stays on its card, and so does what she went on typing meanwhile.
+    drafts.change(place, withoutPicks(drafts.all.get()[place], batched.map(({ card }) => card), sent));
   };
   const press = async ({ act: does }: Foot): Promise<void> => {
     const { head } = found.reading;
@@ -191,31 +229,35 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
   };
 
   const isPressed = useRef(false);
-  const run = async (foot: Foot): Promise<void> => {
+  const run = async (what: "button" | Decision, failed: string, does: () => Promise<void>): Promise<void> => {
     // A second tap before it is on the disk, or while the system asks for her face, is the same tap.
     if (isPressed.current) return;
     isPressed.current = true;
-    setActing(true);
+    setActing(what);
     drafts.change(place, { problem: undefined });
     try {
-      await press(foot);
+      await does();
       // The keyboard has nothing left to do, and would stand over the paper.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     } catch (error) {
-      fail(foot.act === "publish" ? "Not published." : foot.act === "sign" ? "Not signed." : "Not sent.", error);
+      fail(failed, error);
     } finally {
       isPressed.current = false;
-      setActing(false);
+      setActing(undefined);
     }
+  };
+  const deciding: Deciding = {
+    of: (card) => decisions.find((decision) => decision.card.id === card.id),
+    ...(isRead ? {} : { change, batch, send: (one) => void run(one, "Not sent.", () => sendOne(one)), problem: draft?.problem, ...(typeof acting === "object" ? { sending: acting } : {}) })
   };
 
   const { open, answered } = progressOf(decisions);
   const isSignable = signableNow(paper, entries, id, readAt);
   const foot = footOf({ paper: { ...paper, signable: isSignable }, version, headVersion, content, decisions, locks, files }, signed);
-  const isGiven = decisions.some(({ given }) => given);
+  const isGiven = decisions.some(({ isBatched }) => isBatched);
   // Until the paper is read with what she did, the button stays what she pressed: there is something new to send, or it is done.
   const pressed = isGiven ? undefined : pressOnItsWay(entries, id, readAt);
-  const owed = isGiven ? [] : owedOf(entries, id);
+  const owed = isGiven ? [] : owedByButton(entries, id);
   const isStuck = owed.some(({ failedAt }) => failedAt !== undefined);
   const isWaiting = !isStuck && (pressed !== undefined || owed.length > 0);
   const shown = pressed ?? foot?.act;
@@ -228,10 +270,11 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
     ...(record.archivedAt || found.content === undefined || !shown || (shown !== "sign" && shown !== "publish" && !to) ? {} : {
       foot: {
         label: LABELS[shown],
-        busy: isActing || isWaiting,
-        disabled: isStuck || missing.length > 0,
+        busy: acting === "button" || isWaiting,
+        // What she reads is about to change: the text that is being put in is published, not this one.
+        disabled: isStuck || missing.length > 0 || (shown === "publish" && decisions.some(({ isApplying }) => isApplying)),
         note: isStuck ? "Waiting to send" : missingText(missing),
-        press: () => (foot && !isWaiting ? run(foot) : Promise.resolve())
+        press: () => (foot && !isWaiting ? run("button", FAILED[foot.act], () => press(foot)) : Promise.resolve())
       }
     }),
     problem,

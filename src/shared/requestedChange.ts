@@ -7,10 +7,12 @@ import { lockedChangeCards, type AskedLock } from "./lockedChange";
 import { lockedTextOf, placeOf, rangeOf } from "./lockedText";
 import type { ArtifactLock, DecisionCard, Passage } from "./types";
 
-/** What a request asks, by what its change does. An answer to any of them names LOCKED_CHANGE_QUESTION. */
+/** What a request asks, by what its change does, and how it reads once she declined it (the User, 2027-01-02). An answer to any of them names LOCKED_CHANGE_QUESTION. */
 export const REQUEST_TITLES = {
-  text: "Change locked text?", removal: "Remove locked text?", picture: "Change locked picture?"
-} as const satisfies Record<DocumentComparison["kind"], string>;
+  text: { asked: "Changes to locked text requested", declined: "Changes to locked text declined" },
+  removal: { asked: "Removal of locked text requested", declined: "Removal of locked text declined" },
+  picture: { asked: "Change to locked picture requested", declined: "Change to locked picture declined" }
+} as const satisfies Record<DocumentComparison["kind"], { asked: string; declined: string }>;
 
 /** A change a member asks for in locked text, as two texts to compare. */
 interface RequestedChange extends ComparedTexts {
@@ -72,9 +74,9 @@ function placeOfRequest({ place }: DocumentComparison, { from: lockedFrom }: Pas
   return { from: at, to: at };
 }
 
-/** Every change of a paper's locked text that is asked for. `confirmedWith`: lockedChangeCard. */
-export function lockRequests(content: string, locks: readonly ArtifactLock[] | undefined, confirmedWith?: string): LockRequest[] {
-  const cards = lockedChangeCards(locks, confirmedWith);
+/** Every change of a paper's locked text that is asked for. */
+export function lockRequests(content: string, locks: readonly ArtifactLock[] | undefined): LockRequest[] {
+  const cards = lockedChangeCards(locks);
   if (cards.length === 0) return [];
   const paper: Paper = { content, document: documentWords(content), rows: documentRows(content) };
   return cards.map((card): LockRequest => {

@@ -2,8 +2,6 @@ import { useContext, useEffect, useRef, useState, type KeyboardEvent } from "rea
 
 import { Button } from "@/components/ui/button";
 import { batchKey } from "../../../shared/chatComments";
-import { isLockedChange } from "../../../shared/lockedChange";
-import { WHY_KEPT } from "../../../shared/lockedChangeWords";
 import type { ChatComment } from "../../../shared/types";
 import { t, tc, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
@@ -52,7 +50,7 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
   const sendable = canSend(draft, pictures) || (isSpeaking && pictures.every(({ status }) => status === "ready"));
   // An answer that its paper keeps goes with Send all, to the paper's author.
   const isKept = draft.place.kind === "decision" && chat.keepsAnswers(draft.place.artifactId);
-  const isRefusal = draft.place.kind === "decision" && isLockedChange(draft.place);
+  const isAnswer = draft.place.kind === "decision";
   const finish = async (act: (comment: ChatComment) => Promise<unknown>): Promise<void> => {
     if (!sendable || busy) return;
     setBusy(true);
@@ -83,8 +81,8 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
       frameClassName="comment-box"
       frameTestId="comment-box"
       className="max-h-60 min-h-10"
-      aria-label={t(isRefusal ? WHY_KEPT : "Comment")}
-      placeholder={t(isRefusal ? WHY_KEPT : "Write a comment")}
+      aria-label={t(isAnswer ? "Your answer" : "Comment")}
+      placeholder={t(isAnswer ? "Your answer" : "Write a comment")}
       value={draft.text}
       readOnly={busy}
       // Kept as every draft is (use-comment-drafts.ts): closing the panel loses nothing.

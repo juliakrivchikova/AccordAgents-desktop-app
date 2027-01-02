@@ -191,7 +191,7 @@ const TaskCommentForm = (props: { taskId: string; replyTo?: TaskComment; onCance
     props.onSent();
   };
   const name = useId();
-  const spoken = useSendSpoken(name, () => void send(), true);
+  const spoken = useSendSpoken(name, () => void send(), { outlives: true });
   const onSubmit = (event: FormEvent): void => {
     event.preventDefault();
     spoken.send();

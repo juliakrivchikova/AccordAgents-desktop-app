@@ -154,7 +154,7 @@ export function ArtifactDetailView(props: ArtifactDetailViewProps): JSX.Element 
   const asked = useArtifactDecisions(detail);
   const { questions, answers, isHidden } = changes ?? {};
   const decisions = useMemo(() => ({ ...asked, ...(questions && answers && !isHidden ? { marks: { questions, answers } } : {}) }), [asked, questions, answers, isHidden]);
-  const progress = usePaperProgress(detail, props.edited !== undefined);
+  const progress = usePaperProgress(detail, asked.anew, props.edited !== undefined);
   const body = useRef<HTMLDivElement>(null);
   const changeStops = useTextStops(body, CHANGE_STOP, { of: `${detail.version.versionEventId} ${changes?.since}` });
   const cardStops = useTextStops(body, CARD_STOP);

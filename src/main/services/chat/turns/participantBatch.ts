@@ -13,7 +13,7 @@ import { promptContextScopeForTrigger } from "./promptContextRecords";
 import { emitProgress } from "./replyMessages";
 import { memberStoppedText } from "../../machineTurnOutcome";
 import { removeTakenBackMessage, takenBackLine, takenBackMark } from "./takenBackMessages";
-import { canLeaveQueue } from "../../../../shared/waitingMessages";
+import { canLeaveQueue, hasReplyPending } from "../../../../shared/waitingMessages";
 import { remotePlaceholderMarks } from "../../../../shared/remotePlaceholders";
 import type { ProgressCallback, ServerTurnOpen } from "../types";
 import type { ChatModules } from "../modules";
@@ -74,15 +74,13 @@ export class ParticipantBatch {
     };
     // The members' runs are known meanwhile, and a Stop of any ends the wait.
     const stopped = new AbortController();
-    const papers = this.papersFirst.wait(conversation.id, triggerMessage, this.chat.serverLink.current, stopped.signal);
-    const prepared = papers ? papers.then(prepare) : prepare();
-    if (papers) prepared.catch(() => undefined);
-    else {
-      await prepared.catch((error: unknown) => {
-        for (const release of memberClaims.values()) release();
-        throw error;
-      });
-    }
+    const { papers, turn } = this.papersFirst.wait(conversation.id, triggerMessage, this.chat.serverLink.current, stopped.signal,
+      participants.every(({ id }) => hasReplyPending(conversation.messages, id)));
+    let prepared = papers ? undefined : prepare();
+    await prepared?.catch((error: unknown) => {
+      for (const release of memberClaims.values()) release();
+      throw error;
+    });
     const labels = participants.map((participant) => `@${participant.handle}`);
     emitProgress(runId, progress, "debate", `${formatHandleList(labels)} ${participants.length === 1 ? "is" : "are"} responding in parallel.`, {
       completed,
@@ -122,7 +120,7 @@ export class ParticipantBatch {
           message: triggerMessage
         });
         memberClaims.get(participant.id)?.();
-        if (papers) await papers;
+        if (turn) await turn;
         const skillBlock = await this.chat.messageSending.skillRunBlockForParticipant(conversation, participant, triggerMessage);
         if (skillBlock) {
           await this.chat.store.withChatMutation(conversation, async () => {
@@ -241,12 +239,13 @@ export class ParticipantBatch {
             conversation.updatedAt = new Date().toISOString();
             this.chat.store.queueSnapshot(conversation);
           });
-          const { promptConversation, workspacePath } = await prepared;
+          if (papers) await papers;
+          // One that is stopped by now, as an answer her next one took along, is not got ready: it only leaves the queue.
+          const prompt = targetController.signal.aborted ? {} : await (prepared ??= prepare());
           reservationHandedOff = true;
           const messages = await this.chat.turnQueue.runParticipantTurnSerialized(conversation, participant, triggerMessage, targetRunId, targetController.signal, progress, {
             warnings,
-            promptConversation,
-            workspacePath,
+            ...prompt,
             promptContextScope: promptContextScopeForTrigger(triggerMessage),
             existingPendingMessage: pendingMessage,
             turnReservation,

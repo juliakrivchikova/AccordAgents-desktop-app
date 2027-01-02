@@ -1,7 +1,8 @@
 import { type AppText, appSentence } from "./i18n/appText";
 import { fenceEnd, openingFence } from "./codeFence";
 import { answerText, decisionCards, DECISION_CARD_LANGUAGE } from "./decisionCards";
-import { askedLockOf, askedLocks, changeOfPlace, isUnanswered, letsPieceChange } from "./lockedChange";
+import { askedLockOf, askedLocks, changeOfPlace, endsRequest, isUnanswered, letsPieceChange } from "./lockedChange";
+import { decisionKey, isDecisionComment, withUnread } from "./chatComments";
 import { ALLOW_LOCKED_CHANGE } from "./lockedChangeWords";
 import { missingPictures } from "./paperFiles";
 import type {
@@ -104,12 +105,41 @@ export function sendsAndSigns(draft: PaperAsRead & { signable: boolean }, signed
     isSameBesideQuestions(draft.content, signed.content) && fileIds(draft.files) === fileIds(signed.files);
 }
 
-/** Whether "Remove from queue" can still take a message of hers back: what it publishes, signs or lets change in locked text is done as the server takes it in. */
+/** Whether a message is answers of hers, each sent by itself from its card ("Apply now"): to questions, to requests about locked text, or both. */
+export const isAnsweredAlone = ({ metadata }: Pick<ChatMessage, "metadata">): boolean =>
+  !metadata?.sentAll && Boolean(metadata?.comments?.length) && metadata!.comments!.every(isDecisionComment);
+
+/** What such a message says: this answer, after those before it that its member has not read. */
+export function withUnreadAnswers(unread: readonly ChatComment[], answer: DecisionComment): ChatComment[] {
+  const all = withUnread([answer], unread);
+  // Back at what its member knows, it goes all the same: the paper has her former answer until this one comes.
+  const { before: _unread, ...place } = answer.place;
+  return all.some(({ id }) => id === answer.id) ? all : [...all, { ...answer, place }];
+}
+
+/**
+ * Whether "Remove from queue" can still take a message of hers back: what it
+ * publishes, signs or lets change in locked text is done as the server takes
+ * it in. So are answers to requests sent by themselves: the requests are
+ * over, and their member has to hear it.
+ */
 export const canTakeBack = ({ metadata }: Pick<ChatMessage, "metadata">): boolean =>
-  !metadata?.papersSent?.length && !(metadata?.comments ?? []).some((comment) => {
+  !metadata?.papersSent?.length && !(isAnsweredAlone({ metadata }) && metadata!.comments!.some(endsRequest)) && !(metadata?.comments ?? []).some((comment) => {
     const outcome = metadata?.lockedChanges?.[comment.id];
     return outcome ? "version" in outcome : letsPieceChange(comment);
   });
+
+type OfMessage = Pick<ChatMessage, "id" | "role" | "metadata">;
+
+const answersOf = ({ metadata }: OfMessage): readonly DecisionComment[] => (metadata?.comments ?? []).filter(isDecisionComment);
+
+/** Whether another message of hers says all that such a message does, or what she answered since: while nobody took it, the next answer takes it along, and its member gets one. */
+export const isSaidAgain = (message: OfMessage, messages: readonly OfMessage[]): boolean => isAnsweredAlone(message) && messages.some((other) => {
+  if (other.id === message.id || other.role !== "user" || !isAnsweredAlone(other)) return false;
+  const [said, again] = [answersOf(message), answersOf(other)];
+  return again.some(({ id }) => !said.some((answer) => answer.id === id)) &&
+    said.every((answer) => again.some((later) => later.id === answer.id || (decisionKey(later.place) === decisionKey(answer.place) && later.createdAt > answer.createdAt)));
+});
 
 /** Her unsent answers as the message that carries them has them. `to`: the member each goes to. */
 export function answersToSend(

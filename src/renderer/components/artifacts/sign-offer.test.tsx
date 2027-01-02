@@ -72,10 +72,15 @@ test("it is asked as the paper gets to 100% on screen, and not again of the text
   await paper.show(plan, false);
   await paper.show(plan, true);
   assert.deepEqual([paper.dialog(), paper.calls], [undefined, []]);
-  await paper.show(paperOf("p", { text: "two" }), false);
-  await paper.show(paperOf("p", { text: "two" }), true);
+  const answered = (option: string): PublishedArtifactReadResult => ({ ...paperOf("p", { text: "two" }), decisions: [{ id: "day", question: "Which day?", answer: { option, at: AT, messageId: "m" } }] });
+  await paper.show(paperOf("p", { text: "two" }), true, false);
+  await paper.show(answered("Friday"), true);
+  await paper.show(answered("Friday"), "begun");
+  await paper.show(answered("Friday"), true);
+  assert.equal(paper.dialog(), undefined, "she picked another answer and gave it up");
+  await paper.show(answered("Saturday"), true);
   await paper.press("Sign");
-  assert.deepEqual([paper.calls, paper.dialog()], [["sign 1 p two"], undefined], "before the paper is read again");
+  assert.deepEqual([paper.calls, paper.dialog()], [["sign 1 p two"], undefined], "another answer applied; before the paper is read again");
   for (const other of [paperOf("q", { signers: [] }), paperOf("r", { signers: ["main", "codex"] }), paperOf("s", { signed: true })]) {
     await paper.show(other, false);
     await paper.show(other, true);

@@ -111,9 +111,16 @@ export function useFieldDictation({ names, field, value, onChange, onSpoken, onL
   return dictation;
 }
 
+interface SendSpokenOptions {
+  /** A press that sends nothing counts also when nothing could be made out. */
+  isAnyway?: boolean;
+  /** It sends though it is gone by then: the words are with its field's onLate. */
+  outlives?: boolean;
+}
+
 /** A button that sends what stands in a field of this name: with what she is saying into it, once that is there. `send`: as it is drawn then;
- *  one that is gone by then sends nothing, unless it `outlives` its field, whose onLate has the words. */
-export function useSendSpoken(name: string, send: () => void, outlives = false): { isSpeaking: boolean; send: () => void } {
+ *  one that is gone by then sends nothing. */
+export function useSendSpoken(name: string, send: () => void, { isAnyway = false, outlives = false }: SendSpokenOptions = {}): { isSpeaking: boolean; send: () => void } {
   const latest = useRef(send);
   latest.current = send;
   const isSpeaking = useIsSpeakingInto(name);
@@ -129,8 +136,8 @@ export function useSendSpoken(name: string, send: () => void, outlives = false):
     into.isAwaited = true;
     void into.end().then((isWhole) => {
       into.isAwaited = false;
-      if (isWhole && (isHere.current || outlives)) latest.current();
+      if ((isWhole || isAnyway) && (isHere.current || outlives)) latest.current();
     });
-  }, [name, outlives]);
+  }, [name, isAnyway, outlives]);
   return { isSpeaking, send: press };
 }

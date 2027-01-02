@@ -1,16 +1,16 @@
 import { useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { CaretDownIcon, CheckIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, type Icon } from "@phosphor-icons/react";
 
 import { decisionKey } from "../../../shared/chatComments";
 import { answerText, type AnswerWords } from "../../../shared/decisionCards";
-import { asksWhy, offeredAnswer } from "../../../shared/lockedChange";
+import { answerOnCard } from "../../../shared/lockedChange";
 import type { DecisionAnswer, DecisionCard } from "../../../shared/types";
 import { t, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { ChatTime } from "../chat/chat-time";
 import { dropSpeaking } from "../chat/speaking-field";
 import { WritingField } from "../chat/writing-field";
-import { ArtifactDecisionsContext, chosenOf, type ArtifactDecisions } from "./artifact-decisions";
+import { ArtifactDecisionsContext, type ArtifactDecisions } from "./artifact-decisions";
 
 /** How one question of a paper stands for the User, and what she does with it. */
 export interface CardAnswerState {
@@ -21,22 +21,28 @@ export interface CardAnswerState {
   before?: string;
   asks: boolean;
   made?: DecisionAnswer;
-  /** What is picked now: in the batch, being written, or pressed a moment ago. */
+  /** What is picked now, her decision when that is nothing else. */
   chosen?: AnswerWords;
-  /** On the line of a decision: the change while it is not sent, the decision once she took the words of a change out. */
+  /** What she has answered: what goes with the batch, else what she sent. A row that is only picked is no answer. */
   said?: AnswerWords;
-  /** What she writes: an answer of her own, or what is wrong with the change under "Keep as it is". */
+  /** Her own words, while they are what is picked. */
   typed?: string;
-  /** It differs from the decision that stands. */
-  notSent: boolean;
+  isBatched: boolean;
+  isReady: boolean;
   isApplying: boolean;
+  isSending: boolean;
   problem?: string;
   /** Its field was asked for just now, and only then: one with words begun earlier takes no focus as the paper opens. */
   starts: boolean;
   setStarts: (starts: boolean) => void;
   /** Runs one change; a failure is told on the card. */
-  act: (change: () => Promise<void>) => Promise<boolean>;
-  pick: (option: DecisionCard["options"][number]) => Promise<void>;
+  act: (change: () => Promise<void>) => Promise<void>;
+  /** A row: one of the options, or (none) words of her own. */
+  pick: (option?: DecisionCard["options"][number]) => void;
+  /** What is picked goes into the batch, or out of it. */
+  toggle: () => void;
+  /** And at once, alone. */
+  apply: () => void;
 }
 
 /** What she dictates into the field of a question belongs to it, and to its paper. */
@@ -45,57 +51,41 @@ export const answerKey = (batch: string, { id: decisionId }: DecisionCard): stri
 export function useCardAnswer(card: DecisionCard): CardAnswerState {
   const decisions = useContext(ArtifactDecisionsContext);
   const answering = decisions?.answering;
-  const answer = decisions?.answerOf(card) ?? {};
-  const { made, waiting, draft, isApplying = false } = answer;
-  const answered = chosenOf(card, answer);
-  const written = draft && answered && answerText(answered).trim();
-  // Pressed and on its way to the batch.
-  const [pressed, setPressed] = useState<AnswerWords>();
+  const { asks, made, chosen, isBatched = false, isReady = false, isApplying = false, isGoing = false } = decisions?.answerOf(card) ?? {};
   const [problem, setProblem] = useState<string>();
   const [starts, setStarts] = useState(false);
+  const [isPressed, setPressed] = useState(false);
 
-  // She may write what is wrong with a change before the press on its option is in the batch.
-  const chosen = pressed === undefined || (draft && asksWhy(card, pressed.option)) ? answered : pressed;
-  const saying = pressed ? chosen && answerText(chosen) : written;
-  const act = async (change: () => Promise<void>): Promise<boolean> => {
+  const act = async (change: () => Promise<void>): Promise<void> => {
     setProblem(undefined);
     try {
       await change();
-      return true;
     } catch (cause) {
       setProblem(cleanIpcError(cause));
-      return false;
     }
   };
-  const said = (draft || waiting || pressed !== undefined) && chosen && (chosen.option || chosen.words?.trim()) ? chosen : made;
+  const said = isBatched ? chosen : made && answerOnCard(card, made);
   const had = decisions?.marks?.answers.get(card.id);
   return {
-    answering, isNew: decisions?.marks?.questions.has(card.id) ?? false, before: had && said && answerText(had) !== answerText(said) ? had.option ?? had.words : undefined, asks: Boolean(answering && answer.asks), made, chosen, problem, starts, setStarts, act, isApplying,
-    said,
-    typed: asksWhy(card, chosen?.option) ? chosen?.why ?? "" : chosen?.words,
-    notSent: Boolean(waiting || (saying && saying !== (made && answerText(offeredAnswer(card, made))))),
-    pick: async (option) => {
-      const press = answering!.picked(card, option);
+    answering, isNew: decisions?.marks?.questions.has(card.id) ?? false, before: had && said && answerText(had) !== answerText(said) ? had.option ?? had.words : undefined,
+    asks: Boolean(answering && asks), made, chosen, said, typed: chosen && chosen.option === undefined ? chosen.words ?? "" : undefined,
+    isBatched, isReady, isApplying, isSending: isPressed || isGoing, problem, starts, setStarts, act,
+    pick: (option) => {
       // Its field goes with an answer of her own.
-      if (!asksWhy(card, option.label)) dropSpeaking(answerKey(answering!.batch, card));
-      setPressed(press);
-      setStarts(asksWhy(card, option.label));
-      await act(() => answering!.pick(card, option));
-      // She may have pressed another meanwhile.
-      setPressed((last) => (last === press ? undefined : last));
+      if (option) dropSpeaking(answerKey(answering!.batch, card));
+      setStarts(option === undefined);
+      void act(() => (option ? answering!.pick(card, option) : answering!.own(card)));
+    },
+    toggle: () => void act(() => (isBatched ? answering!.takeOut(card) : answering!.add(card))),
+    apply: () => {
+      setPressed(true);
+      void act(() => answering!.send(card)).then(() => setPressed(false));
     }
   };
-}
-
-interface AnswerFieldProps {
-  card: DecisionCard;
-  answer: CardAnswerState;
-  label: string;
-  readOnly?: boolean;
 }
 
 /** What she writes on a question, kept as every draft is (use-comment-drafts.ts): closing the panel loses nothing. */
-export const AnswerField = ({ card, answer: { answering, typed, starts, setStarts, act }, label, readOnly }: AnswerFieldProps): JSX.Element | null => {
+export const AnswerField = ({ card, answer: { answering, typed, isBatched, starts, setStarts, act, toggle } }: { card: DecisionCard; answer: CardAnswerState }): JSX.Element | null => {
   const field = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     if (!starts) return;
@@ -108,18 +98,19 @@ export const AnswerField = ({ card, answer: { answering, typed, starts, setStart
     // As in a comment: into the batch.
     if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
     event.preventDefault();
-    keep();
+    if (isBatched) keep();
+    else toggle();
   };
   return (
-    <WritingField ref={field} aria-label={label} placeholder={label} rows={2} value={typed} readOnly={readOnly} data-kept=""
+    <WritingField ref={field} aria-label={t("Your answer")} placeholder={t("Your answer")} rows={2} value={typed} data-kept=""
       names={[answerKey(answering.batch, card), answering.batch]} onSpoken={keep} onLate={(add) => void act(() => answering.late(card, typed, add))}
       onValueChange={(text) => answering.write(card, text)} onKeyDown={onKeyDown} onBlur={keep} />
   );
 };
 
 /** Whether the answer is opened over its line. Sent just now, here or on another device, it folds to that. */
-export function useUnfolded({ made, notSent }: CardAnswerState): [boolean, (unfolded: boolean) => void] {
-  const [unfolded, setUnfolded] = useState(notSent);
+export function useUnfolded({ made, isBatched }: CardAnswerState): [boolean, (unfolded: boolean) => void] {
+  const [unfolded, setUnfolded] = useState(isBatched);
   const [madeAt, setMadeAt] = useState(made?.at);
   if (made?.at !== madeAt) {
     setMadeAt(made?.at);
@@ -128,35 +119,60 @@ export function useUnfolded({ made, notSent }: CardAnswerState): [boolean, (unfo
   return [unfolded, setUnfolded];
 }
 
-interface MadeAnswerProps {
-  question: string;
-  /** What she decided, and what she wrote with it while the line alone says it. */
+/** How a card stands, as its first row says it: it waits for her, she has decided it, or she left locked text as it is. Without one it is only read. */
+export type CardTone = "asks" | "decided" | "kept";
+
+interface CardHeadingProps {
+  icon: Icon;
+  tone?: CardTone;
+  title: string;
+  /** Right after the title. */
+  counts?: ReactNode;
+  /** At the end of the row. */
+  children?: ReactNode;
+}
+
+/** The first row of a card in a paper, the same for a question and a request about locked text (the User, 2027-01-02). */
+export const CardHeading = ({ icon: Icon, tone, title, counts, children }: CardHeadingProps): JSX.Element => (
+  <span className="card-heading" data-tone={tone}>
+    <Icon size={16} weight="fill" aria-hidden />
+    <span>{title}</span>
+    {counts}
+    <span className="card-heading-end">{children}</span>
+  </span>
+);
+
+interface MadeAnswerProps extends Omit<CardHeadingProps, "children"> {
+  /** What was asked: the question, or why a change is. */
+  asked?: string;
+  /** What she answered. */
   words?: string;
   before?: string;
-  why?: string;
   /** The option she picked, when it is a picture. */
   thumb?: ReactNode;
   at: string;
-  notSent: boolean;
+  isBatched: boolean;
   isNew?: boolean;
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
 }
 
 /** A decision she made: one line, which opens to what was asked. */
-export const MadeAnswer = ({ question, words, before, why, thumb, at, notSent, isNew, isOpen, onOpenChange }: MadeAnswerProps): JSX.Element => {
+export const MadeAnswer = ({ asked, words, before, thumb, at, isBatched, isNew, isOpen, onOpenChange, ...heading }: MadeAnswerProps): JSX.Element => {
   useLocale();
   return (
     <button type="button" className="decision-card-made" aria-expanded={isOpen} onClick={() => onOpenChange(!isOpen)}>
-      <CheckIcon size={16} aria-hidden data-sent={!notSent || undefined} />
-      <span>
-        <small>{question}</small>
-        <strong>{before === undefined ? words : <><del className="is-answer">{before}</del> <ins>{words}</ins></>}</strong>
-        {why && <span>{why}</span>}
+      <CardHeading {...heading}>
+        {isBatched || isNew ? <small>{t(isBatched ? "Not sent" : "New question")}</small> : <ChatTime at={at} />}
+        <CaretDownIcon size={14} aria-hidden className="decision-card-caret" />
+      </CardHeading>
+      <span className="decision-card-said">
+        <span>
+          {asked && <small>{asked}</small>}
+          <strong>{before === undefined ? words : <><del className="is-answer">{before}</del> <ins>{words}</ins></>}</strong>
+        </span>
+        {thumb}
       </span>
-      {thumb}
-      {notSent || isNew ? <small>{t(notSent ? "Not sent" : "New question")}</small> : <ChatTime at={at} />}
-      <CaretDownIcon size={14} aria-hidden className="decision-card-caret" />
     </button>
   );
 };

@@ -1,6 +1,6 @@
 import { createContext } from "react";
 
-import type { ChatComment, DecisionComment, PaperSent, SentComment } from "../../../shared/types";
+import type { ChatComment, PaperSent, SentComment } from "../../../shared/types";
 import type { ChatMemberProvider } from "../chat/chat-member-mark";
 
 /** Who a comment can go to, as this chat's view names members. */
@@ -21,8 +21,8 @@ export interface ChatCommentsView {
   /** Not sent: her comments, then her answers that wait in the papers themselves. */
   waiting: readonly ChatComment[];
   sent: readonly SentComment[];
-  /** Her answers in a message that the papers do not know of yet: `sent` has them too. */
-  underway?: readonly DecisionComment[];
+  /** The papers whose unsent answers are in `waiting` by now: until then only the paper says it has any. With its questions that have no answer, for one that has some. */
+  read?: ReadonlyMap<string, readonly string[] | undefined>;
   /** Whether a paper has anything of hers that is not in it as sent: also an answer on its way to it, or to her server. */
   hasUnsent?: (artifactId: string) => boolean;
   /** Whether a paper keeps her answers itself: then they go with Send all alone, to its author. */

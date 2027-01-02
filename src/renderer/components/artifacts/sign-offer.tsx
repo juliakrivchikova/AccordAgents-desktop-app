@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { answerText, sentAnswer } from "../../../shared/decisionCards";
 import type { PaperProgress } from "../../../shared/paperProgress";
 import { isDraft, versionName } from "../../../shared/paperStatus";
-import { ARTIFACT_USER_MEMBER, type PublishedArtifactReadResult } from "../../../shared/types";
+import { ARTIFACT_USER_MEMBER, type ArtifactDecision, type PublishedArtifactReadResult } from "../../../shared/types";
 import { t, tMessage, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { storedValue } from "../../lib/stored-value";
@@ -22,6 +23,13 @@ const notNow = storedValue<Readonly<Record<string, string>>>("accordagents.paper
 /** Whether the version on screen, or the one its Draft becomes, is there for the User to sign. */
 const isHersToSign = ({ summary: { paper, approval, archivedAt }, version }: PublishedArtifactReadResult): boolean =>
   Boolean(paper?.signable && !archivedAt && approval.requiredSigners.includes(ARTIFACT_USER_MEMBER)) && !version.signatures.some(({ signer }) => signer === ARTIFACT_USER_MEMBER);
+
+/** Whether she sent another answer to a question that had one: "Apply now" sends it with nothing ever waiting. */
+const isAnsweredAnew = (before: readonly ArtifactDecision[] = [], now: readonly ArtifactDecision[] = []): boolean => now.some((decision) => {
+  const earlier = before.find(({ id }) => id === decision.id);
+  const [had, has] = [earlier && sentAnswer(earlier), sentAnswer(decision)];
+  return had !== undefined && has !== undefined && answerText(had) !== answerText(has);
+});
 
 /** Signs what is on screen; a Draft as the version it comes out as. Why it did not, else nothing. */
 async function signWhole({ summary, version }: PublishedArtifactReadResult): Promise<string | undefined> {
@@ -56,21 +64,21 @@ interface SignOfferProps {
  */
 export const SignOffer = ({ detail, progress, isRead, onDone }: SignOfferProps): JSX.Element | null => {
   useLocale();
-  const { summary, version: { contentHash } } = detail;
+  const { summary, version: { contentHash }, decisions } = detail;
   const isHers = isHersToSign(detail);
   const isWhole = progress?.percent === 100;
   const isDone = Boolean(progress?.isDone);
   const [isAsked, setAsked] = useState(false);
-  const before = useRef<{ isDone: boolean; contentHash: string }>();
+  const before = useRef<Pick<PublishedArtifactReadResult, "decisions"> & { isDone: boolean; contentHash: string }>();
   /** She got it there, and has not answered yet. */
   const isReached = useRef(false);
   useEffect(() => {
     const was = before.current;
-    before.current = isRead ? { isDone, contentHash } : undefined;
+    before.current = isRead ? { isDone, contentHash, decisions } : undefined;
     if (!isRead || !isHers || !isDone) isReached.current = false;
-    else if (was && (!was.isDone || was.contentHash !== contentHash) && document.visibilityState !== "hidden") isReached.current = true;
+    else if (was && (!was.isDone || was.contentHash !== contentHash || isAnsweredAnew(was.decisions, decisions)) && document.visibilityState !== "hidden") isReached.current = true;
     setAsked(isReached.current && isWhole && notNow.read()[summary.id] !== contentHash);
-  }, [isWhole, isDone, isHers, isRead, summary.id, contentHash]);
+  }, [isWhole, isDone, isHers, isRead, summary.id, contentHash, decisions]);
   const end = (): void => {
     isReached.current = false;
     setAsked(false);

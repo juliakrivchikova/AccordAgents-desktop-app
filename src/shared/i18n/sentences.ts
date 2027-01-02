@@ -145,7 +145,6 @@ export const APP_SENTENCES: readonly Template[] = [
   "Change locked text in “{name}”? Now: {now} New: {next}",
   "Change locked text in “{name}”? Now: {now}",
   "You signed {name}. If it has to change while I work, which changes need your approval first?\n\nWhile you decide, I keep working on everything else.",
-  "Confirmed with {ownWay}. The lock stays.",
   "A task keeps at most {max} papers.",
   "A file of a paper holds up to {max} MB.",
   // Compaction.

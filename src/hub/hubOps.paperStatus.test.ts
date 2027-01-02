@@ -280,6 +280,198 @@ test("declined, a change leaves the Draft as it was; her own edit meanwhile take
   assert.ok((await told()).includes("overtaken p-desk"));
 });
 
+/** "Meet at noon. Bring tea." is locked, and @desk asks to change words of it. */
+async function askedStand(t: test.TestContext) {
+  const stand = await paperStand(t, `Meet at noon. Bring tea.\n\nFood.\n\n${DAY}`);
+  const { version } = await stand.read();
+  await stand.act("lock", "user", { versionEventId: version.versionEventId, from: 0, to: 24 });
+  const ask = async (oldText: string, newText: string): Promise<string> => {
+    assert.equal(await stand.act("ask", "desk", { piece: { oldText, newText } }), undefined);
+    return `lock ${(await stand.read()).locks![0]!.asks!.at(-1)!.id}`;
+  };
+  const text = async () => (await stand.read()).version.content.split("\n\n```")[0];
+  return { ...stand, ask, text };
+}
+
+test("a change of the Draft that waits for her stays on top of the locked text she changes beside it; where they meet it is overtaken", async (t) => {
+  const { h, artifactId, ask, read, write, pick, sendAll, act, text, told } = await askedStand(t);
+  const [noon, tea] = [await ask("noon", "one"), await ask("tea", "coffee")];
+  h.ops.paperViews.tell("phone", artifactId, "reading");
+  await write("box", (content) => content.replace("Food.", "Food and drinks."));
+  const waits = (await read()).summary.paper!.change!;
+  assert.equal(await text(), "Meet at noon. Bring tea.\n\nFood.");
+  await pick(noon, "Allow this change");
+  assert.equal((await sendAll({ only: noon })).refused, undefined);
+  const { change } = (await read()).summary.paper!;
+  assert.deepEqual([await text(), change?.id, change?.by], ["Meet at one. Bring tea.\n\nFood.", waits.id, "box"]);
+  assert.ok(!(await told()).some((line) => line.startsWith("overtaken")));
+  assert.equal(await act("decide", "user", { changeId: waits.id, accept: true }), undefined);
+  assert.equal(await text(), "Meet at one. Bring tea.\n\nFood and drinks.");
+  // It is locked as it reads now, and the other request about it still waits.
+  assert.deepEqual((await read()).locks!.map(({ passage, asks }) => [passage.quote, asks?.map(({ from }) => from)]), [["Meet at one. Bring tea.", ["tea"]]]);
+
+  // Her own text takes the place of a change of the same words.
+  await pick("day", "Friday");
+  await write("box", (content) => content.replace("Food and drinks.", "Food."));
+  await write("user", (content) => content.replace("drinks", "music"));
+  assert.ok((await told()).includes("overtaken p-box"));
+  await pick(tea, "Allow this change");
+  await sendAll({ only: tea });
+  assert.equal(await text(), "Meet at one. Bring coffee.\n\nFood and music.");
+});
+
+test("an answer to a request goes alone and leaves the rest picked; said again by the next one, its message leaves the queue and nothing of it is undone", async (t) => {
+  const { ask, pick, sendAll, takeBack, answers, text, messages } = await askedStand(t);
+  const [noon, tea] = [await ask("noon", "one"), await ask("tea", "coffee")];
+  await pick("day", "Friday");
+  await pick(tea, "Keep as it is");
+  await pick(noon, "Allow this change");
+  const first = await sendAll({ only: noon });
+  assert.deepEqual([first.refused, await text(), await answers()], [undefined, "Meet at one. Bring tea.\n\nFood.", { day: "Friday?", [tea]: "Keep as it is?" }]);
+  assert.match((await takeBack(first.message))!, /is done: it cannot be taken back/);
+  const next = await sendAll({ only: tea, comments: first.message.metadata!.comments });
+  assert.deepEqual([next.refused, await takeBack(first.message), await text()], [undefined, undefined, "Meet at one. Bring tea.\n\nFood."]);
+  assert.deepEqual([await answers(), (await messages()).some((message) => message.id === first.message.id)], [{ day: "Friday?", [tea]: "Keep as it is" }, false]);
+  assert.match((await takeBack(next.message))!, /is done: it cannot be taken back/, "a refusal too: the request is over");
+});
+
+test("answers to questions sent alone are one message too: the next one has them from then on, and takes them back as it leaves the queue", async (t) => {
+  const { act, pick, read, sendAll, takeBack, answers } = await askedStand(t);
+  await pick("day", "Friday");
+  const first = await sendAll({ only: "day" });
+  await pick("day", "Saturday");
+  const second = await sendAll({ only: "day" });
+  assert.deepEqual([await takeBack(first.message), await answers()], [undefined, { day: "Saturday" }], "changed since, the first says nothing more");
+  // A request about all of the locked text, as older programs ask: its member makes that change, so it is taken back too.
+  assert.equal(await act("ask", "desk", { lockId: (await read()).locks![0]!.id, to: "Lunch at one." }), undefined);
+  const whole = `lock ${(await read()).locks![0]!.asked!.id}`;
+  await pick(whole, "Allow this change");
+  const third = await sendAll({ only: whole, comments: second.message.metadata!.comments });
+  assert.deepEqual([third.refused, await takeBack(second.message), await answers()], [undefined, undefined, { day: "Saturday", [whole]: "Allow this change" }]);
+  assert.deepEqual([await takeBack(third.message), await answers()], [undefined, { day: "Saturday?", [whole]: "Allow this change?" }]);
+  // What she put into the batch since she sent it is not lost as the next one takes the former answer along.
+  const fourth = await sendAll({ only: "day" });
+  await pick("day", "Friday");
+  const fifth = await sendAll({ only: whole, comments: fourth.message.metadata!.comments });
+  assert.deepEqual([await answers(), await takeBack(fourth.message), await takeBack(fifth.message), await answers()], [{ day: "Friday?/Saturday", [whole]: "Allow this change" }, undefined, undefined, { day: "Friday?", [whole]: "Allow this change?" }]);
+});
+
+test("taken out of the queue, a batch leaves the requests she declined in it asked as before, each declined in her words and not sent", async (t) => {
+  const { ask, act, pick, sendAll, takeBack, answers, read, stands, publish, sign } = await askedStand(t);
+  await pick("day", "Friday");
+  await sendAll();
+  await publish("desk");
+  await sign("desk", 1);
+  const [noon, tea, meet] = [await ask("noon", "one"), await ask("tea", "coffee"), await ask("Meet", "Lunch")];
+  const before = (await read()).locks;
+  for (const [decisionId, why] of [[meet, ""], [noon, "Later is better"]]) await act("answer", "user", { decisionId, question: "Change locked text?", answer: { option: "Keep as it is", ...(why ? { why } : {}) } });
+  const picked = (await read()).decisions;
+  const first = await sendAll();
+  assert.deepEqual(await answers(), { day: "Friday", [noon]: "Keep as it is", [tea]: "-", [meet]: "Keep as it is" });
+  assert.equal(await takeBack(first.message), undefined);
+  const now = await read();
+  assert.deepEqual([now.locks, now.decisions!.map(({ id: name, answer }) => [name, answer?.option, answer?.why, answer?.unsent])], [before, picked!.map(({ id: name, answer }) => [name, answer?.option, answer?.why, answer?.unsent])]);
+
+  // The Draft was there for the requests alone: declined, it is gone with them, and it is back with them.
+  await act("answer", "user", { decisionId: tea, question: "Change locked text?", answer: { option: "Keep as it is" } });
+  const all = await sendAll();
+  assert.deepEqual([await stands(), await answers()], ["v1 published", { day: "Friday", [noon]: "Keep as it is", [tea]: "Keep as it is", [meet]: "Keep as it is" }]);
+  assert.equal(await takeBack(all.message), undefined);
+  assert.deepEqual([await stands(), await answers(), (await read()).locks], ["Draft beside v1", { day: "Friday", [noon]: "Keep as it is?", [tea]: "Keep as it is?", [meet]: "Keep as it is?" }, before]);
+});
+
+test("a request she declined stays under its text and holds nothing: gone with the next version, with another request about its words, or with the lock", async (t) => {
+  const { ask, act, pick, sendAll, answers, read, stands, publish, sign, write, messages } = await askedStand(t);
+  await pick("day", "Friday");
+  await sendAll();
+  await publish("desk");
+  await sign("desk", 1);
+  const [noon, tea] = [await ask("noon", "one"), await ask("tea", "coffee")];
+  for (const one of [noon, tea]) await pick(one, "Keep as it is");
+  await sendAll();
+  const declined = { day: "Friday", [noon]: "Keep as it is", [tea]: "Keep as it is" };
+  const { summary } = await read();
+  assert.deepEqual([await stands(), await answers(), summary.openDecisionIds ?? [], summary.paper!.unsentAnswers], ["v1 published", declined, [], undefined]);
+  assert.equal(await sign("user", 1), undefined, "the version they stand in is signed as ever");
+  // She may change her mind, and let one through after all.
+  await pick(tea, "Allow this change");
+  const changed = await sendAll({ only: tea });
+  assert.deepEqual([changed.refused, (await read()).version.content.startsWith("Meet at noon. Bring coffee."), await answers()], [undefined, true, { day: "Friday", [noon]: "Keep as it is" }]);
+  const other = await ask("noon", "two");
+  assert.deepEqual(await answers(), { day: "Friday", [other]: "-" }, "asked about the same words again");
+  await pick(other, "Keep as it is");
+  await sendAll({ only: other });
+  assert.equal(await publish("desk"), undefined);
+  assert.deepEqual([await stands(), await answers(), (await read()).locks![0]!.asks], ["v2 published", { day: "Friday" }, undefined]);
+  const last = await ask("noon", "three");
+  await pick(last, "Keep as it is");
+  await sendAll();
+  assert.equal(await write("desk", (content) => content.replace("Food.", "Food and drinks.")), undefined);
+  assert.equal((await answers())[last], "Keep as it is", "text changed beside it leaves it");
+  const before = (await messages()).length;
+  assert.equal(await act("unlock", "user", { lockId: (await read()).locks![0]!.id }), undefined);
+  assert.deepEqual([await answers(), (await messages()).length], [{ day: "Friday" }, before], "no member hears of it: it was answered");
+});
+
+test("a request she declined comes back only once no message of hers declines it, and where nothing else is asked about its words", async (t) => {
+  const { h, ask, act, pick, publish, read, sendAll, takeBack, answers, messages } = await askedStand(t);
+  const [noon, tea] = [await ask("noon", "one"), await ask("tea", "coffee")];
+  await pick(tea, "Keep as it is");
+  const first = await sendAll();
+  // Her phone sends the next batch before the one it takes the place of is out of the queue.
+  await pick("day", "Friday");
+  const second = await sendAll({ comments: first.message.metadata!.comments });
+  assert.deepEqual([second.refused, await takeBack(first.message), await answers()], [undefined, undefined, { day: "Friday", [noon]: "-", [tea]: "Keep as it is" }]);
+  // Her computer writes the message again, without what only the server knows of it.
+  const { message } = second;
+  assert.equal((await h.write(h.owner, { opId: id("op"), kind: "message.update", conversationId: "chat", message })).body.results[0]!.status, "accepted");
+  assert.equal(await takeBack(message), undefined);
+  assert.deepEqual(await answers(), { day: "Friday?", [noon]: "-", [tea]: "Keep as it is?" });
+  const third = await sendAll();
+  const other = await ask("Bring tea", "Bring cake");
+  assert.equal(await takeBack(third.message), undefined);
+  assert.deepEqual([await answers(), (await messages()).some(({ id: sent }) => sent === third.message.id)], [{ day: "Friday?", [noon]: "-", [other]: "-" }, false]);
+  // A request about all of the locked text, as older programs ask.
+  assert.equal(await act("ask", "desk", { lockId: (await read()).locks![0]!.id, to: "Lunch at one." }), undefined);
+  const { locks } = await read();
+  await pick(`lock ${locks![0]!.asked!.id}`, "Keep as it is");
+  const whole = await sendAll();
+  await takeBack(whole.message);
+  assert.deepEqual([(await read()).locks, Object.values(await answers())], [locks, ["Friday?", "Keep as it is?"]]);
+  // The next version came out while the message waited: it has the request no more, and gets it back from the message.
+  const late = await sendAll();
+  assert.equal(await publish("desk"), undefined);
+  assert.equal((await read()).locks![0]!.asked, undefined);
+  await takeBack(late.message);
+  assert.deepEqual([(await read()).locks, Object.values(await answers())], [locks, ["Friday", "Keep as it is?"]]);
+});
+
+test("what a message says again is not done anew: no second line of a change that was not made, and a signature asked for since still waits", async (t) => {
+  const { h, ask, act, read, sendAll, pick, post, publish, sign, messages } = await askedStand(t);
+  const noon = await ask("noon", "one");
+  await pick(noon, "Allow this change");
+  const made = (await sendAll({ only: noon })).message.metadata!.comments!;
+  const gone = made.map((answer) => ({ ...answer, id: "answer-gone", place: { ...answer.place, decisionId: "lock gone" } })) as typeof made;
+  const notMade = async () => (await messages()).filter(({ content }) => content.includes("was not made")).length;
+  const send = async (comments: typeof made) => {
+    const message = userMessage(id("message"), "Answers", ["p-desk"]);
+    message.metadata = { ...message.metadata, comments };
+    assert.equal((await post(message)).refused, undefined);
+    return (await messages()).find((one) => one.id === message.id)!.metadata?.lockedChanges;
+  };
+  const first = await send(gone);
+  assert.deepEqual([await notMade(), first], [1, { "answer-gone": { problem: "nobody asks for it any more" } }]);
+  await pick("day", "Friday");
+  await sendAll();
+  await publish("desk");
+  await sign("desk", 1);
+  assert.equal(await act("askSign", "desk"), undefined);
+  const other = { ...made[0]!, id: "answer-other", place: { ...made[0]!.place, artifactId: "another" } } as (typeof made)[number];
+  assert.deepEqual(Object.keys((await send([...made, ...gone, other]))!).sort(), ["answer-gone", "answer-other", made[0]!.id].sort());
+  assert.equal(await notMade(), 2, "the other paper's alone");
+  assert.ok((await h.ops.artifacts.store.getById((await read()).summary.id))!.paper?.signRequest);
+});
+
 test("while she edits the text members are refused, and told when her last device is done", async (t) => {
   const { h, artifactId, write, told, notices, stands, publish } = await paperStand(t, "Meet.");
   await publish("desk");

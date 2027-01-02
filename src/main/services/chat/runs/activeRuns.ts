@@ -2,7 +2,7 @@ import type { AgentContextUsage, ChatMessage, Conversation } from "../../../../s
 import {
   readActiveRunIds, readActiveRunParticipants, withParticipantCompactionStarted, withParticipantCompactionsForRunRemoved
 } from "../../../../shared/chatRunState";
-import { canTakeBack } from "../../../../shared/paperStatus";
+import { canTakeBack, isAnsweredAlone, isSaidAgain } from "../../../../shared/paperStatus";
 import { agentContextUsageByParticipant } from "../compaction/contextUsage";
 import { ARCHIVE_STOP, isRequestWithdrawal, MEMBER_STOP } from "../requests/requestAnswers";
 import { ACTIVE_RUN_OWNERS_KEY } from "./constants";
@@ -33,7 +33,7 @@ export class ActiveRuns {
   private readonly activeConversationRunRefCounts = new Map<string, Map<string, number>>();
   private readonly backgroundRunnerCounts = new Map<string, number>();
   readonly chatRunControllers = new Map<string, Set<AbortController>>();
-  readonly chatRunMeta = new Map<string, { conversationId: string; participantId: string; participantHandle: string; pendingMessageId?: string }>();
+  readonly chatRunMeta = new Map<string, { conversationId: string; participantId: string; participantHandle: string; pendingMessageId?: string; /** Her answers to requests about locked text it was asked with. */ answers?: ChatMessage }>();
   readonly runProgressCallbacks = new Map<string, ProgressCallback>();
   /** Runs stopped by Send now for the message waiting behind them (RunCancel.sendNow):
    *  their reply ends with what it wrote and the turn goes on in that
@@ -64,6 +64,8 @@ export class ActiveRuns {
    *  from the queue without a "stopped" line and without marking the User's
    *  message taken back, so later turns still see it. Until the run unregisters. */
   readonly memberStoppedWaitingRunIds = new Set<string>();
+  /** Messages of hers whose answers her next one has taken along, while they leave the queue for it (ChatComments.answerAlone). */
+  readonly takenAlongMessageIds = new Set<string>();
   /** Cuts asked for a message the member takes now while the run's prompt
    *  had not gone to its CLI yet: made as it goes (RunCancel.cutForMessageTakenNow),
    *  so the member is never cut out of a prompt it was not given; or, if it
@@ -169,9 +171,9 @@ export class ActiveRuns {
     return false;
   }
 
-  registerTargetRun(runId: string, controller: AbortController, { message, ...meta }: { conversationId: string; participantId: string; participantHandle: string; message?: Pick<ChatMessage, "metadata"> }): void {
+  registerTargetRun(runId: string, controller: AbortController, { message, ...meta }: { conversationId: string; participantId: string; participantHandle: string; message?: ChatMessage }): void {
     this.registerRunController(runId, controller);
-    this.chatRunMeta.set(runId, { ...meta });
+    this.chatRunMeta.set(runId, { ...meta, ...(message && isAnsweredAlone(message) ? { answers: message } : {}) });
     this.chat.workingMembers.changed();
     // Decided as it stops (its × takes a waiting message back; a member Stop
     // removes it from the queue without taking it back), from where its turn
@@ -181,11 +183,19 @@ export class ActiveRuns {
       controller.signal.addEventListener("abort", () => {
         const reason = controller.signal.reason;
         if (reason === ARCHIVE_STOP || isRequestWithdrawal(reason) || this.sentNowRunIds.has(runId) || !this.messageWaits(runId)) return;
-        // What its message did to a paper is done, so it stays (an older phone app still shows its ×).
-        if (reason === MEMBER_STOP || (message && !canTakeBack(message))) this.memberStoppedWaitingRunIds.add(runId);
+        // What its message did to a paper is done, so it stays (an older phone app still shows its ×), unless her next one tells it too.
+        if (reason === MEMBER_STOP || (message && !canTakeBack(message) && !this.takenAlongMessageIds.has(message.id) && !isSaidAgain(message, this.answersAsked(meta.conversationId)))) this.memberStoppedWaitingRunIds.add(runId);
         else this.takenBackRunIds.add(runId);
       }, { once: true });
     }
+  }
+
+  /** Her answers sent alone that runs of this chat were asked with, or that are saved in it. */
+  private answersAsked(conversationId: string): ChatMessage[] {
+    return [
+      ...[...this.chatRunMeta.values()].flatMap((meta) => (meta.conversationId === conversationId && meta.answers ? [meta.answers] : [])),
+      ...this.chat.store.lastSavedSnapshots.get(conversationId)?.snapshot.messages ?? []
+    ];
   }
 
   /** Whether a run's message waits (for its place here, or in the member's

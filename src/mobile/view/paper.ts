@@ -1,11 +1,11 @@
 import { answerOf, answerText, answerWords, decisionsOf, decisionsPicked, isAnswerTo, sentAnswer, type AnswerWords } from "../../shared/decisionCards";
 import { batchKey, commentsText, isDecisionComment, withUnread } from "../../shared/chatComments";
-import { offeredAnswer } from "../../shared/lockedChange";
-import { canTakeBack, publishBlockers, sendsAndSigns, type PaperAsRead } from "../../shared/paperStatus";
-import type { ArtifactDecision, DecisionCard, PaperBlocker, PaperSummary } from "../../shared/types";
+import { keptAnswer } from "../../shared/lockedChange";
+import { canTakeBack, isAnsweredAlone, publishBlockers, sendsAndSigns, withUnreadAnswers, type PaperAsRead } from "../../shared/paperStatus";
+import type { ArtifactDecision, DecisionCard, DecisionComment, PaperBlocker, PaperSummary } from "../../shared/types";
 import type { Draft, Pick as Picked } from "../data/drafts";
-import { isKind, isOwed, type PaperAct, type Payloads, type QueueEntry, type TurnName } from "../queue/entry";
-import { answerBy, decisionOf, pickOf, questionKey, type Decision } from "./decisions";
+import { isKind, isOwed, type OfKind, type PaperAct, type Payloads, type QueueEntry, type TurnName } from "../queue/entry";
+import { decisionOf, pickOf, questionKey, type Decision } from "./decisions";
 import { notYetIn } from "./waiting";
 
 /** A question with her answer as it stands now. `unread`: what she sent is not in the paper as it was read; whether her server has it. */
@@ -25,7 +25,9 @@ const afterEntry = (now: AnswerNow, entry: QueueEntry, card: DecisionCard, artif
   const { id, question } = card;
   if (isKind(entry, "message.created")) {
     const sent = entry.payload.comments?.filter(isDecisionComment).find(({ place }) => place.artifactId === artifactId && place.decisionId === id);
-    return sent && isAnswerTo(card, sent.place.question, answerWords(sent)) ? { id, question, answer: answerOf(sent, entry.eventId), unread: { isOnItsWay: isOwed(entry) } } : now;
+    if (!sent || !isAnswerTo(card, sent.place.question, answerWords(sent))) return now;
+    // One she had sent before goes along with the next (inOneMessage): it is there already, whatever she has put into the batch since.
+    return textOf(card, answerWords(sent)) === textOf(card, sentAnswer(now)) ? now : { id, question, answer: answerOf(sent, entry.eventId), unread: { isOnItsWay: isOwed(entry) } };
   }
   if (!isKind(entry, "paper.act") || entry.payload.op !== "artifact.answer" || entry.payload.artifactId !== artifactId) return now;
   const { decisionId, answer, question: asked } = entry.payload.request;
@@ -34,52 +36,44 @@ const afterEntry = (now: AnswerNow, entry: QueueEntry, card: DecisionCard, artif
   return { ...decisionsPicked([now], id, answer ?? undefined, entry.createdAt)[0]!, ...(now.unread ? { unread: now.unread } : {}) };
 };
 
-const textOf = (answer: AnswerWords | undefined): string => (answer ? answerText(answer) : "");
+const textOf = (card: DecisionCard, answer: AnswerWords | undefined): string => (answer ? answerText(keptAnswer(card, answer)) : "");
+/** What she sent last to a question, and what the paper says to it now. */
+export const sentTo = (card: DecisionCard, now: AnswerNow): string => textOf(card, sentAnswer(now));
+export const saysNow = (card: DecisionCard, { answer }: AnswerNow): string => textOf(card, answer);
+/** Whether an answer of hers to it waits in the paper, which has it from here or from another device. */
+export const isInBatch = ({ answer }: AnswerNow): boolean => answer?.unsent === true;
 
-/** The questions as they stand for her. A pick of hers holds until the paper has it; from then on the paper says what is picked, here or on another device. */
+/** Whether a pick on this phone counts: one in the batch until the paper says something else, words she is changing always; any other while nothing else came of the question. */
+const isHeld = (card: DecisionCard, { saved, isTyping, over }: Picked, now: AnswerNow): boolean => (saved !== undefined
+  ? isTyping === true || (isInBatch(now) && saved === saysNow(card, now))
+  : !isInBatch(now) && (over === undefined || over === sentTo(card, now)));
+
+/** The questions as they stand for her: what is in the batch is what the paper says, here or from another device; what she has only picked is on this phone. */
 export const decisionsNow = (cards: readonly DecisionCard[], answers: readonly AnswerNow[], draft: Draft | undefined): Decision[] => cards.map((card, index) => {
   const now = answers[index]!;
-  const { saved } = draft?.picks?.[questionKey(card)] ?? {};
-  const isHeld = saved === undefined || saved === textOf(now.answer);
-  return decisionOf(card, pickOf(card, isHeld ? draft : undefined, now.answer && offeredAnswer(card, now.answer)), sentAnswer(now), now.unread);
+  const begun = draft?.picks?.[questionKey(card)];
+  return decisionOf(card, pickOf(card, begun && isHeld(card, begun, now) ? draft : undefined, now.answer), sentAnswer(now), isInBatch(now), now.unread);
 });
 
-/** What the paper says to a question, as the card has it. */
-export const saysNow = (card: DecisionCard, { answer }: AnswerNow): string => textOf(answer && offeredAnswer(card, answer));
-
-/** What the paper has to be told of a pick, and how its answer reads then. No `answer`: it says that already. */
-export const toSave = (card: DecisionCard, pick: Picked, now: AnswerNow): { saved: string; answer?: AnswerWords | null } => {
-  const given = answerBy(card, pickOf(card, { picks: { [questionKey(card)]: pick } }, undefined));
-  // Nothing picked, or no words yet: what she sent last stands.
-  const saved = textOf(given ?? sentAnswer(now));
-  return { saved, ...(saved === saysNow(card, now) ? {} : { answer: given ?? null }) };
+/** What becomes of a pick she left as the screen or the app closed. `save`: words she was changing in the batch. `drop`: the paper has another answer since. */
+export const leftOver = (card: DecisionCard, pick: Picked, now: AnswerNow): "save" | "drop" | "keep" => {
+  if (pick.isTyping) return isInBatch(now) && pick.saved === saysNow(card, now) ? "save" : "drop";
+  return isHeld(card, pick, now) ? "keep" : "drop";
 };
 
-/**
- * A pick the paper was not given before the screen or the app closed. `save`:
- * the paper still says what it said as she picked. `drop`: it has another
- * answer since. One of an app before the paper kept her answers only stays
- * picked here, until she does something in the paper.
- */
-export const leftOver = (card: DecisionCard, { over }: Picked, now: AnswerNow): "save" | "drop" | "keep" => {
-  const says = saysNow(card, now);
-  if (over === undefined) return says === "" ? "keep" : "drop";
-  return over === says ? "save" : "drop";
-};
-
-/** Her answers as the rules of papers read them (paperStatus.ts), with what she is still writing. */
-export const answersOf = (decisions: readonly Decision[], at = ""): ArtifactDecision[] => decisions.map(({ card: { id, question }, made, given }) => (given
+/** Her answers as the rules of papers read them (paperStatus.ts), with what is in the batch. */
+export const answersOf = (decisions: readonly Decision[], at = ""): ArtifactDecision[] => decisions.map(({ card: { id, question }, made, given, isBatched }) => (given && isBatched
   ? { id, question, answer: { ...given, at, messageId: "", unsent: true }, ...(made ? { sent: made } : {}) }
   : { id, question, ...(made ? { answer: made } : {}) }));
 
 /** Whether a paper just read has these very answers: none came from another device since she looked. */
 export const areAnswersIn = (known: readonly ArtifactDecision[] | undefined, decisions: readonly Decision[]): boolean =>
-  answersOf(decisions).every(({ id, answer }) => textOf(known?.find((decision) => decision.id === id)?.answer) === textOf(answer));
+  answersOf(decisions).every(({ id, answer }, index) => textOf(decisions[index]!.card, known?.find((decision) => decision.id === id)?.answer) === textOf(decisions[index]!.card, answer));
 
-/** How many questions wait for her, and once she picked something, how many of those not sent have an answer. With all of them answered nothing waits but the button. */
+/** How many questions wait for her, and once there is something in the batch, how many of those not sent have an answer. With all of them answered nothing waits but the button. */
 export const progressOf = (decisions: readonly Decision[]): { open: number; answered?: { done: number; of: number } } => {
-  const waiting = decisions.filter(({ made, given }) => !made || given);
-  const done = waiting.filter(({ given }) => given).length;
+  const waiting = decisions.filter(({ made, isBatched }) => !made || isBatched);
+  const done = waiting.filter(({ isBatched }) => isBatched).length;
   if (done === waiting.length) return { open: 0 };
   return { open: waiting.length, ...(done > 0 ? { answered: { done, of: waiting.length } } : {}) };
 };
@@ -101,7 +95,7 @@ interface PaperOnScreen extends Pick<PaperAsRead, "content" | "locks" | "files">
 /** What her button does now; nothing where nothing is left to do. `signed`: the version she signed last, as it was read. */
 export const footOf = ({ paper, version, headVersion, decisions, ...read }: PaperOnScreen, signed: Pick<PaperAsRead, "content" | "files"> | undefined): Foot | undefined => {
   const asRead = { ...read, decisions: answersOf(decisions), change: paper.change, signable: paper.signable };
-  if (decisions.some(({ given }) => given)) return { act: sendsAndSigns(asRead, signed, []) ? "send-and-sign" : "send" };
+  if (decisions.some(({ isBatched }) => isBatched)) return { act: sendsAndSigns(asRead, signed, []) ? "send-and-sign" : "send" };
   if (paper.status === "draft" && version === headVersion) return { act: "publish", missing: publishBlockers(asRead, "user") };
   return paper.signable && paper.inForce?.version === version && paper.signedByUser?.version !== version ? { act: "sign" } : undefined;
 };
@@ -112,19 +106,26 @@ export interface Resent {
   replaces: readonly TurnName[];
 }
 
+/** Her answer sent from its card: no press of the button under the paper. */
+const isSentAlone = (entry: QueueEntry): boolean => isKind(entry, "message.created") && isAnsweredAlone({ metadata: entry.payload });
+
 /**
- * What she sends, in one message with what this phone sent that member of the
- * same paper before and it has not read: of each question the last answer counts. `waitingIn`:
- * the turns a message still waits in. What already changed a paper stays.
+ * What she sends, in one message with what this phone sent that member before
+ * and it has not read. Send all (`sentAll`) takes in those of the same paper:
+ * of each question the last answer counts, and what already changed a paper
+ * stays. An answer sent from its card takes in the other ones sent so. `waitingIn`: the turns a message still waits in.
  */
 export const inOneMessage = (message: Payloads["message.created"], entries: readonly QueueEntry[], waitingIn: (sent: QueueEntry) => readonly TurnName[]): Resent => {
-  const { comments = [], targetParticipantIds: [to] = [] } = message;
+  const { comments = [], sentAll, targetParticipantIds: [to] = [] } = message;
   const about = new Set(comments.map(({ place }) => batchKey(place)));
+  const goesAlong = (entry: OfKind<QueueEntry, "message.created">): boolean => (sentAll
+    ? entry.payload.sentAll !== undefined && canTakeBack({ metadata: entry.payload }) && Boolean(entry.payload.comments?.some(({ place }) => about.has(batchKey(place))))
+    : isAnsweredAlone({ metadata: message }) && isAnsweredAlone({ metadata: entry.payload }));
   const earlier = entries.filter((entry) => isKind(entry, "message.created"))
-    .filter((entry) => entry.payload.sentAll && canTakeBack({ metadata: entry.payload }) && entry.status !== "refused" && entry.status !== "superseded" &&
-      entry.payload.targetParticipantIds?.[0] === to && entry.payload.comments?.some(({ place }) => about.has(batchKey(place))) && waitingIn(entry).length > 0)
+    .filter((entry) => entry.status !== "refused" && entry.status !== "superseded" && entry.payload.targetParticipantIds?.[0] === to && goesAlong(entry) && waitingIn(entry).length > 0)
     .sort((left, right) => left.order - right.order);
-  const all = withUnread(comments, earlier.flatMap(({ payload }) => payload.comments ?? []));
+  const unread = earlier.flatMap(({ payload }) => payload.comments ?? []);
+  const all = sentAll ? withUnread(comments, unread) : (comments as readonly DecisionComment[]).reduce(withUnreadAnswers, unread);
   return { ...(all.length > 0 ? { message: { ...message, comments: all, content: commentsText(all) } } : {}), replaces: earlier.flatMap(waitingIn) };
 };
 
@@ -138,7 +139,7 @@ const BUTTONS: Partial<Record<PaperAct["op"], Foot["act"]>> = { "artifact.publis
 
 /** Which press of the button the paper does not show yet. */
 export const pressOnItsWay = (entries: readonly QueueEntry[], artifactId: string, readAt: string): Foot["act"] | undefined =>
-  ofPaper(entries, artifactId).filter((entry) => notYetIn(entry, readAt)).flatMap((entry) =>
+  ofPaper(entries, artifactId).filter((entry) => notYetIn(entry, readAt) && !isSentAlone(entry)).flatMap((entry) =>
     (isKind(entry, "message.created") ? (entry.payload.papersSent ? "send-and-sign" : "send") : isKind(entry, "paper.act") ? BUTTONS[entry.payload.op] ?? [] : [])).at(-1);
 
 /** What she said to a member's change: on its way, or refused by her server, in its words. */
@@ -153,8 +154,9 @@ export const signableNow = ({ signable }: PaperSummary, entries: readonly QueueE
   ofPaper(entries, artifactId).filter((entry) => notYetIn(entry, readAt)).reduce((now, entry) =>
     (isKind(entry, "paper.act") && entry.payload.op === "artifact.signable" ? entry.payload.request.signable : now), signable);
 
-/** What she did to the paper that her server has not answered yet. */
+/** What she did to the paper that her server has not answered yet; of that, what the button under it waits for. */
 export const owedOf = (entries: readonly QueueEntry[], artifactId: string): QueueEntry[] => ofPaper(entries, artifactId).filter(isOwed);
+export const owedByButton = (entries: readonly QueueEntry[], artifactId: string): QueueEntry[] => owedOf(entries, artifactId).filter((entry) => !isSentAlone(entry));
 
 /** When her server last took something of it: the paper is read again then. */
 export const takenAt = (entries: readonly QueueEntry[], artifactId: string): string =>
