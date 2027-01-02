@@ -35,7 +35,8 @@ export function versionsToSign(history: readonly ArtifactVersionMeta[], asked: n
 /**
  * A member asks the User to sign a version (the User, 2027-01-01): the paper,
  * which its name opens, what its versions since her last signature say of
- * themselves, and Not now and Sign. In the chat and on the task alike.
+ * themselves, and Not now and Sign. On a task it is a row that opens the paper
+ * (TaskPaperRows).
  */
 export const PaperSignBlock = ({ sign, conversationId: chatId }: SignCardProps): JSX.Element => {
   useLocale();

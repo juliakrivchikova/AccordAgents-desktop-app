@@ -69,7 +69,7 @@ export const LineHead = ({ row, alone }: { row: WaitingRow; alone: boolean }): J
   useLocale();
   const now = useMinuteNow();
   const openPaper = useOpenPaper();
-  const { paper, open, answered, askedAt, comments, answers } = row;
+  const { paper, open, answered, askedAt, comments, answers, signs } = row;
   if (!paper) return <><ChatTextIcon size={14} aria-hidden /><span className="comment-batch-name">{unsentLabel(comments, answers)}</span></>;
   const waits = askedAt && !hasUnsent(row) ? t("waits {age}", { age: t(taskAge(Math.max(0, now - Date.parse(askedAt)))) }) : "";
   const note = comments + answers > 0 ? unsentLabel(comments, answers) : waits;
@@ -79,6 +79,7 @@ export const LineHead = ({ row, alone }: { row: WaitingRow; alone: boolean }): J
       <span className="comment-batch-name">{paper.name}</span>
       {note && <small>{note}</small>}
       {open > 0 && <strong>{answered ? t("{answered} of {open} answered", { answered, open }) : t(decisionsNeeded(open))}</strong>}
+      {signs && <strong>{t("Signature needed")}</strong>}
       {alone && <CaretRightIcon size={14} aria-hidden />}
     </button>
   );

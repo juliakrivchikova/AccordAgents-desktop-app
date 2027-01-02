@@ -250,6 +250,12 @@ export function taskMemberStatus(member: Pick<TaskMember, "columnName" | "column
   return { tone: member.columnKind === "blocked" ? "wait" : "quiet", label: column, ...withDetail(reason) };
 }
 
+/** What holds the lead of a split task itself: the cards that hold none of its members. Nothing when none does. */
+export function leadWaits(task: Pick<TaskSummary, "cards" | "members">, say: SayTaskText = inEnglish, nowMs = Date.now()): TaskStatusView | undefined {
+  const cards = openTaskCards(task).filter((card) => !task.members?.some(({ participantId }) => participantId === card.toId));
+  return cards.length ? cardsStatus({ cards }, undefined, nowMs, say) : undefined;
+}
+
 /** "3 members" on a split task's card and row. */
 export function taskMembersLabel(count: number): string {
   return `${count} ${count === 1 ? "member" : "members"}`;

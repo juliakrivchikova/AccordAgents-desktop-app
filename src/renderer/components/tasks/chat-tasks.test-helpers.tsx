@@ -56,8 +56,8 @@ export function question(patch: Partial<ChatAppToolApproval> = {}): ChatAppToolA
 
 /** The panel of the task "Waiting one" over a chat with these cards, the
  *  chat's handlers recording what they are given. */
-export async function renderWaitingPanel(metadata: Record<string, unknown>, messages: unknown[] = []) {
-  const record: TaskRecord = { ...tasks[2], notes: "Found: a 6 MB response.", history: [{ at: "2026-12-02T09:00:00.000Z", by: "@main", text: "Created" }], plan: [{ text: "Choose", status: "in_progress" }], fields: { points: 5 } };
+export async function renderWaitingPanel(metadata: Record<string, unknown>, messages: unknown[] = [], patch: Partial<TaskRecord> = {}) {
+  const record: TaskRecord = { ...tasks[2], notes: "Found: a 6 MB response.", history: [{ at: "2026-12-02T09:00:00.000Z", by: "@main", text: "Created" }], plan: [{ text: "Choose", status: "in_progress" }], fields: { points: 5 }, ...patch };
   bridge.consensus = {
     tasksRequest: async () => ({ ok: true, value: record }),
     watchTasks: async () => undefined,

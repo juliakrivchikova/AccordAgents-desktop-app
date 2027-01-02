@@ -59,7 +59,7 @@ const click = (element: Element | null | undefined): void => {
 
 const running: TaskLive = { state: "running", step: "Writing hubTasks", since };
 
-test("the task's Members block: a row each with its status and plan count, the running member's plan open, its session opened from the handle or the arrow", () => {
+test("the task's Members block: a row each with its status and plan count, which unfolds the plan, its session opened from the handle or the arrow", () => {
   const record: TaskRecord = { ...splitTask(), notes: "What and why.", history: [] };
   const opened: string[] = [];
   const lives = new Map([[taylor.participantId, running]]);
@@ -70,19 +70,17 @@ test("the task's Members block: a row each with its status and plan count, the r
   const rows = [...view.host.querySelectorAll("[data-testid=task-member]")];
   assert.deepEqual(rows.map((row) => row.getAttribute("data-participant-id")), ["p-taylor", "p-drew"]);
   const [first, second] = rows;
-  // Its part's column, grey, then Running in purple (mockup v7, 16).
-  assert.equal(first!.querySelector(".chat-task-status")?.textContent, "In progress");
+  // What it does, or where its part stands when it does nothing.
   assert.equal(first!.querySelector("[data-testid=task-session-state]")?.className, "chat-task-status is-run");
   assert.equal(first!.querySelector("[data-testid=task-session-state]")?.textContent, "Running");
-  assert.equal(first!.querySelector(".chat-agent-dot")?.className, "chat-agent-dot is-running");
+  assert.equal(second!.querySelector("[data-testid=task-session-state]")?.textContent, "Backlog");
+  // Its step shows once: in its row, or in its plan while that is open.
+  assert.equal(first!.querySelector(".chat-task-detail")?.textContent, "Writing hubTasks");
+  assert.equal(first!.querySelector(".task-member-plan"), null, "folded: the papers and the rest of the task stand under it");
   assert.equal(first!.querySelector(".task-member-progress")?.textContent, "2/4");
-  // Running: its plan is open and its step shows there, not twice.
-  assert.ok(first!.querySelector(".task-member-plan"));
-  assert.equal(first!.querySelector(".task-member-row .chat-task-detail"), null);
-  assert.equal(second!.querySelector(".chat-task-status")?.textContent, "Backlog");
-  assert.equal(second!.querySelector(".task-member-plan"), null, "an idle member's plan is folded");
-  click(second!.querySelector(".task-member-caret"));
-  assert.ok(view.host.querySelectorAll("[data-testid=task-member]")[1]!.querySelector(".task-member-plan"), "opened by the User");
+  click(first!.querySelector(".task-member-progress"));
+  assert.ok(first!.querySelector(".task-member-plan"), "opened by the User");
+  assert.equal(first!.querySelector(".chat-task-detail"), null);
   click(first!.querySelector("[data-testid=task-member-handle]"));
   click(second!.querySelector("[data-testid=task-member-open]"));
   assert.deepEqual(opened, ["p-taylor", "p-drew"]);
