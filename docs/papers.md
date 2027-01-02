@@ -52,11 +52,18 @@ by every device in `src/shared/paperStatus.ts` and `src/shared/paperSummary.ts`.
 ## She reads, a member writes
 
 Her devices tell the server what she has open (`/v3/paper-view`, a lease in
-memory, `hub/paperViews.ts`). While she reads the Draft, a member's change
-waits beside it (`PaperState.change`) until she accepts or declines it; it is
-stored with the paper and outlives a restart. Other members are refused
-meanwhile, and so is everyone while she edits the text; the server writes to
-each of them once she is done.
+memory, `hub/paperViews.ts`; each word carries the device's time, and one that
+comes after a later word of that device says nothing). While she reads the
+Draft, a member's change waits beside it (`PaperState.change`) until she accepts
+or declines it; it is stored with the paper and outlives a restart. Other
+members are refused meanwhile, and so is everyone while she edits the text; the
+server writes to each of them once she is done.
+
+What she is writing on words a member takes out goes on in the chat's composer,
+under those words: once she accepts the change, or, when it went in while the
+paper was not on her screen, once she is back at it
+(`comments/use-gone-words.ts`). A comment stays in the paper when she took the
+words out herself, or began it on an earlier text (`CommentDraft.isOnEarlier`).
 
 ## Asking for her signature
 

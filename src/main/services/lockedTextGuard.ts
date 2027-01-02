@@ -11,6 +11,7 @@ import type { ArtifactServerLink } from "./artifactClient";
 import { artifactContentHash } from "./artifactRevisions";
 import type { ArtifactStore } from "./artifactStore";
 import { newOpId } from "./chatServerOps";
+import { HubTransientError } from "./hubClient";
 import { isConfirmedOnPhone } from "./phoneConfirmation";
 
 /** Where the guard keeps the agreed text: sealed, out of reach of what writes to the databases. */
@@ -244,7 +245,7 @@ export class LockedTextGuard {
 
   /** The agreed version; while the file cannot be read, this computer's copy, which is what she selected in. */
   private async standsHere(conversationId: string, artifactId: string): Promise<HubArtifactHead | undefined> {
-    await this.settle(conversationId);
+    await this.settle(conversationId, artifactId);
     return this.loaded ? this.agreed.get(artifactId) : (await this.deps.store.heldHeads([artifactId], conversationId)).find(({ record }) => record.id === artifactId);
   }
 
@@ -339,14 +340,16 @@ export class LockedTextGuard {
   }
 
   /** Checks this computer's copy (of one chat, or of all) and puts back what it
-   *  no longer holds. A version that keeps every lock is the agreed one from now on. */
-  settle(conversationId?: string): Promise<void> {
+   *  no longer holds. A version that keeps every lock is the agreed one from now on.
+   *  Throws when `needed` cannot be checked: what she reads of it may be another text. */
+  settle(conversationId?: string, needed?: string): Promise<void> {
     return this.serially(async () => {
       const known = [...this.agreed.values()].flatMap(({ record }) => (!conversationId || record.conversationId === conversationId ? [record.id] : []));
       const held = new Map((await this.deps.store.heldHeads(known, conversationId)).map((head) => [head.record.id, head]));
       let changed = false;
       for (const artifactId of new Set([...known, ...held.keys()])) {
-        if (await this.settleOne(this.agreed.get(artifactId), held.get(artifactId))) changed = true;
+        const check = (): Promise<boolean> => this.settleOne(this.agreed.get(artifactId), held.get(artifactId));
+        if (await (artifactId === needed ? check() : this.alone(artifactId, check))) changed = true;
       }
       if (changed) await this.save();
     });
@@ -392,11 +395,22 @@ export class LockedTextGuard {
       do {
         this.askAgain = false;
         await this.serially(async () => undefined);
-        for (const [artifactId, conversationId] of [...this.lost]) await this.learn(artifactId, conversationId);
-        for (const agreed of [...this.agreed.values()]) await this.checkOne(agreed);
+        for (const [artifactId, conversationId] of [...this.lost]) await this.alone(artifactId, () => this.learn(artifactId, conversationId));
+        for (const agreed of [...this.agreed.values()]) await this.alone(agreed.record.id, () => this.checkOne(agreed));
       } while (this.askAgain);
     })().catch((error: unknown) => this.deps.log("artifact.locks.server-unread", { message: messageOf(error) })).finally(() => { this.asking = undefined; });
     return this.asking;
+  }
+
+  /** One paper that cannot be checked holds up no other; a server that does not answer is asked about none of them now. */
+  private async alone<Done>(artifactId: string, check: () => Promise<Done>): Promise<Done | undefined> {
+    try {
+      return await check();
+    } catch (error) {
+      if (error instanceof HubTransientError) throw error;
+      this.deps.log("artifact.locks.one-unchecked", { artifactId, message: messageOf(error) });
+      return undefined;
+    }
   }
 
   private async onServer(link: ArtifactServerLink, artifactId: string): Promise<{ state?: HubArtifactState; now?: HubArtifactHead }> {

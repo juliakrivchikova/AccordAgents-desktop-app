@@ -17,7 +17,8 @@ export interface PlacedComment<P extends CommentPlace = CommentPlace> {
 export interface PlacedComments<P extends CommentPlace = CommentPlace> {
   items: readonly PlacedComment<P>[];
   /** A comment on this place, to be written. */
-  open: (place: P) => void;
+  /** `isOnEarlier`: on a text of it that is not the newest. */
+  open: (place: P, isOnEarlier?: boolean) => void;
   edit: (comment: ChatComment) => void;
   change: ReturnType<typeof useCommentDrafts>["change"];
   close: (id: string) => void;
@@ -43,8 +44,8 @@ export function usePlacedComments<P extends CommentPlace>(here: ((place: Comment
       .sort((left, right) => (left.draft ?? left.comment)!.createdAt.localeCompare((right.draft ?? right.comment)!.createdAt));
   }, [drafts, waiting, sent, here]);
 
-  const open = useCallback((place: P) => {
-    openDraft({ id: crypto.randomUUID(), text: "", createdAt: new Date().toISOString(), place });
+  const open = useCallback((place: P, isOnEarlier = false) => {
+    openDraft({ id: crypto.randomUUID(), text: "", createdAt: new Date().toISOString(), place, ...(isOnEarlier ? { isOnEarlier } : {}) });
   }, [openDraft]);
   const edit = useCallback((comment: ChatComment) => {
     openDraft({ ...comment, editing: "place" });

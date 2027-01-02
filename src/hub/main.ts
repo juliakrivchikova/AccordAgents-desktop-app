@@ -9,7 +9,7 @@ import { StorageService } from "../main/services/storage";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
 import { HubOps } from "./hubOps";
 import { PaperNotices } from "./paperNotices";
-import { PAPER_VIEW_LASTS_MS } from "../shared/hubOps";
+import { PAPER_VIEW_LASTS_MS } from "../shared/paperView";
 import { HubMemory } from "./hubMemory";
 import { HubCrossChat } from "./hubCrossChat";
 import { HubTasks } from "./hubTasks";

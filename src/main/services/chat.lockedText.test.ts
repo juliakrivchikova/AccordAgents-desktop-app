@@ -4,12 +4,13 @@ import { openAgreedText } from "../desktopApp/agreedTextFile";
 import { documentWords } from "../../shared/documentWords";
 import { ALLOW_LOCKED_CHANGE } from "../../shared/lockedChangeWords";
 import type { ArtifactReadResult, ArtifactResult, ChangedPiece, DecisionPlace, PublishedArtifactReadResult } from "../../shared/types";
-import { APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL } from "./appMcp";
+import { APP_ARTIFACT_CREATE_TOOL, APP_ARTIFACT_READ_TOOL, APP_ARTIFACT_REQUEST_CHANGE_TOOL, APP_ARTIFACT_REVISE_TOOL } from "./appMcp";
 import { phoneConfirmed } from "./artifacts/test/phoneConfirmed";
 import type { ArtifactServerLink } from "./artifactClient";
 import { answeredSql } from "./artifacts/test/artifactFixtures";
 import { LOCKED_CHAT as chat, LOCKED_CONTENT as CONTENT, lockedDocument, rewrite, sql } from "./chat/test/lockedTextFixtures";
 import { published, until } from "./chat/test/serverArtifactsFixtures";
+import { HubHttpError } from "./hubClient";
 import { UserLocks } from "./userLocks";
 
 const undone = [[{ kind: "removed", text: "one" }, { kind: "added", text: "two" }, { text: " action" }]];
@@ -338,4 +339,33 @@ test("a change the User allowed here or on her phone stays, once; one allowed in
   // The phone's word is for these words alone.
   await rewrite(h.hubDb, "four steps", "five steps");
   assert.deepEqual(await settled(), ["Saved in four steps:", "four steps", true]);
+});
+
+test("a paper that cannot be checked, here or on the server, holds up the check of no other", async (t) => {
+  const { h, at } = await lockedDocument(t);
+  const second = published(await h.desktopTool("taylor", chat, APP_ARTIFACT_CREATE_TOOL, { name: "Second", content: CONTENT }));
+  const other = { conversationId: chat, artifactId: second.summary.id };
+  const from = CONTENT.indexOf("one action");
+  const { locks } = published(await h.desktopArtifacts.lock("user", { ...other, versionEventId: second.version.versionEventId, from, to: from + "one action".length }));
+  assert.equal(locks?.length, 1);
+  await h.desktopArtifacts.checkLockedText();
+  const { link, guard } = h.desktopArtifacts as unknown as { link: ArtifactServerLink; guard: { deps: { store: { restoreVersion: (asked: { artifactId: string }, now: string) => Promise<unknown> } } } };
+  const onServer = async ({ artifactId }: { artifactId: string }) => (await h.ops.artifacts.store.heldHeads([])).find(({ record }) => record.id === artifactId)!.revision;
+  const [{ store }, artifact] = [guard.deps, link.artifact.bind(link)];
+  const restore = store.restoreVersion.bind(store);
+  link.artifact = async (id) => { if (id === at.artifactId) throw new HubHttpError(500, "It cannot be read."); return artifact(id); };
+  store.restoreVersion = async (asked, now) => { if (asked.artifactId === at.artifactId) throw new Error("It cannot be written."); return restore(asked, now); };
+  for (const db of [h.desktopDb, h.hubDb]) await rewrite(db, "one action", "two action");
+  await h.desktopArtifacts.checkLockedText();
+  const here = await h.desktopArtifacts.read("user", other).then(published, ({ message }: Error) => ({ version: { content: message } }));
+  assert.deepEqual([(await onServer(other)).content, here.version.content, (await onServer(at)).content === CONTENT], [CONTENT, CONTENT, false]);
+  Object.assign(link, { artifact });
+  await h.desktopArtifacts.checkLockedText();
+  const now = await onServer(at);
+  assert.equal(now.content, CONTENT);
+  // What she reads here is another text, which cannot be put right: no piece of it is unlocked by where it stands.
+  await rewrite(h.desktopDb, "one action", "two action");
+  const piece = { versionEventId: now.versionEventId, from, to: from + 3 };
+  assert.equal(await h.desktopArtifacts.unlock("user", { ...at, ...piece }).then(({ ok }) => ok, () => false), false);
+  store.restoreVersion = restore;
 });

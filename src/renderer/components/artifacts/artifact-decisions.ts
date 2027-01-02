@@ -10,7 +10,7 @@ import { ChatCommentsContext } from "../comments/chat-comments-context";
 import type { ArtifactChanges } from "./artifact-changes";
 import { useArtifactAddressee } from "../comments/use-artifact-comments";
 import { answerId } from "../comments/use-paper-answers";
-import { addWords, asideId, canSend, draftedComment, draftNow, putAside, typedOf, useCommentDrafts, type CommentDraft } from "../comments/use-comment-drafts";
+import { addWords, asideId, canSend, draftedComment, draftNow, putAside, typedOf, useCommentDrafts, whileGoing, type CommentDraft } from "../comments/use-comment-drafts";
 
 /** What the User said to one question of an artifact. */
 export interface CardAnswer {
@@ -142,7 +142,7 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
       if (!canSend({ ...draft, place: placeOf(card) })) return drop(card);
       const comment = written(card, draft);
       if (standing(card) === comment.text) await drop(card);
-      else await chat.save(comment);
+      else await whileGoing(draft.id, () => chat.save(comment));
       // What she has written since stays in the field.
       if (draftNow(chat.conversationId, draft.id) === draft) close(draft.id);
     };
@@ -196,7 +196,7 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
         const { draft } = answerOfCard(card);
         const comment = given(card);
         if (!comment) return;
-        if (await chat.send({ comment }) && draft) close(draft.id);
+        if (await whileGoing(draft?.id ?? comment.id, () => chat.send({ comment })) && draft) close(draft.id);
       } })
     };
     return { answerOf: answerOfCard, open, answering };

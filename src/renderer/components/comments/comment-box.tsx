@@ -16,7 +16,7 @@ import { DictationButton, DictationNoticeText } from "../chat/speech-to-text-but
 import { useChatComposerImages } from "../chat/use-chat-composer-images";
 import { AppSelect } from "../primitives";
 import { ChatCommentsContext } from "./chat-comments-context";
-import { addWords, canSend, commentComposer, draftedComment, draftNow, draftPictures, readKeptPictures, type CommentDraft } from "./use-comment-drafts";
+import { addWords, canSend, commentComposer, draftedComment, draftNow, draftPictures, readKeptPictures, whileGoing, type CommentDraft } from "./use-comment-drafts";
 
 interface CommentBoxProps {
   draft: CommentDraft;
@@ -70,7 +70,7 @@ export const CommentBox = ({ draft, defaultTo, quiet, onChange, onClose }: Comme
       const isWhole = await endSpeaking(draft.id);
       const now = draftNow(chat.conversationId, draft.id);
       if (!isWhole || !now || !canSend(now, draftPictures(chat.conversationId, draft.id))) return setBusy(false);
-      await act(draftedComment(now, to.id));
+      await whileGoing(draft.id, () => act(draftedComment(now, to.id)));
       onClose();
     } catch (cause) {
       setError(cleanIpcError(cause));

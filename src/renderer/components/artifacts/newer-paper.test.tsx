@@ -8,12 +8,21 @@ import { createRoot } from "react-dom/client";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ArtifactSummary, DecidePaperChangeRequest, PaperChange, PapersInWindows, PublishedArtifactReadResult } from "../../../shared/types";
-import { draftsOnGoneText } from "../comments/use-gone-words";
+import { draftKey, isEmptyDraftList, isEmptyDraftText, setStoredDraft, storedDraft } from "../../app/composer-draft-store";
+import type { PendingChatImage } from "../chat/use-chat-composer-images";
+import { ChatCommentsContext, type ChatCommentsView } from "../comments/chat-comments-context";
+import type { CommentDraft } from "../comments/use-comment-drafts";
+import { draftsByWords } from "../comments/use-gone-words";
 import { ArtifactsPanel } from "./artifacts-panel";
 import { hearPapersInWindows } from "./papers-in-windows";
 import type { ArtifactFocusRequest } from "./use-artifacts";
+import type { TextBeside } from "./use-text-beside";
 
 const NOW = "2027-01-01T12:00:00.000Z";
+
+const COMMENTS: ChatCommentsView = {
+  conversationId: "chat", members: [], waiting: [], sent: [], recipient: () => undefined, signs: () => [], keepsAnswers: () => false, save: async () => undefined, remove: async () => undefined, send: async () => true
+};
 
 /** A server with one paper: its published versions, and the Draft after them. */
 function server() {
@@ -69,7 +78,7 @@ async function open({ summary }: Pick<ReturnType<typeof server>, "summary">) {
   const root = createRoot(host);
   /** The list of papers is read again, as after every change on the server. */
   const changed = async (focus?: ArtifactFocusRequest): Promise<void> => {
-    await act(async () => root.render(<TooltipProvider><ArtifactsPanel conversationId="chat" members={["main"]} artifacts={[summary()]} selectedId="p" focus={focus} onSelect={() => undefined} onClose={() => undefined} /></TooltipProvider>));
+    await act(async () => root.render(<TooltipProvider><ChatCommentsContext.Provider value={COMMENTS}><ArtifactsPanel conversationId="chat" members={["main"]} artifacts={[summary()]} selectedId="p" focus={focus} onSelect={() => undefined} onClose={() => undefined} /></ChatCommentsContext.Provider></TooltipProvider>));
     await settled();
   };
   await changed();
@@ -216,13 +225,60 @@ test("a change of the Draft she has open waits for her answer, with what is wron
   await panel.close();
 });
 
+const on = (quote: string, more = {}) => ({ kind: "artifact" as const, artifactId: "p", name: "Plan", version: 1, passage: { from: 0, to: quote.length, quote, before: "", after: "" }, ...more });
+const draft = (id: string, place: CommentDraft["place"], more: Partial<CommentDraft> = {}): CommentDraft => ({ id, text: "Hm", createdAt: NOW, place, ...more });
+
 test("only what she writes on words or a question that are gone goes to the composer", () => {
-  const question = "```decision\nid: day\nquestion: Which day?\noption: Friday\noption: Monday\n```";
-  const on = (quote: string, from: number) => ({ kind: "artifact" as const, artifactId: "p", name: "Plan", version: 1, passage: { from, to: from + quote.length, quote, before: "", after: "" } });
-  const draft = (id: string, place: Parameters<typeof draftsOnGoneText>[0][number]["place"], more = {}) => ({ id, text: "Hm", createdAt: NOW, place, ...more });
   const day = { kind: "decision" as const, artifactId: "p", name: "Plan", version: 1, decisionId: "day", question: "Which day?" };
-  const gone = draftsOnGoneText([
-    draft("stays", on("Bring", 0)), draft("gone", on("a laptop", 6)), draft("waits", on("a laptop", 6), { editing: "batch" }), draft("own", day), draft("other", { ...day, artifactId: "q" })
-  ], `Bring a laptop\n\n${question}`, { summary: { id: "p" }, version: { content: "Bring a pen" } } as PublishedArtifactReadResult);
-  assert.deepEqual(gone.map(({ draft: { id }, words }) => [id, words]), [["gone", "a laptop"], ["own", "Which day?"]]);
+  const drafts = [
+    draft("stays", on("Bring")), draft("gone", on("a laptop")), draft("waits", on("a laptop"), { editing: "batch" }), draft("own", day), draft("other", { ...day, artifactId: "q" }), draft("earlier", on("a laptop"), { isOnEarlier: true }), draft("back", on("Bring"), { isOnEarlier: true })
+  ];
+  const sorted = (beside?: TextBeside) => {
+    const { gone, back } = draftsByWords(drafts, { summary: { id: "p" }, version: { content: "Bring a pen" } } as PublishedArtifactReadResult, beside);
+    return [gone.map(({ draft: { id }, words }) => `${id}: ${words}`), back];
+  };
+  assert.deepEqual(sorted(), [["gone: a laptop", "own: Which day?"], ["back"]]);
+  assert.deepEqual(sorted({ id: "version:1", content: "Bring a laptop", rows: [] }), [["own: Which day?"], ["back"]], "on screen in the version beside");
+});
+
+const [COMMENTS_KEPT, TEXT_KEPT] = [draftKey("comments", "files:chat"), draftKey("text", "chat:chat")];
+const write = (drafts: CommentDraft[], text = "") => {
+  setStoredDraft<readonly CommentDraft[]>(COMMENTS_KEPT, drafts, [], isEmptyDraftList);
+  setStoredDraft(TEXT_KEPT, text, "", isEmptyDraftText);
+};
+const pictures = (composer: string, ...all: PendingChatImage[]) => setStoredDraft(draftKey("images", composer), all, [], isEmptyDraftList);
+const left = () => storedDraft<readonly CommentDraft[]>(COMMENTS_KEPT, []).map(({ id }) => id);
+const picture = { id: "room", kind: "image", filename: "room.png", mimeType: "image/png", sizeBytes: 3, status: "ready", dataBase64: "AAAA" } satisfies PendingChatImage;
+
+test("words taken out while the paper is not on her screen: what she was writing is in the composer once she is back, whole, and with its pictures", async () => {
+  const paper = server();
+  paper.at.isDraft = true;
+  write([draft("gone", on("First"), { text: "Why first? " }), draft("blank", on("First"), { text: "" }), draft("reading", on("First"))], "Hello\n");
+  pictures("comment:chat:gone", picture);
+  pictures("comment:chat:reading", { ...picture, status: "loading", dataBase64: undefined });
+  const before = await open(paper);
+  assert.deepEqual(left(), ["gone", "blank", "reading"]);
+  await before.close();
+  paper.texts[0] = { id: "d2", author: "main", content: "Second" };
+  const after = await open(paper);
+  assert.deepEqual([after.text(), left(), storedDraft(TEXT_KEPT, "")], ["Second", ["reading"], "Hello\n\n> First\n\nWhy first?"], "one whose picture is still read stays");
+  const held = () => storedDraft<PendingChatImage[]>(draftKey("images", "chat:chat"), []).map(({ id }) => id);
+  assert.deepEqual(held(), ["room"]);
+  pictures("comment:chat:reading", { ...picture, id: "hall" });
+  await settled(600);
+  assert.deepEqual([left(), held()], [[], ["room", "hall"]], "until it is whole");
+  await after.close();
+});
+
+test("what she writes on words she took out herself, or on an earlier text, stays in the paper whatever a member changes next", async () => {
+  const paper = server();
+  paper.at.isDraft = true;
+  write([draft("hers", on("First"))]);
+  const panel = await open(paper);
+  for (const [id, author] of [["d2", "user"], ["d3", "main"]] as const) {
+    paper.texts[0] = { id, author, content: id };
+    await panel.changed();
+    assert.deepEqual([panel.text(), left(), storedDraft(TEXT_KEPT, "")], [id, ["hers"], ""]);
+  }
+  await panel.close();
 });

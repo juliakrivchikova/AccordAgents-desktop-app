@@ -296,7 +296,7 @@ export class TaskCards {
       }, first && { kind: "member", conversationId: row.conversationId!, participantId: first.byId });
       if ("refused" in outcome) {
         this.store.log("hub.tasks.paper-cards-refused", { taskId: row.id, reason: outcome.refused });
-        return;
+        continue;
       }
       this.store.log("hub.tasks.paper-cards", { taskId: row.id, raised: asked.length, withdrawn: leaves.length });
       row = outcome.row;

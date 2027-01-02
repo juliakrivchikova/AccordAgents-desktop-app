@@ -189,6 +189,8 @@ export interface PaperViewRequest {
   conversationId: string;
   artifactId: string;
   view: "reading" | "editing" | "closed";
+  /** When the device said it (saidAt): what comes after a later word of it says nothing any more. Older programs leave it out. */
+  at?: number;
 }
 
 /** A paper that goes out with a message of hers: the same commit takes her answers, publishes the Draft and, with
