@@ -16,6 +16,8 @@ export const zhTWPaperStatuses = {
   "Missing picture: {name}": "缺少圖片：{name}",
   "Accept or decline the change first": "請先接受或拒絕此變更",
   "Send and sign": "傳送並簽署",
+  "Do you want to sign the full paper?": "要簽署整份文件嗎？",
+  "Publish and sign": "發佈並簽署",
   "Who can edit and sign this paper": "誰可以編輯和簽署此文件",
   "Who can edit this paper": "誰可以編輯此文件",
   "Back to the draft": "返回草稿",

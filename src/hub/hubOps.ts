@@ -1,8 +1,6 @@
+import type { HubArtifactResponse, HubArtifactRevisionResponse, HubArtifactsResponse } from "../shared/hubArtifactAnswers";
 import type { HubDevice } from "../shared/hubProtocol";
-import type {
-  HubArtifactResponse, HubArtifactRevisionResponse, HubArtifactsResponse, HubChatPage, HubCard, HubChatsResponse, HubFeedResponse,
-  HubOpsResponse, HubTurn
-} from "../shared/hubOps";
+import type { HubChatPage, HubCard, HubChatsResponse, HubFeedResponse, HubOpsResponse, HubTurn } from "../shared/hubOps";
 import type { ChatMessage, Conversation } from "../shared/types";
 import type { HubOpApplied } from "./hubOps/types";
 import type { TaskCardsChange } from "./hubOps/serverCards";

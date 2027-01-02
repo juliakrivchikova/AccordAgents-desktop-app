@@ -15,6 +15,8 @@ export interface FoundDocument extends PaperText {
   state: HubArtifactState;
   /** Of that text. */
   reading: ArtifactReading;
+  /** Her comments on it that no member has taken off: how far she is with it says so (paperProgress). */
+  openComments?: number;
   /** When it was asked for, by this phone's clock: what she sent since is not in it. */
   readAt: string;
   /** The version in force beside a Draft, when it came out while she had the document open. */
@@ -26,10 +28,10 @@ type Revisions = Pick<Server, "artifactRevision">;
 /** The newest text. `held`: what was read before. A version never changes, so its text is not asked for again. */
 export const readDocument = async (server: Revisions & Pick<Server, "artifact">, documentId: string, held?: FoundDocument | "gone"): Promise<FoundDocument | "gone"> => {
   const readAt = new Date().toISOString();
-  const { artifact: state } = await server.artifact(documentId);
+  const { artifact: state, openComments } = await server.artifact(documentId);
   if (!state) return "gone";
   const { headVersion: version, lifecycle, decisions, files, locks } = state.record;
-  const found = { state, reading: artifactReading(state), readAt, version, marks: { decisions, files, locks } };
+  const found = { state, reading: artifactReading(state), openComments, readAt, version, marks: { decisions, files, locks } };
   const { head } = found.reading;
   if (!head) {
     if (lifecycle !== "collecting_drafts") throw new AnswerError("Your server does not have its current version yet.");

@@ -5,6 +5,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { decisionsNeeded, textApproved } from "../../../shared/artifacts";
+import type { PaperProgress } from "../../../shared/paperProgress";
 import { FileChangeCounts } from "../files/file-change-parts";
 import { AppSelect } from "../primitives/app-select";
 import { useStopsInSight, type ArtifactChanges, type TextStops } from "./artifact-changes";
@@ -45,23 +46,26 @@ const ChangesBeside = ({ count, lines }: { count: number; lines: Lines }): JSX.E
   </span>
 );
 
-/** How much of the text she approved: the words are in its hint (the User, 2027-01-01). */
-const Approved = ({ percent }: { percent: number }): JSX.Element => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <span role="status"><ProgressRing value={percent} tone="success" /><span aria-hidden>{percent}%</span><span className="sr-only">{t(textApproved(percent))}</span></span>
-    </TooltipTrigger>
-    <TooltipContent side="bottom">{t("Approved & locked")}</TooltipContent>
-  </Tooltip>
-);
+/** How much of the text she approved: the words are in its hint (the User, 2027-01-01), and what is left until it is whole (2027-01-02). */
+const Approved = ({ progress: { percent, left } }: { progress: PaperProgress }): JSX.Element => {
+  const what = left.length > 0 && t("Left: {what}", { what: left.map((one) => t(one)).join(", ") });
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span role="status"><ProgressRing value={percent} tone="success" /><span aria-hidden>{percent}%</span><span className="sr-only">{t(textApproved(percent))}{what && `. ${what}`}</span></span>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" className="flex-col items-start gap-0.5"><span>{t("Approved & locked")}</span>{what && <span>{what}</span>}</TooltipContent>
+    </Tooltip>
+  );
+};
 
 interface Lines { additions: number; deletions: number }
 
 interface TextStripProps {
   decisions: number;
   hasLocks: boolean;
-  /** In percent, once she approved any of it. */
-  approved?: number;
+  /** Once she approved any of it. */
+  progress?: PaperProgress;
   changes?: ArtifactChanges;
   /** What the current text can be compared with, newest first. */
   earlier: ComparedOption[];
@@ -79,7 +83,7 @@ interface TextStripProps {
 
 /** What the text under it asks of the User and how much of it she approved, and what is new in it, each with a way
  *  of its own through it (the User, 2027-01-01); and what she does with the text. */
-export const TextStrip = ({ decisions, hasLocks, approved, changes, earlier, cardStops, changeStops, foldSlot, actions, beside, view }: TextStripProps): JSX.Element => {
+export const TextStrip = ({ decisions, hasLocks, progress, changes, earlier, cardStops, changeStops, foldSlot, actions, beside, view }: TextStripProps): JSX.Element => {
   useLocale();
   const switchId = useId();
   const { standing, ...cards } = useStopsInSight(cardStops);
@@ -95,7 +99,7 @@ export const TextStrip = ({ decisions, hasLocks, approved, changes, earlier, car
             <strong role="status">{standing === undefined ? t(decisionsNeeded(decisions)) : t("Decision {number} of {count}", { number: standing, count: decisions })}</strong>
           </div>
         )}
-        {hasLocks && <div className="artifact-text-strip-approved">{approved !== undefined && <Approved percent={approved} />}<span ref={foldSlot} className="contents" /></div>}
+        {hasLocks && <div className="artifact-text-strip-approved">{progress && <Approved progress={progress} />}<span ref={foldSlot} className="contents" /></div>}
         {actions && <div className="artifact-text-strip-actions">{actions}</div>}
         {changes && (
           <div className="artifact-text-strip-changes" data-long={!changes.since.startsWith("version:") || undefined}>

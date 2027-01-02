@@ -9,7 +9,7 @@ import { pictureNamed } from "../../../shared/paperFiles";
 import type { DecisionAnswer, DecisionCard } from "../../../shared/types";
 import { t, useLocale } from "../../lib/i18n";
 import { OptionThumb, useOptionPictures, type OptionPictures } from "../chat/option-pictures";
-import { PictureCommentsContext } from "../comments/commentable-picture";
+import { PictureActionsContext } from "../comments/commentable-picture";
 import { useDrawnPlace } from "../comments/drawn-places";
 import { useMarkdownParts } from "../content/markdown-text";
 import { CARD_STOP, CHANGE_STOP } from "./artifact-changes";
@@ -101,8 +101,8 @@ export const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element 
   );
 };
 
-/** A question is answered, not commented on: nor are the pictures in it. */
-const drawCard = (card: DecisionCard): JSX.Element => <PictureCommentsContext.Provider value={undefined}><DecisionCardView card={card} /></PictureCommentsContext.Provider>;
+/** A question is answered, not commented on or locked: nor are the pictures in it. */
+const drawCard = (card: DecisionCard): JSX.Element => <PictureActionsContext.Provider value={undefined}><DecisionCardView card={card} /></PictureActionsContext.Provider>;
 
 /** How a paper is drawn: as a message is, with its questions as cards and its pictures in their places. */
 export const usePaperParts = (): MarkdownParts => {
@@ -111,7 +111,7 @@ export const usePaperParts = (): MarkdownParts => {
     ...parts,
     card: drawCard,
     inline: { ...parts.inline, ...DOCUMENT_INLINE },
-    piece: (piece) => (piece.type === "picture" ? <PaperPicture name={piece.name} label={piece.label} /> : parts.piece(piece))
+    piece: (piece, place) => (piece.type === "picture" ? <PaperPicture name={piece.name} label={piece.label} place={place} /> : parts.piece(piece))
   }), [parts]);
 };
 

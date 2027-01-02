@@ -5,7 +5,6 @@ import { ClockCounterClockwiseIcon } from "@phosphor-icons/react";
 import type { ArtifactDraftContent, ArtifactDraftView, ArtifactError, PublishedArtifactReadResult } from "../../../shared/types";
 import { artifactMemberLabel, versionSigners } from "../../../shared/artifacts";
 import { compareWhole } from "../../../shared/documentComparison";
-import { approvedPercent } from "../../../shared/lockedPieces";
 import { isDraft } from "../../../shared/paperStatus";
 import { CARD_STOP, CHANGE_STOP, useArtifactChanges, useArtifactShown, useTextStops, type ArtifactChanges, type OpenedArtifact } from "./artifact-changes";
 import { ArtifactContentSurface, PaperActions } from "./artifact-content-surface";
@@ -21,10 +20,12 @@ import { PaperFilesList } from "./paper-files-list";
 import type { PaperTextId } from "./paper-memory";
 import { PaperFilesContext } from "./paper-picture";
 import { comparedOptions } from "./paper-versions";
+import { SignOffer } from "./sign-offer";
 import { TextHint } from "./text-actions";
 import { TextStrip } from "./text-strip";
 import type { PaperActs } from "./use-paper-acts";
 import type { PaperFiles } from "./use-paper-files";
+import { usePaperProgress } from "./use-paper-progress";
 import type { EditBase } from "./use-text-edit";
 import type { PaperEditing } from "./use-words-edit";
 import { useGoneWords } from "../comments/use-gone-words";
@@ -153,7 +154,7 @@ export function ArtifactDetailView(props: ArtifactDetailViewProps): JSX.Element 
   const asked = useArtifactDecisions(detail);
   const { questions, answers, isHidden } = changes ?? {};
   const decisions = useMemo(() => ({ ...asked, ...(questions && answers && !isHidden ? { marks: { questions, answers } } : {}) }), [asked, questions, answers, isHidden]);
-  const approved = useMemo(() => approvedPercent(detail.version.content, detail.locks), [detail.version.content, detail.locks]);
+  const progress = usePaperProgress(detail, asked.anew, props.edited !== undefined);
   const body = useRef<HTMLDivElement>(null);
   const changeStops = useTextStops(body, CHANGE_STOP, { of: `${detail.version.versionEventId} ${changes?.since}` });
   const cardStops = useTextStops(body, CARD_STOP);
@@ -181,9 +182,10 @@ export function ArtifactDetailView(props: ArtifactDetailViewProps): JSX.Element 
     {wide?.acts && createPortal(actions, wide.acts)}
     {change && isChangeAsked && <PaperChangeWindow key={change.id} detail={detail} change={change} onDecided={props.onReload} />}
     {newer && isAsked && isAsking && <NewerPaperWindow name={detail.summary.name} newer={newer} version={detail.version.version} onOpen={openNewer} onStay={stay!} />}
+    <SignOffer detail={detail} progress={progress} isRead={isAsking && !selectedDraft && !viewingOlder && !props.showDiff} onDone={props.onReload} />
     {newer && !selectedDraft && <NewerPaperLine area={body} newer={newer} version={detail.version.version} onOpen={openNewer} />}
     {reading && (changes || hasActionsInStrip || (wide && (decisions.open > 0 || hasLocks))) && (
-      <TextStrip decisions={decisions.open} hasLocks={hasLocks} approved={approved} changes={changes} earlier={earlier} cardStops={cardStops} changeStops={changeStops} foldSlot={setFoldSlot} actions={hasActionsInStrip && actions} beside={beside} view={canBePair && <ComparedViewSelect />} />
+      <TextStrip decisions={decisions.open} hasLocks={hasLocks} progress={progress} changes={changes} earlier={earlier} cardStops={cardStops} changeStops={changeStops} foldSlot={setFoldSlot} actions={hasActionsInStrip && actions} beside={beside} view={canBePair && <ComparedViewSelect />} />
     )}
     {isPair && <ComparedNames detail={detail} changes={changes!} earlier={earlier} onShowVersion={props.onShowVersion} />}
     <div ref={body} className="artifacts-panel-body artifact-detail" data-pair={isPair || undefined} tabIndex={0} aria-label={t("Paper details")}>

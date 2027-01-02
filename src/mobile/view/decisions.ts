@@ -67,6 +67,10 @@ export const decisionOf = (card: DecisionCard, pick: Picked, made: DecisionAnswe
   };
 };
 
+/** Whether she is giving another answer to a question that has one, and the document (`known`: as it was read) does not have it. */
+export const isAnew = (decision: Decision | undefined, known: readonly ArtifactDecision[] | undefined): boolean =>
+  decision?.made !== undefined && decision.given !== undefined && !known?.find(({ id }) => id === decision.card.id)?.answer?.unsent;
+
 /** What she answers with a pick, as it is kept: nothing while she has not picked, or has written no words of her own yet. */
 export const answerBy = (card: DecisionCard, { options: [option], isOwn, own }: Picked): AnswerWords | undefined => {
   const words = own?.trim();

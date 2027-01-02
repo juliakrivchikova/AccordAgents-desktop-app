@@ -10,12 +10,16 @@ import { editedWords, markedPiece, markedText, sameNotes, type MarkdownNotes } f
 /** What a line holds besides words, bold and italic: code, a mention, a link, a reference. */
 export type MarkdownPiece = Exclude<MarkdownInlineNode, { type: "text" | "strong" | "emphasis" }>;
 
+/** A stretch of a document's text (documentText.ts). */
+export interface MarkdownPlace { from: number; to: number }
+
 /** What each app draws its own way. Keep it the same object between renders: with another one every block is drawn again. */
 export interface MarkdownParts {
   /** `words`: the content with the document's marks on it, where it has notes. */
   code: (content: string, language?: string, words?: ReactNode) => ReactNode;
   visualization?: (path: string) => ReactNode;
-  piece: (piece: MarkdownPiece) => ReactNode;
+  /** `place`: where it stands, in a document with notes. */
+  piece: (piece: MarkdownPiece, place?: MarkdownPlace) => ReactNode;
   /** A question to the User, given where a paper is drawn; without it, the code block it is written as. */
   card?: (card: DecisionCard) => ReactNode;
   /** Around a table; without it, a plain box. */
@@ -265,7 +269,7 @@ const drawn = (nodes: readonly LineNode[], parts: LineParts, noted?: Noted): Rea
       return noted ? <Fragment key={index}>{text}</Fragment> : text;
     }
     if (!("children" in node)) {
-      const [first, piece, last] = [words(before), drawnPiece(node, parts, noted, whole, words), words(after)];
+      const [first, piece, last] = [words(before), drawnPiece(node, parts, noted && { at, notes: noted.notes }, whole, words), words(after)];
       return isChip(node, parts) ? <span key={index} className="chat-chip-line">{first}{piece}{last}</span> : <Fragment key={index}>{piece}</Fragment>;
     }
     const Weight = node.type === "strong" ? "strong" : "em";
@@ -280,7 +284,8 @@ const drawn = (nodes: readonly LineNode[], parts: LineParts, noted?: Noted): Rea
 const drawnPiece = (
   node: MarkdownPiece & { reads?: string }, parts: LineParts, noted: Noted | undefined, whole: (piece: ReactNode, reads: string, picture?: string) => ReactNode, words: (text: string) => ReactNode
 ): ReactNode => {
-  const piece = parts.piece(node);
+  const reads = node.reads ?? inlineNodeText(node);
+  const piece = parts.piece(node, noted && { from: noted.at, to: noted.at + reads.length });
   const plain = noted && node.type === "code" && node.reads === undefined && isValidElement(piece) && piece.type === "code";
-  return plain ? cloneElement(piece as ReactElement, undefined, words(node.text)) : whole(piece, node.reads ?? inlineNodeText(node), node.type === "picture" ? node.name : undefined);
+  return plain ? cloneElement(piece as ReactElement, undefined, words(node.text)) : whole(piece, reads, node.type === "picture" ? node.name : undefined);
 };

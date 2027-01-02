@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { documentWords } from "./documentWords";
 import { passageOf } from "./documentText";
-import { approvedPercent, lockedWithin, locksReworded, withLock, withoutLockOn } from "./lockedPieces";
+import { approvedText, lockedWithin, locksReworded, withLock, withoutLockOn } from "./lockedPieces";
 import { lockablePlace, locksIn } from "./lockedText";
 import type { ArtifactLock } from "./types";
 
@@ -81,17 +81,17 @@ test("a picture is locked as text is: alone, with the text beside it, and out of
   assert.deepEqual(held(on(on(both, "Next"), "Search\nUndo\n\nNext")), ["As you turned it on:\n\nSearch\nUndo\n\nNext"], "between two locks");
   const touched = (next: string) => locksIn(paper, both, next).touched.length;
   assert.deepEqual([paper.replace("![Undo](b.png)", "New"), paper.replace("![Search](a.png)\n", ""), paper.replace("a.png", "c.png"), paper.replace("![Search](a.png)\n![Undo](b.png)", "![Undo](b.png)\n![Search](a.png)")].map(touched), [0, 1, 1, 1], "taken out, replaced, moved");
-  assert.equal(approvedPercent(paper, on([], "Search")), undefined, "its caption is no text of the paper");
+  assert.equal(approvedText(paper, on([], "Search")), undefined, "its caption is no text of the paper");
 });
 
 test("the percent counts the letters of the text, not pictures and questions, and is 100 only when all of it is locked", () => {
   const paper = ["Half one.", "![a long name of a picture](shot.png)", "```decision\nid: a\nquestion: Which of them?\noption: One\noption: Two\n```", "Half two."].join("\n\n");
-  assert.equal(approvedPercent(paper, []), undefined);
-  assert.equal(approvedPercent(paper, [lockOn("Half one.", paper)]), 50);
-  assert.equal(approvedPercent(paper, [lockOn("Half one.", paper), lockOn("Half two", paper)]), 100);
+  assert.equal(approvedText(paper, []), undefined);
+  assert.deepEqual(approvedText(paper, [lockOn("Half one.", paper)]), { percent: 50, places: 1 });
+  assert.deepEqual(approvedText(paper, [lockOn("Half one.", paper), lockOn("Half two", paper)]), { percent: 100, places: 0 });
   const long = `${"word ".repeat(999)}end`;
-  assert.equal(approvedPercent(long, [lockOn("end", long)]), 1);
-  assert.equal(approvedPercent(long, [lockOn("word ".repeat(999), long)]), 99);
+  assert.deepEqual(approvedText(long, [lockOn("end", long)]), { percent: 1, places: 1 });
+  assert.deepEqual(approvedText(long, [lockOn("word ".repeat(999), long)]), { percent: 99, places: 1 });
 });
 
 test("text the User changed herself stays locked as it reads now: a lock whose words stayed is as it was, one with nothing left goes, two put into one are one", () => {

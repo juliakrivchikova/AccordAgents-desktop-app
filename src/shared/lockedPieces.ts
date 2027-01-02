@@ -148,18 +148,24 @@ export function lockedWithin(content: string, locks: readonly ArtifactLock[], fr
 }
 
 /** How much of a paper's text the User approved, in percent: its letters in
- *  locks of all its letters. Pictures and questions to her are no text.
- *  Undefined while nothing is; 100 only when everything is. */
-export function approvedPercent(content: string, locks: readonly ArtifactLock[] | undefined): number | undefined {
+ *  locks of all its letters; and in how many `places` between them it is not.
+ *  Pictures and questions to her are no text. Undefined while nothing is; 100
+ *  only when everything is. What is shown of it is paperProgress. */
+export function approvedText(content: string, locks: readonly ArtifactLock[] | undefined): { percent: number; places: number } | undefined {
   if (!locks?.length) return undefined;
   const document = documentWords(content);
   const held = placedIn(document, locks);
-  let [all, approved] = [0, 0];
+  let [all, approved, places] = [0, 0, 0];
+  let isOpen = false;
   document.words.forEach((word, index) => {
     if (word.picture || !isRead(word, document)) return;
-    all += word.to - word.from;
-    if (held.some(({ range }) => index >= range.start && index < range.end)) approved += word.to - word.from;
+    const length = word.to - word.from;
+    const isLocked = held.some(({ range }) => index >= range.start && index < range.end);
+    all += length;
+    if (isLocked) approved += length;
+    else if (!isOpen) places += 1;
+    isOpen = !isLocked;
   });
   if (approved === 0) return undefined;
-  return approved === all ? 100 : Math.min(99, Math.max(1, Math.round((approved / all) * 100)));
+  return { percent: approved === all ? 100 : Math.min(99, Math.max(1, Math.round((approved / all) * 100))), places };
 }

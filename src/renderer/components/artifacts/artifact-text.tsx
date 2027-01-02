@@ -17,7 +17,7 @@ import { lockRequests } from "../../../shared/requestedChange";
 import type { DecisionCard, PublishedArtifactReadResult } from "../../../shared/types";
 import { storedValue } from "../../lib/stored-value";
 import { CommentItem } from "../comments/comment-item";
-import { PictureCommentsContext } from "../comments/commentable-picture";
+import { PictureActionsContext, type PlacedPicture } from "../comments/commentable-picture";
 import { InlineHost, useUnderText, type UnderText } from "../comments/under-text";
 import { useArtifactComments } from "../comments/use-artifact-comments";
 import { CHANGE_STOP } from "./artifact-changes";
@@ -26,7 +26,7 @@ import { FoldAll, PieceFrame, RestoredText, TextLock, UnlockQuestion, type Artif
 import { usePaperParts } from "./decision-card";
 import { EditedWordsField, LostWords } from "./edited-words";
 import { LockRequestView } from "./lock-request";
-import { COMMENT_ON_PICTURE, EDIT_ACTION, TEXT_ACTIONS, TextActionButton, UNLOCK_ACTION, useTextSelectedOnce } from "./text-actions";
+import { COMMENT_ON_PICTURE, EDIT_ACTION, LOCK_PICTURE, TEXT_ACTIONS, TextActionButton, UNLOCK_ACTION, useTextSelectedOnce } from "./text-actions";
 import { notesBeside, useTextBeside, versionBeside, type TextBeside } from "./use-text-beside";
 import { useWordsEdit, type PaperEditing } from "./use-words-edit";
 import { TextSelectionMenu, useTextSelection, type TextSelection } from "./text-selection-menu";
@@ -57,12 +57,15 @@ function changeMarks(changes: readonly DocumentChange[], current: string | undef
   return { marks, removed, under, over };
 }
 
-const LockAction = ({ selection, lock, onLocked }: { selection: TextSelection; lock: NonNullable<ArtifactLocking["lock"]>; onLocked: () => void }): JSX.Element => {
+/** Words she selected, or a picture under her pointer. */
+type TextPiece = TextSelection | PlacedPicture;
+
+const LockAction = ({ piece, lock, onLocked }: { piece: TextPiece; lock: NonNullable<ArtifactLocking["lock"]>; onLocked?: () => void }): JSX.Element => {
   const [locking, setLocking] = useState(false);
   return (
-    <TextActionButton action={TEXT_ACTIONS.lock} disabled={locking} onPress={() => {
+    <TextActionButton action={piece.picture ? LOCK_PICTURE : TEXT_ACTIONS.lock} disabled={locking} onPress={() => {
       setLocking(true);
-      void lock(selection).then((done) => (done ? onLocked() : setLocking(false)));
+      void lock(piece).then((done) => { setLocking(false); if (done) onLocked?.(); });
     }} />
   );
 };
@@ -176,21 +179,39 @@ export const ArtifactText = ({ detail, changes, currentChange, locking, editing,
   const within = useMemo(() => (selection && !selection.isBefore ? lockedWithin(content, locks ?? [], selection.from, selection.to) : undefined), [selection, content, locks]);
   const canLock = Boolean(locking?.lock && within?.unlocked);
   const canOpen = Boolean(locking?.unlock && within?.locked);
-  const [opening, setOpening] = useState<UnlockedPiece & { isConfirming?: boolean }>();
-  const open = (piece: UnlockedPiece): void => {
-    setOpening({ ...piece, isConfirming: true });
-    void locking?.unlock?.(piece).then((done) => {
+  const [opening, setOpening] = useState<{ piece: UnlockedPiece; isPicture: boolean; onDone?: () => void; step?: "confirming" | "closed" }>();
+  const open = (): void => {
+    if (!opening) return;
+    setOpening({ ...opening, step: "confirming" });
+    void locking?.unlock?.(opening.piece).then((done) => {
       setOpening(undefined);
-      if (done) clear();
+      if (done) opening.onDone?.();
     });
+  };
+  const actionsFor = (piece: TextPiece, can: { edit?: boolean; lock: boolean; open: boolean }, onDone?: () => void): JSX.Element => (
+    <>
+      {comments && <TextActionButton action={piece.picture ? COMMENT_ON_PICTURE : TEXT_ACTIONS.comment} onPress={() => { comments.start(piece); onDone?.(); }} />}
+      {can.edit && <TextActionButton action={EDIT_ACTION} onPress={() => { words.start(piece.letters ?? piece); onDone?.(); }} />}
+      {can.lock && <LockAction piece={piece} lock={locking!.lock!} onLocked={onDone} />}
+      {can.open && (
+        <TextActionButton action={UNLOCK_ACTION} disabled={opening?.step === "confirming"}
+          onPress={() => setOpening({ piece: { versionEventId: detail.version.versionEventId, from: piece.from, to: piece.to }, isPicture: Boolean(piece.picture), onDone })} />
+      )}
+    </>
+  );
+  /** A picture is locked whole, or not at all; one of the earlier text is not locked from here. */
+  const pictureActions = (picture: PlacedPicture): ReactNode => {
+    const isLocked = Boolean(locks?.some(({ passage: { from, to } }) => from < picture.to && to > picture.from));
+    const can = { lock: !picture.isBefore && !isLocked && Boolean(locking?.lock), open: !picture.isBefore && isLocked && Boolean(locking?.unlock) };
+    return (comments || can.lock || can.open) && actionsFor(picture, can);
   };
   return (
     <div ref={area} className="artifact-text">
       {restoredCard && !restoredLock && <div className="artifact-text-over">{restoredCard}</div>}
       {!compared && changed.over.length > 0 && <div className="artifact-text-over">{changed.over}</div>}
-      <PictureCommentsContext.Provider value={comments?.startOnPicture}>
+      <PictureActionsContext.Provider value={pictureActions}>
         {compared ? <ComparedText rows={beside!.rows} before={notesBeside(compared, notes)} after={notes} parts={compared.parts} foldedBefore={compared.foldedBefore} /> : <NotedMarkdown content={content} parts={parts} notes={notes} />}
-      </PictureCommentsContext.Provider>
+      </PictureActionsContext.Provider>
       {hosted}
       {foldSlot && createPortal(<FoldAll pieces={pieces} onOpenChange={setOpen} />, foldSlot)}
       {edit && field && (
@@ -198,16 +219,10 @@ export const ArtifactText = ({ detail, changes, currentChange, locking, editing,
       )}
       {selection && (selection.isBefore ? comments && version !== undefined : comments || editing || canLock || canOpen) && (
         <TextSelectionMenu selection={selection}>
-          {comments && <TextActionButton action={selection.picture ? COMMENT_ON_PICTURE : TEXT_ACTIONS.comment} onPress={() => { comments.start(selection); clear(); }} />}
-          {editing && !selection.isBefore && <TextActionButton action={EDIT_ACTION} onPress={() => { words.start(selection.letters ?? selection); clear(); }} />}
-          {canLock && <LockAction selection={selection} lock={locking!.lock!} onLocked={clear} />}
-          {canOpen && (
-            <TextActionButton action={UNLOCK_ACTION} disabled={opening?.isConfirming}
-              onPress={() => setOpening({ versionEventId: detail.version.versionEventId, from: selection.from, to: selection.to })} />
-          )}
+          {actionsFor(selection, { edit: Boolean(editing && !selection.isBefore), lock: canLock, open: canOpen }, clear)}
         </TextSelectionMenu>
       )}
-      <UnlockQuestion open={opening !== undefined && !opening.isConfirming} onClose={() => setOpening(undefined)} onUnlock={() => opening && open(opening)} />
+      <UnlockQuestion open={opening !== undefined && !opening.step} isPicture={opening?.isPicture} onClose={() => setOpening((asked) => asked && { ...asked, step: "closed" })} onUnlock={open} />
     </div>
   );
 };

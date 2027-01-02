@@ -4,8 +4,9 @@ import { normalizeArtifactMember } from "../../../shared/artifacts";
 import { answerOf, answerText, answerWords, isAnswerTo, laterAnswer, type AnswerWords } from "../../../shared/decisionCards";
 import { answerOnCard, askedCards, changeOfPlace, isBeingMade } from "../../../shared/lockedChange";
 import { ALLOW_LOCKED_CHANGE } from "../../../shared/lockedChangeWords";
-import { isDecisionComment } from "../../../shared/chatComments";
+import { decisionKey, isDecisionComment } from "../../../shared/chatComments";
 import type { ChatComment, DecisionAnswer, DecisionCard, DecisionComment, DecisionOption, DecisionPlace, PublishedArtifactReadResult } from "../../../shared/types";
+import { useSpokenNames } from "../chat/speaking-field";
 import { ChatCommentsContext } from "../comments/chat-comments-context";
 import type { ArtifactChanges } from "./artifact-changes";
 import { useArtifactAddressee } from "../comments/use-artifact-comments";
@@ -76,6 +77,8 @@ export interface ArtifactDecisions {
   answerOf: (card: DecisionCard) => CardAnswer;
   /** How many still ask her (CardAnswer.asks). */
   open: number;
+  /** How many that have an answer she is giving another one: picked, typed or being said, and not in the paper yet. */
+  anew: number;
   /** What is marked as new in them (ArtifactChanges). */
   marks?: Pick<ArtifactChanges, "questions" | "answers">;
   /** Absent where they only read: an older version, an archived artifact, no chat to send to. */
@@ -94,6 +97,7 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
   const chat = useContext(ChatCommentsContext);
   const { drafts, open: openDraft, change, close } = useCommentDrafts(chat?.conversationId);
   const to = useArtifactAddressee(detail);
+  const spoken = useSpokenNames();
   const { summary: { id: artifactId, name, headVersion, archivedAt, paper }, version: { version, content, draft: isDraft }, decisions, locks } = detail;
   const isCurrent = version === headVersion;
   const cards = useMemo(() => askedCards(content, locks), [content, locks]);
@@ -133,8 +137,12 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
         isApplying: (isGoing && waits.place.option?.label === ALLOW_LOCKED_CHANGE) || isBeingMade(card, made, known)
       };
     };
-    const open = isCurrent && !archivedAt ? cards.filter((card) => answerOfCard(card).asks).length : 0;
-    if (!isCurrent || archivedAt || !chat) return { answerOf: answerOfCard, open };
+    const isAnew = (card: DecisionCard): boolean => {
+      const { made, isReady } = answerOfCard(card);
+      return made !== undefined && (isReady === true || spoken.includes(decisionKey({ artifactId, decisionId: card.id }))) && !decisions?.find(({ id }) => id === card.id)?.answer?.unsent;
+    };
+    const [open, anew] = isCurrent && !archivedAt ? [cards.filter((card) => answerOfCard(card).asks).length, cards.filter(isAnew).length] : [0, 0];
+    if (!isCurrent || archivedAt || !chat) return { answerOf: answerOfCard, open, anew };
 
     /** `before`: the answer that stands, which its member is told of with another one. */
     const placeOf = (card: DecisionCard): DecisionPlace => {
@@ -239,6 +247,6 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
         if (answer && await whileGoing((edit ?? pick ?? answer).id, () => chat.send({ comment: answer }))) closeAll(edit, pick, aside);
       }
     };
-    return { answerOf: answerOfCard, open, answering };
-  }, [chat, drafts, openDraft, change, close, to, artifactId, name, version, isDraft, isCurrent, archivedAt, paper, cards, decisions]);
+    return { answerOf: answerOfCard, open, anew, answering };
+  }, [chat, drafts, spoken, openDraft, change, close, to, artifactId, name, version, isDraft, isCurrent, archivedAt, paper, cards, decisions]);
 }

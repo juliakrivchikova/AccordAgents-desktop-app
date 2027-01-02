@@ -125,7 +125,7 @@
   clip-path: inset(50%);
 }
 
-/* A picture a comment can be on: the button stands on it while the pointer does. */
+/* A picture with something to do with it: the menu stands on it while the pointer does. */
 .commentable-picture {
   position: relative;
   display: inline-block;
@@ -137,11 +137,13 @@
   top: 8px;
   left: 8px;
   opacity: 0;
+  pointer-events: none;
   transition: opacity 120ms var(--ease-ui-out);
 }
 
 .commentable-picture:is(:hover, :has(:focus-visible)) > .text-selection-menu {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .commentable-picture[data-commented] > .chat-image-attachment {

@@ -15,6 +15,12 @@ export interface TextSelection extends SelectedText {
 
 const GAP = 6;
 
+/** Where the names have no room the icons stay, with what each does on hover. */
+export function fitNames(menu: HTMLElement, room: number): void {
+  menu.removeAttribute("data-compact");
+  menu.toggleAttribute("data-compact", menu.offsetWidth > room);
+}
+
 /** What the User has selected of `text`, drawn in `area`, from the moment the
  *  pointer lets go until the selection is gone; nothing without a text. */
 export function useTextSelection(area: RefObject<HTMLElement | null>, text: string | undefined): { selection?: TextSelection; clear: () => void } {
@@ -67,9 +73,7 @@ export const TextSelectionMenu = ({ selection, children }: { selection: TextSele
     const { current } = menu;
     const area = current?.offsetParent;
     if (!current || !area) return;
-    // Where the names have no room the icons stay, with what each does on hover.
-    current.removeAttribute("data-compact");
-    current.toggleAttribute("data-compact", current.offsetWidth > area.clientWidth);
+    fitNames(current, area.clientWidth);
     const { offsetWidth, offsetHeight } = current;
     const scroller = current.closest(".artifact-detail, .virtual-timeline") ?? area;
     const over = selection.top - GAP - offsetHeight;

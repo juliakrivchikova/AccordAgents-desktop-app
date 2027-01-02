@@ -24,11 +24,11 @@ export interface ArtifactLocking {
 export interface UnlockedPiece { versionEventId: string; from: number; to: number }
 
 /** Asked before any text is unlocked; then the system makes sure that it is the User (the User, 2026-12-31: a lock that a press takes off surprises). */
-export const UnlockQuestion = ({ open, onClose, onUnlock }: { open: boolean; onClose: () => void; onUnlock: () => void }): JSX.Element => (
+export const UnlockQuestion = ({ open, isPicture, onClose, onUnlock }: { open: boolean; isPicture?: boolean; onClose: () => void; onUnlock: () => void }): JSX.Element => (
   <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
     <DialogContent className="settings-delete-dialog" showCloseButton={false}>
       <DialogHeader>
-        <DialogTitle>{t("Unlock this text?")}</DialogTitle>
+        <DialogTitle>{t(isPicture ? "Unlock this picture?" : "Unlock this text?")}</DialogTitle>
         <DialogDescription>{t("Agents will be able to change it without your permission.")}</DialogDescription>
       </DialogHeader>
       <DialogFooter>
@@ -73,7 +73,8 @@ interface FoldedLineProps {
 
 /** What folded text is: its first words in one line. */
 export const FoldedLine = ({ begins, paragraphs, button, onPress }: FoldedLineProps): JSX.Element => (
-  <button ref={button} type="button" className="folded-piece" aria-expanded={false} onClick={onPress}>
+  // Approved from the menu on it, a picture folds under the pointer: the second press of a double click does not open it again.
+  <button ref={button} type="button" className="folded-piece" aria-expanded={false} onClick={(event) => { if (event.detail < 2) onPress(event); }}>
     <ArrowsOutLineVerticalIcon size={14} aria-hidden />
     <span>{begins}</span>
     <small>{t(paragraphs === 1 ? "{count} paragraph" : "{count} paragraphs", { count: paragraphs })}</small>

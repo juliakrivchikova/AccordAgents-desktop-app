@@ -10,6 +10,7 @@ import {
 } from "../../shared/hubProtocol";
 import type { PaperViewRequest, PlanUsageSnapshot } from "../../shared/types";
 import type { MachineProgressFrame } from "../../shared/machineProgress";
+import type { HubArtifactResponse, HubArtifactRevisionResponse, HubArtifactsResponse } from "../../shared/hubArtifactAnswers";
 import {
   HUB_ARTIFACT_PATH,
   HUB_ARTIFACTS_PATH,
@@ -21,9 +22,6 @@ import {
   HUB_ME_PATH,
   HUB_OPS_PATH,
   HUB_TURNS_PATH,
-  type HubArtifactResponse,
-  type HubArtifactRevisionResponse,
-  type HubArtifactsResponse,
   type HubCardsResponse,
   type HubChatPage,
   type HubChatsResponse,

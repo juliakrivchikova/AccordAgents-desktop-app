@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SavedMessageRow } from "../../main/services/storage";
 import { recordClosedAccords } from "../../shared/accordProgress";
+import { recordSentComments } from "../../shared/chatComments";
 import type { HubFeedEntry, HubOpResult } from "../../shared/hubOps";
 import type { ChatMessage, Conversation } from "../../shared/types";
 import { CACHE_MESSAGE_LIMIT } from "./constants";
@@ -43,9 +44,11 @@ export class ChatCache {
   ): Promise<void> {
     const store = this.deps.storage.hubOps();
     const record = { ...done.entry, kind: done.entry.effect.kind, result: done.result };
-    // The Accords folded into the chat, from its lines, for the phone's list:
-    // written on every save, whichever operation brought the lines.
+    // The Accords folded into the chat, from its lines, for the phone's list,
+    // and her comments nobody has taken off, for how far she is with a paper:
+    // written on every save, whichever operation brought the messages.
     recordClosedAccords(conversation);
+    recordSentComments(conversation);
     const { rows, bytes } = this.rowsFor(conversation);
     const token = await this.deps.storage.saveConversation(conversation, {
       rows,

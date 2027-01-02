@@ -17,8 +17,6 @@ export function useArtifactAddressee({ summary }: PublishedArtifactReadResult): 
 export interface ArtifactComments extends PlacedComments<ArtifactCommentPlace> {
   /** A comment on this piece of the version's text, or on the picture it is, to be written. `isBefore`: of the earlier one beside it. */
   start: (piece: SelectedText & { isBefore?: boolean }) => void;
-  /** One on a picture, by where it is drawn in the text. */
-  startOnPicture: (drawn: Element) => void;
 }
 
 /** The comments of one artifact, on whichever version they were written, and
@@ -39,10 +37,5 @@ export function useArtifactComments(detail: PublishedArtifactReadResult, text: s
     const isOnEarlier = isBefore ? passage !== undefined && !locatePassage(text, passage).found : version !== headVersion;
     if (passage) open?.({ kind: "artifact", artifactId: id, name, ...on, passage, ...(picture ? { picture: { id: picture.id, filename: picture.filename, width: picture.width, height: picture.height } } : {}) }, isOnEarlier);
   }, [open, text, id, name, version, headVersion, draft, files, versionBefore, textBefore]);
-  const startOnPicture = useCallback((drawn: Element) => {
-    // The words that stand for it in the text (markedPiece).
-    const { at, length, picture } = drawn.closest<HTMLElement>("[data-at][data-length]")?.dataset ?? {};
-    if (at !== undefined && length !== undefined) start({ from: Number(at), to: Number(at) + Number(length), picture, isBefore: drawn.closest<HTMLElement>("[data-apart]")?.dataset.apart === "before" });
-  }, [start]);
-  return useMemo(() => comments && { ...comments, start, startOnPicture }, [comments, start, startOnPicture]);
+  return useMemo(() => comments && { ...comments, start }, [comments, start]);
 }

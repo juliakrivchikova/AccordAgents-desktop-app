@@ -125,6 +125,12 @@ export class HubArtifacts {
     return this.around.viewOf(artifactId);
   }
 
+  /** How many of the User's comments on a document no member has taken off, as its chat's record has them. */
+  async commentsOn(conversationId: string, artifactId: string): Promise<number> {
+    const { sentComments = [] } = (await this.chat(conversationId))?.metadata ?? {};
+    return sentComments.filter(({ place }) => place.kind === "artifact" && place.artifactId === artifactId).length;
+  }
+
   /** A chat's fields and members, without its messages. */
   private async chat(conversationId: string): Promise<Conversation | undefined> {
     const opened = await this.storage.openConversation(conversationId, 1);

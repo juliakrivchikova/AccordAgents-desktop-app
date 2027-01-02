@@ -16,6 +16,8 @@ export const zhCNPaperStatuses = {
   "Missing picture: {name}": "缺少图片：{name}",
   "Accept or decline the change first": "请先接受或拒绝此更改",
   "Send and sign": "发送并签署",
+  "Do you want to sign the full paper?": "要签署整份文档吗？",
+  "Publish and sign": "发布并签署",
   "Who can edit and sign this paper": "谁可以编辑和签署此文档",
   "Who can edit this paper": "谁可以编辑此文档",
   "Back to the draft": "返回草稿",

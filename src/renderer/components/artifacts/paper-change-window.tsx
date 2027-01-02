@@ -10,7 +10,7 @@ import { WHAT_INSTEAD } from "../../../shared/lockedChangeWords";
 import type { ArtifactFile, PaperChange, PublishedArtifactReadResult } from "../../../shared/types";
 import { t, tMessage, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
-import { PictureCommentsContext } from "../comments/commentable-picture";
+import { PictureActionsContext } from "../comments/commentable-picture";
 import { readPaperText } from "./artifact-detail-loader";
 import { ComparisonWindow } from "./comparison-window";
 import { ReadQuestion, usePaperParts } from "./decision-card";
@@ -66,7 +66,7 @@ export const PaperChangeWindow = ({ detail, change, onDecided }: PaperChangeWind
   return (
     <PaperFilesContext.Provider value={paper}>
       {/* They are compared, not commented on. */}
-      <PictureCommentsContext.Provider value={undefined}>
+      <PictureActionsContext.Provider value={undefined}>
         <ComparisonWindow open title={t("This paper has changed")} paperName={name} why={change.note} change={isRead ? texts : undefined} parts={parts} question={question}>
           {!isRead && (
             <p className="paper-change-unread" role="alert">
@@ -75,7 +75,7 @@ export const PaperChangeWindow = ({ detail, change, onDecided }: PaperChangeWind
           )}
           <ChangeAnswer detail={detail} change={change} isRead={isRead} onDecided={onDecided} />
         </ComparisonWindow>
-      </PictureCommentsContext.Provider>
+      </PictureActionsContext.Provider>
     </PaperFilesContext.Provider>
   );
 };

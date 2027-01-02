@@ -29,6 +29,16 @@ by every device in `src/shared/paperStatus.ts` and `src/shared/paperSummary.ts`.
 - **Signable** says whether the paper is there to be signed. Off, its
   signatures are kept and shown nowhere. What the User set, a member changes
   only when she asks it to.
+- How far she is with a paper is one number everywhere (`paperProgress`): the
+  share of its text she locked, and 100% only once nothing in the paper waits
+  either: nothing of `publishBlockers`, no comment of hers that is not sent or
+  not taken off, no edit that is not saved. Comments that are not sent never
+  leave her computer, so the phone counts only the ones that are
+  (`HubArtifactResponse.openComments`).
+- Brought to 100% while it is on her screen, a paper that waits for her
+  signature asks at once whether she signs it, a Draft to be published with it
+  (`sign-offer.tsx`). One that is there when she opens it does not ask, and of
+  a text she said Not now to she is not asked again.
 
 ## The User's answers
 

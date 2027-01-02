@@ -24,6 +24,9 @@ export const EDIT_ACTION: TextAction = { icon: PencilSimpleIcon, name: "Edit", a
 /** A picture takes the comment whole. */
 export const COMMENT_ON_PICTURE: TextAction = { ...TEXT_ACTIONS.comment, about: "Ask the agent about this picture or say what to change" };
 
+/** So is it approved. */
+export const LOCK_PICTURE: TextAction = { ...TEXT_ACTIONS.lock, about: "Agents can't change this picture without your permission" };
+
 /** With selected text that is locked, or has locked text in it. */
 export const UNLOCK_ACTION: TextAction = { icon: LockOpenIcon, name: "Unlock", about: "Agents will be able to change it without your permission." };
 
@@ -32,7 +35,8 @@ export const TextActionButton = ({ action: { icon: Mark, name, about }, disabled
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={onPress}><Mark size={14} aria-hidden /> <span className="text-action-name">{t(name)}</span></Button>
+        {/* A double click is one press: another button may stand in the place of the one it pressed. */}
+        <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={({ detail }) => { if (detail < 2) onPress(); }}><Mark size={14} aria-hidden /> <span className="text-action-name">{t(name)}</span></Button>
       </TooltipTrigger>
       <TooltipContent className="max-w-none">{t(about)}</TooltipContent>
     </Tooltip>

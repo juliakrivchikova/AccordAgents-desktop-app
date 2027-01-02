@@ -1,6 +1,5 @@
-import {
-  isHubChatId, isHubOpId, type HubArtifactResponse, type HubArtifactRevisionResponse, type HubArtifactsResponse
-} from "../../shared/hubOps";
+import type { HubArtifactResponse, HubArtifactRevisionResponse, HubArtifactsResponse } from "../../shared/hubArtifactAnswers";
+import { isHubChatId, isHubOpId } from "../../shared/hubOps";
 import { HubOpsRequestError } from "./types";
 import type { HubOpsModules } from "./modules";
 import type { HubOpsDependencies } from "./dependencies";
@@ -26,7 +25,9 @@ export class ArtifactViews {
       const head = await this.ops.feed.head();
       const artifact = await this.deps.artifacts.state(artifactId);
       if (artifact) this.ops.paperUpdates.read(artifact);
-      return artifact ? { artifact, head } : { head };
+      if (!artifact) return { head };
+      const openComments = await this.deps.artifacts.commentsOn(artifact.record.conversationId, artifactId);
+      return { artifact, head, ...(openComments > 0 ? { openComments } : {}) };
     });
   }
 

@@ -29,7 +29,7 @@ const NO_PICTURES: PendingChatImage[] = [];
 /** Where the pictures of a comment being written are kept: apart from its text, which is saved with every word. */
 export const commentComposer = (conversationId: string, id: string): string => `comment:${conversationId}:${id}`;
 
-const picturesKey = (conversationId: string, id: string): string => draftKey("images", commentComposer(conversationId, id));
+export const picturesKey = (conversationId: string, id: string): string => draftKey("images", commentComposer(conversationId, id));
 
 /** The pictures of a comment being written. */
 export const draftPictures = (conversationId: string, id: string): PendingChatImage[] => storedDraft(picturesKey(conversationId, id), NO_PICTURES);

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type ReactNode } from "react";
+import { useCallback, useContext, useMemo, type ReactNode } from "react";
 
 import type { Side } from "@/components/content/comparison-cell";
 import type { MarkdownParts } from "@/components/content/markdown";
@@ -8,7 +8,7 @@ import type { ComparedRow } from "../../../shared/documentComparison";
 import type { DocumentRow } from "../../../shared/documentRows";
 import { documentText, locatePassage } from "../../../shared/documentText";
 import type { ArtifactCommentPlace } from "../../../shared/types";
-import { PictureCommentsContext } from "../comments/commentable-picture";
+import { PictureActionsContext } from "../comments/commentable-picture";
 import type { UnderText } from "../comments/under-text";
 import type { PlacedComment } from "../comments/use-placed-comments";
 import { CHANGE_STOP } from "./artifact-changes";
@@ -49,6 +49,12 @@ export interface BesideText {
   foldedBefore: (rows: readonly DocumentRow[], box: MarkdownBox) => ReactNode;
 }
 
+/** A picture of the earlier text: one of its version takes a comment, and one of a text that is no version nothing. */
+const EarlierPicture = ({ isVersion, children }: { isVersion: boolean; children: ReactNode }): JSX.Element => {
+  const actionsOf = useContext(PictureActionsContext);
+  return <PictureActionsContext.Provider value={isVersion && actionsOf ? (picture) => actionsOf({ ...picture, isBefore: true }) : undefined}>{children}</PictureActionsContext.Provider>;
+};
+
 const NO_NOTES: Pick<MarkdownNotes, "boxes" | "removed"> = { boxes: [], removed: [] };
 
 /** What stands on the earlier text, and where each change is in the two. */
@@ -71,7 +77,7 @@ export function useTextBeside({ beside, parts, changes, current, comments, drawC
     before: {
       ...parts,
       card: (card) => <ReadQuestion card={card} answer={decisions?.find(({ id }) => id === card.id)?.answer} />,
-      ...(version === undefined ? { piece: (piece) => <PictureCommentsContext.Provider value={undefined}>{parts.piece(piece)}</PictureCommentsContext.Provider> } : {})
+      piece: (piece, place) => (piece.type === "picture" ? <EarlierPicture isVersion={version !== undefined}>{parts.piece(piece, place)}</EarlierPicture> : parts.piece(piece, place))
     }
   }), [parts, decisions, version]);
   const foldedBefore = useCallback((rows: readonly DocumentRow[], box: MarkdownBox) => <FoldedBefore rows={rows} text={text} box={box} />, [text]);
