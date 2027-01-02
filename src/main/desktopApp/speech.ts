@@ -3,7 +3,7 @@ import type { SpeechModelId } from "../../shared/speechToText";
 import { SpeechToTextService, resolveSpeechProgram } from "../services/speechToText";
 import { tinyAsrModel, whisperModel } from "../services/speechToText/models";
 import { app, net, session } from "electron";
-import { sendToMainWindow } from "./windowState";
+import { sendToAppWindows } from "./windowState";
 import type { DesktopApp } from "./desktopApp";
 
 export function createSpeechToText(desktopApp: DesktopApp): void {
@@ -29,7 +29,7 @@ export function createSpeechToText(desktopApp: DesktopApp): void {
   });
 
   desktopApp.speechToTextService.onState((state) => {
-    sendToMainWindow(desktopApp, "speech:state", state);
+    sendToAppWindows(desktopApp, "speech:state", state);
   });
 }
 

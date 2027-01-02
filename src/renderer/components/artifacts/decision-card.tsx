@@ -9,11 +9,12 @@ import { pictureNamed } from "../../../shared/paperFiles";
 import type { DecisionCard } from "../../../shared/types";
 import { t, tMessage, useLocale } from "../../lib/i18n";
 import { OptionThumb, useOptionPictures, type OptionPictures } from "../chat/option-pictures";
+import { useSendSpoken } from "../chat/speaking-field";
 import { PictureCommentsContext } from "../comments/commentable-picture";
 import { useDrawnPlace } from "../comments/drawn-places";
 import { useMarkdownParts } from "../content/markdown-text";
 import { CARD_STOP, CHANGE_STOP } from "./artifact-changes";
-import { AnswerField, MadeAnswer, useCardAnswer, useUnfolded } from "./card-answer";
+import { AnswerField, answerKey, MadeAnswer, useCardAnswer, useUnfolded } from "./card-answer";
 import { MissingPicture, PaperFilesContext, PaperPicture } from "./paper-picture";
 
 /** An option of a question: its number, its name and what it means. */
@@ -86,6 +87,7 @@ export const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element 
   const send = async (): Promise<void> => {
     if (await answer.send(() => answering!.send!(card))) setUnfolded(false);
   };
+  const submit = useSendSpoken(answerKey(answering?.batch ?? "", card), () => { if (notSent) void send(); });
 
   return (
     <section
@@ -127,7 +129,7 @@ export const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element 
         {problem && <p className="comment-box-error" role="alert">{tMessage(problem)}</p>}
         {answering?.send && (
           <div className="chat-choice-actions">
-            <Button type="button" variant="outline" size="sm" disabled={!notSent || sending} onClick={() => void send()}>{t("Submit")}</Button>
+            <Button type="button" variant="outline" size="sm" disabled={!(notSent || submit.isSpeaking) || sending} onClick={submit.send}>{t("Submit")}</Button>
           </div>
         )}
       </Fold>

@@ -155,6 +155,10 @@ In `src/main/services`, most of them a facade and a folder of parts:
   (`tinyAsrPacks.ts`, pinned revision and checksums) and takes speech for one of
   them. `modelStore.ts` downloads and checks the files. A newly picked model is
   downloaded while the current one keeps working.
+  Every text field of the renderer that takes dictation uses one hook
+  (`components/chat/use-dictation.ts`); one window records at a time
+  (`microphone-lock.ts`). What sends a field (a comment, an answer on a card)
+  waits for the words still being said into it: `speaking-field.ts`.
 - `settings.ts`: JSON settings under Electron `userData`. Saved CLI provider
   keys use the OS secret store when available and local base64 obfuscation
   otherwise; public settings expose only `hasApiKey` for the key. It owns
@@ -258,7 +262,9 @@ it, is in `public/`.
   buttons are one thing. A screen is `<Header>`, `<Body>` and `<Foot>`
   (`screen.tsx`), what it opens over itself stands in a `<Layer>`.
 - `kit/`: the parts two or more screens need. They know nothing of chats, and
-  take the button, the spinner and the tokens from the desktop's kit.
+  take the button, the spinner and the tokens from the desktop's kit. An icon
+  is regular, bold or fill: the build leaves the other weights out of the script
+  (`vite.mobile.config.mts`).
 - `chats/`, `chat/`, `sessions/`, `composer/`, `cards/`, `documents/`, `alerts/`,
   `members/`, `new-chat/`, `settings/`, `pairing/`: the screens, one folder for
   each part of the app. What they show is worked out in `view/`, without React.
