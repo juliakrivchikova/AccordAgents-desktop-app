@@ -10,10 +10,11 @@ import { isMemoryPostAction } from "../../shared/memory";
 import type { HubTasks } from "../hubTasks";
 import { isTaskChangeAction } from "../../shared/tasks";
 import {
-  HUB_ARTIFACT_PATH, HUB_ARTIFACTS_PATH, HUB_CARDS_PATH, HUB_CHAT_PATH, HUB_CHATS_PATH, HUB_FEED_PATH, HUB_OPS_PATH, HUB_PAPER_VIEW_PATH, isHubOpId,
+  HUB_ARTIFACT_PATH, HUB_ARTIFACTS_PATH, HUB_CARDS_PATH, HUB_CHAT_PATH, HUB_CHATS_PATH, HUB_FEED_PATH, HUB_OPS_PATH, isHubOpId,
   HUB_TURNS_PATH, type HubCardsResponse, type HubFeedGone, type HubLiveSettings, type HubMachineSettings,
   HUB_MACHINE_SETTINGS_MAX_BODIES, type HubMachineSettingsPut, type HubTurnsResponse
 } from "../../shared/hubOps";
+import { HUB_PAPER_VIEW_PATH } from "../../shared/paperView";
 import { HubRequestError, json, packedJson, parseJson } from "./httpAnswers";
 import { BLOB_HASH, MACHINE_ID, MACHINE_SETTINGS_PIN_REASON, machineSettingsKey, planUsageKey, validPlanUsage } from "./requestChecks";
 import type { HubServerModules } from "./modules";
@@ -90,7 +91,7 @@ export class DeviceRequests {
       if (device.role === "machine") throw new HubRequestError(403, "A machine has no screen of User's.");
       const view = parseJson(body) as Partial<PaperViewRequest> | null;
       if (!isHubOpId(view?.artifactId) || (view.view !== "reading" && view.view !== "editing" && view.view !== "closed")) throw new HubRequestError(400, "Invalid view of a paper.");
-      ops.paperViews.tell(device.deviceId, view.artifactId, view.view);
+      ops.paperViews.tell(device.deviceId, view.artifactId, view.view, typeof view.at === "number" ? view.at : undefined);
       json(response, 200, { ok: true });
       return 200;
     }

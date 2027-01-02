@@ -136,7 +136,8 @@ export function useChatComments(props: {
         const ids = [...going.map(({ id }) => id), ...(comment ? [] : [batch])];
         /** What she picked for it a moment ago goes to the paper before it. */
         const isOfIt = (place: DecisionPlace): boolean => (!comment ? place.artifactId === batch : isDecisionComment(comment) && decisionKey(place) === decisionKey(comment.place));
-        const isAnswered = answers.waiting.some(({ place }) => place.artifactId === batch);
+        // One that is on its way may be there before its dictation ends.
+        const isAnswered = [...answers.waiting, ...picking.current.values()].some(({ place }) => place.artifactId === batch);
         let picks: Promise<void>[] = [];
         setSending((others) => [...others, ...ids]);
         try {

@@ -31,6 +31,7 @@
 }
 
 .artifact-detail[data-pair] > .artifact-content-surface > .artifact-content-markdown {
+  --paper-end: 0px;
   padding: 0;
 }
 

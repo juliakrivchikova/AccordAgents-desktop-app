@@ -90,7 +90,7 @@ test("a task given to a second member splits: the main session leads it, each me
   assert.deepEqual([task.assignee?.handle, task.members?.map((member) => member.handle), task.title], ["main", ["taylor", "drew"], "Tasks with members, led"]);
   assert.equal(task.history.length, before.history.length + 1);
   // One left unassigned by an earlier version goes back to its main session, and to nobody else.
-  execFileSync("sqlite3", [context.hubDb, `update hub_tasks set assignee_id = null, assignee_handle = null where id = '${made.id}';`]);
+  execFileSync("sqlite3", ["-cmd", ".timeout 5000", context.hubDb, `update hub_tasks set assignee_id = null, assignee_handle = null where id = '${made.id}';`]);
   refused(await desktopLink.tasks({ action: "update", requestId: "u-4", taskId: made.id, assignee: drew.id }), "invalid_request");
   ok(await desktopLink.tasks({ action: "update", requestId: "u-5", taskId: made.id, assignee: main.id }));
   task = await read(made.id);

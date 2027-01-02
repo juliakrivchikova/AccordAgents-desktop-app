@@ -14,7 +14,6 @@ import type { HubArtifactResponse, HubArtifactRevisionResponse, HubArtifactsResp
 import {
   HUB_ARTIFACT_PATH,
   HUB_ARTIFACTS_PATH,
-  HUB_PAPER_VIEW_PATH,
   HUB_CARDS_PATH,
   HUB_CHAT_PATH,
   HUB_CHATS_PATH,
@@ -34,6 +33,7 @@ import {
   type HubOpsResponse,
   type HubTurnsResponse
 } from "../../shared/hubOps";
+import { HUB_PAPER_VIEW_PATH, saidAt } from "../../shared/paperView";
 import { randomBytes } from "node:crypto";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
@@ -341,7 +341,7 @@ export class HubClient {
 
   /** What the User has open of a chat's papers. */
   async paperView(request: PaperViewRequest): Promise<void> {
-    await this.request<unknown>("POST", HUB_PAPER_VIEW_PATH, JSON.stringify(request), "application/json");
+    await this.request<unknown>("POST", HUB_PAPER_VIEW_PATH, JSON.stringify({ ...request, at: saidAt() }), "application/json");
   }
 
   /** Members' memory: a read goes as GET, a change (or a message's text, or
