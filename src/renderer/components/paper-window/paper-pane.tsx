@@ -19,6 +19,7 @@ import { RenameRow } from "../artifacts/rename-row";
 import { SignableRow } from "../artifacts/signable-row";
 import { useArtifactAccessDismiss } from "../artifacts/use-artifact-access-dismiss";
 import { useOpenPaper } from "../artifacts/use-open-paper";
+import { endSpeaking } from "../chat/speaking-field";
 import { PaperSendBar } from "../comments/paper-send-bar";
 import { IconButton } from "../primitives";
 import { openTaskChat } from "../tasks/open-task-chat";
@@ -68,6 +69,9 @@ export const PaperPane = ({ tab, slot, isActive, isAlone, others, chat, summary,
     onPlace(artifactId, () => wanted.current ?? readingPlaceIn(area.current));
     return () => onPlace(artifactId, undefined);
   }, [artifactId, onPlace]);
+
+  // Behind another tab nobody sees the microphone is on: her words so far go where she said them.
+  useEffect(() => (isActive ? () => void endSpeaking() : undefined), [isActive]);
 
   const status = publishedDetail && !selectedDraft && shownStatus(publishedDetail);
   const signable = detail?.summary.paper && (

@@ -1,4 +1,4 @@
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { useId, useState, type ComponentProps, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
@@ -16,6 +16,7 @@ import { ChatProposalBlock } from "../chat/chat-proposal-block";
 import { ChatQuestionBlock, EMPTY_QUESTION_DRAFT, userQuestionDraftAnswers, type QuestionDraft } from "../chat/chat-user-question-card";
 import { shownQuestionSet } from "../chat/question-words";
 import { useSessionsViewText } from "../chat/chat-sessions-links";
+import { useSendSpoken } from "../chat/speaking-field";
 import { chatMessageCards } from "../chat/chat-server-card";
 import { taskCardKey, type TaskCard, type TaskWaits } from "./task-cards-data";
 import { TaskPaperRows } from "./task-paper-rows";
@@ -129,6 +130,11 @@ const TaskQuestion = (props: { approval: ChatAppToolApproval; set: ChatUserQuest
   const appText = useSessionsViewText();
   const [drafts, setDrafts] = useState<Record<string, QuestionDraft>>({});
   const queued = approval.machineDecisionPending;
+  const answers = userQuestionDraftAnswers(set, drafts);
+  const canSubmit = !props.submitting && Object.keys(answers).length > 0;
+  const answer = (given: ChatUserQuestionAnswers): void => { void props.onRespond(approval.id, true, undefined, undefined, undefined, undefined, given); };
+  const name = useId();
+  const submit = useSendSpoken(name, () => { if (canSubmit) answer(answers); });
   if (queued) {
     return (
       <>
@@ -139,12 +145,9 @@ const TaskQuestion = (props: { approval: ChatAppToolApproval; set: ChatUserQuest
       </>
     );
   }
-  const answers = userQuestionDraftAnswers(set, drafts);
-  const canSubmit = !props.submitting && Object.keys(answers).length > 0;
   const refusal = approval.cardRefusals?.at(-1);
   const several = set.questions.length > 1;
   const shown = shownQuestionSet(approval, set);
-  const answer = (given: ChatUserQuestionAnswers): void => { void props.onRespond(approval.id, true, undefined, undefined, undefined, undefined, given); };
   const notes = (
     <>
       {approval.questionDetachedAt && <p className="task-card-note" data-testid="task-card-detached">{t(detachedQuestionLine(set))}</p>}
@@ -159,6 +162,7 @@ const TaskQuestion = (props: { approval: ChatAppToolApproval; set: ChatUserQuest
         <ChatQuestionBlock
           key={question.id}
           cardId={approval.id}
+          spokenName={name}
           conversationId={approval.conversationId}
           question={question}
           shown={shown.questions[index]}
@@ -169,9 +173,9 @@ const TaskQuestion = (props: { approval: ChatAppToolApproval; set: ChatUserQuest
         />
       ))}
       <TaskCardActions
-        canSubmit={canSubmit}
+        canSubmit={canSubmit || (submit.isSpeaking && !props.submitting)}
         submitting={props.submitting}
-        onSubmit={() => { if (canSubmit) answer(answers); }}
+        onSubmit={submit.send}
         onCancel={taskBlockOf(approval) ? undefined : () => { if (!props.submitting) void props.onRespond(approval.id, false); }}
         open={props.open}
       />
@@ -183,16 +187,18 @@ const TaskQuestion = (props: { approval: ChatAppToolApproval; set: ChatUserQuest
 const TaskChoice = (props: { message: ChatMessage; submitting: boolean; onRespond: TaskWaitCardsProps["onRespondChoice"]; open: ReactNode }): JSX.Element | null => {
   const choice = chatMessageCards(props.message).choice;
   const [draft, setDraft] = useState<QuestionDraft>(() => choice ? choiceDraft(choice) : EMPTY_QUESTION_DRAFT);
-  if (!choice) return null;
-  const response = choiceResponse(choice, draft);
+  const response = choice && choiceResponse(choice, draft);
   const canSubmit = !props.submitting && Boolean(response);
+  const name = useId();
+  const submit = useSendSpoken(name, () => { if (canSubmit && choice && response) props.onRespond(props.message.id, choice.id, response); });
+  if (!choice) return null;
   return (
     <>
-      <ChatQuestionBlock cardId={choice.id} question={choiceQuestion(choice)} draft={draft} submitting={props.submitting} onChange={(change) => setDraft(change)} />
+      <ChatQuestionBlock cardId={choice.id} spokenName={name} question={choiceQuestion(choice)} draft={draft} submitting={props.submitting} onChange={(change) => setDraft(change)} />
       <TaskCardActions
-        canSubmit={canSubmit}
+        canSubmit={canSubmit || (submit.isSpeaking && !props.submitting)}
         submitting={props.submitting}
-        onSubmit={() => { if (canSubmit && response) props.onRespond(props.message.id, choice.id, response); }}
+        onSubmit={submit.send}
         onCancel={() => { if (!props.submitting) props.onRespond(props.message.id, choice.id, { cancel: true }); }}
         open={props.open}
       />

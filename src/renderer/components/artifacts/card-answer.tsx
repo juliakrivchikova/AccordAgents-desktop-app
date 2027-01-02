@@ -1,13 +1,15 @@
 import { useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { CaretDownIcon, CheckIcon } from "@phosphor-icons/react";
 
-import { Textarea } from "@/components/ui/textarea";
+import { decisionKey } from "../../../shared/chatComments";
 import { answerText, type AnswerWords } from "../../../shared/decisionCards";
 import { asksWhy, offeredAnswer } from "../../../shared/lockedChange";
 import type { DecisionAnswer, DecisionCard } from "../../../shared/types";
 import { t, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { ChatTime } from "../chat/chat-time";
+import { DictatedField } from "../chat/dictated-field";
+import { dropSpeaking } from "../chat/speaking-field";
 import { ArtifactDecisionsContext, chosenOf, type ArtifactDecisions } from "./artifact-decisions";
 
 /** How one question of a paper stands for the User, and what she does with it. */
@@ -36,6 +38,9 @@ export interface CardAnswerState {
   act: (change: () => Promise<void>) => Promise<boolean>;
   pick: (option: DecisionCard["options"][number]) => Promise<void>;
 }
+
+/** What she dictates into the field of a question belongs to it, and to its paper. */
+export const answerKey = (batch: string, { id: decisionId }: DecisionCard): string => decisionKey({ artifactId: batch, decisionId });
 
 export function useCardAnswer(card: DecisionCard): CardAnswerState {
   const decisions = useContext(ArtifactDecisionsContext);
@@ -71,6 +76,8 @@ export function useCardAnswer(card: DecisionCard): CardAnswerState {
     notSent: Boolean(waiting || (saying && saying !== (made && answerText(offeredAnswer(card, made))))),
     pick: async (option) => {
       const press = answering!.picked(card, option);
+      // Its field goes with an answer of her own.
+      if (!asksWhy(card, option.label)) dropSpeaking(answerKey(answering!.batch, card));
       setPressed(press);
       setStarts(asksWhy(card, option.label));
       await act(() => answering!.pick(card, option));
@@ -104,8 +111,9 @@ export const AnswerField = ({ card, answer: { answering, typed, starts, setStart
     keep();
   };
   return (
-    <Textarea ref={field} className="min-h-14" aria-label={label} placeholder={label} rows={2} value={typed} readOnly={readOnly} data-kept=""
-      onChange={(event) => answering.write(card, event.target.value)} onKeyDown={onKeyDown} onBlur={keep} />
+    <DictatedField ref={field} className="min-h-14" aria-label={label} placeholder={label} rows={2} value={typed} readOnly={readOnly} data-kept=""
+      names={[answerKey(answering.batch, card), answering.batch]} onSpoken={keep} onLate={(add) => void act(() => answering.late(card, typed, add))}
+      onValueChange={(text) => answering.write(card, text)} onKeyDown={onKeyDown} onBlur={keep} />
   );
 };
 

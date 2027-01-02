@@ -4,6 +4,7 @@ import { decisionsNeeded } from "../../../shared/artifacts";
 import { publishBlockers } from "../../../shared/paperStatus";
 import type { ArtifactReadResult, ArtifactResult, PublishedArtifactReadResult } from "../../../shared/types";
 import { t, useLocale } from "../../lib/i18n";
+import { endSpeaking, isSpeakingInto } from "../chat/speaking-field";
 import { ChatCommentsContext } from "../comments/chat-comments-context";
 
 /** What keeps the Draft on screen from being published, a line for each kind. */
@@ -43,8 +44,12 @@ export function usePaperActs({ conversationId, detail, isDraftRead, run, attempt
   const { id: artifactId } = detail.summary;
   const publish = async ({ version: { versionEventId } }: PublishedArtifactReadResult): Promise<void> => {
     await run<unknown>(async () => {
-      if (!chat?.hasUnsent?.(artifactId)) return window.consensus.publishPaper({ conversationId, artifactId, versionEventId });
-      // What she has not sent of this paper goes to its member with it, in the one commit.
+      if (!chat || !(chat.hasUnsent?.(artifactId) || isSpeakingInto(artifactId))) {
+        // In another window.
+        await endSpeaking(artifactId);
+        return window.consensus.publishPaper({ conversationId, artifactId, versionEventId });
+      }
+      // What she has not sent of this paper, or is saying, goes to its member with it, in the one commit.
       const isSent = await chat.send({ batch: artifactId, papers: [{ artifactId, versionEventId }] });
       return isSent ? { ok: true, value: undefined } : { ok: false, error: { code: "not_confirmed", message: "" } };
     });

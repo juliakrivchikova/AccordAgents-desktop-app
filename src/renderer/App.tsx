@@ -277,7 +277,6 @@ function App(): JSX.Element {
       bottomPanel={<TerminalPanel state={terminal} />}
     >
       <AppLanguageSync language={state.settings.language} initializing={state.initializing} onSettings={state.setSettings} />
-      <DictationHoldKey />
 
       <AppNotices
         error={state.error}
@@ -382,6 +381,7 @@ void draftsLoaded.catch(() => undefined).then(() => createRoot(document.getEleme
           <TooltipProvider>
             {/* The task board, and papers, are windows of their own on the same page (#tasks, #papers). */}
             {isTasksBoardPage(hash) ? <TasksBoardApp /> : isPapersPage(hash) ? <PapersApp /> : <App />}
+            <DictationHoldKey />
             <Toaster richColors position="bottom-right" />
           </TooltipProvider>
         </IconContext.Provider>

@@ -25,6 +25,8 @@ import { ChatProposalBlock } from "./chat-proposal-block";
 import { ChatTime } from "./chat-time";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
+import { DictatedField } from "./dictated-field";
+import { useSendSpoken } from "./speaking-field";
 import { useOptionPictures } from "./option-pictures";
 import { shownAnswer, shownLinkedQuestion, shownQuestionSet } from "./question-words";
 
@@ -86,6 +88,11 @@ export function ChatUserQuestionCard(props: {
   const rawTitle = set.proposal ? userQuestionAsk(set) : userQuestionCardTitle(set);
   const title = rawTitle === USER_QUESTION_CARD_TITLE ? t(USER_QUESTION_CARD_TITLE) : rawTitle;
   const queuedDecision = approval.machineDecisionPending;
+  const answers = userQuestionDraftAnswers(set, drafts);
+  // The same card may be drawn in its task too.
+  const name = useId();
+  const canSubmit = !props.submitting && Object.keys(answers).length > 0;
+  const submit = useSendSpoken(name, () => { if (canSubmit) answer(answers); });
 
   if (queuedDecision) {
     return (
@@ -105,9 +112,6 @@ export function ChatUserQuestionCard(props: {
     return <ChatUsedApprovalLine approval={approval} kind={t("Question")} icon={ChatCircleDotsIcon} preview={preview}
       ended={tMessage(ended)} detail={detail ? t(detail) : error && tMessage(error)} outcome={outcome} />;
   }
-
-  const answers = userQuestionDraftAnswers(set, drafts);
-  const canSubmit = !props.submitting && Object.keys(answers).length > 0;
 
   function update(id: string, change: (draft: QuestionDraft) => QuestionDraft): void {
     setDrafts((current) => ({ ...current, [id]: change(current[id] ?? EMPTY_QUESTION_DRAFT) }));
@@ -153,6 +157,7 @@ export function ChatUserQuestionCard(props: {
                 <ChatQuestionBlock
                   key={question.id}
                   cardId={approval.id}
+                  spokenName={name}
                   conversationId={approval.conversationId}
                   question={question}
                   shown={shown.questions[index]}
@@ -164,7 +169,7 @@ export function ChatUserQuestionCard(props: {
               ))}
               <div className="chat-choice-actions chat-question-actions">
                 {!taskBlockOf(approval) && <button type="button" className="chat-choice-cancel" disabled={props.submitting} onClick={cancel}>{t("Cancel")}</button>}
-                <Button variant="default" size="sm" className="chat-approval-submit" disabled={!canSubmit} onClick={() => answer(answers)}>
+                <Button variant="default" size="sm" className="chat-approval-submit" disabled={!canSubmit && !(submit.isSpeaking && !props.submitting)} onClick={submit.send}>
                   <span>{t("Submit")}</span>
                   <ArrowElbowDownLeftIcon size={14} aria-hidden />
                 </Button>
@@ -182,6 +187,8 @@ export function ChatUserQuestionCard(props: {
  *  note under what was picked. The task's waiting box draws it too. */
 export function ChatQuestionBlock(props: {
   cardId: string;
+  /** The card as it is drawn here: what is dictated into its field goes with its Submit (speaking-field.ts). */
+  spokenName: string;
   /** Its chat, which keeps the pictures of its options; absent for a question that has none. */
   conversationId?: string;
   question: ChatUserQuestion;
@@ -266,14 +273,15 @@ export function ChatQuestionBlock(props: {
           />
         )
         : (
-          <Textarea
+          <DictatedField
             className="chat-question-field"
             aria-label={t("Your answer")}
             placeholder={t("Your answer")}
             rows={2}
             value={draft.other}
             disabled={props.submitting}
-            onChange={(event) => { const value = event.target.value; props.onChange((current) => ({ ...current, other: value })); }}
+            names={[props.spokenName]}
+            onValueChange={(other) => props.onChange((current) => ({ ...current, other }))}
           />
         ))}
       {(draft.selected.length > 0 || draft.otherOn) && (

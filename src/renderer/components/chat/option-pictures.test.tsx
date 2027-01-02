@@ -24,7 +24,7 @@ async function mount(question: ChatUserQuestion) {
   const Card = (): JSX.Element => {
     const [draft, setDraft] = useState<QuestionDraft>(EMPTY_QUESTION_DRAFT);
     answers = userQuestionDraftAnswers({ questions: [question] }, { q1: draft });
-    return <ChatQuestionBlock cardId="card" conversationId="chat" question={question} draft={draft} submitting={false} onChange={setDraft} />;
+    return <ChatQuestionBlock cardId="card" spokenName="card" conversationId="chat" question={question} draft={draft} submitting={false} onChange={setDraft} />;
   };
   await act(async () => { root.render(<TooltipProvider><ChatPictures conversationId="chat" participants={[]}><Card /></ChatPictures></TooltipProvider>); });
   const press = (find: () => Element | null | undefined) => act(async () => { (find() as HTMLElement).click(); });
