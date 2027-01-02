@@ -1,5 +1,5 @@
 import type { MobileAskingPaper, MobileCardTaskBlock, MobileControlCard, MobileLockedChange } from "../../shared/mobileControlCards";
-import type { ChatChoiceOption, ChatUserQuestion, ChatUserQuestionOption, PaperToSign } from "../../shared/types";
+import type { ChatChoiceOption, ChatImageAttachment, ChatUserQuestion, ChatUserQuestionOption, PaperToSign } from "../../shared/types";
 import { asSent, count, list, moment, name, oneOf, or, shape, words, yes, yesOrNo, type Reader } from "./read";
 
 /** A card a member waits on, or one she answered. */
@@ -8,7 +8,7 @@ export type Card = MobileControlCard;
 const readQuestion = shape<ChatUserQuestion>({
   id: name,
   question: words,
-  options: list(shape<ChatUserQuestionOption>({ label: words }, { description: words, declines: yes })),
+  options: list(shape<ChatUserQuestionOption>({ label: words }, { description: words, picture: asSent<ChatImageAttachment>(), declines: yes })),
   multiSelect: or(yesOrNo, false),
   allowsOther: or(yesOrNo, false)
 }, { header: name, secret: yes });

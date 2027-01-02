@@ -15,6 +15,9 @@ test("a text's pictures are found wherever they stand, and nowhere else", () => 
     "`![code](code.png)`", "", "```", "![block](block.png)", "```", "", "![web](https://example.com/web.png) ![data](data:image/png;base64,AA) [link](link.png)"
   ].join("\n");
   assert.deepEqual(picturesIn(text), ["one.png", "two (2).png", "three.png", "four.png", "five.png", "six.png"]);
+  const question = "```decision\nid: a\nquestion: Q?\noption: A | ![a](option a.png)\noption: B\n```";
+  assert.deepEqual(picturesIn(`${question}\n\n![one](one.png)`), ["option a.png", "one.png"]);
+  assert.deepEqual(missingPictures(question, []), ["option a.png"], "as any picture of the text it is waited for");
 });
 
 test("a text names a file as it is written, as an address or as a path", () => {

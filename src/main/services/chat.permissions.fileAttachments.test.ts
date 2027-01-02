@@ -15,6 +15,7 @@ import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../.
 import type { DeviceEventBlobReference } from "../../shared/deviceEventBlobs";
 import type { ChatFileAttachment } from "../../shared/types";
 import { toolImageResult } from "./appMcp/toolResults";
+import { filesOfOps } from "./chat/attachments/serverFiles";
 import { chatParts } from "./chat/test/chatParts";
 import { chatConversation, chatParticipant, testService } from "./chat/test/permissionFixtures";
 import { historyMarkdown, chatMessageForTool } from "./chat/store/historyText";
@@ -124,7 +125,7 @@ test("file attachments persist, materialize for CLIs, sync via hub blobs, and wo
     // 2. Hub blob upload includes BOTH image and non-empty file attachments.
     const uploadedHashes: string[] = [];
     await service.putServerPictures(
-      [{ opId: "op-1", kind: "message.create", conversationId: conversation.id, message }],
+      filesOfOps([{ opId: "op-1", kind: "message.create", conversationId: conversation.id, message }]),
       async (reference: DeviceEventBlobReference) => {
         uploadedHashes.push(reference.blobHash);
       },

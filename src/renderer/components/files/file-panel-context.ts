@@ -22,7 +22,29 @@ export const CLOUD_FILE_LINK_TITLE = "This file is on the member's cloud machine
 /** A picture the viewer shows: a chat's attachment, or a file on this computer (`path`). */
 export type ViewerPicture = Pick<ChatFeedPicture, "id" | "filename">
   & Partial<Omit<ChatFeedPicture, "id" | "filename">>
-  & { path?: string };
+  & { path?: string; width?: number; height?: number };
+
+/** What a picture is an option of a question for. */
+export interface PictureOption {
+  /** The picture. */
+  id: string;
+  number: number;
+  label: string;
+  description?: string;
+  isRecommended: boolean;
+}
+
+/** The pictures opened are the options of a question: the viewer names each, and she picks it there. */
+export interface PictureChoice {
+  question: string;
+  options: readonly PictureOption[];
+  /** The pictures chosen as it was opened. */
+  chosen: readonly string[];
+  /** Picks an option, or takes back one of several. Absent where the question is only read. */
+  pick?: (pictureId: string) => void;
+  /** She may pick several: the viewer stays open. */
+  several: boolean;
+}
 
 /** A verified file or image attachment from the current conversation. */
 export interface ChatAttachmentOpenItem {
@@ -33,6 +55,8 @@ export interface ChatAttachmentOpenItem {
   /** A picture's feed, and the pictures shown beside it, flipped through until the feed's are listed. */
   feed?: ChatPictureFeed;
   beside?: readonly ViewerPicture[];
+  /** They are options of a question. */
+  choice?: PictureChoice;
 }
 
 /** Opens an attached image or file via the chat's unified file-open flow; absent where there is no chat view. */

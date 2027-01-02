@@ -146,7 +146,8 @@ export function useChatLocalFileOpen(props: {
   ): Promise<void> => {
     const startedConversationId = props.conversationId;
     const action = explicitAction ?? props.repoFileOpenAction ?? null;
-    if (item.kind === "image" && (!action || action === "panel")) {
+    // An option of a question is picked in the viewer, wherever her pictures open.
+    if (item.kind === "image" && (!action || action === "panel" || (item.choice && !explicitAction))) {
       props.pictures.openAttachment(item);
       return;
     }

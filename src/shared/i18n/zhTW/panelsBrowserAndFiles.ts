@@ -47,6 +47,7 @@ export const zhTWPanelsBrowserAndFiles = {
   "Show as": "顯示方式",
   "Previous file": "上一個檔案",
   "Next file": "下一個檔案",
+  "Choose": "選擇",
   "{current} of {total}": "{current} / {total}",
   "Resize file panel": "調整檔案面板寬度",
   "Close file": "關閉檔案",

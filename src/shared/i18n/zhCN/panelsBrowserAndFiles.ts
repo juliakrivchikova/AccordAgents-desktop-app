@@ -47,6 +47,7 @@ export const zhCNPanelsBrowserAndFiles = {
   "Show as": "显示方式",
   "Previous file": "上一个文件",
   "Next file": "下一个文件",
+  "Choose": "选择",
   "{current} of {total}": "{current} / {total}",
   "Resize file panel": "调整文件面板宽度",
   "Close file": "关闭文件",

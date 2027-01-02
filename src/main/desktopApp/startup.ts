@@ -78,7 +78,9 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     }
     const previews = new ChatImagePreviews();
     ipcMain.handle("chat:image-preview-url", (event, request) => {
-      if (event.sender !== desktopApp.mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error("Unknown image viewer.");
+      // The board shows the pictures of a task's question.
+      const isOurs = [desktopApp.mainWindow, desktopApp.boardWindow].some((window) => window?.webContents === event.sender);
+      if (!isOurs || event.senderFrame !== event.sender.mainFrame) throw new Error("Unknown image viewer.");
       return previews.url(request);
     });
     protocol.handle(FILE_PREVIEW_PROTOCOL, (request) => {

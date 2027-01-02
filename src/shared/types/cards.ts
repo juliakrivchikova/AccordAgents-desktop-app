@@ -4,6 +4,7 @@ import type { ChatToolPermissionScope } from "../toolPermissionScope";
 import type { DecisionPlace } from "./chatComments";
 import type { PaperToSign } from "./papers";
 import type { ChatCodexApprovalRequest } from "./codexApprovals";
+import type { ChatImageAttachment } from "./messages";
 import type { ChatParticipantRequestApprovalRequest } from "./memberRequests";
 import type { ChatAgentMode, ChatAppToolCapability, ChatShellPermissionRule } from "./members";
 import type {
@@ -128,6 +129,8 @@ export interface ChatToolPermissionRequest {
 export interface ChatUserQuestionOption {
   label: string;
   description?: string;
+  /** What she picks by looking at it. No CLI's own tool gives one: the app's does (app_chat_ask_user, app_tasks_block). */
+  picture?: ChatImageAttachment;
   /** The button of a proposal that says no to it. */
   declines?: true;
 }

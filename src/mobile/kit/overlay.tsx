@@ -43,25 +43,27 @@ export const useOverlayMotion = () => {
 
 const CLOSE_PX = 64;
 
-/** A finger that pulls the panel down closes it. `startsOn`: whether a finger there may. */
-export const usePullToClose = (startsOn: (target: Element) => boolean): void => {
+/** A finger that pulls the panel down closes it. `startsOn`: whether a finger there may. `onAway`: it closes this alone, not the sheet it lies over. */
+export const usePullToClose = (startsOn: (target: Element) => boolean, onAway?: () => void): void => {
   const { open, panel, onClose } = useOverlay();
   useDownDrag(panel, {
     startsOn,
     onDrag: (distance) => pullTo(panel.current!, distance),
     // Closed by the finger, it leaves from where it was let go.
-    onRelease: (distance) => distance > CLOSE_PX ? onClose() : pullTo(panel.current!, 0)
+    onRelease: (distance) => distance > CLOSE_PX ? (onAway ?? onClose)() : pullTo(panel.current!, 0)
   });
-  // Opened again before it had left, it stands where it stood.
-  useLayoutEffect(() => { if (open) pullTo(panel.current!, 0); }, [open, panel]);
+  // Opened again before it had left, it stands where it stood. A part inside the panel is there before the panel is.
+  useLayoutEffect(() => { if (open && panel.current) pullTo(panel.current, 0); }, [open, panel]);
 };
 
 interface OverlayProps extends Pick<OverlayContextValue, "open" | "still" | "step" | "onClose" | "onBack" | "cover"> {
+  /** Something lies over it: it stays in sight and takes no tap. */
+  isUnder?: boolean;
   children: ReactNode;
 }
 
 /** Holds its content while it is open and until it has left. The screens below are inert while it draws something (app/stack.tsx), so focus stays inside. */
-export const Overlay = ({ open, still, step, onClose, onBack, cover, children }: OverlayProps): JSX.Element | null => {
+export const Overlay = ({ open, isUnder = false, still, step, onClose, onBack, cover, children }: OverlayProps): JSX.Element | null => {
   const root = useContext(OverlayRoot);
   const { mounted, ref: panel } = usePresence<HTMLDivElement>(open);
   const arrived = useRef(false);
@@ -69,7 +71,7 @@ export const Overlay = ({ open, still, step, onClose, onBack, cover, children }:
   const value = useMemo(() => ({ open, still, step, onClose, onBack, cover, panel, arrived }), [open, still, step, onClose, onBack, cover, panel]);
   if (!mounted || !root) return null;
   return createPortal(
-    <OverlayContext.Provider value={value}><div {...(open ? {} : { inert: "" })}>{children}</div></OverlayContext.Provider>,
+    <OverlayContext.Provider value={value}><div {...(open && !isUnder ? {} : { inert: "" })}>{children}</div></OverlayContext.Provider>,
     root
   );
 };

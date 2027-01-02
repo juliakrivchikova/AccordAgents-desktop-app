@@ -134,6 +134,8 @@ export interface DecisionOption {
   label: string;
   /** What choosing it means. */
   description?: string;
+  /** A picture of it: a file of the paper, by its name as written. */
+  picture?: string;
 }
 
 /** A question to the User that stands in a paper's text (decisionCards.ts). */

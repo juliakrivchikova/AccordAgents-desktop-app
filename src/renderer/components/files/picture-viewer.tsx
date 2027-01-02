@@ -14,6 +14,7 @@ import { IconButton } from "../primitives";
 import { formatReplyAuthor } from "../side-panel/use-side-latest-changes";
 import type { ViewerPicture } from "./file-panel-context";
 import { FileOpenMenu } from "./file-open-menu";
+import { PictureChoiceBar } from "./picture-choice-bar";
 import { useImageZoom } from "./use-image-zoom";
 import { useLoadedPicture, type OpenedPictures } from "./use-picture-viewer";
 
@@ -27,7 +28,8 @@ interface PictureViewerProps extends OpenedPictures {
   conversationId: string;
   participants: readonly { id: string; handle: string }[];
   onShow: (pictureId: string) => void;
-  onOpenIn: (picture: ViewerPicture, action: RepoFileOpenAction) => void;
+  /** Absent in a window that opens no files of a chat (the board). */
+  onOpenIn?: (picture: ViewerPicture, action: RepoFileOpenAction) => void;
   onClose: () => void;
 }
 
@@ -46,11 +48,12 @@ function pictureByline(
  * 2026-12-26: a picture opens there, not in the side panel). The buttons at
  * its sides and the left and right arrow keys flip through every picture of
  * the feed it was opened from; the keys move a picture zoomed past the
- * window. Escape, X or a click beside the picture closes it.
+ * window. Escape, X or a click beside the picture closes it. Opened on an
+ * option of a question, it flips through the options and she picks one there.
  */
 export const PictureViewer = (props: PictureViewerProps): JSX.Element | null => {
   useLocale();
-  const { pictures } = props;
+  const { pictures, choice, onOpenIn } = props;
   const viewLabel = useSessionsViewLabel();
   const press = useRef<{ x: number; y: number; beside: boolean } | undefined>();
   const opener = useRef<Element | null>(null);
@@ -62,7 +65,8 @@ export const PictureViewer = (props: PictureViewerProps): JSX.Element | null => 
   const zoom = useImageZoom({ src: image?.src, natural: image?.natural, sideInset: flips ? STEP_INSET : 24 });
   if (!picture) return null;
 
-  const byline = pictureByline(picture, props.participants, viewLabel);
+  const count = t("{current} of {total}", { current: index + 1, total: pictures.length });
+  const byline = choice ? "" : pictureByline(picture, props.participants, viewLabel);
   const flip = (step: 1 | -1): void => {
     const next = pictures[index + step];
     if (next) props.onShow(next.id);
@@ -116,20 +120,20 @@ export const PictureViewer = (props: PictureViewerProps): JSX.Element | null => 
         {/* Twice as dark as the rest: the app's own title row does not show through this one. */}
         <div className={cn("flex h-[var(--app-header-height)] items-center gap-1 bg-linear-to-b from-ui-picture-ground from-70% to-transparent pr-3", isMacPlatform() ? "pl-[104px]" : "pl-4")}>
           <div className="min-w-0 flex-1">
-            <DialogTitle className="truncate font-sans text-ui-13 font-medium text-ui-text">{picture.filename}</DialogTitle>
+            <DialogTitle className="truncate font-sans text-ui-13 font-medium text-ui-text">{choice?.question ?? picture.filename}</DialogTitle>
             <DialogDescription className={cn("truncate text-ui-12 text-ui-text-2", !byline && "sr-only")}>{byline || t("Picture")}</DialogDescription>
           </div>
           <IconButton label={t("Zoom out")} tooltip={t("Zoom out")} icon={MinusIcon} onClick={zoom.zoomOut} />
           <span className="min-w-11 text-center text-ui-12 text-ui-text-2 tabular-nums" data-testid="picture-zoom">{image ? `${zoom.percent}%` : ""}</span>
           <IconButton label={t("Zoom in")} tooltip={t("Zoom in")} icon={PlusIcon} onClick={zoom.zoomIn} />
-          <FileOpenMenu label={t("Open {name} in…", { name: picture.filename })} testId="picture-open-in" onSelect={(action) => props.onOpenIn(picture, action)} />
+          {onOpenIn && <FileOpenMenu label={t("Open {name} in…", { name: picture.filename })} testId="picture-open-in" onSelect={(action) => onOpenIn(picture, action)} />}
           <DialogClose asChild>
             <IconButton label={t("Close")} tooltip={t("Close")} icon={XIcon} data-testid="picture-close" />
           </DialogClose>
         </div>
         <div
           ref={zoom.frameRef}
-          className={cn("absolute inset-x-0 top-[calc(var(--app-header-height)+8px)] bottom-14 touch-none overflow-hidden", !zoom.fitted && "cursor-grab active:cursor-grabbing")}
+          className={cn("absolute inset-x-0 top-[calc(var(--app-header-height)+8px)] touch-none overflow-hidden", choice ? "bottom-[92px]" : "bottom-14", !zoom.fitted && "cursor-grab active:cursor-grabbing")}
           data-testid="picture-frame"
           {...zoom.dragHandlers}
           onPointerDown={onPointerDown}
@@ -157,9 +161,11 @@ export const PictureViewer = (props: PictureViewerProps): JSX.Element | null => 
         </div>
         {flips && stepButton(-1)}
         {flips && stepButton(1)}
-        <div className="pointer-events-none absolute inset-x-0 bottom-5 text-center text-ui-text-2 tabular-nums" role="status" data-testid="picture-count">
-          {flips && props.listed ? t("{current} of {total}", { current: index + 1, total: pictures.length }) : ""}
-        </div>
+        {choice ? <PictureChoiceBar choice={choice} pictureId={picture.id} count={flips ? count : undefined} onClose={props.onClose} /> : (
+          <div className="pointer-events-none absolute inset-x-0 bottom-5 text-center text-ui-text-2 tabular-nums" role="status" data-testid="picture-count">
+            {flips && props.listed ? count : ""}
+          </div>
+        )}
       </DialogScreen>
     </Dialog>
   );

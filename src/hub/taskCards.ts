@@ -16,7 +16,7 @@ import { answerText } from "../shared/decisionCards";
 import { chatMessageAddressees } from "../shared/mainSession";
 import type { ChatMessage, ChatTaskBlock, ChatUserQuestionAnswers, ChatUserQuestionSet, Conversation, DecisionAnswer, DecisionPlace } from "../shared/types";
 import { answeredInPaper } from "../shared/taskPapers";
-import { chatUserQuestionSet, userQuestionAnswerText, userQuestionAsk } from "../shared/userQuestions";
+import { chatUserQuestionSet, optionPicturesNote, userQuestionAnswerText, userQuestionAsk } from "../shared/userQuestions";
 import { isWaitingReply } from "../shared/waitingMessages";
 import type { TaskCommentActor, TaskNoticeWriter } from "./hubTaskComments";
 import { quote } from "./memoryRows";
@@ -195,7 +195,7 @@ export class TaskCards {
     const picked = entry.paper && set.questions[0]!.options.find(({ label }) => label === words?.selected[0]);
     await this.settle(found, [{
       card: entry, answer: taskCardAnswer(set, approval.questionAnswers), whole: words?.other && !words.selected.length && !words.note ? words.other : userQuestionAnswerText(words),
-      by: approval.answeredBy ? `@${normalizeHandle(approval.answeredBy.handle)}` : "User", at: approval.updatedAt, ...(picked ? { option: picked } : {}), ...(block.paper?.outcome ? { outcome: block.paper.outcome } : {})
+      by: approval.answeredBy ? `@${normalizeHandle(approval.answeredBy.handle)}` : "User", at: approval.updatedAt, ...(picked ? { option: { label: picked.label, ...(picked.description ? { description: picked.description } : {}) } } : {}), ...(block.paper?.outcome ? { outcome: block.paper.outcome } : {})
     }]);
   }
 
@@ -327,7 +327,10 @@ export class TaskCards {
     if (!mainId || !theirs.length) return;
     const refused = await this.tell(row.conversationId!, seededId(`task-cards\n${theirs[0]!.batchId}`), {
       kind: "cards", ...taskFields(row, board), participantId: mainId, member: `@${theirs[0]!.by}`,
-      cards: theirs.map((card) => ({ id: card.id, kind: card.kind, question: card.set.questions[0]!.question, options: card.set.questions[0]!.options.map((option) => option.label) }))
+      cards: theirs.map(({ id, kind, set: { questions } }) => {
+        const pictures = optionPicturesNote(questions);
+        return { id, kind, question: questions[0]!.question, options: questions[0]!.options.map((option) => option.label), ...(pictures ? { pictures } : {}) };
+      })
     }, [theirs[0]!.byId]);
     if (refused) this.store.log("hub.tasks.cards-main-not-told", { taskId: row.id, reason: refused });
   }

@@ -4,8 +4,9 @@ import { cn } from "@/lib/utils";
 import type { DecisionCard } from "../../shared/types";
 import { Disclosure } from "../kit/disclosure";
 import { Field } from "../kit/field";
-import { Option, Options } from "../kit/option";
+import { Option } from "../kit/option";
 import type { Decision } from "../view/decisions";
+import { CardOptions } from "./card-options";
 import { DecidingContext, type Deciding } from "./use-deciding";
 
 /**
@@ -69,18 +70,14 @@ const Picks = ({ decision, change }: { decision: Decision; change: Deciding["cha
   const { card, pick } = decision;
   const reveal = useReveal();
   return (
-    <Options label={card.question}>
-      {card.options.map(({ label, description }, index) => (
-        <Option key={label} title={label} note={description} badge={index === card.recommended ? "Recommended" : undefined} checked={pick.options.includes(label)}
-          disabled={!change} onSelect={() => change?.(decision, { options: [label], isOwn: false })} />
-      ))}
+    <CardOptions card={card} chosen={pick.options} disabled={!change} onPick={(label) => change?.(decision, { options: [label], isOwn: false })}>
       {change && <Option title="Write your own answer" checked={pick.isOwn === true} onSelect={() => change(decision, { options: [], isOwn: true })} />}
       {change && pick.isOwn && (
         <div ref={reveal} className="px-2 pb-2">
           <Field kind="lines" label="Your answer" value={pick.own ?? ""} onChange={(own) => change(decision, { own })} />
         </div>
       )}
-    </Options>
+    </CardOptions>
   );
 };
 

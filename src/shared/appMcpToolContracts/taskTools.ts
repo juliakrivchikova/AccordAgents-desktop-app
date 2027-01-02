@@ -6,6 +6,7 @@ import {
   APP_TASKS_BLOCK_TOOL, APP_TASKS_BOARD_TOOL, APP_TASKS_COMMENT_TOOL, APP_TASKS_CREATE_TOOL, APP_TASKS_LIST_TOOL, APP_TASKS_PLAN_TOOL, APP_TASKS_READ_TOOL,
   APP_TASKS_SUBSCRIBE_TOOL, APP_TASKS_UPDATE_TOOL
 } from "./toolNames";
+import { OPTION_PICTURE } from "./memberRequestTools";
 import { READ_ONLY, type AppMcpToolContract } from "./types";
 
 const LINK = {
@@ -303,6 +304,7 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
                     "properties": {
                       "label": { "type": "string", "description": "The answer, or the words on the button (1-5 words)." },
                       "description": { "type": "string", "description": "Optional, question only: what choosing it means." },
+                      "picture": { "type": "string", "description": `question only. ${OPTION_PICTURE}` },
                       "declines": { "type": "boolean", "description": "proposal: this button says no." }
                     },
                     "required": ["label"]

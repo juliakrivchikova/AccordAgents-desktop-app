@@ -2,6 +2,8 @@ import type { ChatFileAttachment, ChatImageAttachment, ChatImageMimeType } from 
 import type { ChatListedAttachment } from "./types/chatRequests";
 
 export const CHAT_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+/** The largest file the User's server gives her phone. */
+export const PHONE_ATTACHMENT_MAX_BYTES = 4 * 1024 * 1024;
 export const CHAT_FILE_MAX_ATTACHMENTS = 10;
 export const CHAT_FILE_MAX_BYTES = 25 * 1024 * 1024;
 export const CHAT_ATTACHMENTS_MAX_TOTAL_BYTES = 50 * 1024 * 1024;
@@ -16,6 +18,14 @@ export function isSafeChatAttachmentId(value: unknown): value is string {
 }
 
 const RASTER_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "image/webp"]);
+
+/** A picture of a chat as it is kept: what came from another device is read, never trusted. */
+export function isStoredChatImage(value: unknown): value is ChatImageAttachment {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const { id, filename, mimeType, sizeBytes, width, height, storageKey, createdAt } = value as Partial<ChatImageAttachment>;
+  return isSafeChatAttachmentId(id) && typeof mimeType === "string" && RASTER_IMAGE_MIME_TYPES.has(mimeType) &&
+    [filename, storageKey, createdAt].every((text) => typeof text === "string") && [sizeBytes, width, height].every((size) => typeof size === "number");
+}
 
 export type ChatAttachmentCategory =
   | "image"

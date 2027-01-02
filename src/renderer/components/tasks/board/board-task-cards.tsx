@@ -11,6 +11,7 @@ import { Delayed } from "@/components/ui/delayed";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { markTyped } from "../../../lib/unsaved-text";
 import { ChatSessionsPresentationContext } from "../../chat/chat-member-mark";
+import { ChatPictures } from "../../files/chat-pictures";
 import { taskCardMember, taskCards, taskWaits, type TaskWaits } from "../task-cards-data";
 import { usePapersNow } from "../task-papers";
 import { TaskWaitCards } from "../task-wait-cards";
@@ -145,20 +146,22 @@ const AnsweredCards = ({ title, conversation, settings, waits, reload, onAnswere
   return (
     // Its chat is shown in the sessions view: its cards look as they do there (no handles, no roles).
     <ChatSessionsPresentationContext.Provider value={shownInSessionsView(conversation)}>
-      <TaskWaitCards
-        conversationId={conversationId}
-        waits={waits}
-        participants={chatParticipants(conversation)}
-        savedParticipants={settings.chatParticipantConfigs}
-        roles={settings.chatRoleConfigs}
-        cliProviderHosts={settings.cliProviderHosts}
-        submitting={submitting}
-        onRespondApproval={respond}
-        onRespondChoice={(messageId, choiceId, response) => void run(choiceId, () => window.consensus.respondToChatChoice({
-          conversationId, sourceMessageId: messageId, choiceId, ...response
-        }))}
-        onOpenInChat={(card) => onOpenInChat(card.kind === "message" ? { messageId: card.message.id } : { approvalId: card.approval.id, participantId: taskCardMember(card, mainId) })}
-      />
+      <ChatPictures conversationId={conversationId} participants={chatParticipants(conversation)}>
+        <TaskWaitCards
+          conversationId={conversationId}
+          waits={waits}
+          participants={chatParticipants(conversation)}
+          savedParticipants={settings.chatParticipantConfigs}
+          roles={settings.chatRoleConfigs}
+          cliProviderHosts={settings.cliProviderHosts}
+          submitting={submitting}
+          onRespondApproval={respond}
+          onRespondChoice={(messageId, choiceId, response) => void run(choiceId, () => window.consensus.respondToChatChoice({
+            conversationId, sourceMessageId: messageId, choiceId, ...response
+          }))}
+          onOpenInChat={(card) => onOpenInChat(card.kind === "message" ? { messageId: card.message.id } : { approvalId: card.approval.id, participantId: taskCardMember(card, mainId) })}
+        />
+      </ChatPictures>
     </ChatSessionsPresentationContext.Provider>
   );
 };

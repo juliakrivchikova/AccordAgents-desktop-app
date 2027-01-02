@@ -1,4 +1,4 @@
-import type { ChatChoiceOption, ChatPendingChoice, ChatUserQuestionAnswers, ChatUserQuestionSet } from "./types";
+import type { ChatChoiceOption, ChatImageAttachment, ChatPendingChoice, ChatUserQuestionAnswers, ChatUserQuestionSet } from "./types";
 import type { AppText } from "./i18n/appText";
 
 // A used card is one line (the User, 2026-11-16): what was asked, then who
@@ -42,6 +42,7 @@ export interface UsedCardOption {
   id: string;
   label: string;
   description?: string;
+  picture?: ChatImageAttachment;
   recommended?: true;
   picked?: true;
 }
@@ -103,6 +104,7 @@ export function usedQuestions(set: ChatUserQuestionSet, answers: ChatUserQuestio
         id: `${index}`,
         label: option.label,
         ...(option.description ? { description: option.description } : {}),
+        ...(option.picture ? { picture: option.picture } : {}),
         ...(answer?.selected.includes(option.label) ? { picked: true as const } : {})
       })),
       ...(hidden ? { ownHidden: true as const } : answer?.other ? { own: answer.other } : {}),

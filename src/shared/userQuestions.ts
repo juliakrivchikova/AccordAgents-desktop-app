@@ -26,9 +26,10 @@
  */
 
 import type {
-  ChatProviderKind, ChatUserQuestion, ChatUserQuestionAnswer, ChatUserQuestionAnswers, ChatUserQuestionOption, ChatUserQuestionSet
+  ChatImageAttachment, ChatProviderKind, ChatUserQuestion, ChatUserQuestionAnswer, ChatUserQuestionAnswers, ChatUserQuestionOption, ChatUserQuestionSet
 } from "./types";
 import { APP_CHAT_ASK_USER_TOOL } from "./appMcpToolContracts/toolNames";
+import { isStoredChatImage } from "./chatAttachments";
 import { asRecord } from "./stableJson";
 import type { AppText } from "./i18n/appText";
 
@@ -87,17 +88,16 @@ export function ownQuestionToolName(member: QuestionAsker): string | undefined {
 /** The line that tells a member how to ask the User a question. */
 export function questionToolInstruction(member: QuestionAsker): string {
   const way = memberQuestionWay(member);
-  const app = `\`${APP_ASK_USER_TOOL}\`: User gets your questions as one card in this chat and on her phone; the call returns at once, so end your turn after it, and her answers come as your next message`;
-  if (way.own && way.ownPlanOnly) {
-    return `ask with your CLI's own question tool (${way.own}) in Plan mode, where User gets your questions as one card and your turn waits for her answer; outside Plan mode, with ${app}.`;
+  const app = `\`${APP_ASK_USER_TOOL}\`: User gets one card here and on her phone; end your turn after the call, and her answers come as your next message`;
+  const seen = "For options she has to see (mockups, icons), ";
+  if (!way.own) return `ask with ${app}. ${seen}give each its \`picture\`.`;
+  if (way.ownPlanOnly) {
+    return `ask with your CLI's own question tool (${way.own}) in Plan mode, where your turn waits for her answer; outside Plan mode, with ${app}. ${seen}use \`${APP_ASK_USER_TOOL}\` with a \`picture\` each.`;
   }
-  if (way.own && way.ownEndsTurn) {
-    return `ask with your CLI's own question tool (${way.own}), as in its terminal: User gets your questions as one card in this chat and on her phone; your turn ends there, and her answers come as your next message.`;
-  }
-  if (way.own) {
-    return `ask with your CLI's own question tool (${way.own}), as in its terminal: User gets your questions as one card in this chat and on her phone, and your turn waits for her answer and goes on with it.`;
-  }
-  return `ask with ${app}.`;
+  const own = `ask with your CLI's own question tool (${way.own}): User gets one card here and on her phone`;
+  // At length: with its own tool at hand, a CLI never reads what the app's takes (Haiku asked in words, 2027-01-02).
+  const pictures = `When she has to see the options to choose (mockups, icons, layouts), your CLI's tool cannot show them: ask with \`${APP_ASK_USER_TOOL}\` instead, each option with its \`picture\` (the path of its file), and end your turn after the call.`;
+  return `${own}${way.ownEndsTurn ? "; your turn ends there, and her answers come as your next message" : ", and your turn waits for her answer"}. ${pictures}`;
 }
 
 const MAX_QUESTIONS = 8;
@@ -133,6 +133,19 @@ export function chatUserQuestionSet(request: unknown): ChatUserQuestionSet | und
   return isUserQuestionSet(value.userQuestion) ? value.userQuestion : undefined;
 }
 
+/** The pictures of the options these questions offer, or a tool call as it is given. */
+export const optionPictures = (questions: unknown): ChatImageAttachment[] =>
+  (Array.isArray(questions) ? questions : []).flatMap((question) => {
+    const options = asRecord(question)?.options;
+    return Array.isArray(options) ? options.flatMap((item) => { const picture = asRecord(item)?.picture; return isStoredChatImage(picture) ? [picture] : []; }) : [];
+  });
+
+/** Names the pictures of questions to a member that did not see its card; empty without any. */
+export function optionPicturesNote(questions: ChatUserQuestionSet["questions"]): string {
+  const named = questions.flatMap(({ options }) => options.flatMap(({ label, picture }) => (picture ? [`"${label}" ${picture.id}`] : [])));
+  return named.length ? ` Options are shown by pictures, look at them before you answer (app_chat_read_attachment with the attachment ID): ${named.join(", ")}.` : "";
+}
+
 /** A question its member works on without: its card holds no turn and no
  *  task, and only the User answers or closes it. Reads the one field: the
  *  phone app's start script has no room for a question's whole check. */
@@ -155,7 +168,8 @@ function isUserQuestionSet(value: unknown): value is ChatUserQuestionSet {
       (question!.secret === undefined || typeof question!.secret === "boolean") &&
       Array.isArray(question!.options) && question!.options.length <= MAX_OPTIONS && question!.options.every((choice) => {
         const option = asRecord(choice);
-        return Boolean(option) && typeof option!.label === "string" && optionalString(option!.description) && (option!.declines === undefined || option!.declines === true);
+        return Boolean(option) && typeof option!.label === "string" && optionalString(option!.description) && (option!.declines === undefined || option!.declines === true) &&
+          (option!.picture === undefined || isStoredChatImage(option!.picture));
       });
   });
 }
@@ -300,6 +314,17 @@ export function claudeUserQuestionFromToolInput(toolInput: unknown): ChatUserQue
       allowsOther: true
     };
   }, input?.title);
+}
+
+/** The questions of the app's own tool, each option with its picture, once that is taken in (OptionPictures). */
+export function appUserQuestionFromToolInput(toolInput: unknown): ChatUserQuestionSet {
+  const set = claudeUserQuestionFromToolInput(toolInput);
+  const asked = asRecord(toolInput)?.questions as unknown[];
+  return { ...set, questions: set.questions.map((question, index) => {
+    const given = asRecord(asked[index])?.options;
+    const pictureOf = (label: string): unknown => Array.isArray(given) ? given.map(asRecord).find((item) => item?.label === label)?.picture : undefined;
+    return { ...question, options: question.options.map((choice) => { const picture = pictureOf(choice.label); return isStoredChatImage(picture) ? { ...choice, picture } : choice; }) };
+  }) };
 }
 
 /** The allow's input for Claude Code: what it asked, with her answers in

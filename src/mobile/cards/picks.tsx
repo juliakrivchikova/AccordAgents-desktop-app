@@ -1,6 +1,7 @@
 import { NotePencilIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef } from "react";
 import { WHY_KEPT } from "../../shared/lockedChangeWords";
+import { OptionPicture, standInPairs, type PicturedOption } from "../chat/option-picture";
 import type { Draft, Pick } from "../data/drafts";
 import { Button, IconButton } from "../kit/button";
 import { Field } from "../kit/field";
@@ -23,7 +24,7 @@ export const Picks = ({ card, draft, onChange }: PicksProps): JSX.Element => {
   return (
     <>
       {questions.map((question) => (
-        <Group key={question.id} question={question} pick={picks[question.id]!} isChoice={card.kind === "choice"} isBegun={isBegun}
+        <Group key={question.id} chatId={card.conversationId} place={card.id} question={question} pick={picks[question.id]!} isChoice={card.kind === "choice"} isBegun={isBegun}
           onChange={(change) => onChange(withPick(card, draft, question, change))} />
       ))}
     </>
@@ -31,6 +32,10 @@ export const Picks = ({ card, draft, onChange }: PicksProps): JSX.Element => {
 };
 
 interface GroupProps {
+  /** The chat that keeps the pictures of its options. */
+  chatId: string;
+  /** As OptionPicture's. */
+  place: string;
   question: Question;
   pick: Pick;
   /** The only question of its card: the sheet's title asks it, and its note opens from the buttons below. */
@@ -40,7 +45,7 @@ interface GroupProps {
   onChange: (change: Partial<Pick>) => void;
 }
 
-const Group = ({ question: asked, pick, isChoice, isBegun, onChange }: GroupProps): JSX.Element => {
+const Group = ({ chatId, place, question: asked, pick, isChoice, isBegun, onChange }: GroupProps): JSX.Element => {
   const { header, question, many, options, takesOwn, isSecret, asksWhy } = asked;
   const isShown = useRef(false);
   useEffect(() => { isShown.current = true; }, []);
@@ -51,10 +56,13 @@ const Group = ({ question: asked, pick, isChoice, isBegun, onChange }: GroupProp
   const toggled = (id: string): string[] => pick.options.includes(id) ? pick.options.filter((one) => one !== id) : [...pick.options, id];
   const isOwn = isInOwnWords(asked, pick);
   const canNote = isChoice ? pick.options.length > 0 : takesNote(asked, pick);
-  // Under the pick it belongs to; of several, under them all.
+  // Under the pick it belongs to; of several, or of pictures, under them all.
   const note = canNote && (asksWhy || pick.hasNoteOpen) && (
     <div ref={reveal} className="px-2 pb-2"><Field kind={isSecret ? "secret" : "lines"} label={asksWhy ? WHY_KEPT : "Note"} value={pick.note ?? ""} onChange={(text) => onChange({ note: text })} /></div>
   );
+  const choose = (id: string): void => onChange(many ? { options: toggled(id) } : { options: [id], isOwn: false });
+  const pictured = options.flatMap(({ picture, ...option }): PicturedOption[] => (picture ? [{ ...option, file: picture, isChosen: pick.options.includes(option.id) }] : []));
+  const isUnderAll = many || pictured.length > 0;
   const hint = !pick.own?.trim() && (isBegun ? "Optional" : "Type your answer to send it.");
   return (
     <section className={isChoice ? undefined : "border-ui-border not-first:border-t not-first:pt-2.5"}>
@@ -69,14 +77,17 @@ const Group = ({ question: asked, pick, isChoice, isBegun, onChange }: GroupProp
             aria-expanded={canNote && pick.hasNoteOpen === true} onClick={() => onChange({ hasNoteOpen: !pick.hasNoteOpen })} />}
         </div>
       )}
-      <Options label={question} many={many}>
-        {options.map(({ id, label, description, isRecommended }, index) => (
-          <div key={id}>
-            <Option title={<><span className="text-quiet">{index + 1}.</span> {label}</>} note={description} badge={isRecommended ? "Recommended" : undefined} checked={pick.options.includes(id)}
-              onSelect={() => onChange(many ? { options: toggled(id) } : { options: [id], isOwn: false })} />
-            {!many && pick.options.includes(id) && note}
-          </div>
-        ))}
+      <Options label={question} many={many} pairs={standInPairs(pictured)}>
+        {options.map(({ id, label, description, isRecommended }, index) => {
+          const shown = pictured.find((option) => option.id === id);
+          return (
+            <div key={id} data-picture={shown && ""}>
+              <Option title={<><span className="text-quiet">{index + 1}.</span> {label}</>} note={description} badge={isRecommended ? "Recommended" : undefined} checked={pick.options.includes(id)}
+                picture={shown && <OptionPicture chatId={chatId} place={place} question={question} options={pictured} option={shown} many={many} onPick={choose} />} onSelect={() => choose(id)} />
+              {!isUnderAll && pick.options.includes(id) && note}
+            </div>
+          );
+        })}
         {takesOwn && options.length > 0 && (
           <Option title="Write your own answer" checked={pick.isOwn === true} onSelect={() => onChange(many ? { isOwn: !pick.isOwn } : { isOwn: true, options: [] })} />
         )}
@@ -86,7 +97,7 @@ const Group = ({ question: asked, pick, isChoice, isBegun, onChange }: GroupProp
               onChange={(own) => onChange({ own })} help={hint || undefined} />
           </div>
         )}
-        {(many || isOwn) && note}
+        {(isUnderAll || isOwn) && note}
       </Options>
     </section>
   );

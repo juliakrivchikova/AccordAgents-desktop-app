@@ -12,6 +12,7 @@ import {
   APP_CHAT_LIST_ATTACHMENTS_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL, APP_CHAT_READ_MESSAGES_TOOL
 } from "../../appMcp";
 import { readinessForProvider } from "../../../../shared/cliReadiness";
+import { cardPictures } from "../attachments/optionPictures";
 import { normalizeChatAttachmentListRequest, normalizeChatAttachmentReadRequest } from "../attachments/exportTargets";
 import {
   chatAttachmentForTool, decodeUtf8Prefix, isChatImageAttachment, isReadableTextAttachment,
@@ -314,6 +315,8 @@ export class ChatReadTools {
       };
     }
     const record = visibleAttachmentRecords(conversation, actor).find((item) => item.attachment.id === request.attachmentId);
+    const onCard = record ? undefined : cardPictures(conversation).find(({ id }) => id === request.attachmentId);
+    if (onCard) return { conversationId: conversation.id, requesterParticipantId: requester.id, ...await this.attachmentForTool(conversation.id, onCard, false) };
     if (!record) {
       void this.deps.debugLogs.write("chat.attachments.mcp-read-denied", {
         conversationId: actor.conversationId,

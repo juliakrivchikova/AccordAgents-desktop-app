@@ -309,7 +309,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   wireMemoryToolHandler(appMcpService, chatService, () => serverChatLink, undefined, (provider, cwd) => cliMemorySync.ownMemoryPlaces(provider, cwd),
     () => appSkillsSourceRoot(platform.appPath()));
   // Tasks: the same, through this machine's own device key.
-  wireTaskToolHandler(appMcpService, () => serverChatLink);
+  wireTaskToolHandler(appMcpService, chatService, () => serverChatLink);
   // A main session here puts its delegated tasks on the board through it too.
   chatService.tasks.setAccess(() => serverChatLink);
   // Messages to other chats and new chats: the server writes them.

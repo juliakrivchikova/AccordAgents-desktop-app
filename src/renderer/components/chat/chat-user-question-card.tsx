@@ -24,6 +24,7 @@ import { ChatProposalBlock } from "./chat-proposal-block";
 import { ChatTime } from "./chat-time";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
+import { useOptionPictures } from "./option-pictures";
 import { shownAnswer, shownQuestionSet } from "./question-words";
 
 /** What is picked and typed for one question before Submit. */
@@ -151,6 +152,7 @@ export function ChatUserQuestionCard(props: {
                 <ChatQuestionBlock
                   key={question.id}
                   cardId={approval.id}
+                  conversationId={approval.conversationId}
                   question={question}
                   shown={shown.questions[index]}
                   label={question.header === rawTitle ? undefined : question.header}
@@ -179,6 +181,8 @@ export function ChatUserQuestionCard(props: {
  *  note under what was picked. The task's waiting box draws it too. */
 export function ChatQuestionBlock(props: {
   cardId: string;
+  /** Its chat, which keeps the pictures of its options; absent for a question that has none. */
+  conversationId?: string;
   question: ChatUserQuestion;
   /** Its words as the User reads them, where the app wrote some of them. */
   shown?: ChatUserQuestion;
@@ -208,16 +212,24 @@ export function ChatQuestionBlock(props: {
       : { ...current, selected: [], otherOn: true });
   }
 
+  const pictures = useOptionPictures({
+    conversationId: props.conversationId ?? "", question: shown.question, several: question.multiSelect,
+    options: question.options.map(({ label, picture }, index) => ({
+      label: shown.options[index]!.label, description: shown.options[index]!.description, isChosen: draft.selected.includes(label), ...(picture ? { picture } : {})
+    })),
+    onPick: props.submitting ? undefined : (index) => pick(question.options[index]!.label)
+  });
+
   return (
     <div className="chat-question" data-question-id={question.id}>
       {props.label && <span className="chat-question-header">{props.label}</span>}
       <p className="chat-choice-question chat-question-text">{shown.question}</p>
       {!wordsOnly && (
-        <div className="chat-choice-options" role={question.multiSelect ? "group" : "radiogroup"} aria-label={shown.question}>
+        <div className="chat-choice-options" role={question.multiSelect ? "group" : "radiogroup"} aria-label={shown.question} {...pictures.list}>
           {question.options.map((option, index) => {
             const { label, description } = shown.options[index]!;
             const selected = draft.selected.includes(option.label);
-            return (
+            return pictures.tile(index, (
               <label className={`chat-choice-option ${selected ? "selected" : ""}`} key={option.label}>
                 <input type={inputType} name={name} checked={selected} disabled={props.submitting} onChange={() => pick(option.label)} />
                 <span className="chat-choice-num" aria-hidden="true">{index + 1}.</span>
@@ -226,7 +238,7 @@ export function ChatQuestionBlock(props: {
                   {description && <span className="chat-choice-option-description">{description}</span>}
                 </span>
               </label>
-            );
+            ));
           })}
           {question.allowsOther && (
             <label className={`chat-choice-option custom-answer-option ${draft.otherOn ? "selected" : ""}`}>

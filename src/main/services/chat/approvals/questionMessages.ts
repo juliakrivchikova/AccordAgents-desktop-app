@@ -6,7 +6,7 @@ import type {
 import { APP_CHAT_ASK_USER_TOOL, APP_TOOL_PERMISSION_TOOL } from "../../../../shared/appMcpToolContracts";
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import {
-  chatUserQuestionSet, claudeUserQuestionFromToolInput, keepsWorking, keptUserQuestionAnswers, normalizeUserQuestionAnswers, questionAnsweredAsMessage,
+  appUserQuestionFromToolInput, chatUserQuestionSet, keepsWorking, keptUserQuestionAnswers, normalizeUserQuestionAnswers, questionAnsweredAsMessage,
   userQuestionAnswersSummary, userQuestionAnswerText, userQuestionSummary
 } from "../../../../shared/userQuestions";
 import { asRecord } from "../../../../shared/stableJson";
@@ -14,6 +14,7 @@ import { proposalFromInput, taskBlockOf } from "../../../../shared/taskCards";
 import { CODEX_APPROVAL_TOOL_NAME } from "../../codexApprovals";
 import { QUESTION_CLOSED_ON_ARCHIVE, chatAppToolApprovals, newAppToolApproval, upsertAppToolApproval } from "./approvalRecords";
 import { signedPaperAnswered, signedPaperQuestion, SIGNED_PAPER_ASKED, SIGNED_PAPER_ASKS_ALREADY } from "./signedPaperQuestion";
+import { asksWithPictures } from "../attachments/optionPictures";
 import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor, ChatApprovalExecutionGuard, ProgressCallback } from "../types";
@@ -42,8 +43,8 @@ export class QuestionMessages {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "approvalDecisions" | "choiceAnswers" | "codexApprovals" | "deletion" | "host" | "members" | "promptSuggestions" | "serverCards" | "serverLink"
-      | "store" | "toolPermissions"
+      | "activeRuns" | "approvalDecisions" | "choiceAnswers" | "codexApprovals" | "deletion" | "host" | "members" | "optionPictures" | "promptSuggestions" | "serverCards"
+      | "serverLink" | "store" | "toolPermissions"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress" | "storage">
   ) {}
@@ -68,11 +69,22 @@ export class QuestionMessages {
 
   /** app_chat_ask_user: raises the card and returns at once. */
   async askUserFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
+    const request = asRecord(rawRequest) ?? {};
+    try {
+      return await this.chat.optionPictures.taken(actor, request.questions, (questions) => this.ask(actor, questions === undefined ? rawRequest : { ...request, questions }));
+    } catch (error) {
+      return { ok: false, status: "invalid_request", error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  private async ask(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
     const proposes = asRecord(rawRequest)?.proposal !== undefined;
     // A CLI's own question holds its turn: this one its member works on without, whatever its CLI.
     const aboutSignedPaper = !proposes && asRecord(rawRequest)?.signedPaperChanges === true;
-    if (!proposes && !aboutSignedPaper && !hasChatAppToolCapability(actor.capabilities, "questions.ask")) {
-      return { ok: false, status: "rejected", error: "Your CLI asks User with its own question tool here; use it instead. This tool takes from you a proposal with buttons (proposal), and the one question about changes of a paper she signed (signedPaperChanges)." };
+    // Nor does a CLI's own tool take a picture (the User signed the card with pictures on 2027-01-01).
+    const byPictures = !proposes && asksWithPictures(asRecord(rawRequest)?.questions);
+    if (!proposes && !aboutSignedPaper && !byPictures && !hasChatAppToolCapability(actor.capabilities, "questions.ask")) {
+      return { ok: false, status: "rejected", error: "Your CLI asks User with its own question tool here; use it instead. This tool takes from you a question whose options she has to see to choose, each with its picture (picture of an option), a proposal with buttons (proposal), and the one question about changes of a paper she signed (signedPaperChanges)." };
     }
     let set: ChatUserQuestionSet;
     try {
@@ -472,7 +484,7 @@ function askedSet(raw: unknown): ChatUserQuestionSet {
   if (aboutSignedPaper) return aboutSignedPaper;
   const proposal = asRecord(raw)?.proposal;
   if (proposal !== undefined) return proposalFromInput(asRecord(proposal) ?? {}, "The proposal", false);
-  const set = claudeUserQuestionFromToolInput(raw);
+  const set = appUserQuestionFromToolInput(raw);
   if (set.questions.length > 4) throw new Error("Ask at most four questions at once.");
   return set;
 }

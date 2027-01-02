@@ -1,11 +1,11 @@
-import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useStore } from "../data/store";
 import { Button } from "../kit/button";
 import { Empty } from "../kit/status";
 import { Bar } from "./bar";
 import { Boundary } from "./boundary";
-import { PhoneContext, ScreenContext, useNav } from "./nav";
+import { PhoneContext, ScreenContext, useCovers, useNav } from "./nav";
 import { chatIdOf, placeKey, type Place } from "./places";
 import { Body, Header } from "./screen";
 
@@ -104,16 +104,6 @@ const useFocus = (active: boolean, onPress: () => void) => {
   };
   // A press that is held never becomes a click, a key makes no pointer event.
   return { ref: screen, onPointerDownCapture: press, onClickCapture: press };
-};
-
-/** What lies over a screen, counted by itself: an open layer that has nothing to draw covers nothing. */
-const useCovers = () => {
-  const [covers, setCovers] = useState(0);
-  const cover = useCallback(() => {
-    setCovers((count) => count + 1);
-    return () => setCovers((count) => count - 1);
-  }, []);
-  return { covered: covers > 0, cover };
 };
 
 const Screen = ({ standing, screenOf, top, under, hidden, move, onLeft }: ScreenProps): JSX.Element => {

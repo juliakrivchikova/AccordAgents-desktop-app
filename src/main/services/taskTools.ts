@@ -9,6 +9,7 @@ import {
 } from "../../shared/tasks";
 import { openTaskCards, type TaskCard } from "../../shared/taskCards";
 import { PAPERS_ASK_NOTE, PAPERS_NOT_KEPT_NOTE, type TaskPaper } from "../../shared/taskPapers";
+import { optionPictures } from "../../shared/userQuestions";
 import { CHECKLIST_NOT_KEPT_NOTE, CHECKLIST_ORDER_NOT_KEPT_NOTE, checklistOrderNotKept, type TaskChecklistChange } from "../../shared/taskChecklist";
 
 /** The one way to tasks: the User's server (ServerChatLink.tasks). */
@@ -119,7 +120,7 @@ export async function callTaskTool(access: TaskServerAccess | undefined, actor: 
         ...(args.cards !== undefined ? { cards: args.cards } : {}), ...(args.withdraw !== undefined ? { withdraw: args.withdraw } : {}),
         ...(typeof args.member === "string" ? { member: args.member } : {})
       });
-      return blockAnswer(result, requestId, actor);
+      return blockAnswer(result, requestId, actor, optionPictures(args.cards).length > 0);
     }
     case APP_TASKS_BOARD_TOOL: {
       const change = args.change && typeof args.change === "object" && !Array.isArray(args.change) ? args.change as TaskBoardChange : undefined;
@@ -250,11 +251,13 @@ function planForMember(written: TaskPlanWritten): Record<string, unknown> {
 
 /** What app_tasks_block did, as its member reads it. A server from before
  *  cards raises none: the member says what it waits for in words. */
-function blockAnswer(result: TaskResult<TaskBlocked>, requestId: string, actor: TaskToolActor): unknown {
+function blockAnswer(result: TaskResult<TaskBlocked>, requestId: string, actor: TaskToolActor, byPictures: boolean): unknown {
   if (result.ok) {
+    const noPictures = byPictures && result.value.raised.length > 0 && !result.value.raised.some(({ set }) => optionPictures(set?.questions).length);
     return {
       ok: true, value: { task: changedTask(result.value.task, actor, {}), raised: result.value.raised.map(cardForMember) },
-      ...(result.value.raised.length ? { note: "User has the cards now, and so does the chat's main session: do not repeat them in your reply. Go on only with what does not depend on them, then end your turn: each answer comes to you by itself." } : {})
+      ...(result.value.raised.length ? { note: "User has the cards now, and so does the chat's main session: do not repeat them in your reply. Go on only with what does not depend on them, then end your turn: each answer comes to you by itself." } : {}),
+      ...(noPictures ? { notKept: "The User's server is older than options with pictures, so the card shows the words alone; it shows pictures once it updates. Show her the pictures in your reply (app_chat_send_message)." } : {})
     };
   }
   if (result.error.code === "server_unavailable") return lostAnswer(result, requestId);
