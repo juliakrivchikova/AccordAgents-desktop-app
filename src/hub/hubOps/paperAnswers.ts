@@ -75,7 +75,7 @@ interface PaperPart {
   told?: readonly string[];
 }
 
-const UNCONFIRMED = { refused: "Changing locked text needs Face ID here. You can apply the change on the computer too." };
+const UNCONFIRMED = { refused: "Changing locked text needs your confirmation here. You can apply the change on the computer too." };
 /** She confirmed this very request, but in the words of a phone app that knows no requests about a piece. */
 const OLDER_PHONE_APP = { refused: "This phone has an older version of the app. Close it, open it again and apply the change there, or on the computer." };
 const unconfirmed = (confirmation: PhoneConfirmation | undefined, artifactId: string, asked: LockedChangeAsked): { refused: string } =>

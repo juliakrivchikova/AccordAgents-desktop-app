@@ -170,8 +170,8 @@ test("a change of locked text is let by the User alone: on the computer, or with
   const phone = { originId: "phone-1", publicKeyDerBase64: keys.publicKey.export({ type: "spki", format: "der" }).toString("base64"), privateKeyDerBase64: keys.privateKey.export({ type: "pkcs8", format: "der" }).toString("base64") };
   const device = { deviceId: phone.originId, publicKeyDerBase64: phone.publicKeyDerBase64, role: "phone" as const, name: "Phone", addedAt: "" };
   const byPhone = async (confirmation?: unknown) => (await apply({ kind: "card.answer", cardId: approval.id, answer: { approve: true, questionAnswers: { q1: { selected: ["Allow this change"] } }, ...(confirmation ? { confirmation } : {}) } }, device)) as { status: string; reason?: string };
-  assert.match((await byPhone()).reason ?? "", /Face ID/);
-  assert.match((await byPhone(phoneConfirmed(phone as never, artifactId, { ...(await lock()).asked!, to: "Anything." }))).reason ?? "", /Face ID/);
+  assert.match((await byPhone()).reason ?? "", /needs your confirmation/);
+  assert.match((await byPhone(phoneConfirmed(phone as never, artifactId, { ...(await lock()).asked!, to: "Anything." }))).reason ?? "", /needs your confirmation/);
   assert.deepEqual((await answers(artifactId)).map(([, given]) => given), [undefined]);
   assert.equal((await byPhone(phoneConfirmed(phone as never, artifactId, (await lock()).asked!))).status, "accepted");
   assert.deepEqual((await answers(artifactId)).map(([, given]) => given), ["Allow this change"]);
