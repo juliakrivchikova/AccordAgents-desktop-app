@@ -18,7 +18,7 @@ export function cards(page, { closeLayer, tapUntil, request }) {
     /** The buttons under a request that are answers: not the ways out of its sheet, nor those of a form. */
     answerButtons: (see) => {
       const form = Boolean(see.control("Submit", see.sheet()));
-      const others = new RegExp(`^(Back|Close|Done|Back to chat|Submit|Next: .*|(Add|Hide|Edit) note|Note: .*|Copy.*${form ? "|Cancel" : ""})$`);
+      const others = new RegExp(`^(Back|Close|Done|Back to chat|Submit|Attach files|Next: .*|(Add|Hide|Edit) note|Note: .*|Copy.*${form ? "|Cancel" : ""})$`);
       // The picture of an option, known by its shape, opens large.
       return see.all("button:not([role]):not(p button)", see.sheet()).filter((node) => !others.test(see.name(node)) && !node.style.aspectRatio);
     },
@@ -215,6 +215,13 @@ export function cards(page, { closeLayer, tapUntil, request }) {
         await openNote(field, of);
         request.isLeft = false;
         await page.write(text, (see, name, question) => see.cardField(name, question), field, of ?? null);
+        request.isLeft = true;
+      },
+      /** Attaches a file to her answer. */
+      async attach(about, file, { of } = {}) {
+        await at(about);
+        request.isLeft = false;
+        await page.pickFiles([file], (see, question) => see.control("Attach files", see.question(question)), of ?? null);
         request.isLeft = true;
       },
       /** The answer an open field stands right under. */

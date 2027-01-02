@@ -4,10 +4,13 @@ import { t, useLocale } from "@/renderer/lib/i18n";
 import { taskNoticeFrom, type TaskNotice } from "../../../shared/tasks";
 import type { ChatMessage } from "../../../shared/types";
 import { boardName } from "../tasks/board/board-icons";
+import { AttachedToAnswer } from "./attached-to-answer";
 import { ChatNoticeCard, ChatNoticeWaitingActions, type ChatNoticeWaiting } from "./chat-notice-card";
 
 interface ChatTaskNoticeCardProps extends ChatNoticeWaiting {
-  message: Pick<ChatMessage, "id">;
+  message: Pick<ChatMessage, "id" | "metadata">;
+  /** The chat it is in. */
+  conversationId: string;
   notice: TaskNotice;
 }
 
@@ -15,7 +18,7 @@ interface ChatTaskNoticeCardProps extends ChatNoticeWaiting {
  *  member works on or follows: a comment under it, as a card with its text,
  *  or its move to a blocked or done column, as a line. Each opens the task
  *  on the board, which may be another chat's. */
-export const ChatTaskNoticeCard = ({ notice, ...props }: ChatTaskNoticeCardProps): JSX.Element => {
+export const ChatTaskNoticeCard = ({ notice, conversationId, ...props }: ChatTaskNoticeCardProps): JSX.Element => {
   useLocale();
   const openTask = (): void => {
     void window.consensus?.openTasksBoard?.({ project: notice.project, taskId: notice.taskId }).catch(() => undefined);
@@ -40,6 +43,8 @@ export const ChatTaskNoticeCard = ({ notice, ...props }: ChatTaskNoticeCardProps
       action={<button type="button" className="message-link" onClick={openTask} data-testid="chat-task-notice-open">{t("Open task")}</button>}
       text={notice.body ?? ""}
       testId="chat-task-notice"
-    />
+    >
+      <AttachedToAnswer attached={props.message.metadata} conversationId={conversationId} />
+    </ChatNoticeCard>
   );
 };

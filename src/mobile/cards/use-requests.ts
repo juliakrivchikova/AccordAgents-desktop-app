@@ -9,6 +9,7 @@ import type { Card } from "../protocol/cards";
 import type { Chat } from "../protocol/chats";
 import { AnswerError } from "../protocol/failures";
 import { allowedBy, answerOf, type CardAnswer } from "../queue/card-answer";
+import type { PendingFile } from "../queue/entry";
 import { answerCard } from "../queue/operations";
 import { askedOnce, cardNamed, openCards, standingAs, waitingElsewhere, type Asked, type Standing } from "../view/cards";
 
@@ -16,7 +17,7 @@ import { askedOnce, cardNamed, openCards, standingAs, waitingElsewhere, type Ask
 const TICK_MS = 60_000;
 const NOT_SAVED = "Could not save your answer on this phone. Try again.";
 
-export type Give = (card: Card, given: CardAnswer) => void;
+export type Give = (card: Card, given: CardAnswer, files?: readonly PendingFile[]) => void;
 
 export interface Requests {
   /** False until the chat is read. */
@@ -50,7 +51,7 @@ export const useRequests = (chat: Chat | undefined): Requests => {
   const locked = useRef(new Set<string>());
   const [given, setGiven] = useState<Readonly<Record<string, Standing | undefined>>>({});
 
-  const give: Give = (card, answer) => {
+  const give: Give = (card, answer, files) => {
     const { id } = card;
     // Forward of the browser can bring back a sheet of a card that is answered.
     if (locked.current.has(id) || standingAs(id, phone.cards.get(), phone.queue.state.get().entries, Date.now()).kind !== "open") return;
@@ -59,8 +60,8 @@ export const useRequests = (chat: Chat | undefined): Requests => {
     const send = async (): Promise<void> => {
       const change = allowedBy(card, answer);
       const confirmation = change && await phone.presence.confirm([lockedChangeLine(change.artifactId, change, await sha256Hex(confirmedWords(change)))]);
-      stand({ kind: "sent", answer: answerOf(card, answer).label });
-      await phone.queue.add(answerCard(card, answer, confirmation));
+      stand({ kind: "sent", answer: answerOf(card, answer, files).label });
+      await phone.queue.add(answerCard(card, answer, confirmation, files));
     };
     send().then(() => stand(undefined), (error: unknown) => stand({ kind: "open", failure: error instanceof AnswerError ? error.message : NOT_SAVED }))
       .finally(() => locked.current.delete(id));

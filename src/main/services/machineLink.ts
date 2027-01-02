@@ -172,8 +172,8 @@ export class MachineLinkService {
   }
 
   /** Whether a machine delivers generic file attachments (its last hello). */
-  fileAttachmentsSupport(machineId: string): "supported" | "outdated" | "unknown" {
-    return this.modules.machineSupport.fileAttachmentsSupport(machineId);
+  fileAttachmentsSupport(machineId: string, what?: "fileAttachmentsSupported" | "writtenFilesSupported"): "supported" | "outdated" | "unknown" {
+    return this.modules.machineSupport.fileAttachmentsSupport(machineId, what);
   }
 
   /** fileAttachmentsSupport of every machine that has greeted this desktop. */

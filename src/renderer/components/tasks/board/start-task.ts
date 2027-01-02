@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { toast } from "sonner";
 
-import type { TaskRecord } from "../../../../shared/tasks";
-import type { ChatParticipant } from "../../../../shared/types";
+import { TASK_FILES_CHAT, type TaskRecord } from "../../../../shared/tasks";
+import type { AttachedInputs, ChatAttachment, ChatParticipant } from "../../../../shared/types";
 import { tasksRequest } from "../use-tasks";
 
 /** The first message of a chat started from the board: the task as the
@@ -25,6 +25,17 @@ export function taskStartMessage(task: Pick<TaskRecord, "id" | "title" | "notes"
   return lines.join("\n");
 }
 
+/** What is attached to its description, as the first message takes it: that chat's own files from then on. `read`: what was read of them. */
+async function taskInputs({ attached }: Pick<TaskRecord, "attached">, read: Map<string, string>): Promise<AttachedInputs> {
+  const input = async <F extends ChatAttachment>({ id, filename, mimeType }: F): Promise<Pick<F, "filename" | "mimeType"> & { dataBase64: string }> => {
+    const dataBase64 = read.get(id) ?? (await window.consensus.readChatAttachment({ conversationId: TASK_FILES_CHAT, attachmentId: id })).dataBase64;
+    read.set(id, dataBase64);
+    return { filename, mimeType, dataBase64 };
+  };
+  const [imageAttachments, fileAttachments] = await Promise.all([Promise.all((attached?.imageAttachments ?? []).map(input)), Promise.all((attached?.fileAttachments ?? []).map(input))]);
+  return { ...(imageAttachments.length ? { imageAttachments } : {}), ...(fileAttachments.length ? { fileAttachments } : {}) };
+}
+
 interface StartFailure {
   why: string;
   /** The task's chat by then. */
@@ -41,7 +52,10 @@ async function startTask(task: TaskRecord): Promise<StartFailure | undefined> {
   const runId = crypto.randomUUID();
   let conversationId: string | undefined;
   let chat = task.conversationId;
+  const read = new Map<string, string>();
   try {
+    // A file that cannot be read stops it while the task is as it was.
+    await taskInputs(task, read);
     const created = await window.consensus.createChatConversation({
       runId, title: task.title, repoPath: task.project || undefined, skipDefaultParticipants: true, participants: []
     });
@@ -61,7 +75,7 @@ async function startTask(task: TaskRecord): Promise<StartFailure | undefined> {
     }
     chat = conversationId;
     // As the server has it now: what was written just before Start is in it.
-    await window.consensus.sendChatMessage({ conversationId, runId, content: taskStartMessage(linked.value) });
+    await window.consensus.sendChatMessage({ conversationId, runId, content: taskStartMessage(linked.value), ...await taskInputs(linked.value, read) });
     await window.consensus.openTaskChat({ conversationId });
     return undefined;
   } catch (caught) {

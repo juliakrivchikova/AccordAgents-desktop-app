@@ -221,23 +221,6 @@
   text-align: center;
 }
 
-.chat-accord-dialog .chat-accord-subject {
-  min-height: 76px !important;
-  padding: 11px 12px !important;
-  border: 1px solid var(--app-border) !important;
-  border-radius: 8px !important;
-  background: var(--app-surface) !important;
-  color: var(--app-text-strong) !important;
-  font-size: 13px !important;
-  line-height: 1.5 !important;
-  resize: vertical !important;
-}
-
-.chat-accord-dialog .chat-accord-subject:focus-visible {
-  border-color: var(--app-focus-border) !important;
-  box-shadow: none !important;
-}
-
 .chat-accord-subject-history {
   display: flex;
   flex-wrap: wrap;

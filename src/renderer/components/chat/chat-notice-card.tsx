@@ -23,6 +23,8 @@ interface ChatNoticeCardProps extends ChatNoticeWaiting {
   action?: ReactNode;
   /** Its words, whole. */
   text: string;
+  /** What came with them. */
+  children?: ReactNode;
   testId: string;
 }
 
@@ -39,7 +41,7 @@ export const ChatNoticeCard = (props: ChatNoticeCardProps): JSX.Element => {
         {props.action}
       </header>
       {props.from && <p className="chat-task-notice-from" title={props.from}>{props.from}</p>}
-      <div className="chat-task-notice-body"><MarkdownText content={props.text} /></div>
+      <div className="chat-task-notice-body"><MarkdownText content={props.text} />{props.children}</div>
       <ChatNoticeWaitingActions {...props} />
     </article>
   );

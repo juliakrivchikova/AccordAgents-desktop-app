@@ -65,17 +65,18 @@ export function accordLaunchTitleAndBody(subject: string): { title: string; body
 }
 
 /** The card for a message that starts an Accord; anything else keeps the
- *  message row. A message carrying pictures or file references is never one
- *  the app wrote, and the card would hide them, so it stays a row. */
+ *  message row. A message carrying file references is never one the app
+ *  wrote, and the card would hide them, so it stays a row. What the User
+ *  attached to the subject is drawn under the card. */
 export function accordLaunchCardForMessage(message: {
   role: string;
   content: unknown;
-  metadata?: { imageAttachments?: unknown[]; fileAttachments?: unknown[]; repoFileMentions?: unknown[]; accordLaunchByMainSession?: unknown };
+  metadata?: { repoFileMentions?: unknown[]; accordLaunchByMainSession?: unknown };
 }): AccordLaunchCard | undefined {
   // The User's launch, or the one the chat's main session started for her
   // (app_chat_start_accord), which the app writes as the main session's.
   const launcher = message.role === "user" || (message.role === "participant" && message.metadata?.accordLaunchByMainSession === true);
-  if (!launcher || (message.metadata?.imageAttachments?.length ?? 0) > 0 || (message.metadata?.fileAttachments?.length ?? 0) > 0 || (message.metadata?.repoFileMentions?.length ?? 0) > 0) {
+  if (!launcher || (message.metadata?.repoFileMentions?.length ?? 0) > 0) {
     return undefined;
   }
   return parseAccordLaunchCard(message.content);

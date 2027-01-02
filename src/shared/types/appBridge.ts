@@ -61,7 +61,7 @@ import type {
   OpenLocalFileResult, ReadFilePreviewRequest, RepoFileOpenAction, UnsavedFileEdit,
   WriteFilePreviewRequest, WriteFilePreviewResult
 } from "./files";
-import type { ChatBackgroundTask, ChatBackgroundTasksEvent } from "./messages";
+import type { ChatBackgroundTask, ChatBackgroundTasksEvent, Given } from "./messages";
 import type {
   OpenLocalFolderRequest, OpenLocalFolderResult, ProjectTreeCloseRequest, ProjectTreeEvent, ProjectTreeFilterRequest,
   ProjectTreeFilterResult, ProjectTreeGitState, ProjectTreeIgnoredRequest, ProjectTreeListing, ProjectTreeListRequest
@@ -494,7 +494,7 @@ export interface AppBridge {
   deleteMemoryNote(request: import("../memory").MemoryNoteIdRequest): Promise<import("../memory").MemoryResult<{ deleted: boolean }>>;
   setMemoryNoteFullContent(request: import("../memory").MemoryFullContentRequest): Promise<import("../memory").MemoryResult<import("../memory").MemoryNote>>;
   // Tasks and boards on the User's server (shared/tasks.ts), as the User.
-  tasksRequest<T>(request: import("../tasks").HubTasksRequest): Promise<import("../tasks").TaskResult<T>>;
+  tasksRequest<T>(request: Given<import("../tasks").HubTasksRequest>): Promise<import("../tasks").TaskResult<T>>;
   getTasksState(): Promise<import("../tasks").TasksUpdatedEvent>;
   /** This window shows tasks (or stopped): changes are looked for more often. */
   watchTasks(watching: boolean): Promise<void>;

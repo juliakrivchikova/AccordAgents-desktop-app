@@ -409,20 +409,21 @@ export class HubOpsStore {
     return rows.map(cardFromRow);
   }
 
-  /** The pictures the cards show as options, by their content: kept for as long as the card is, answered or not. */
+  /** What the cards show as options, and what the User attached to her answers, by their content: kept for as long as the card is, answered or not. */
   async cardPictureHashes(): Promise<string[]> {
     await this.init();
     const rows = await this.database.query<{ blobHash: string | null }>(`select distinct json_extract(o.value, '$.picture.hubBlob.blobHash') as blobHash
       from hub_cards c, json_each(c.card_json, '$.approval.request.userQuestion.questions') q, json_each(q.value, '$.options') o
-      where instr(c.card_json, '"hubBlob"') > 0 and q.type = 'object' and o.type = 'object';`);
+      where instr(c.card_json, '"hubBlob"') > 0 and q.type = 'object' and o.type = 'object'
+      union select distinct a.value as blobHash from hub_cards c, json_tree(c.answer_json) a where instr(c.answer_json, '"hubBlob"') > 0 and a.key = 'blobHash';`);
     return rows.flatMap(({ blobHash }) => blobHash ?? []);
   }
 
-  /** The cards of a chat with this picture among their options. */
-  async cardsWithPicture(conversationId: string, pictureId: string): Promise<HubCard[]> {
+  /** The cards of a chat with this file among their options, or with an answer of hers. */
+  async cardsWithFile(conversationId: string, fileId: string): Promise<HubCard[]> {
     await this.init();
     const rows = await this.database.query<CardRow>(`select ${CARD_COLUMNS} from hub_cards where conversation_id = ${quote(conversationId)}
-      and instr(card_json, ${quote(`"id":${JSON.stringify(pictureId)}`)}) > 0 limit 5;`);
+      and instr(card_json || coalesce(answer_json, ''), ${quote(`"id":${JSON.stringify(fileId)}`)}) > 0 limit 5;`);
     return rows.map(cardFromRow);
   }
 

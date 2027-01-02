@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowUpRightIcon, CaretDownIcon, CaretUpIcon, ChatCircleIcon, FolderSimpleIcon, XIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 
@@ -10,8 +10,11 @@ import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { taskStatus } from "../../../../shared/taskView";
 import type { TaskBoard, TaskChatTarget, TaskRecord } from "../../../../shared/tasks";
 import type { ConversationSummary } from "../../../../shared/types";
+import { useWindowSettings } from "../../../app/use-window-settings";
 import { PaperLinks } from "../../artifacts/open-paper";
 import { ListedChatsContext, OpenChatContext } from "../../chat/listed-chats-context";
+import { endSpeaking } from "../../chat/speaking-field";
+import { AttachmentPanelContext } from "../../files/file-panel-context";
 import { IconButton } from "../../primitives";
 import { openTaskChat } from "../open-task-chat";
 import { TaskChecklist } from "../task-checklist";
@@ -41,6 +44,8 @@ export interface BoardPanelProps {
 export const BoardPanel = ({ taskId, board, onClose }: BoardPanelProps): JSX.Element => {
   useLocale();
   const record = useTaskRecord(taskId);
+  const defaultFileOpenAction = useWindowSettings()?.repoFileOpenAction;
+  const attachments = useMemo(() => ({ defaultFileOpenAction }), [defaultFileOpenAction]);
   const task = useHeldValue(record.value, "panel");
   const own = task && board.joined?.boards.get(task.project);
   const pending = task?.id !== taskId;
@@ -74,11 +79,11 @@ export const BoardPanel = ({ taskId, board, onClose }: BoardPanelProps): JSX.Ele
       {(pending || !chatsRead) && !record.error && <LoadingBar label={t("Loading task")} />}
       {shown && own && (
         <div key={shown.id} className="tasks-board-drawer-body" aria-busy={dimmed || undefined} data-testid="task-view" data-task-id={shown.id} {...(pending ? { inert: "" } : {})}>
-          <PaperLinks><ListedChatsContext.Provider value={board.summaries}><OpenChatContext.Provider value={openChat}>
+          <PaperLinks><ListedChatsContext.Provider value={board.summaries}><OpenChatContext.Provider value={openChat}><AttachmentPanelContext.Provider value={attachments}>
             <BoardTask task={shown} board={own} chat={chat} update={record.update} rewrite={record.rewrite} openInChat={openInChat}
               start={{ ...board.startOf(shown), press: () => void board.start(shown).then(record.reload) }}
               reload={() => { record.reload(); board.reload(); }} />
-          </OpenChatContext.Provider></ListedChatsContext.Provider></PaperLinks>
+          </AttachmentPanelContext.Provider></OpenChatContext.Provider></ListedChatsContext.Provider></PaperLinks>
         </div>
       )}
     </aside>
@@ -137,7 +142,8 @@ const BoardTask = ({ task, board, chat, update, rewrite, openInChat, start, relo
       </div>
       <BoardTaskAgent task={task} chat={chat} live={live} status={status} update={change} onOpenInChat={openInChat} start={start} papersNow={papersNow} />
       <TaskTextLinks conversationId={task.conversationId}>
-        <Tabs defaultValue="overview" className="@container/details min-w-0 gap-4">
+        {/* Behind another tab nobody sees the microphone is on: what she has said stays in its field. */}
+        <Tabs defaultValue="overview" className="@container/details min-w-0 gap-4" onValueChange={() => void endSpeaking()}>
           <div className="tasks-board-tabs-head">
             <TabsList variant="line" aria-label={t("Task details")} className="@max-[400px]/details:gap-0 @max-[400px]/details:px-0">
               <TabsTrigger className={TAB} value="overview">{t("Overview")}</TabsTrigger>

@@ -3,17 +3,18 @@ import { PencilLineIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { t, useLocale } from "@/renderer/lib/i18n";
-import type { ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../shared/types";
+import type { ChatUserQuestionSet, GivenAnswers } from "../../../shared/types";
 import { USER_QUESTION_ANSWER_MAX_CHARS, proposalParts } from "../../../shared/userQuestions";
-import { DictatedField } from "./dictated-field";
 import { useSendSpoken } from "./speaking-field";
+import { useAttachedFiles } from "./use-attached-files";
+import { WritingField } from "./writing-field";
 
 interface ChatProposalBlockProps {
   set: ChatUserQuestionSet;
   /** Its words as the User reads them, where the app wrote some of them. */
   shown: ChatUserQuestionSet;
   submitting: boolean;
-  onAnswer: (answers: ChatUserQuestionAnswers) => void;
+  onAnswer: (answers: GivenAnswers) => void;
 }
 
 /** A long answer wraps in its button. */
@@ -30,7 +31,9 @@ export const ChatProposalBlock = ({ set, shown, submitting, onAnswer }: ChatProp
   const read = shown.questions[0];
   const name = useId();
   const own = words?.trim().slice(0, USER_QUESTION_ANSWER_MAX_CHARS);
-  const submit = useSendSpoken(name, () => { if (question && own && !submitting) onAnswer({ [question.id]: { selected: [], other: own } }); });
+  const { files, attached, isReady, clear } = useAttachedFiles();
+  const canSubmit = Boolean(own || attached) && isReady && !submitting;
+  const submit = useSendSpoken(name, () => { if (question && canSubmit) onAnswer({ [question.id]: { selected: [], ...(own ? { other: own } : {}), ...(attached ? { inputs: attached } : {}) } }); });
   if (!question || !read) return null;
   const { about, ask } = proposalParts(read.question);
   return (
@@ -38,14 +41,14 @@ export const ChatProposalBlock = ({ set, shown, submitting, onAnswer }: ChatProp
       {about && <p className="chat-proposal-about">{about}</p>}
       <p className="chat-proposal-ask">{ask}</p>
       {words !== undefined && (
-        <DictatedField className="chat-question-field" aria-label={t("Your answer")} placeholder={t("Your answer")} rows={2} autoFocus value={words} disabled={submitting}
-          names={[name]} onValueChange={setWords} />
+        <WritingField aria-label={t("Your answer")} placeholder={t("Your answer")} rows={2} autoFocus value={words} disabled={submitting}
+          names={[name]} files={question.paper ? undefined : files} onValueChange={setWords} />
       )}
       <div className="chat-proposal-actions">
         {words !== undefined ? (
           <>
-            <Button type="button" size="sm" variant="ghost" disabled={submitting} onClick={() => setWords(undefined)}>{t("Back")}</Button>
-            <Button type="button" size="sm" disabled={!(own || submit.isSpeaking) || submitting} onClick={submit.send}>{t("Submit")}</Button>
+            <Button type="button" size="sm" variant="ghost" disabled={submitting} onClick={() => { clear(); setWords(undefined); }}>{t("Back")}</Button>
+            <Button type="button" size="sm" disabled={!canSubmit && !(submit.isSpeaking && !submitting)} onClick={submit.send}>{t("Submit")}</Button>
           </>
         ) : (
           <>

@@ -26,6 +26,7 @@
 @import "./views/chat-conversation/codex-approvals.css" layer(components);
 @import "./views/chat-conversation/messages.css" layer(components);
 @import "./views/chat-conversation/streaming.css" layer(components);
+@import "./views/writing-field.css" layer(components);
 @import "./views/chat-conversation/message-details.css" layer(components);
 @import "./views/chat-conversation/message-approvals.css" layer(components);
 @import "./views/chat-conversation/choice-cards.css" layer(components);

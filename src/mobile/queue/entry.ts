@@ -14,6 +14,8 @@ export interface PendingFile {
   filename?: string;
   width?: number;
   height?: number;
+  /** The question of a card it answers; a card has several. */
+  for?: string;
 }
 
 /** A turn on the server: its run there, the message it answers and the member. */
@@ -53,10 +55,10 @@ export interface Payloads {
   "message.system": { message: ChatMessage };
   "conversation.create": { conversation: HubConversationFields };
   "turn.stop": TurnName & { rowRunId?: string; memberStop?: true; sendNow?: true; waitingRunId?: string };
-  "turn.edit": TurnName & { editId: string; action: "hold" | "save" | "cancel"; content?: string };
+  "turn.edit": TurnName & { editId: string; action: "hold" | "save" | "cancel"; content?: string; attachments?: PendingFile[] };
   "request.stop": { requestMessageId: string; participantId: string };
   /** `label`: what she chose, in words; an answer from before 1.11.4, converted by the old app, has none. */
-  "card.answer": { cardId: string; cardKind: "permission" | "choice"; answer: Record<string, unknown>; label?: string };
+  "card.answer": { cardId: string; cardKind: "permission" | "choice"; answer: Record<string, unknown>; label?: string; attachments?: PendingFile[] };
   "message.remove": { messageId: string };
   "paper.act": PaperAct;
   "conversation.pin": { pinned: boolean; pinnedAt?: string };

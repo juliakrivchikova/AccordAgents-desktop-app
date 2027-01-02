@@ -162,44 +162,12 @@
   background: var(--ui-bg-elevated);
 }
 
-/* A file is held over it, as over the composer. */
-.comment-box[data-drag-over="true"] {
-  border-color: var(--ui-primary);
-  background: var(--ui-row-hover);
-}
-
-.comment-box > .pending-image-strip {
-  padding: 0;
-}
-
 .comment-box-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   justify-content: flex-end;
-}
-
-/* Who it goes to, its pictures and the microphone: the name gives way first,
-   then the buttons stand under them. A recording is wider than its button and
-   moves nothing. */
-.comment-box-tools {
-  display: flex;
-  flex: 1 1 176px;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.comment-box-tools > :not([role="combobox"]) {
-  flex: none;
-}
-
-.comment-box-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
 }
 
 .comment-box-error {

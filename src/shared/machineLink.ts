@@ -210,6 +210,8 @@ export interface MachineHelloBody {
    *  to its members' turns and MCP tools; absent before that existed, when a
    *  file-bearing turn would reach the member without the file. */
   fileAttachmentsSupported?: boolean;
+  /** This runtime gives its members what the User attached to an answer on a card. */
+  writtenFilesSupported?: boolean;
   /** What each CLI here starts a new session in with this machine's own
    *  config (src/shared/cliStartDefaults.ts): a new main session that runs
    *  here starts in it, and its composer names its model. Absent from a

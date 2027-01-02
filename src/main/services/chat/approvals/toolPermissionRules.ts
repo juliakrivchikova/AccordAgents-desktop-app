@@ -1,6 +1,7 @@
 import {
   CLAUDE_REJECT_STOP, claudePlanApprovalOption, claudePlanRejectionMessage, claudePlanSetMode, isClaudePlanApprovalRequest
 } from "../../../../shared/claudePlanApproval";
+import { withAttachedNamed } from "../../../../shared/attached";
 import { chatUserQuestionSet, claudeAnsweredToolInput } from "../../../../shared/userQuestions";
 import { realpathSync } from "node:fs";
 import path from "node:path";
@@ -222,7 +223,7 @@ export function toolPermissionDecisionForApproval(approval: ChatAppToolApproval)
       source: "user",
       // A card's word that its call did not receive this is no reason of hers.
       reason: (approval.decisionNotReceived ? undefined : approval.error) ?? (plan && approval.status === "denied"
-        ? claudePlanRejectionMessage(approval.planDecision?.feedback)
+        ? claudePlanRejectionMessage(withAttachedNamed(approval.planDecision?.feedback, approval.planDecision?.attached))
         : question && approval.status === "denied" ? CLAUDE_REJECT_STOP : "User denied this tool request.")
     };
   }

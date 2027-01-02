@@ -14,6 +14,8 @@ import type { Delivery, NewEntry, OfKind, Payloads, PendingFile } from "./entry"
 
 type MessagePayload = Payloads["message.created"];
 type MessageEntry = OfKind<NewEntry, "message.created">;
+/** What she writes that can have files with it. */
+export type FiledEntry = OfKind<NewEntry, "message.created" | "card.answer" | "turn.edit">;
 
 export interface UploadedFiles {
   imageAttachments: ChatImageAttachment[];
@@ -97,10 +99,15 @@ export const onlyPicturesReason = async (server: Pick<Server, "health">): Promis
   (await server.health()).fileAttachmentsSupported === true ? undefined
     : "Your server runs an older program that cannot store attached files yet. Update your server on your computer and try again.";
 
-/** Puts a message's files on the server, one by one, each as a body the message then names. Undefined: it was taken back meanwhile, and the rest stays here. */
-export const uploadFiles = async (server: Pick<Server, "health" | "upload">, entry: MessageEntry, isWanted: () => boolean): Promise<UploadedFiles | undefined> => {
+/** Why her server takes no files with an answer or an edit, if so: an older one would lose them and keep the words. */
+export const noFilesReason = async (server: Pick<Server, "health">): Promise<string | undefined> =>
+  (await server.health()).writtenFilesSupported === true ? undefined
+    : "Your server runs an older program that cannot take files here yet. Update your server on your computer and try again.";
+
+/** Puts the files of what she wrote on the server, one by one, each as a body it then names. Undefined: it was taken back meanwhile, and the rest stays here. */
+export const uploadFiles = async (server: Pick<Server, "health" | "upload">, entry: FiledEntry, isWanted: () => boolean): Promise<UploadedFiles | undefined> => {
   const files = entry.payload.attachments ?? [];
-  const refusal = files.every(isPicture) ? undefined : await onlyPicturesReason(server);
+  const refusal = entry.kind !== "message.created" ? await noFilesReason(server) : files.every(isPicture) ? undefined : await onlyPicturesReason(server);
   if (refusal) throw new Error(refusal);
   const uploaded: UploadedFiles = { imageAttachments: [], fileAttachments: [] };
   for (const file of files) {

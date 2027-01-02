@@ -5,13 +5,14 @@ import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { machineAnswerPendingText } from "../../../shared/machineWaitingText";
 import { isWaitingMentionApproval } from "../../../shared/mainSessionView";
 import { chatUserQuestionSet, detachedQuestionLine } from "../../../shared/userQuestions";
-import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatParticipantConfig, ChatRoleConfig, ChatUserQuestionAnswers, ChatUserQuestionSet, CliProviderHost } from "../../../shared/types";
+import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatParticipantConfig, ChatRoleConfig, ChatUserQuestionSet, CliProviderHost, GivenAnswers } from "../../../shared/types";
 import { taskBlockOf } from "../../../shared/taskCards";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { ChatAppToolApprovalList } from "../chat/chat-app-tool-approvals";
 import type { ChatChoiceResponse } from "../chat/chat-message-item";
 import { ChatProposalBlock } from "../chat/chat-proposal-block";
-import { ChatQuestionBlock, EMPTY_QUESTION_DRAFT, userQuestionDraftAnswers, type QuestionDraft } from "../chat/chat-user-question-card";
+import { ChatQuestionBlock } from "../chat/chat-user-question-card";
+import { EMPTY_QUESTION_DRAFT, userQuestionDraftAnswers, type QuestionDraft } from "../chat/question-draft";
 import { shownQuestionSet } from "../chat/question-words";
 import { useSessionsViewText } from "../chat/chat-sessions-links";
 import { useSendSpoken } from "../chat/speaking-field";
@@ -126,7 +127,7 @@ const TaskQuestion = (props: { approval: ChatAppToolApproval; set: ChatUserQuest
   const queued = approval.machineDecisionPending;
   const answers = userQuestionDraftAnswers(set, drafts);
   const canSubmit = !props.submitting && Object.keys(answers).length > 0;
-  const answer = (given: ChatUserQuestionAnswers): void => { void props.onRespond(approval.id, true, undefined, undefined, undefined, undefined, given); };
+  const answer = (given: GivenAnswers): void => { void props.onRespond(approval.id, true, undefined, undefined, undefined, undefined, given); };
   const name = useId();
   const submit = useSendSpoken(name, () => { if (canSubmit) answer(answers); });
   if (queued) {

@@ -1,4 +1,5 @@
-import type { SubagentProviderChange, ChatProviderKind, ChatAppToolApprovalRequest, ChatClaudePlanDecision, ChatUserQuestionAnswers, ChatAppToolApprovalScope, ChatFileInput, ChatImageInput, ChatMessage, ChatParticipantConfig, ChatSkillMention, Conversation, RepoFileMention, ChatProviderSwitchCheck, ProviderSwitchTarget, SwitchChatParticipantProviderRequest } from "../../shared/types";
+import type { SubagentProviderChange, ChatProviderKind, ChatAppToolApprovalRequest, ChatClaudePlanDecision, GivenAnswers, Given, ChatAppToolApprovalScope, ChatFileInput, ChatImageInput, ChatMessage, ChatParticipantConfig, ChatSkillMention, Conversation, RepoFileMention, ChatProviderSwitchCheck, ProviderSwitchTarget, SwitchChatParticipantProviderRequest } from "../../shared/types";
+import type { ChatChoiceResponse } from "../components/chat/chat-message-item-props";
 import type { StartChatAccordOptions } from "./new-chat-start";
 import type { ChatParticipantRuntimePatch } from "./chat-action-helpers";
 
@@ -56,8 +57,8 @@ export type RespondToChatAppToolApproval = (
   scope?: ChatAppToolApprovalScope,
   draftOverride?: ChatAppToolApprovalRequest,
   codexDecisionId?: string,
-  planDecision?: ChatClaudePlanDecision,
-  questionAnswers?: ChatUserQuestionAnswers,
+  planDecision?: Given<ChatClaudePlanDecision>,
+  questionAnswers?: GivenAnswers,
   signInCallbackUrl?: string
 ) => Promise<void>;
 
@@ -93,4 +94,4 @@ export interface ChatRunScopeOptions {
 
 export type { StartChatAccordOptions };
 
-export type ChatChoiceResponse = { cancel?: boolean; selectedOptionId?: string; customAnswer?: string; note?: string };
+export type { ChatChoiceResponse };

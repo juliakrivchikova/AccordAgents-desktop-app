@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { CheckIcon, EyeIcon, ImageIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,8 @@ import { isPicture, pictureMarkdown } from "../../../shared/paperFiles";
 import type { PublishedArtifactReadResult } from "../../../shared/types";
 import { t, useLocale } from "../../lib/i18n";
 import { insertInto } from "../../lib/insert-text";
+import { dropSpeaking, endSpeaking, useFieldDictation, useSendSpoken } from "../chat/speaking-field";
+import { SpeechToTextButton } from "../chat/speech-to-text-button";
 import { IconButton } from "../primitives";
 import { PaperText } from "./decision-card";
 import { LockedLines } from "./locked-lines";
@@ -93,6 +95,7 @@ export function ArtifactRevisionSurface({ detail, base, selected, files, busy, i
     drop();
   };
   const giveUp = (): void => {
+    dropSpeaking(name);
     // Its files go with it.
     void files.endEdit(false);
     drop();
@@ -109,15 +112,19 @@ export function ArtifactRevisionSurface({ detail, base, selected, files, busy, i
     insertInto(text, start, end, placedPictures(text.value, start, end, pictures.map(({ filename }) => pictureMarkdown(filename)).join("\n\n")));
   };
 
+  const name = useId();
+  const dictation = useFieldDictation({ names: [name], field, value: content, onChange: (next) => change(() => ({ content: next })), onLate: (add) => change((now) => ({ content: add(now.content) })) });
+  const spoken = useSendSpoken(name, () => void save());
   const canSave = !busy && Boolean(content) && files.adding.length === 0;
   const pictureButton = !preview && (
     <FilePicker accept={PICTURE_TYPES} onPick={(chosen) => void addPictures(chosen)}>
       {(open) => <IconButton floating={!isWide} label={t("Add picture")} tooltip={t("Add picture")} icon={ImageIcon} onClick={open} />}
     </FilePicker>
   );
+  const microphone = !preview && <SpeechToTextButton dictation={dictation} disabled={busy} />;
   const tabs = (
     <div ref={modeTabs} className="artifact-fab-segment" role="tablist" aria-label={t("Paper edit mode")}>
-      <button type="button" className={preview ? "is-selected" : undefined} role="tab" aria-selected={preview} data-testid="artifact-revise-preview-toggle" onClick={() => setPreview(true)}>
+      <button type="button" className={preview ? "is-selected" : undefined} role="tab" aria-selected={preview} data-testid="artifact-revise-preview-toggle" onClick={() => { void endSpeaking(name); setPreview(true); }}>
         <EyeIcon size={14} aria-hidden /> {t("Preview")}
       </button>
       <button type="button" className={!preview ? "is-selected" : undefined} role="tab" aria-selected={!preview} data-testid="artifact-revise-edit-toggle" onClick={() => setPreview(false)}>
@@ -158,8 +165,9 @@ export function ArtifactRevisionSurface({ detail, base, selected, files, busy, i
         <div className="artifact-edit-strip">
           {tabs}
           {pictureButton}
+          {microphone}
           <Button type="button" variant="ghost" size="sm" className="ml-auto text-ui-text-2" onClick={giveUp}>{t("Cancel")}</Button>
-          <Button type="button" size="sm" disabled={!canSave} onClick={() => void save()}>{t("Save")}</Button>
+          <Button type="button" size="sm" disabled={!canSave} onClick={spoken.send}>{t("Save")}</Button>
         </div>
         <div className="artifact-edit-scroll">
           {shownText}
@@ -177,10 +185,11 @@ export function ArtifactRevisionSurface({ detail, base, selected, files, busy, i
   return (
     <div className="artifact-content-surface artifact-edit-surface" data-testid="artifact-revision-content">
       <div className="artifact-content-fabs artifact-edit-fabs">
+        {microphone}
         {pictureButton}
         {tabs}
         <IconButton floating label={t("Cancel editing")} icon={XIcon} onClick={giveUp} />
-        <IconButton floating label={saving} tooltip={isIntoDraft ? saving : undefined} icon={CheckIcon} disabled={!canSave} onClick={() => void save()} />
+        <IconButton floating label={saving} tooltip={isIntoDraft ? saving : undefined} icon={CheckIcon} disabled={!canSave} onClick={spoken.send} />
       </div>
       {shownText}
       {textField}

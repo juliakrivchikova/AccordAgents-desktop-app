@@ -3,7 +3,8 @@ import { cn } from "@/lib/utils";
 import { showTypedField } from "./typing";
 
 const TYPED = "block w-full bg-transparent text-body caret-ui-link placeholder:text-quiet disabled:text-ui-text-2";
-const FRAME = "min-h-11 rounded-ui-8 border border-ui-border-strong bg-ui-bg px-3 py-2.25 aria-invalid:border-ui-danger";
+const BOX = "rounded-ui-8 border border-ui-border-strong bg-ui-bg";
+const FRAME = `min-h-11 ${BOX} px-3 py-2.25 aria-invalid:border-ui-danger`;
 
 interface GrowingTextProps extends ComponentPropsWithoutRef<"textarea"> {
   value: string;
@@ -42,6 +43,8 @@ interface FieldProps {
   autoFocus?: boolean;
   /** The return key of the keyboard, for all but `lines`. */
   onEnter?: () => void;
+  /** Of `lines`: what is attached over the words, and the button that attaches, before them. */
+  attach?: { tray: ReactNode; button: ReactNode };
 }
 
 const INPUTS = {
@@ -53,7 +56,7 @@ const INPUTS = {
 
 /** Text she types, with its label above it and what is wrong with it below. */
 export const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(
-  ({ label, hideLabel = false, value, onChange, kind = "line", help, error, onEnter, ...rest }, ref) => {
+  ({ label, hideLabel = false, value, onChange, kind = "line", help, error, onEnter, attach, ...rest }, ref) => {
     const id = useId();
     const block = useRef<HTMLDivElement>(null);
     const below = error ?? help;
@@ -74,7 +77,15 @@ export const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldPro
     return (
       <div ref={block} data-field className="scroll-my-2">
         <label htmlFor={id} className={hideLabel ? "sr-only" : "mb-1 block text-label"}>{label}</label>
-        {kind === "lines"
+        {attach ? (
+          <div className={cn(BOX, "p-1 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-ui-primary", isWrong && "border-ui-danger")}>
+            {attach.tray}
+            <div className="flex items-end">
+              {attach.button}
+              <div className="min-w-0 flex-1"><GrowingText ref={ref as React.Ref<HTMLTextAreaElement>} className="max-h-40 px-1 py-2.5 outline-none!" {...shared} /></div>
+            </div>
+          </div>
+        ) : kind === "lines"
           ? <GrowingText ref={ref as React.Ref<HTMLTextAreaElement>} className={cn(FRAME, "max-h-40")} {...shared} />
           : <input ref={ref as React.Ref<HTMLInputElement>} dir="auto" className={cn(TYPED, FRAME)} {...shared} {...INPUTS[kind]}
               onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) onEnter?.(); }} />}

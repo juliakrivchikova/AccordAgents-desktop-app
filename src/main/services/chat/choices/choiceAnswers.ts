@@ -1,3 +1,5 @@
+import { storedAttached } from "../../../../shared/attached";
+import { withAnswerFiles } from "../approvals/answerFiles";
 import { randomUUID } from "node:crypto";
 import { choiceCardId, mentionCardId, pendingMentionsOf } from "../../../../shared/hubCards";
 import {
@@ -33,8 +35,8 @@ export class ChoiceAnswers {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "chatHistory" | "host" | "members" | "participantBatch" | "participantRequests" | "pendingReplies"
-      | "promptSuggestions" | "serverCards" | "store" | "turnQueue"
+      | "activeRuns" | "attachments" | "chatHistory" | "host" | "machineSupport" | "members" | "participantBatch" | "participantRequests" | "pendingReplies"
+      | "promptSuggestions" | "serverCards" | "serverLink" | "store" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "storage">
   ) {}
@@ -136,6 +138,7 @@ export class ChoiceAnswers {
         const selectedOptionId = request.selectedOptionId?.trim();
         const customAnswer = request.customAnswer?.trim();
         const note = request.note?.trim();
+        const attached = storedAttached(request.attached);
         const isCustomAnswer = selectedOptionId === CHAT_CUSTOM_CHOICE_OPTION_ID;
         const selectedOption = isCustomAnswer ? undefined : choice.options.find(option => option.id === selectedOptionId);
         // A durable answer refused while its choice still waits is kept on the
@@ -162,7 +165,7 @@ export class ChoiceAnswers {
           throw new Error(reason);
         };
         if (!request.cancel) {
-          if (isCustomAnswer && !customAnswer) await refuse("Custom choice answer is required.");
+          if (isCustomAnswer && !customAnswer && !attached) await refuse("Custom choice answer is required.");
           if (!isCustomAnswer && !selectedOption) await refuse("Selected option was not found.");
         }
         if (!sourceMessage.participantId) await refuse("Choice request is not attached to a chat member.");
@@ -181,17 +184,17 @@ export class ChoiceAnswers {
         } else if (request.cancel) {
           updatePendingChoiceCancellation(sourceMessage, choice.id);
         } else {
-          updatePendingChoiceSelection(sourceMessage, choice.id, selectedOption?.id ?? CHAT_CUSTOM_CHOICE_OPTION_ID, customAnswer, note);
+          updatePendingChoiceSelection(sourceMessage, choice.id, selectedOption?.id ?? CHAT_CUSTOM_CHOICE_OPTION_ID, customAnswer, note, attached);
           // The member answers where its card stands (the User, 2026-11-04): in
           // the card's thread when the card is in one, otherwise on the main
           // timeline, never in a new thread under the card. Placed by the helper
           // the desktop and the phone draw threads with.
           const cardThreadRootId = chatMessageVisualThreadRootId(conversation, sourceMessage);
           const rootId = cardThreadRootId && cardThreadRootId !== sourceMessage.id ? cardThreadRootId : undefined;
-          userMessage = createChatMessage("user", formatChoiceSelectionForChat(sourceMessage, choice, selectedOption, customAnswer, note), undefined, {
+          userMessage = createChatMessage("user", formatChoiceSelectionForChat(sourceMessage, choice, selectedOption, customAnswer, note, attached), undefined, {
             threadId: sourceMessage.metadata?.threadId ?? rootId ?? sourceMessage.id,
             parentMessageId: sourceMessage.id, ...(rootId ? { chatThreadRootId: rootId } : {}),
-            sourceMessageId: sourceMessage.id, hiddenFromTimeline: true
+            sourceMessageId: sourceMessage.id, ...attached, hiddenFromTimeline: true
           });
           conversation.messages.push(userMessage);
           this.chat.promptSuggestions.suggestions.userMessageSent(conversation.id);
@@ -338,12 +341,16 @@ export class ChoiceAnswers {
       return;
     }
     const cardId = choiceCardId(message.id);
-    await this.chat.serverCards.answerServerCard({ conversationId: conversation.id, cardId, raisedHere: this.chat.serverCards.cardRaisedHere(conversation, cardId), answer: {
-      ...(request.selectedOptionId !== undefined ? { selectedOptionId: request.selectedOptionId } : {}),
-      ...(request.customAnswer !== undefined ? { customAnswer: request.customAnswer } : {}),
-      ...(request.note !== undefined ? { note: request.note } : {}),
-      ...(request.cancel ? { cancel: true } : {})
-    } });
+    await withAnswerFiles(this.chat, conversation, message.participantId, async (take) => {
+      const attached = await take(request.inputs);
+      await this.chat.serverCards.answerServerCard({ conversationId: conversation.id, cardId, raisedHere: this.chat.serverCards.cardRaisedHere(conversation, cardId), answer: {
+        ...(request.selectedOptionId !== undefined ? { selectedOptionId: request.selectedOptionId } : {}),
+        ...(request.customAnswer !== undefined ? { customAnswer: request.customAnswer } : {}),
+        ...(request.note !== undefined ? { note: request.note } : {}),
+        ...(attached ? { attached } : {}),
+        ...(request.cancel ? { cancel: true } : {})
+      } });
+    });
   }
 
   /** Cancels, here, a choice whose member is no longer in the chat. */

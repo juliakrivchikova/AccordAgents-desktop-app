@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { t, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { backlogColumn, defaultTaskPriority, TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, type TaskBoard, type TaskRecord } from "../../../../shared/tasks";
+import { useSendSpoken } from "../../chat/speaking-field";
+import { useAttachedFiles } from "../../chat/use-attached-files";
+import { WritingField } from "../../chat/writing-field";
 import { AppSelect } from "../../primitives";
 import { tasksRequest } from "../use-tasks";
 import { boardProjectLabel } from "./board-projects";
@@ -32,14 +34,15 @@ export const NewTaskDialog = (props: { boards: readonly TaskBoard[]; onClose: ()
     setPriority(defaultTaskPriority(picked)?.id ?? "");
   };
   const [notes, setNotes] = useState("");
+  const { files, attached, isReady } = useAttachedFiles();
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const create = async (): Promise<void> => {
-    if (!title.trim()) return;
+    if (!title.trim() || !isReady) return;
     setSaving(true);
     const result = await tasksRequest<TaskRecord>({
       action: "create", requestId: crypto.randomUUID(), project: board.project, title: title.trim(), notes,
-      ...(type ? { type } : {}), priority: priority || null
+      ...(type ? { type } : {}), priority: priority || null, ...(attached ? { inputs: attached } : {})
     });
     setSaving(false);
     if (!result.ok) {
@@ -49,13 +52,15 @@ export const NewTaskDialog = (props: { boards: readonly TaskBoard[]; onClose: ()
     props.onCreated(result.value);
     props.onClose();
   };
+  const name = useId();
+  const spoken = useSendSpoken(name, () => void create());
   return (
     <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }}>
       <DialogContent className="sm:max-w-[520px]" aria-describedby={undefined} data-testid="tasks-new-task">
         <DialogHeader>
           <DialogTitle>{props.boards.length > 1 ? t("New task") : t("New task in {project}", { project: boardProjectLabel(board.project) })}</DialogTitle>
         </DialogHeader>
-        <form className="task-text-form" onSubmit={(event) => { event.preventDefault(); void create(); }}>
+        <form className="task-text-form" onSubmit={(event) => { event.preventDefault(); spoken.send(); }}>
           <Input autoFocus aria-label={t("Title")} placeholder={t("Title")} value={title} maxLength={TASK_TITLE_MAX_CHARS} onChange={(event) => setTitle(event.target.value)} />
           <div className="tasks-new-task-pickers">
             {props.boards.length > 1 && (
@@ -68,12 +73,12 @@ export const NewTaskDialog = (props: { boards: readonly TaskBoard[]; onClose: ()
               options={[...priorityOptions(board), { value: "", label: t("No priority") }]} onValueChange={setPriority}
               testId="tasks-new-task-priority" />
           </div>
-          <Textarea aria-label={t("Description")} placeholder={t("Description")} rows={6} maxLength={TASK_NOTES_MAX_CHARS} value={notes} onChange={(event) => setNotes(event.target.value)} />
+          <WritingField className="min-h-16" aria-label={t("Description")} placeholder={t("Description")} rows={6} maxLength={TASK_NOTES_MAX_CHARS} value={notes} readOnly={saving} names={[name]} files={files} onValueChange={setNotes} />
           <p className="task-muted">{t("It lands in {column}. Start it from there to give it a chat.", { column: boardName(backlogColumn(board).name) })}</p>
           {error && <p className="task-error" role="alert">{tMessage(error)}</p>}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={props.onClose}>{t("Cancel")}</Button>
-            <Button type="submit" disabled={!title.trim() || saving} data-testid="tasks-new-task-create">{t("Create")}</Button>
+            <Button type="submit" disabled={!title.trim() || !isReady || saving} data-testid="tasks-new-task-create">{t("Create")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
