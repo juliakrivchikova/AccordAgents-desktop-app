@@ -11,6 +11,7 @@ import type { ChatComment, ChatMessage, ChatMessageMetadata, ChatParticipant, Ch
 import { waitingMessagesOfAll } from "../../shared/waitingMessages";
 import { ChatService } from "./chat";
 import type { AnsweredPaper } from "./chat/comments/batch";
+import type { PapersFirst } from "./chat/server/paperOutcomes";
 import { chatParts } from "./chat/test/chatParts";
 import type { CliAgentTurnImages } from "./cliAgents";
 
@@ -221,7 +222,8 @@ test("her own answer to a request goes to the member in her words: it is to do i
   assert.equal(h.own().length, 1);
 });
 
-test("answers sent one by one while their member is busy wake it once, with the last one to each question; a comment in the queue stays by itself", async () => {
+// With a server the papers they change come on her screen first: the queue has them all the same.
+for (const isLinked of [false, true]) test(`answers sent one by one while their member is busy wake it once, with the last one to each question; a comment in the queue stays by itself${isLinked ? ", with a server too" : ""}`, async () => {
   let finish = () => {};
   const busy = new Promise<void>((resolve) => { finish = resolve; });
   const h = harness([], async (_member, prompt) => { if (prompt.includes("Start")) await busy; });
@@ -229,6 +231,11 @@ test("answers sent one by one while their member is busy wake it once, with the 
   h.service.comments.confirmLockedChanges = async (answers) => { fingers += answers.filter(({ option }) => option?.label === "Allow this change").length; return true; };
   const asked = { kind: "decision", artifactId: "a1", name: "Plan", version: 2, question: "Change locked text?", wording: "Two steps.", replaces: "One step." } as const;
   const answer = (id: string, label: string): ChatComment => ({ ...comment(id, ann.id, label), place: { ...asked, decisionId: `lock ${id}`, option: { label } } });
+  if (isLinked) {
+    const { papersFirst } = chatParts(h.service).participantBatch as unknown as { papersFirst: PapersFirst };
+    const wait = papersFirst.wait.bind(papersFirst), link = { messageAccepted: () => new Promise<never>(() => {}) };
+    papersFirst.wait = (id, message, _link, signal, queues) => wait(id, message, link, signal, queues);
+  }
   await h.service.sendMessage({ conversationId: CHAT, content: "@ann Start", runId: "run-0" });
   await h.change({ action: "send", runId: "run-c", comment: comment("c1", ann.id, "Why?") });
   await inQueue(h, 1);

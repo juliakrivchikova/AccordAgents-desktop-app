@@ -341,17 +341,18 @@ test("a lock she set just now goes without her finger, and a change this copy co
 });
 
 test("a Stop ends the wait for the paper her message changes, and what she sent after it waits no longer", async () => {
-  const papers = new PapersFirst(), stop = new AbortController();
+  const papers = new PapersFirst(), stop = new AbortController(), other = new AbortController().signal;
   const message = { id: "m", role: "user", metadata: { papersSent: [{}] } } as unknown as ChatMessage;
   const link = { messageAccepted: () => new Promise<never>(() => undefined) };
   const plain = { ...message, metadata: {} };
   const started = Date.now();
-  const waits = [papers.wait("chat", message, link, stop.signal), papers.wait("chat", plain, link, new AbortController().signal)];
+  assert.deepEqual(Object.values(papers.wait("busy", message, link, stop.signal, true)).map(Boolean), [true, false], "a member at work has it in its queue at once");
+  const waits = [papers.wait("chat", message, link, stop.signal, false), papers.wait("chat", message, link, stop.signal, true), papers.wait("chat", plain, link, other, false)].flatMap(({ papers: shown, turn }) => [shown, turn]);
   assert.ok(waits.every(Boolean));
   stop.abort();
   await Promise.all(waits);
   assert.ok(Date.now() - started < 1_000);
-  assert.equal(papers.wait("chat", plain, link, stop.signal), undefined);
+  assert.deepEqual(papers.wait("chat", plain, link, stop.signal, false), { papers: undefined, turn: undefined });
 });
 
 test("a deleted chat's documents go from the server and from every device", async (t) => {

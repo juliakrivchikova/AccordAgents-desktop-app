@@ -64,6 +64,8 @@ export class ActiveRuns {
    *  from the queue without a "stopped" line and without marking the User's
    *  message taken back, so later turns still see it. Until the run unregisters. */
   readonly memberStoppedWaitingRunIds = new Set<string>();
+  /** Messages of hers whose answers her next one has taken along, while they leave the queue for it (ChatComments.answerAlone). */
+  readonly takenAlongMessageIds = new Set<string>();
   /** Cuts asked for a message the member takes now while the run's prompt
    *  had not gone to its CLI yet: made as it goes (RunCancel.cutForMessageTakenNow),
    *  so the member is never cut out of a prompt it was not given; or, if it
@@ -182,7 +184,7 @@ export class ActiveRuns {
         const reason = controller.signal.reason;
         if (reason === ARCHIVE_STOP || isRequestWithdrawal(reason) || this.sentNowRunIds.has(runId) || !this.messageWaits(runId)) return;
         // What its message did to a paper is done, so it stays (an older phone app still shows its ×), unless her next one tells it too.
-        if (reason === MEMBER_STOP || (message && !canTakeBack(message) && !isSaidAgain(message, this.answersAsked(meta.conversationId)))) this.memberStoppedWaitingRunIds.add(runId);
+        if (reason === MEMBER_STOP || (message && !canTakeBack(message) && !this.takenAlongMessageIds.has(message.id) && !isSaidAgain(message, this.answersAsked(meta.conversationId)))) this.memberStoppedWaitingRunIds.add(runId);
         else this.takenBackRunIds.add(runId);
       }, { once: true });
     }

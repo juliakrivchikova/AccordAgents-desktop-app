@@ -225,7 +225,11 @@ export class ChatComments {
     const earlier = queuedAnswers((await this.chat.store.requireChat(conversationId)).messages, to);
     const comments = answeredAlone({ ...answer, to }, earlier, papers, members);
     const sent = await this.chat.messageSending.sendMessage({ conversationId, content: "", comments, targetParticipantIds: [to], runId }, signal, progress);
-    for (const message of earlier) await this.takeOutOfQueue(sent.conversation, message.id);
+    const { takenAlongMessageIds } = this.chat.activeRuns;
+    for (const { id } of earlier) {
+      takenAlongMessageIds.add(id);
+      await this.takeOutOfQueue(sent.conversation, id).finally(() => takenAlongMessageIds.delete(id));
+    }
     return { ...commentsOf(await this.chat.store.requireChat(conversationId)), warnings: sent.warnings };
   }
 
