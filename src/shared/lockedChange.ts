@@ -12,7 +12,7 @@ import type { MobileLockedChange } from "./mobileControlCards";
  * The request lies with its lock (ArtifactLock.asks; about all of its text,
  * from a program that asks no other way, ArtifactLock.asked) and is answered
  * as every question of a paper is: as a decision, on any of her devices, with
- * the batch, or at once with the Send of its own card (the User, 2027-01-02).
+ * the batch, or at once from its own card (the User, 2027-01-02).
  * Applying it needs her finger or face. The server
  * then puts this very wording in the place of the old one itself, in the
  * commit that takes her answer (hub/hubOps/paperAnswers.ts); a change of all

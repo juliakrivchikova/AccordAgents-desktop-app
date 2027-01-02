@@ -50,7 +50,11 @@
   padding: 10px 14px 0;
 }
 
+/* What is asked: amber while it waits for her, green once she has chosen (the User, 2027-01-02). */
 .artifact-content-markdown .lock-request-head h5 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 0;
   color: var(--ui-text);
   font-size: var(--ui-fs-14);
@@ -58,26 +62,28 @@
   line-height: 24px;
 }
 
+.artifact-content-markdown .lock-request[data-state="open"] h5 {
+  color: var(--ui-warning);
+}
+
+.artifact-content-markdown .lock-request-head h5[data-chosen] {
+  color: var(--ui-success);
+}
+
 .lock-request-head > .file-change-counts {
   font-size: var(--ui-fs-13);
   font-weight: 500;
 }
 
-/* That her answer is not sent, and the button that sends it alone. */
+/* That her answer is not sent. */
 .lock-request-state {
-  display: flex;
   flex: none;
-  align-items: center;
-  gap: 8px;
   color: var(--ui-text-3);
-}
-
-.lock-request-state > small {
   font-size: var(--ui-fs-12);
 }
 
 .lock-request-head > .lock-request-state,
-.lock-request-head > .file-change-counts + .text-lock {
+.lock-request-head > :not(.lock-request-state) + .text-lock {
   margin-left: auto;
 }
 
@@ -135,7 +141,7 @@
   line-height: 20px;
 }
 
-.lock-request-window-head > span:not(.file-change-counts, .lock-request-state) {
+.lock-request-window-head > span:not(.file-change-counts) {
   min-width: 0;
   overflow: hidden;
   color: var(--ui-text-2);

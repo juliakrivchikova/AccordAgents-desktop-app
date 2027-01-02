@@ -104,8 +104,9 @@ export function useFieldDictation({ names, field, value, onChange, onSpoken, onL
   return dictation;
 }
 
-/** A button that sends what stands in a field of this name: with what she is saying into it, once that is there. `send`: as it is drawn then; one that is gone by then sends nothing. */
-export function useSendSpoken(name: string, send: () => void): { isSpeaking: boolean; send: () => void } {
+/** A button that sends what stands in a field of this name: with what she is saying into it, once that is there. `send`: as it is drawn then; one that is gone by then sends nothing.
+ *  `isAnyway`: a press that sends nothing counts also when nothing could be made out. */
+export function useSendSpoken(name: string, send: () => void, isAnyway = false): { isSpeaking: boolean; send: () => void } {
   const latest = useRef(send);
   latest.current = send;
   const isSpeaking = useSyncExternalStore(subscribe, () => isSpeakingInto(name));
@@ -121,8 +122,8 @@ export function useSendSpoken(name: string, send: () => void): { isSpeaking: boo
     into.isAwaited = true;
     void into.end().then((isWhole) => {
       into.isAwaited = false;
-      if (isWhole && isHere.current) latest.current();
+      if ((isWhole || isAnyway) && isHere.current) latest.current();
     });
-  }, [name]);
+  }, [name, isAnyway]);
   return { isSpeaking, send: press };
 }

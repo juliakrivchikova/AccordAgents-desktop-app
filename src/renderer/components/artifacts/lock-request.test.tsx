@@ -7,6 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { selectedText } from "@/components/content/markdown-notes";
 import { documentText, passageOf } from "../../../shared/documentText";
 import type { ArtifactDecision, ArtifactLock, ChatComment, PublishedArtifactReadResult } from "../../../shared/types";
+import { READY, installFakes } from "../chat/dictation-harness.test";
 import { ChatCommentsContext, type ChatCommentsView } from "../comments/chat-comments-context";
 import { ArtifactDecisionsContext, useArtifactDecisions } from "./artifact-decisions";
 import { ArtifactText } from "./artifact-text";
@@ -17,7 +18,11 @@ const passage = (words: string) => passageOf(TEXT, TEXT.indexOf(words), TEXT.ind
 const asks = (id: string, from: string, to: string) => ({ id, from, to, by: "main", at: "", why: `Why ${id}`, passage: passage(from) });
 const members = [{ id: "main", handle: "main", name: "Main session", provider: { kind: "claude-code" } }] as ChatCommentsView["members"];
 
+let mounted = 0;
+
+/** Each in a chat of its own: what she writes on a card is kept with its chat. */
 async function mount(locks: ArtifactLock[], waiting: ChatComment[] = []) {
+  const conversationId = `requests ${mounted += 1}`;
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   const state = { waiting, sending: [] as string[], sent: [] as ChatCommentsView["sent"], decisions: [] as ArtifactDecision[], saving: undefined as Promise<void> | undefined, send: (async () => true) as ChatCommentsView["send"] };
@@ -29,7 +34,7 @@ async function mount(locks: ArtifactLock[], waiting: ChatComment[] = []) {
   };
   const draw = (): void => {
     const chat: ChatCommentsView = {
-      conversationId: "requests", members, sent: state.sent, sending: state.sending, signs: () => [], keepsAnswers: () => false, waiting: state.waiting, recipient: () => members[0],
+      conversationId, members, sent: state.sent, sending: state.sending, signs: () => [], keepsAnswers: () => false, waiting: state.waiting, recipient: () => members[0],
       save: async (item) => { await state.saving; state.waiting = [...state.waiting.filter(({ id }) => id !== item.id), item]; draw(); },
       remove: async (id) => { state.waiting = state.waiting.filter((item) => item.id !== id); draw(); }, send: (request) => state.send(request)
     };
@@ -55,7 +60,7 @@ test("a request stands in the place of its rows, inside the lock; once it is ans
   assert.equal(host.querySelectorAll(".locked-box .lock-request").length, 2);
   const [first] = host.querySelectorAll<HTMLElement>(".lock-request");
   assert.deepEqual([...first!.querySelectorAll("[role]")].filter((item) => /tion$/.test(item.getAttribute("role")!)).map((item) => [item.getAttribute("role"), item.querySelector(".comparison-words")?.textContent]), [["deletion", "three"], ["insertion", "two"]]);
-  await press("Apply this change", first!);
+  await press("Add to batch", first!);
   assert.deepEqual([state.waiting.map(({ text }) => text), read()[1], first!.isConnected], [["Allow this change"], "Change locked text?", true], "picking moves nothing");
 
   const { place } = state.waiting[0]!;
@@ -80,7 +85,7 @@ test("the line of an answered request about all of a long lock stands under the 
 test("a change she let through stays in its place, and takes no other answer, until the paper has it", async () => {
   const { host, state, press, read, render, unmount } = await mount([whole]);
   const [first] = host.querySelectorAll<HTMLElement>(".lock-request");
-  await press("Apply this change", first!);
+  await press("Add to batch", first!);
   const isHeld = (): boolean => host.querySelector(".lock-request-answer")!.hasAttribute("inert");
   const [{ id, place }] = state.waiting as [ChatComment];
   state.sending = [id];
@@ -97,36 +102,107 @@ test("a change she let through stays in its place, and takes no other answer, un
   state.decisions = [{ id: "lock a", question: "Change locked text?", answer: { option: "Allow this change", at: "2027-01-01T00:00:00.000Z", messageId: "m" } }];
   await render();
   assert.equal(read()[1], "It takes about three hours. A free slot.", "a server that leaves the change to its member");
+  await act(async () => host.querySelector<HTMLButtonElement>(".decision-card-made")!.click());
+  assert.deepEqual([...host.querySelectorAll(".lock-answer .lock-request-buttons button:disabled")].map(({ textContent }) => textContent), ["Add to batch", "Apply this change"], "she has let it through");
   await unmount();
 });
 
-test("Send beside a request sends what its card shows at once, and nothing else; called off, it is as it was", async () => {
+test("Apply this change sends that at once whatever is picked, and nothing else; called off, the card is as it was", async () => {
   const { host, state, press, render, unmount } = await mount([whole]);
   const [first, second] = host.querySelectorAll<HTMLElement>(".lock-request");
-  const head = (card: HTMLElement): string => card.querySelector(".lock-request-state")!.textContent!;
-  await press("Apply this change", second!);
-  await press("Decline", first!);
-  const field = first!.querySelector("textarea")!;
-  await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "Say four"); field.dispatchEvent(new window.Event("input", { bubbles: true })); });
   const sent: unknown[] = [];
   let isSent = false;
   state.send = async ({ comment }) => { sent.push([comment!.text, comment!.place.kind === "decision" && comment!.place.option?.label]); return isSent; };
   await render();
+  /** What is picked, what the head says, what is written, whether it can be pressed. */
+  const looks = (card: HTMLElement) => [card.querySelector("[aria-pressed=true]")?.textContent, card.querySelector(".lock-request-state")?.textContent, card.querySelector("textarea")?.value, card.querySelector(".lock-request-answer")!.hasAttribute("inert")];
+  await press("Apply this change", first!);
+  assert.deepEqual([sent, state.waiting, looks(first!)], [[["Allow this change", "Allow this change"]], [], [undefined, undefined, undefined, false]]);
+
+  await press("Add to batch", second!);
+  await press("Decline", first!);
+  const field = first!.querySelector("textarea")!;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "Say four"); field.dispatchEvent(new window.Event("input", { bubbles: true })); });
+  await press("Apply this change", first!);
   await press("Send", first!);
-  assert.deepEqual([head(first!), head(second!), first!.querySelector("textarea")?.value], ["Not sentSend", "Not sentSend", "Say four"]);
-  // Send all takes it along already.
+  assert.deepEqual(sent.splice(0), [["Allow this change", "Allow this change"], ["Allow this change", "Allow this change"], ["Keep as it is:\n\nSay four", "Keep as it is"]]);
+  assert.deepEqual([looks(first!), looks(second!)], [["Decline", "Not sent", "Say four", false], ["Add to batch", "Not sent", undefined, false]]);
+  // Send all takes both along already.
   state.sending = state.waiting.map((answer) => answer.id);
   await render();
-  const isIdle = (card: HTMLElement): boolean => card.querySelector<HTMLButtonElement>(".lock-request-state button")!.disabled && card.querySelector(".lock-request-answer")!.hasAttribute("inert");
-  assert.deepEqual([isIdle(first!), isIdle(second!)], [true, true]);
+  assert.deepEqual([looks(first!).at(-1), looks(second!).at(-1)], [true, true]);
   state.sending = [];
-  // Pressed while the paper still takes the other pick.
+  // Its own button waits while her finger is asked for.
+  let isAnswered = (_: boolean): void => undefined;
+  state.send = () => new Promise((done) => { isAnswered = done; });
+  await render();
+  await press("Apply this change", first!);
+  await act(async () => { await new Promise((done) => setTimeout(done, 450)); });
+  assert.deepEqual([...first!.querySelectorAll(".lock-request-buttons .opacity-0")].map((words) => words.textContent), ["Apply this change"]);
+  await act(async () => isAnswered(false));
+  state.send = async ({ comment }) => { sent.push([comment!.text, comment!.place.kind === "decision" && comment!.place.option?.label]); return isSent; };
+  // Pressed while the paper still takes the pick.
   isSent = true;
   state.saving = new Promise(() => undefined);
   await render();
-  await press("Apply this change", first!);
-  await press("Send", first!);
-  assert.deepEqual(sent, [["Keep as it is:\n\nSay four", "Keep as it is"], ["Allow this change", "Allow this change"]]);
+  await press("Apply this change", second!);
+  assert.deepEqual(sent, [["Allow this change", "Allow this change"]]);
+  await unmount();
+});
+
+test("a pick pressed again is taken back; the second click of a double one is none", async () => {
+  const { host, state, press, unmount } = await mount([whole]);
+  const [first] = host.querySelectorAll<HTMLElement>(".lock-request");
+  let sends = 0;
+  state.send = async () => { sends += 1; return false; };
+  for (const label of ["Add to batch", "Decline"]) {
+    await press(label, first!);
+    for (const button of first!.querySelectorAll(".lock-request-buttons button")) await act(async () => { button.dispatchEvent(new window.MouseEvent("click", { bubbles: true, detail: 2 })); });
+    assert.deepEqual([first!.querySelector("[aria-pressed=true]")?.textContent, state.waiting.length, sends], [label, 1, 0]);
+    await press(label, first!);
+    assert.deepEqual([first!.querySelector("[aria-pressed=true]"), first!.dataset.state, first!.querySelector("textarea"), state.waiting], [null, "open", null, []]);
+  }
+  await unmount();
+});
+
+test("what she is saying under Decline goes with its Send, and is kept aside for the batch; applying the change drops it", async () => {
+  const fakes = installFakes(READY);
+  const { host, state, press, unmount } = await mount([whole]);
+  const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+  const sent: string[] = [];
+  state.send = async ({ comment }) => { sent.push(comment!.text); return false; };
+  await settle();
+  const [first] = host.querySelectorAll<HTMLElement>(".lock-request");
+  /** Says something under Decline, and presses a button before it is made out. */
+  const say = async (label: string): Promise<void> => {
+    await act(async () => first!.querySelector<HTMLButtonElement>("[data-testid=composer-dictation-start]")!.click());
+    await settle();
+    await press(label, first!);
+    await settle();
+  };
+  const heard = async (text: string): Promise<void> => {
+    await act(async () => fakes.transcribe.at(-1)!.resolve({ text, language: "en" }));
+    await settle();
+  };
+  await press("Decline", first!);
+  await say("Send");
+  assert.deepEqual(sent, []);
+  await heard("Only one hour");
+  assert.deepEqual(sent, ["Keep as it is:\n\nOnly one hour"]);
+  await say("Add to batch");
+  await heard("or two");
+  assert.deepEqual(state.waiting.map(({ text }) => text), ["Allow this change"]);
+  await press("Decline", first!);
+  assert.equal(first!.querySelector("textarea")!.value, "Only one hour or two");
+  // Taken back with nothing made out: the press counts all the same, and what stood there is kept.
+  await say("Decline");
+  await heard("");
+  assert.deepEqual([state.waiting, first!.querySelector("textarea")], [[], null]);
+  await press("Decline", first!);
+  assert.equal(first!.querySelector("textarea")!.value, "Only one hour or two");
+  const before = fakes.transcribe.length;
+  await say("Apply this change");
+  assert.deepEqual([sent.at(-1), fakes.transcribe.length - before, first!.querySelector("textarea")!.value], ["Allow this change", 0, "Only one hour or two"]);
   await unmount();
 });
 
@@ -146,7 +222,7 @@ test("a comment on words a request stands for stays, under it; the lock in their
   await unmount();
 });
 
-test("a long comparison opens whole in a window with the same answer: applying closes it, declining stays with the field", async () => {
+test("a long comparison opens whole in a window with the same answers: adding to the batch closes it, the others stay until they are sent", async () => {
   const { offsetHeight } = Object.getOwnPropertyDescriptors(HTMLElement.prototype);
   Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 900 });
   const { host, state, press, unmount } = await mount([whole]);
@@ -158,7 +234,9 @@ test("a long comparison opens whole in a window with the same answer: applying c
     await press("Decline", dialog()!);
     assert.ok(document.activeElement === dialog()!.querySelector("textarea"));
     await press("Apply this change", dialog()!);
-    assert.deepEqual([dialog(), state.waiting.map(({ text }) => text), host.querySelector("[aria-pressed=true]")?.textContent], [null, ["Allow this change"], "Apply this change"]);
+    assert.ok(dialog(), "her finger is asked for over it");
+    await press("Add to batch", dialog()!);
+    assert.deepEqual([dialog(), state.waiting.map(({ text }) => text), host.querySelector("[aria-pressed=true]")?.textContent], [null, ["Allow this change"], "Add to batch"]);
     assert.equal(document.activeElement?.textContent, "Open full comparison", "the focus is back where the window was opened");
   } finally {
     Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight!);

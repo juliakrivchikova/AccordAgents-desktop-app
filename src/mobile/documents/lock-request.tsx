@@ -1,10 +1,10 @@
-import { CheckIcon } from "@phosphor-icons/react";
+import { CheckCircleIcon, CheckIcon, QuestionIcon } from "@phosphor-icons/react";
 import { useContext, useEffect, useState } from "react";
 import { DocumentComparisonView, type ComparisonWords } from "@/components/content/document-comparison";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { cn } from "@/lib/utils";
 import { asksWhy } from "../../shared/lockedChange";
-import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT, shownRequestAnswer, WHAT_INSTEAD } from "../../shared/lockedChangeWords";
+import { ADD_TO_BATCH, ALLOW_LOCKED_CHANGE, APPLY_CHANGE, DECLINE_CHANGE, KEEP_LOCKED_TEXT, WHAT_INSTEAD, WITH_SEND_ALL } from "../../shared/lockedChangeWords";
 import { REQUEST_TITLES, type LockRequest } from "../../shared/requestedChange";
 import { Layer } from "../app/layer";
 import { useNav } from "../app/nav";
@@ -12,7 +12,8 @@ import { useTextParts } from "../chat/message-text";
 import { Button } from "../kit/button";
 import { Field } from "../kit/field";
 import { Sheet } from "../kit/sheet";
-import type { Decision } from "../view/decisions";
+import { StatusLine } from "../kit/status";
+import { applyingNow, type Decision } from "../view/decisions";
 import { DecidedCard, useReveal } from "./decision-card";
 import { drawPicture } from "./document-files";
 import { DecidingContext, type Deciding } from "./use-deciding";
@@ -30,58 +31,51 @@ interface LockRequestProps {
 
 /**
  * A member's request to change locked text, in the place of that text, amber
- * while nothing is picked. Picking sends nothing, and the text stays where it
- * is; Send under it sends this answer at once, without the rest. Once she has
- * answered, the paper's own text is back and the answer is one line under it.
+ * while nothing is picked; the text stays where it is. Once she has answered,
+ * the paper's own text is back and the answer is one line under it.
  */
 export const LockRequestView = (props: LockRequestProps): JSX.Element => {
   const { kind, additions, deletions } = props.request.comparison;
   const answer = useRequestAnswer(props.request);
-  const { decision, change } = answer;
+  const { decision, change, isBusy, waits } = answer;
+  const { given, made, isApplying, isOnItsWay } = decision;
   const title = REQUEST_TITLES[kind];
-  const isLine = decision.made !== undefined && !decision.isApplying;
+  const isChosen = given !== undefined || made !== undefined;
+  const Icon = isChosen ? CheckCircleIcon : QuestionIcon;
+  const state = given ? "Not sent" : isOnItsWay && waits ? "On its way" : undefined;
   const body = (
     <>
       <Compared {...props} />
-      {change && <div className="flex flex-col gap-3 p-3" {...(decision.isApplying || answer.isSending ? { inert: "" } : {})}>
-        <div className="flex flex-wrap gap-2 *:flex-auto"><Answers decision={decision} change={change} /></div>
+      {change && <div className="flex flex-col gap-3 p-3" {...(isBusy ? { inert: "" } : {})}>
+        <Answers {...answer} change={change} />
         <WhyKept decision={decision} change={change} />
-        <NotSent {...answer} />
+        <SendRefusal {...answer} />
       </div>}
     </>
   );
-  if (isLine) return <DecidedCard question={title} decision={decision} canChange={change !== undefined}>{body}</DecidedCard>;
+  if (made && !isApplying) return <DecidedCard question={title} decision={decision} canChange={change !== undefined}>{body}</DecidedCard>;
   return (
-    <section aria-label={title} className={cn("lock-request overflow-clip rounded-ui-12 border", change && !decision.given && !decision.made ? "border-ui-warning/50" : "border-ui-border")}>
-      <div className="lock-request-head flex items-baseline gap-3 px-3 pt-2.5">
-        <h3 className="text-row">{title}</h3>
+    <section aria-label={title} className={cn("lock-request overflow-clip rounded-ui-12 border", change && !isChosen ? "border-ui-warning/50" : "border-ui-border")}>
+      <div className="lock-request-head flex flex-wrap items-center gap-x-3 px-3 pt-2.5">
+        <h3 className={cn("flex items-center gap-1.5 text-row", isChosen ? "text-ui-success" : change && "text-ui-warning")}><Icon size={18} weight="fill" aria-hidden />{title}</h3>
         <span className="flex gap-1.5 text-note tabular-nums" aria-label={`${additions} lines added, ${deletions} removed`}>
           {additions > 0 && <span className="text-ui-success">+{additions}</span>}
           {deletions > 0 && <span className="text-ui-danger">−{deletions}</span>}
         </span>
+        {state && <span className="ml-auto text-note text-quiet">{state}</span>}
       </div>
       {body}
     </section>
   );
 };
 
-interface RequestAnswer extends Pick<Deciding, "change" | "send"> {
+interface RequestAnswer extends Pick<Deciding, "change" | "send" | "problem"> {
   decision: Decision;
-  isSending: boolean;
+  /** Her answer is going, or the change she applied is not in the paper yet, whichever button sent that. */
+  isBusy: boolean;
+  /** That lasts: the button that says so. */
+  waits?: "apply" | "send";
 }
-
-/** Under her answer, where nothing moves as it comes: that it is not sent, and the button that sends it alone. It waits until the change she applied is in the paper, whichever button sent that. */
-const NotSent = ({ decision: { given, isApplying, isOnItsWay }, decision, send, isSending }: RequestAnswer): JSX.Element | null => {
-  const isBusy = isSending || isApplying === true;
-  const isSlow = useDelayedFlag(isBusy);
-  if (!send || !(given || isBusy)) return null;
-  return (
-    <div className="flex w-full items-center justify-between gap-3 text-note text-quiet">
-      <span>{given ? "Not sent" : isOnItsWay && isSlow ? "On its way" : ""}</span>
-      <Button className="min-w-24" busy={isSlow} disabled={isBusy} onClick={() => send(decision)}>Send</Button>
-    </div>
-  );
-};
 
 interface AnswerProps {
   decision: Decision;
@@ -89,8 +83,12 @@ interface AnswerProps {
 }
 
 const useRequestAnswer = ({ card }: LockRequest): RequestAnswer => {
-  const { of, change, send, sending } = useContext(DecidingContext) ?? {};
-  return { decision: of?.(card) ?? { card, pick: { options: [] } }, change, send, isSending: sending === card.id };
+  const { of, change, send, sending, problem } = useContext(DecidingContext) ?? {};
+  const decision = of?.(card) ?? { card, pick: { options: [] } };
+  const going = sending?.card.id === card.id ? sending : undefined;
+  const isBusy = going !== undefined || decision.isApplying === true;
+  const isSlow = useDelayedFlag(isBusy);
+  return { decision, change, send, problem, isBusy, waits: isSlow ? (asksWhy(card, going?.given?.option) ? "send" : "apply") : undefined };
 };
 
 const Why = ({ request }: Pick<LockRequestProps, "request">): JSX.Element | null => {
@@ -133,36 +131,52 @@ const WholeRequest = ({ request, chatId }: LockRequestProps): JSX.Element => {
   const nav = useNav();
   const parts = useTextParts(chatId, false, true, undefined, drawPicture);
   const answer = useRequestAnswer(request);
-  const { decision, change, isSending } = answer;
+  const { decision, change, isBusy, problem } = answer;
   // On its way: it is not answered another way now.
-  const held = isSending ? { inert: "" } : {};
+  const held = isBusy ? { inert: "" } : {};
   return (
-    <Sheet title={REQUEST_TITLES[request.comparison.kind]} fill footer={change && !decision.isApplying && <>
-      <div className="flex flex-wrap gap-2 *:flex-auto" {...held}><Answers decision={decision} change={change} onAllow={nav.close} /></div>
-      <NotSent {...answer} />
-    </>}>
+    <Sheet title={REQUEST_TITLES[request.comparison.kind]} fill footer={change && <div className="flex flex-col gap-3" {...held}>
+      {problem && <StatusLine tone="danger">{problem}</StatusLine>}
+      <Answers {...answer} change={change} onPicked={nav.close} />
+    </div>}>
       <div className="flex flex-col gap-3">
         <Why request={request} />
         <div className="-mx-4"><DocumentComparisonView comparison={request.comparison} parts={parts} words={COMPARISON_WORDS} /></div>
-        {change && <div className="contents" {...held}><WhyKept decision={decision} change={change} /></div>}
+        {change && <div className="flex flex-col gap-3" {...held}><WhyKept decision={decision} change={change} /><SendRefusal {...answer} /></div>}
       </div>
     </Sheet>
   );
 };
 
-const Answers = ({ decision, change, onAllow }: AnswerProps & { onAllow?: () => void }): JSX.Element => {
-  const [chosen] = decision.pick.options;
-  const button = (label: string): JSX.Element => {
-    const isChosen = chosen === label;
-    const isAllowed = label === ALLOW_LOCKED_CHANGE;
-    return (
-      <Button variant={isAllowed && chosen === undefined ? "primary" : "outline"} aria-pressed={isChosen} className={cn(isChosen && "border-transparent bg-ui-row-active text-ui-select-fg")}
-        onClick={() => { change(decision, { options: [label], isOwn: false }); if (isAllowed) onAllow?.(); }}>
-        {isChosen && <CheckIcon aria-hidden />}{shownRequestAnswer(label)}
-      </Button>
-    );
-  };
-  return <>{button(KEEP_LOCKED_TEXT)}{button(ALLOW_LOCKED_CHANGE)}</>;
+/**
+ * The three answers (the User, 2027-01-02). Apply this change asks for her face
+ * and puts the change in at once. Decline and Add to batch are picked, with a
+ * check, and wait for Send all; tapped again, they are not.
+ */
+const Answers = ({ decision, change, send, isBusy, waits, onPicked }: RequestAnswer & AnswerProps & { onPicked?: () => void }): JSX.Element => {
+  const { given, made, isApplying, pick: { options: [picked] } } = decision;
+  // She has let it through, and its member has yet to make it.
+  const isApplied = made?.option === ALLOW_LOCKED_CHANGE && !isApplying;
+  const isRefused = asksWhy(decision.card, picked);
+  const isBatched = given?.option === ALLOW_LOCKED_CHANGE;
+  const toggle = (label: string): void => change(decision, { options: given?.option === label ? [] : [label], isOwn: false });
+  /** Picked, it is another button: the second tap of a double one does nothing, wherever it lands (useDoubleTap). */
+  const button = (words: string, isPicked: boolean, onClick: () => void, disabled = false): JSX.Element => (
+    <Button key={`${words} ${isPicked}`} variant="outline" aria-pressed={isPicked} disabled={disabled} className={cn("flex-auto", isPicked && "border-transparent bg-ui-row-active text-ui-select-fg")} onClick={onClick}>
+      {isPicked && <CheckIcon aria-hidden />}{words}
+    </Button>
+  );
+  return (
+    <div className="flex flex-wrap gap-2">
+      {button(DECLINE_CHANGE, isRefused, () => toggle(KEEP_LOCKED_TEXT))}
+      {button(ADD_TO_BATCH, isBatched, () => {
+        toggle(ALLOW_LOCKED_CHANGE);
+        if (!isBatched) onPicked?.();
+      }, isApplied)}
+      <Button variant={isRefused ? "outline" : "primary"} className="w-full" busy={waits === "apply"} disabled={isBusy || isApplied} onClick={() => send?.(applyingNow(decision))}>{APPLY_CHANGE}</Button>
+      {isBatched && <p className="w-full text-note text-quiet">{WITH_SEND_ALL}</p>}
+    </div>
+  );
 };
 
 /** Under Decline: what she would change instead. */
@@ -171,3 +185,7 @@ const WhyKept = ({ decision, change }: AnswerProps): JSX.Element | null => {
   if (!asksWhy(decision.card, decision.pick.options[0])) return null;
   return <div ref={reveal}><Field kind="lines" label={WHAT_INSTEAD} value={decision.pick.own ?? ""} onChange={(own) => change(decision, { own })} /></div>;
 };
+
+/** Sends a refusal alone; otherwise it goes with Send all. */
+const SendRefusal = ({ decision, send, isBusy, waits }: RequestAnswer): JSX.Element | null => (decision.given && asksWhy(decision.card, decision.given.option)
+  ? <Button className="min-w-24 self-end" variant="primary" busy={waits === "send"} disabled={isBusy} onClick={() => send?.(decision)}>Send</Button> : null);

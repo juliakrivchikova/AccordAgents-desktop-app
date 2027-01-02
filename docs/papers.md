@@ -45,8 +45,9 @@ by every device in `src/shared/paperStatus.ts` and `src/shared/paperSummary.ts`.
   its message waits, it leaves one message with her last answers
   (`chat/comments/chatComments.ts`); what waits about another paper stays a
   message of its own, with its own cross.
-- A request about locked text also has a Send of its own, on its card: that
-  message has her answers to requests and no `sentAll`
+- A request about locked text is also answered alone, from its card, with
+  "Apply this change" or the Send under Decline ("Add to batch" waits for Send
+  all): that message has her answers to requests and no `sentAll`
   (`isRequestsAnswered`). The next one sent so takes along those its member
   has not read, under the same ids, goes first, and only then do they leave
   the queue: what they say is done, so nothing of it is undone

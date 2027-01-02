@@ -40,6 +40,8 @@ export interface CardAnswerState {
   send: (change: () => Promise<void>) => Promise<boolean>;
   isSending: boolean;
   pick: (option: DecisionCard["options"][number]) => Promise<void>;
+  /** Takes the pick back: nothing is chosen, as before. */
+  unpick: () => Promise<void>;
 }
 
 /** What she dictates into the field of a question belongs to it, and to its paper. */
@@ -84,6 +86,7 @@ export function useCardAnswer(card: DecisionCard): CardAnswerState {
     said,
     typed: asksWhy(card, chosen?.option) ? chosen?.why ?? "" : chosen?.words,
     notSent: Boolean(waiting || (saying && saying !== (made && answerText(offeredAnswer(card, made))))),
+    unpick: async () => { await act(() => answering!.unpick(card)); },
     pick: async (option) => {
       const press = answering!.picked(card, option);
       // Its field goes with an answer of her own.

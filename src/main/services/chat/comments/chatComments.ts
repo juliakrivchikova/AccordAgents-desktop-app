@@ -204,7 +204,7 @@ export class ChatComments {
   }
 
   /**
-   * Her answer to a request about locked text with the Send of its card: once
+   * Her answer to a request about locked text sent from its card: once
    * she confirmed a change, and with nothing else of hers. Its member is woken
    * once: her answers that it has not taken yet go in this message again, and
    * leave its queue only then, for what they say is done already. One it takes

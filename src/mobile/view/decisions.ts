@@ -97,6 +97,9 @@ const allows = ({ card, given }: Decision): boolean => card.lock !== undefined &
 /** The changes of locked text she is about to allow. */
 export const allowedChanges = (decisions: readonly Decision[]): LockedChangeAsked[] => decisions.filter(allows).map(({ card }) => card.lock!.asked);
 
+/** The same request with the change let through at once, whatever is picked on it. */
+export const applyingNow = (decision: Decision): Decision => ({ ...decision, given: { option: ALLOW_LOCKED_CHANGE } });
+
 /** The member her answers go to: the document's owner, else the main session. */
 export const addresseeOf = (document: Pick<ArtifactSummary, "owner">, chat: Chat): string | undefined =>
   memberNamed(chat, artifactAddressee(document))?.id ?? mainSessionOf(chat) ?? chat.members?.[0]?.id;

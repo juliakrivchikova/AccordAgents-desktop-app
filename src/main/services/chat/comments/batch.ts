@@ -29,7 +29,7 @@ export function batchOf(waiting: readonly ChatComment[], papers: readonly Answer
   return lastOfEach(comments, answers);
 }
 
-/** Her answer to a request with the Send of its card, as its message has it: `pickedAt` by the paper, whose clock says whether the paper has it. After those in `earlier`, which its member has not read. */
+/** Her answer to a request sent from its card, as its message has it: `pickedAt` by the paper, whose clock says whether the paper has it. After those in `earlier`, which its member has not read. */
 export function requestAnswered(answer: DecisionComment, earlier: readonly ChatMessage[], papers: readonly AnsweredPaper[], members: readonly ChatParticipant[]): ChatComment[] {
   const picked = batchOf([], papers, members, answer.place.artifactId).find(({ place }) => place.kind === "decision" && decisionKey(place) === decisionKey(answer.place));
   const sent = { ...answer, createdAt: new Date().toISOString(), pickedAt: picked?.createdAt ?? answer.createdAt };

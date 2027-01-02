@@ -20,7 +20,7 @@ export interface CardAnswer {
   made?: DecisionAnswer;
   /** The change she let through is on its way into the paper: from the press that sends her answer until its text is here. */
   isApplying?: boolean;
-  /** Her answer to a request about locked text is going, with the batch too: its own Send has nothing to do. */
+  /** Her answer to a request about locked text is going, with the batch too: its card has nothing more to send. */
   isGoing?: boolean;
   /** In the batch, not sent yet. */
   waiting?: DecisionComment;
@@ -49,6 +49,8 @@ interface CardAnswering {
   /** An option as picking it answers: a refusal of a change with what she has written she would change. */
   picked: (card: DecisionCard, option: DecisionOption) => AnswerWords;
   pick: (card: DecisionCard, option: DecisionOption) => Promise<void>;
+  /** Takes it back: the card is as before she picked. */
+  unpick: (card: DecisionCard) => Promise<void>;
   /** Words of her own instead of an option, then each change of them, or of what she would change, then into the batch with them. */
   own: (card: DecisionCard) => Promise<void>;
   write: (card: DecisionCard, text: string) => void;
@@ -174,6 +176,13 @@ export function useArtifactDecisions(detail: PublishedArtifactReadResult): Artif
         if (draft) close(draft.id);
         if (typed && !asksWhy(card, option.label)) openDraft(putAside(placeOf(card), typed, answer.createdAt));
         else if (aside) close(aside.id);
+      },
+      unpick: async (card) => {
+        const { draft } = answerOfCard(card);
+        const typed = typedOn(card);
+        await drop(card);
+        if (draft) close(draft.id);
+        if (typed) openDraft(putAside(placeOf(card), typed, new Date().toISOString()));
       },
       own: async (card) => {
         const { made, aside } = answerOfCard(card);

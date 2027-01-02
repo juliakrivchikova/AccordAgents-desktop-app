@@ -6,7 +6,7 @@ import type { Draft } from "../data/drafts";
 import type { Chat } from "../protocol/chats";
 import type { NewEntry, QueueEntry } from "../queue/entry";
 import { sendMessage } from "../queue/operations";
-import { addresseeOf, allowedChanges, answersMessages, decisionsIn, unreadAnswers, withDecision } from "./decisions";
+import { addresseeOf, allowedChanges, answersMessages, applyingNow, decisionsIn, unreadAnswers, withDecision } from "./decisions";
 
 const at = (minute: number): string => new Date(Date.UTC(2026, 11, 31, 10, minute)).toISOString();
 const FORMAT: DecisionCard = { id: "format", question: "Which format?", options: [{ label: "Markdown", description: "Reads anywhere" }, { label: "HTML" }], recommended: 0 };
@@ -105,6 +105,9 @@ test("what is wrong with a change she keeps out goes with the refusal; an empty 
   const text = (draft: Draft, known?: ArtifactDecision[]) => answersMessages(decisionsIn([change], known, draft, []), PAPER, () => "drew-id")[0]?.comments![0]!.text;
   const why = picked(picked(undefined, change, KEEP), change, { own: " Too long " });
   assert.deepEqual([text(picked(undefined, change, KEEP)), text(why), text(picked(why, change, { options: ["Allow this change"] }))], ["Keep as it is", "Keep as it is:\n\nToo long", "Allow this change"]);
+  // Applied at once: it goes so whatever is picked, and the pick is not touched.
+  const [refused] = decisionsIn([change], undefined, why, []);
+  assert.deepEqual([allowedChanges([applyingNow(refused!)]), answersMessages([applyingNow(refused!)], PAPER, () => "drew-id")[0]!.comments![0]!.text, refused!.given], [[asked], "Allow this change", { option: "Keep as it is", why: "Too long" }]);
   // Begun in the app of before, in words of her own; without words nothing was answered.
   assert.deepEqual([text(picked(undefined, change, { options: [], isOwn: true, own: "Too long" })), text(picked(undefined, change, { options: [], isOwn: true }))], ["Keep as it is:\n\nToo long", undefined]);
   // Decided: the same words leave nothing to send, others do, also where she gave them as her own answer before.

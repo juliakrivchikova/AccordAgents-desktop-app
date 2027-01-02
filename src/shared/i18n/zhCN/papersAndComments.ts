@@ -74,6 +74,8 @@ export const zhCNPapersAndComments = {
   "{count} removed line": "已删除 {count} 行",
   "{count} removed lines": "已删除 {count} 行",
   "Apply this change": "应用此更改",
+  "Add to batch": "加入批次",
+  "Applied with Send all, one confirmation for all": "点“全部发送”时一并应用，只需确认一次",
   "What would you change? (optional)": "你想怎么改？（可选）",
   "Allowed change of locked text": "已允许的锁定文本更改",
   "Touch ID": "触控 ID",

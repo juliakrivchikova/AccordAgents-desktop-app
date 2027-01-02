@@ -18,10 +18,11 @@ export interface Deciding {
   of: (card: DecisionCard) => Decision | undefined;
   /** Picks, or changes her own words. Absent where the document is only read. */
   change?: (decision: Decision, change: Partial<Picked>) => void;
-  /** Sends her answer to one request about locked text, without the rest (the User, 2027-01-02). Call it from her tap: the system may ask for her face. */
+  /** Sends what is given to one request about locked text, without the rest (the User, 2027-01-02). Call it from her tap: the system may ask for her face. */
   send?: (decision: Decision) => void;
-  /** The card of the one that is going. */
-  sending?: string;
+  /** What is going, and why her last tap did not. */
+  sending?: Decision;
+  problem?: string;
 }
 
 /** The questions of the document on screen, for its cards. An earlier version has none: its cards only show what was asked. */
@@ -49,8 +50,8 @@ export const useDeciding = ({ state, content = "", readAt }: FoundDocument, chat
   const cards = useMemo(() => askedCards(content, record.locks, PRESENCE_NAME), [content, record]);
   const decisions = useMemo(() => decisionsIn(cards, record.decisions, draft, unreadAnswers(entries, record.id, readAt)), [cards, record, draft, entries, readAt]);
   const isTapped = useRef(false);
-  /** All she picked, or the card of one. */
-  const [going, setGoing] = useState<"all" | { card: string }>();
+  /** All she picked, or one answer. */
+  const [going, setGoing] = useState<"all" | Decision>();
 
   const change = useCallback((decision: Decision, picked: Partial<Picked>) => drafts.change(place, withDecision(drafts.all.get()[place], decision, picked)), [drafts, place]);
   const isRead = Boolean(record.archivedAt);
@@ -61,9 +62,9 @@ export const useDeciding = ({ state, content = "", readAt }: FoundDocument, chat
   const recipient = ({ lock }: DecisionCard): string => (lock && memberNamed(chat, lock.asked.by)?.id) ?? to!;
   const send = async (one?: Decision): Promise<void> => {
     // A second tap before it is on the disk, or while the system asks for her face, is the same tap.
-    if (isTapped.current || !to || unsent === 0) return;
+    if (isTapped.current || !to || (!one && unsent === 0)) return;
     isTapped.current = true;
-    setGoing(one ? { card: one.card.id } : "all");
+    setGoing(one ?? "all");
     drafts.change(place, { problem: undefined });
     const sent = one ? [one] : decisions;
     try {
@@ -85,7 +86,7 @@ export const useDeciding = ({ state, content = "", readAt }: FoundDocument, chat
   };
   const deciding: Deciding = {
     of: ({ id }) => decisions.find(({ card }) => card.id === id),
-    ...(isRead ? {} : { change, send: (one) => void send(one), ...(typeof going === "object" ? { sending: going.card } : {}) })
+    ...(isRead ? {} : { change, send: (one) => void send(one), problem: draft?.problem, ...(typeof going === "object" ? { sending: going } : {}) })
   };
   const label = unsent === 0 ? "Send" : unsent === 1 ? "Send 1 answer" : `Send ${unsent} answers`;
   return { deciding, open, problem: draft?.problem, ...(to && open + unsent > 0 ? { foot: { label, busy: going === "all", disabled: unsent === 0, press: () => send() } } : {}) };

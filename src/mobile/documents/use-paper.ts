@@ -57,8 +57,8 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
   const decisions = useMemo(() => decisionsNow(cards, answersNow(cards, marks.decisions, isOlder ? [] : entries, id, readAt), isOlder ? undefined : draft), [cards, marks, isOlder, entries, id, readAt, draft]);
   const signed = useSigned(found, paper);
   const [openedAt] = useState(() => new Date().toISOString());
-  /** The button under the paper, or the card of a request whose answer goes alone. */
-  const [acting, setActing] = useState<"button" | { card: string }>();
+  /** The button under the paper, or the answer to a request that goes alone. */
+  const [acting, setActing] = useState<"button" | Decision>();
   const isRead = Boolean(record.archivedAt) || isOlder;
 
   const act = useCallback((did: PaperAct): Promise<void> => queue.add(actOnPaper(chat.id, did)), [queue, chat.id]);
@@ -203,7 +203,7 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
   };
 
   const isPressed = useRef(false);
-  const run = async (what: "button" | { card: string }, failed: string, does: () => Promise<void>): Promise<void> => {
+  const run = async (what: "button" | Decision, failed: string, does: () => Promise<void>): Promise<void> => {
     // A second tap before it is on the disk, or while the system asks for her face, is the same tap.
     if (isPressed.current) return;
     isPressed.current = true;
@@ -222,7 +222,7 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
   };
   const deciding: Deciding = {
     of: (card) => decisions.find((decision) => decision.card.id === card.id),
-    ...(isRead ? {} : { change, send: (one) => void run({ card: one.card.id }, "Not sent.", () => sendOne(one)), ...(typeof acting === "object" ? { sending: acting.card } : {}) })
+    ...(isRead ? {} : { change, send: (one) => void run(one, "Not sent.", () => sendOne(one)), problem: draft?.problem, ...(typeof acting === "object" ? { sending: acting } : {}) })
   };
 
   const { open, answered } = progressOf(decisions);

@@ -74,6 +74,8 @@ export const zhTWPapersAndComments = {
   "{count} removed line": "已刪除 {count} 行",
   "{count} removed lines": "已刪除 {count} 行",
   "Apply this change": "套用此變更",
+  "Add to batch": "加入批次",
+  "Applied with Send all, one confirmation for all": "按「全部傳送」時一併套用，只需確認一次",
   "What would you change? (optional)": "你想怎麼改？（選填）",
   "Allowed change of locked text": "已允許的鎖定文字變更",
   "Touch ID": "Touch ID",

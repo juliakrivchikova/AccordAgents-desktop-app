@@ -160,17 +160,17 @@ const lock = { id: "l", setAt: "", passage: { from: 0, to: 4, quote: "Text", bef
 test("a change of locked text is answered to the member who asked for it, with the text it would become", async () => {
   const { state, press, waiting, unmount } = await mount(undefined, { locks: [lock] });
   assert.equal(state.open, 2, "beside the question in the text");
-  await press("Apply this change");
+  await press("Add to batch");
   assert.deepEqual(waiting(), [["main", "Allow this change", "Allow this change"]]);
   const { place } = state.waiting[0]!;
   assert.equal(place.kind === "decision" && place.wording, "Words");
   await unmount();
 });
 
-test("declining a change opens a field for what she would change instead, which may stay empty; applying it closes the field", async () => {
+test("declining a change opens a field for what she would change instead, which may stay empty; adding it to the batch closes the field", async () => {
   const { card, press, write, sendAll, waiting, line, field, unmount } = await mount(undefined, { locks: [lock] });
   const buttons = () => [...card().querySelectorAll("[aria-pressed]")].map((item) => [item.textContent, item.getAttribute("aria-pressed")]);
-  assert.deepEqual([buttons(), card().dataset.state, Boolean(field())], [[["Decline", "false"], ["Apply this change", "false"]], "open", false]);
+  assert.deepEqual([buttons(), card().dataset.state, Boolean(field())], [[["Decline", "false"], ["Add to batch", "false"]], "open", false]);
   await press("Decline");
   assert.ok(document.activeElement === field());
   assert.deepEqual([buttons()[0], card().dataset.state], [["Decline", "true"], undefined]);
@@ -178,7 +178,7 @@ test("declining a change opens a field for what she would change instead, which 
   assert.deepEqual(waiting(), [["main", "Keep as it is", "Keep as it is"]], "a refusal with nothing written");
   await write(" It is no text. ");
   assert.deepEqual(waiting(), [["main", "Keep as it is:\n\nIt is no text.", "Keep as it is"]]);
-  await press("Apply this change");
+  await press("Add to batch");
   assert.ok(!field());
   assert.deepEqual(waiting(), [["main", "Allow this change", "Allow this change"]]);
   await press("Decline");
@@ -194,10 +194,10 @@ test("declining a change opens a field for what she would change instead, which 
   assert.deepEqual(waiting(), []);
   // Other words for it stay until she answers again; then they are gone.
   await write("Too short");
-  await press("Apply this change");
+  await press("Add to batch");
   await press("Decline");
   assert.deepEqual(waiting(), [["main", "Keep as it is:\n\nToo short", "Keep as it is"]]);
-  await press("Apply this change");
+  await press("Add to batch");
   await sendAll();
   await press("Change locked text?");
   await press("Decline");

@@ -13,6 +13,9 @@ export const KEEP_LOCKED_TEXT = "Keep as it is";
 /** The same as she reads and presses them (the User, 2027-01-02). */
 export const APPLY_CHANGE = "Apply this change";
 export const DECLINE_CHANGE = "Decline";
+/** Applies it with the rest: Send all sends them, and she confirms them once. */
+export const ADD_TO_BATCH = "Add to batch";
+export const WITH_SEND_ALL = "Applied with Send all, one confirmation for all";
 /** What is written in the field that Decline opens, on a member's change of a Draft too. */
 export const WHAT_INSTEAD = "What would you change? (optional)";
 
