@@ -375,6 +375,22 @@ test("her comment or answer taken out of the queue gives back the card it took d
   await pick("day", "Friday");
   assert.deepEqual([await asked(), await stands()], [card, "v1 published"]);
 
+  // Back at the answer of the version, which its member has not read: it still works by the one before.
+  await pick("day", "Saturday");
+  await sendAll();
+  await pick("day", "Friday");
+  const { message: again } = await sendAll();
+  await takeBack(again);
+  assert.equal(await asked(), undefined);
+  await act("askSign", "desk");
+
+  // A comment that was dealt with left the card down: the next one, taken back, finds it so.
+  const dealt = await sends(comment());
+  await post({ id: "done", role: "participant", participantId: "p-desk", content: "Because.", status: "done", createdAt: new Date().toISOString(), metadata: { commentsDone: [dealt.id] } } as Parameters<typeof post>[0]);
+  await takeBack(await sends(comment()));
+  assert.equal(await asked(), undefined);
+  await act("askSign", "desk");
+
   // A member's Draft came meanwhile, and she signed the version: nothing is asked any more.
   const late = await sends(comment());
   await write("desk", (text) => `${text}\n\nNoon.`);

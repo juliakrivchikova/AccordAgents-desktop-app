@@ -40,8 +40,8 @@ by every device in `src/shared/paperStatus.ts` and `src/shared/paperSummary.ts`.
 - Her message taken out of the queue leaves everything as it was before she
   sent it. What it published, signed or changed in locked text is done: such a
   message has no cross (`canTakeBack`). The card that asks her to sign, which
-  the message took down (`takenDown`), is back too, unless another comment of
-  hers on the paper waits, a Draft came, or she signed (`withCardBack`).
+  the message took down (`takenDown`), is back too, unless another message
+  that did so waits for its member, a Draft came, or she signed (`withCardBack`).
 - Pressed again while the message waits, Send all leaves one message with her
   last answers (`chat/comments/chatComments.ts`).
 - An answer she changed after it was sent gives the Draft another id, so a text

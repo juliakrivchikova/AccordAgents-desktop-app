@@ -69,6 +69,8 @@ interface PaperPart {
   answers: readonly DecisionComment[];
   /** Her comments on its text go with it. */
   isCommented?: boolean;
+  /** Whether a message of hers from before still waits for its member (waitingOn). */
+  waits?: (messageId: string) => boolean;
   sent?: PaperSent;
   /** The members the message starts, by handle: nobody else has to tell them. */
   told?: readonly string[];
@@ -95,6 +97,12 @@ const commentedIn = (message: ChatMessage): string[] => commentsOf(message).flat
   const place = (one as { place?: { kind?: unknown; artifactId?: unknown } } | undefined)?.place;
   return place?.kind === "artifact" && typeof place.artifactId === "string" ? [place.artifactId] : [];
 });
+
+/** Whether a message of the chat still keeps the card that asks her to sign the paper down: a comment in it is open, or it answers, which holds until the next version. */
+function waitingOn({ messages, metadata }: Conversation, artifactId: string): (messageId: string) => boolean {
+  const open = new Set(openComments(messages, (metadata?.participants ?? []) as ChatParticipant[]).flatMap(({ place, messageId }) => (place.kind === "artifact" && place.artifactId === artifactId ? [messageId] : [])));
+  return (id) => open.has(id) || messages.some((message) => message.id === id && answersIn(message).some(({ place }) => place.artifactId === artifactId));
+}
 
 /** The papers it publishes, and signs. */
 function papersIn({ role, metadata }: ChatMessage): PaperSent[] {
@@ -179,7 +187,7 @@ export class PaperAnswers {
         lines.push(...said.map((content) => ({ content })));
         continue;
       }
-      const done = await this.taken(at, { messageId: message.id, answers: own, isCommented: commented.includes(artifactId), ...(publishes ? { sent: publishes } : {}), told }, place);
+      const done = await this.taken(at, { messageId: message.id, answers: own, isCommented: commented.includes(artifactId), waits: waitingOn(conversation, artifactId), ...(publishes ? { sent: publishes } : {}), told }, place);
       if ("refused" in done) return done;
       Object.assign(outcomes, done.outcomes);
       // Nothing of it changed: its member reads the answer in the message.
@@ -192,12 +200,11 @@ export class PaperAnswers {
 
   /** What `message`, just taken out of the chat, leaves in the papers it was about, as it was before she sent it. Its
    *  answers are picked and not sent, but in a version that is out. The card that asks her to sign, which it took down,
-   *  is back once no other comment of hers on the paper waits for its member. */
+   *  is back once every other message that did is dealt with or gone too. */
   async takenBack(conversation: Conversation, message: ChatMessage, place: Place): Promise<PaperAnswersChange | { refused: string } | undefined> {
     const answers = answersIn(message);
     if (!canTakeBack({ metadata: { ...message.metadata, comments: answers } })) return { refused: "What this message did to a paper is done: it cannot be taken back. Change your answer in the paper instead." };
     const papers: PaperDone[] = [];
-    const open = new Set(openComments(conversation.messages, (conversation.metadata?.participants ?? []) as ChatParticipant[]).flatMap(({ place: about }) => (about.kind === "artifact" ? [about.artifactId] : [])));
     for (const artifactId of new Set([...answers.map((answer) => answer.place.artifactId), ...commentedIn(message)])) {
       const at = await this.open(artifactId, conversation.id);
       if (!at) continue;
@@ -211,7 +218,7 @@ export class PaperAnswers {
         const { confirmation: _confirmed, ...picked } = answer;
         return { id, question, answer: { ...picked, messageId: "", unsent: true }, ...(before ? { sent: before } : {}) };
       };
-      const { decisions: known = [], paper: { removed } } = at.record;
+      const { decisions: known = [], paper: { removed, takenDown } } = at.record;
       const decisions = known.map((decision) => unsentAgain(decision, cards));
       // Put back, a question has the answer it had: that one is not sent any more either.
       const out = removed?.map((question) => {
@@ -220,7 +227,8 @@ export class PaperAnswers {
       });
       const isUnsent = at.record.paper.head === "draft" && (decisions.some((decision, index) => decision !== known[index]) || out?.some((question, index) => question !== removed![index]));
       const unsent = isUnsent ? withState(withAnswers(at, decisions, ARTIFACT_USER_MEMBER, place.at), { removed: out }) : at;
-      const back = open.has(artifactId) ? unsent : withCardBack(unsent);
+      const left = takenDown?.by.includes(message.id) ? takenDown.by.filter((id) => id !== message.id && waitingOn(conversation, artifactId)(id)) : undefined;
+      const back = !left ? unsent : left.length > 0 ? withState(unsent, { takenDown: { ...takenDown!, by: left } }) : withCardBack(unsent);
       if (back !== at) papers.push({ at: back, lines: [], outcomes: {} });
     }
     return papers.length === 0 ? undefined : this.written(conversation, papers, [], place);
@@ -261,10 +269,10 @@ export class PaperAnswers {
   }
 
   /** One paper once the server took what a message of hers brings to it; `at` itself when that is nothing. */
-  private async taken(at: PaperAt, { messageId, answers, isCommented, sent, told = [] }: PaperPart, place: Place): Promise<PaperDone | { refused: string }> {
+  private async taken(at: PaperAt, { messageId, answers, isCommented, waits = () => false, sent, told = [] }: PaperPart, place: Place): Promise<PaperDone | { refused: string }> {
     const { record, head } = at;
     const { device, at: now } = place;
-    const { name, paper: { asked: setAside, signRequest = setAside, change, hers } } = record;
+    const { name, paper: { asked: setAside, signRequest = setAside, takenDown, change, hers } } = record;
     const same = hers?.now === head.versionEventId ? [...hers.was, head.versionEventId] : [head.versionEventId];
     if (sent && (!same.includes(sent.versionEventId) || record.paper.head !== "draft")) return { refused: `"${name}" was changed since you opened it, so nothing was sent. Look at it again, then send.` };
     const cards = askedCards(head.content, record.locks);
@@ -307,7 +315,12 @@ export class PaperAnswers {
     const isRewritten = next.head.contentHash !== head.contentHash;
     const overtaken = isRewritten && change ? [{ kind: "overtaken" as const, to: change.by, askedAt: change.at }, ...freed(record, change.by)] : [];
     if (overtaken.length) next = withState(next, { change: undefined, refused: undefined });
-    if (signRequest && (next !== at || isCommented)) next = withState(next, { asked: undefined, takenDown: signRequest, signRequest: undefined });
+    if ((signRequest || takenDown) && (next !== at || isCommented)) {
+      // What took it down before and is dealt with has left it down for good.
+      const by = takenDown?.by.filter(waits) ?? [];
+      const still = signRequest ? { request: signRequest, by: [messageId] } : by.length > 0 ? { request: takenDown!.request, by: [...by, messageId] } : undefined;
+      next = withState(next, { asked: undefined, takenDown: still, signRequest: undefined });
+    }
     if (!sent) {
       const settled = withoutIdleDraft(next);
       if (altered.length > 0 && !isRewritten && settled.record.paper.head === "draft" && record.paper.head === "draft") next = renewed(settled, now);

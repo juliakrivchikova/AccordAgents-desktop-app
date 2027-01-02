@@ -145,17 +145,17 @@ export function withoutIdleDraft(at: PaperAt): PaperAt {
   };
 }
 
-/** The card that asks her to sign, once the message of hers that took it down is gone: while the version it asks about is in force; aside, beside a Draft. */
+/** The card that asks her to sign, once the messages of hers that took it down are gone: while the version it asks about is in force; aside, beside a Draft. */
 export function withCardBack(at: PaperAt): PaperAt {
   const { head, takenDown, asked, signRequest = asked } = at.record.paper;
   const inForce = head === "draft" ? at.inForce?.revision : at.head;
-  if (!takenDown || signRequest || inForce?.versionEventId !== takenDown.versionEventId) return at;
-  return withPaper(at, { takenDown: undefined, ...(head === "draft" ? { asked: takenDown } : { signRequest: takenDown }) });
+  if (!takenDown || signRequest || inForce?.versionEventId !== takenDown.request.versionEventId) return at;
+  return withPaper(at, { takenDown: undefined, ...(head === "draft" ? { asked: takenDown.request } : { signRequest: takenDown.request }) });
 }
 
 /** A version that is out, signed. Signed by the User, it is not asked of her any more. */
 export function withSignature(at: PaperAt, { versionEventId, contentHash }: Pick<ArtifactRevision, "versionEventId" | "contentHash">, signer: string, now: string): PaperAt {
-  const { asked, takenDown, signRequest = asked ?? takenDown } = at.record.paper;
+  const { asked, takenDown, signRequest = asked ?? takenDown?.request } = at.record.paper;
   const isAnswered = signer === ARTIFACT_USER_MEMBER && signRequest?.versionEventId === versionEventId;
   const signed = { ...at, record: { ...at.record, updatedAt: now }, signature: { versionEventId, contentHash, signer, signedAt: now } };
   return isAnswered ? withPaper(signed, { asked: undefined, takenDown: undefined, signRequest: undefined }) : signed;

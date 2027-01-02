@@ -52,8 +52,8 @@ export interface StoredPaper extends PaperState {
   hers?: { was: string[]; now: string };
   /** The signature asked of her before she began to change an answer: asked again when she leaves the answers as they were. */
   asked?: PaperSignRequest;
-  /** The signature asked of her before a message of hers took the card down: asked again when that message is taken out of the queue. */
-  takenDown?: PaperSignRequest;
+  /** The signature asked of her before messages of hers (`by`) took the card down: asked again when the last of them is taken out of the queue. */
+  takenDown?: { request: PaperSignRequest; by: string[] };
   /** The request for her signature (PaperSignRequest.id) she last said Not now to: a task's card that stood for it says so. */
   notNow?: { id: string; at: string };
 }
