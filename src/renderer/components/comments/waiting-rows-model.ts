@@ -1,9 +1,10 @@
 import type { AwaitingPaper } from "../../../shared/awaitingItems";
-import { isDecisionComment } from "../../../shared/chatComments";
+import { batchKey, isDecisionComment, ON_FILES } from "../../../shared/chatComments";
 import type { ArtifactSummary, ChatComment, DecisionComment, SentComment } from "../../../shared/types";
 
 /** One line above the composer: a paper that asks the User or that she wrote on, or her comments on files and replies. */
 export interface WaitingRow {
+  /** What its button sends (batchKey). */
   key: string;
   paper?: { artifactId: string; name: string; conversationId?: string };
   /** Its questions that wait for her, and how many of them have an answer that is not sent. A paper that keeps her
@@ -19,7 +20,7 @@ export interface WaitingRow {
 
 export const hasUnsent = ({ answered, comments, answers }: WaitingRow): boolean => answered + comments + answers > 0;
 
-type Papers = ReadonlyMap<string, Pick<ArtifactSummary, "name" | "openDecisionIds" | "paper" | "archivedAt">>;
+type Papers = ReadonlyMap<string, Pick<ArtifactSummary, "name" | "openDecisionIds" | "paper" | "archivedAt"> & Partial<Pick<ArtifactSummary, "createdAt">>>;
 
 /** The lines, the papers that ask first and what is on files and replies last. `waiting`: her batch, `sent`: what went out of it, which the cards of the task may not know yet,
  *  `underway`: answers in a message that the papers still count as not sent (ChatCommentsView). */
@@ -43,10 +44,13 @@ export function waitingRows(asked: readonly AwaitingPaper[], waiting: readonly C
       paper: { artifactId, name: known?.name ?? ask?.name ?? paperOf(own[0]!)!.name }
     };
   };
-  const ids = new Set([...asked.map(({ artifactId }) => artifactId), ...waiting.flatMap((comment) => paperOf(comment)?.artifactId ?? [])]);
-  const others = waiting.filter((comment) => !paperOf(comment)).length;
+  // Hers keep their order, whatever she writes next and whichever is read first: each line has a button of its own.
+  const since = (artifactId: string): string => papers?.get(artifactId)?.createdAt ?? "";
+  const hers = waiting.flatMap((comment) => paperOf(comment)?.artifactId ?? []).sort((one, other) => since(one).localeCompare(since(other)));
+  const ids = new Set([...asked.map(({ artifactId }) => artifactId), ...hers]);
+  const others = waiting.filter(({ place }) => batchKey(place) === ON_FILES).length;
   return [
     ...[...ids].map(paperRow).filter((row) => row.open > 0 || hasUnsent(row)),
-    ...(others ? [{ key: "files", open: 0, answered: 0, comments: others, answers: 0 }] : [])
+    ...(others ? [{ key: ON_FILES, open: 0, answered: 0, comments: others, answers: 0 }] : [])
   ];
 }

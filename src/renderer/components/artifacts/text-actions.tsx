@@ -46,18 +46,20 @@ export const useTextSelectedOnce = (selected: boolean): void => {
   useEffect(() => { if (selected && !hintSeen.read()) hintSeen.write(true); }, [selected]);
 };
 
-/** Once per installation, over the bottom of the first artifact opened, so
- *  that its text does not move (the User, 2026-12-30). */
+/** Once per installation, over the bottom of the first artifact's text, so
+ *  that it does not move (the User, 2026-12-30). What stands under the text is not covered. */
 export const TextHint = (): JSX.Element | null => {
   useLocale();
   if (hintSeen.use()) return null;
   return (
-    <section className="artifact-text-hint" aria-label={t("Working with the text")}>
-      <strong>{t("Select any text to comment on it or lock it")}</strong>
-      {Object.values(TEXT_ACTIONS).map(({ icon: Mark, name, about }) => (
-        <div key={name}><Mark size={16} aria-hidden /><p><b>{t(name)}</b>{t(about)}</p></div>
-      ))}
-      <Button type="button" variant="outline" size="sm" onClick={() => hintSeen.write(true)}>{t("Got it")}</Button>
-    </section>
+    <div className="artifact-text-end">
+      <section className="artifact-text-hint" aria-label={t("Working with the text")}>
+        <strong>{t("Select any text to comment on it or lock it")}</strong>
+        {Object.values(TEXT_ACTIONS).map(({ icon: Mark, name, about }) => (
+          <div key={name}><Mark size={16} aria-hidden /><p><b>{t(name)}</b>{t(about)}</p></div>
+        ))}
+        <Button type="button" variant="outline" size="sm" onClick={() => hintSeen.write(true)}>{t("Got it")}</Button>
+      </section>
+    </div>
   );
 };

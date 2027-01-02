@@ -32,8 +32,16 @@ test("only what was really sent ends the steps, in its own paper", () => {
   const [here, there] = [comment("b", "2"), comment("c", "3")];
   for (const one of [here, there]) recordComments({ conversationId, action: "save", comment: one }, [], { waiting: [one], sent: [] });
   // Send all where she did not confirm one of them: nothing went.
-  recordComments({ conversationId, action: "send", runId: "r" }, [here, there], { waiting: [here, there], sent: [] });
+  recordComments({ conversationId, action: "send", runId: "r", batch: "b" }, [here, there], { waiting: [here, there], sent: [] });
   assert.ok(lastPaperStep("b") && lastPaperStep("c"));
   recordComments({ conversationId, action: "send", runId: "r", comment: here }, [here, there], { waiting: [there], sent: [here] });
   assert.deepEqual([lastPaperStep("b"), lastPaperStep("c")?.kind], [undefined, "comment"]);
+});
+
+test("a comment she deletes while another batch goes out is one step", () => {
+  const [here, there] = [comment("d", "4"), comment("e", "5")];
+  recordComments({ conversationId, action: "remove", id: "4" }, [here, there], { waiting: [there], sent: [] });
+  const step = lastPaperStep("d")!;
+  recordComments({ conversationId, action: "send", runId: "r", batch: "e" }, [here, there], { waiting: [], sent: [there] });
+  assert.equal(lastPaperStep("d"), step);
 });

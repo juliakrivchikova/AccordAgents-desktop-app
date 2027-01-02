@@ -28,6 +28,14 @@ test("a paper that asks is one line, with her answers and comments that are not 
   assert.deepEqual(shown([], [answer("made")], [], new Map([["plan", { name: "Plan", openDecisionIds: ["day", "place"] }]])), ["Plan: 0 of 2, 0 + 1"], "a made decision changed answers none of the open ones");
 });
 
+test("the lines of two papers keep their places, whatever she writes next and whichever is read first: each has a button of its own", () => {
+  const onNotes = { ...words, id: "notes", place: { kind: "artifact", artifactId: "notes", name: "Notes", version: 1 } } as ChatComment;
+  const both: Parameters<typeof waitingRows>[3] = new Map([["notes", { name: "Notes", createdAt: at(2) }], ["plan", { name: "Plan", createdAt: at(1) }]]);
+  for (const waiting of [[answer("day"), onNotes], [onNotes, answer("day")], [onNotes, words, answer("day")]]) {
+    assert.deepEqual(waitingRows([], waiting, [], both).map(({ key }) => key), ["plan", "notes"]);
+  }
+});
+
 test("a paper that keeps her answers counts every one that is not sent, a changed decision and one it has not read yet too", () => {
   const keeps = (openDecisionIds: string[], unsentAnswers: number): Parameters<typeof waitingRows>[3] => new Map([["plan", { name: "Plan", openDecisionIds, paper: { status: "draft", signable: false, unsentAnswers } }]]);
   assert.deepEqual(shown([], [answer("day"), words], [], keeps(["day", "place"], 1)), ["Plan: 1 of 2, 1 + 0"]);

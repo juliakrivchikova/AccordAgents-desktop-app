@@ -19,9 +19,9 @@ import { RenameRow } from "../artifacts/rename-row";
 import { SignableRow } from "../artifacts/signable-row";
 import { useArtifactAccessDismiss } from "../artifacts/use-artifact-access-dismiss";
 import { useOpenPaper } from "../artifacts/use-open-paper";
+import { PaperSendBar } from "../comments/paper-send-bar";
 import { IconButton } from "../primitives";
 import { openTaskChat } from "../tasks/open-task-chat";
-import { PaperSendBar } from "./paper-send-bar";
 import { PaperTabView } from "./paper-tab-view";
 import { useUnsent, waitsForUser } from "./paper-tab-state";
 

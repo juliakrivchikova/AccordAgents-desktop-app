@@ -19,6 +19,12 @@ export const isDecisionComment = <T extends ChatComment>(comment: T): comment is
 /** One question of one paper. */
 export const decisionKey = ({ artifactId, decisionId }: Pick<DecisionPlace, "artifactId" | "decisionId">): string => `${artifactId} ${decisionId}`;
 
+/** What is on files and replies, which goes together (batchKey). */
+export const ON_FILES = "files";
+
+/** What goes with one press of Send all: what she has on one paper, by its id, or on files and replies (the User, 2027-01-02: «у каждого paper свой send all должен быть»). */
+export const batchKey = (place: CommentPlace): string => ("artifactId" in place ? place.artifactId : ON_FILES);
+
 interface ChatOfComments {
   messages: readonly Pick<ChatMessage, "id" | "role" | "metadata">[];
   metadata: Record<string, unknown>;

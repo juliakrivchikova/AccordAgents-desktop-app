@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
-import { decisionKey, isDecisionComment, presentRecipient, waitingCommentsOf } from "../../../shared/chatComments";
+import { batchKey, decisionKey, isDecisionComment, presentRecipient, waitingCommentsOf } from "../../../shared/chatComments";
 import type { ArtifactSummary, ChatComment, ChatCommentsRequest, ChatParticipant, Conversation, DecisionComment, SentComment } from "../../../shared/types";
 import { sessionsViewLabel, type SessionsViewNames } from "../../../shared/sessionsViewText";
 import { t, useLocale } from "../../lib/i18n";
@@ -106,37 +106,36 @@ export function useChatComments(props: {
       waiting,
       sent,
       underway,
-      hasUnsent: (artifactId) => [...comments, ...answers.waiting, ...picking.current.values()].some(({ place }) => "artifactId" in place && place.artifactId === artifactId),
+      hasUnsent: (artifactId) => [...comments, ...answers.waiting, ...picking.current.values()].some(({ place }) => batchKey(place) === artifactId),
       keepsAnswers: answers.keeps,
-      signs: answers.signs(comments),
-      signsOf: (artifactId) => answers.signs(comments.filter(({ place }) => "artifactId" in place && place.artifactId === artifactId), artifactId),
+      signs: (artifactId) => answers.signs(artifactId, comments.filter(({ place }) => batchKey(place) === artifactId)),
       save,
       remove: async (id, takesBack) => {
         const waits = [...answers.waiting, ...picking.current.values()].find(({ place }) => answerId(place) === id);
         await (waits ? answer(waits, undefined, takesBack) : change({ conversationId, action: "remove", id }, takesBack));
       },
       sending,
-      send: async ({ comment, paper, papers: published } = {}) => {
-        const going = comment ? [comment] : waiting.filter(({ place }) => !paper || ("artifactId" in place && place.artifactId === paper));
-        const ids = going.map(({ id }) => id);
-        const answered = new Set(answers.waiting.flatMap(({ place: { artifactId } }) => (!paper || paper === artifactId ? [artifactId] : [])));
+      send: async ({ comment, batch, papers: published }) => {
+        const going = comment ? [comment] : waiting.filter(({ place }) => batchKey(place) === batch);
+        const ids = [...going.map(({ id }) => id), ...(comment ? [] : [batch])];
+        const isAnswered = answers.waiting.some(({ place }) => place.artifactId === batch);
+        let picks: Promise<void>[] = [];
         setSending((others) => [...others, ...ids]);
         try {
           if (!comment) await keepEdits(conversationId, going, save);
           // One that failed is told on its card and here: nothing goes without it.
-          const picks = comment ? [] : [...picking.current].filter(([, { place }]) => !paper || place.artifactId === paper);
-          picks.forEach(([, { place }]) => answered.add(place.artifactId));
-          await Promise.all(picks.map(([pick]) => pick));
+          picks = [...picking.current].filter(([, { place }]) => place.artifactId === batch).map(([pick]) => pick);
+          await Promise.all(picks);
           const { declined } = await change({
             conversationId, action: "send", runId: crypto.randomUUID(),
-            ...(comment ? { comment, ...picturesOf(conversationId, comment) } : {}), ...(paper ? { onlyPaper: paper } : {}), ...(published?.length ? { papers: published } : {})
+            ...(comment ? { comment, ...picturesOf(conversationId, comment) } : { batch }), ...(published?.length ? { papers: [...published] } : {})
           });
           if (declined) return false;
         } finally {
           setSending((all) => all.filter((id) => !ids.includes(id)));
         }
         if (comment) return true;
-        answered.forEach(endPaperSteps);
+        if (isAnswered || picks.length > 0) endPaperSteps(batch);
         answers.sent();
         return true;
       }

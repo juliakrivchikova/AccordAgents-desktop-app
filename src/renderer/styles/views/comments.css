@@ -533,3 +533,52 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* What is not sent of an open paper, across the bottom of its window and of
+   the panel; over it, once asked for, all of it. */
+.paper-send {
+  flex: none;
+  border-top: 1px solid var(--ui-border);
+  background: var(--ui-bg-elevated);
+  font-size: var(--ui-fs-13);
+  line-height: var(--ui-lh-13);
+}
+
+.paper-send .comment-batch-list {
+  max-height: min(40vh, 360px);
+  padding: 6px 10px 8px 14px;
+  border-top: 0;
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+
+.paper-send .comment-batch-problem {
+  padding: 8px 20px 0;
+}
+
+.paper-send-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 16px 0 20px;
+  color: var(--ui-text-2);
+  font-size: var(--ui-fs-14);
+}
+
+/* In a narrow panel one stands under the other. */
+.paper-send-counts {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  min-width: 0;
+  line-height: 20px;
+}
+
+.paper-send-counts > strong {
+  color: var(--ui-warning);
+  font-weight: 500;
+}
+
+.paper-send-bar > .aa-icon-button {
+  margin-left: -6px;
+}

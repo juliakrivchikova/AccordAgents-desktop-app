@@ -1,3 +1,4 @@
+import { batchKey } from "../../../shared/chatComments";
 import type { ChatComment, ChatCommentsRequest } from "../../../shared/types";
 
 /** Something the User did in a paper that ⌘Z takes back. */
@@ -70,7 +71,9 @@ export const isSameComment = (one: ChatComment | undefined, other: ChatComment |
 export function recordComments(request: ChatCommentsRequest, before: readonly ChatComment[], now: { waiting: readonly ChatComment[]; sent: readonly ChatComment[] }): void {
   const touched = request.action === "save" ? [request.comment]
     : request.action === "remove" ? before.filter(({ id }) => id === request.id)
-      : request.action === "send" ? (request.comment ? [request.comment] : before) : [];
+      : request.action !== "send" ? [] : request.comment ? [request.comment]
+        // What she did meanwhile to a comment that did not go is a step of its own.
+        : before.filter(({ id, place }) => batchKey(place) === request.batch && now.sent.some((comment) => comment.id === id));
   for (const { id, place } of touched) {
     if (!("artifactId" in place)) continue;
     const [was, is, sent] = [before, now.waiting, now.sent].map((comments) => comments.find((comment) => comment.id === id));

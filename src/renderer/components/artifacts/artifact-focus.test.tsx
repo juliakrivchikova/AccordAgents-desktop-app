@@ -201,7 +201,7 @@ test("a row of the batch lands on its comment or question, in the version it sta
   };
   const member = { id: "main", handle: "main", name: "Main session", provider: { kind: "claude-code" } } as ChatCommentsView["members"][number];
   const nothing = async (): Promise<void> => undefined;
-  const chat: ChatCommentsView = { conversationId: "chat-1", members: [member], recipient: () => member, waiting: [comment], sent: [], signs: [], keepsAnswers: () => false, save: nothing, remove: nothing, send: nothing };
+  const chat: ChatCommentsView = { conversationId: "chat-1", members: [member], recipient: () => member, waiting: [comment], sent: [], signs: () => [], keepsAnswers: () => false, save: nothing, remove: nothing, send: nothing };
   const shown: string[] = [];
   const { scrollIntoView } = Element.prototype;
   Element.prototype.scrollIntoView = function show() { shown.push(`${/Version \d/.exec(panel.text())?.[0]}: ${this.textContent?.includes("Why two?") ? "comment" : this.textContent?.includes("Which format?") ? "question" : "?"}`); };
@@ -210,6 +210,7 @@ test("a row of the batch lands on its comment or question, in the version it sta
   try {
     await goTo("format", 1);
     assert.deepEqual(shown, ["Version 3: question"], "as the paper opens");
+    assert.match(panel.container.querySelector(".paper-send-bar")!.textContent!, /^1 comment.*Send all$/, "what is not sent of the open paper is sent from under it");
     const reads = bridge.reads.length;
     await goTo("c1", 2, 2);
     assert.deepEqual(shown.splice(0), ["Version 3: question", "Version 3: comment"], "the current version has the comment too");
@@ -233,6 +234,7 @@ test("a row of the batch lands on its comment or question, in the version it sta
     bridge.detail = withQuestion({ ...published(3), summary: { ...summary(3), id: "other" } });
     await panel.render({ artifactId: "other", seq: 9, place: { at: "format" } });
     assert.deepEqual(shown, ["Version 3: question"], "a form of another paper does not keep her from it");
+    assert.equal(panel.container.querySelector(".paper-send-bar"), null, "nothing waits on that one");
   } finally {
     Element.prototype.scrollIntoView = scrollIntoView;
     await panel.unmount();

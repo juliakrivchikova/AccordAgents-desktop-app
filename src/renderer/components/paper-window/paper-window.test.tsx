@@ -57,8 +57,8 @@ test("Send all in the window sends what is on the paper on screen, and the rest 
     assert.match(papers.shown().querySelector(".paper-send-bar")!.textContent!, /1 comment/);
     assert.equal(papers.host.querySelectorAll(".paper-tab-dot").length, 2, "each tab says what of hers is not sent");
     await papers.press("Send all");
-    const [request] = papers.asked.sent as { action: string; onlyPaper?: string }[];
-    assert.deepEqual([request?.action, request?.onlyPaper], ["send", "plan"]);
+    const [request] = papers.asked.sent as { action: string; batch?: string }[];
+    assert.deepEqual([request?.action, request?.batch], ["send", "plan"]);
   } finally {
     await papers.close();
   }
