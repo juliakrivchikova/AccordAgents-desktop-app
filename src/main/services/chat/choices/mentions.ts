@@ -1,3 +1,4 @@
+import { withoutFencedCode } from "../../../../shared/codeFence";
 import { lstat, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import type {
@@ -331,10 +332,6 @@ export function mentionHandlesForParticipant(participant: ChatParticipant): stri
 
 export function extractMentions(content: string): string[] {
   return extractChatMentions(content);
-}
-
-export function withoutFencedCode(content: string): string {
-  return content.replace(/```[\s\S]*?```/g, "");
 }
 
 export function chatSkillMentionsFromRaw(rawMentions: ChatSkillMention[] | undefined): ChatSkillMention[] {

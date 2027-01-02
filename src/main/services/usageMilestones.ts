@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import path from "node:path";
 import { refuseWhenDataGoneSync } from "./databaseFileGuard";
 import { deriveAgentReadiness } from "../../shared/cliReadiness";
+import { withoutFencedCode } from "../../shared/codeFence";
 import type { AgentHealth, ChatMessage, ChatProviderKind, Conversation, ReviewProgress, SessionUnknownKind } from "../../shared/types";
 import { chatViewFor, isChatViewMode } from "../../shared/mainSession";
 import {
@@ -284,7 +285,7 @@ function isAccordStart(message: ChatMessage): boolean {
     return true;
   }
   if (typeof message.content !== "string" || !/\/accord/i.test(message.content)) return false;
-  const outsideCode = message.content.replace(/```[\s\S]*?```/g, "").replace(/`[^`\r\n]*`/g, "");
+  const outsideCode = withoutFencedCode(message.content).replace(/`[^`\r\n]*`/g, "");
   return STANDALONE_ACCORD_TOKEN.test(outsideCode);
 }
 

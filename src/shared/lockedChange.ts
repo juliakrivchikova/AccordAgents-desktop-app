@@ -1,8 +1,9 @@
 import { pieceChange } from "./askedPiece";
+import { inCodeBlock, leadingFence, openingFence } from "./codeFence";
 import { answerText, decisionCards, decisionsOf, type AnswerWords } from "./decisionCards";
 import { documentWords } from "./documentWords";
 import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "./lockedChangeWords";
-import { wordingChange } from "./lockedText";
+import { codeAround, lockedTextOf, wordingChange } from "./lockedText";
 import type { ArtifactDecision, ArtifactLock, ChangedPiece, ChatComment, DecisionAnswer, DecisionCard, DecisionComment, DecisionPlace, LockedChangeAsked } from "./types";
 import type { MobileLockedChange } from "./mobileControlCards";
 
@@ -114,9 +115,13 @@ export const madeChangeAnswer = (locks: readonly ArtifactLock[] | undefined, { d
 
 /** The asked wording as it is kept: for a place inside a code block, as code. */
 export function askedWording(content: string, lock: ArtifactLock, to: string): string {
-  const { blocks } = documentWords(content);
-  const inCode = blocks.find(({ at, end }) => at <= lock.passage.from && end >= lock.passage.to)?.block.type === "code";
-  return inCode && !/^\s*(```|~~~)/.test(to) ? `\`\`\`\n${to}\n\`\`\`` : to;
+  const document = documentWords(content);
+  const code = codeAround(document, lock.passage);
+  if (!code) return to;
+  const given = leadingFence(to);
+  // New words that begin with a fence are the whole block only when it could hold what is locked: with no more marks than a block shown there, they show one too.
+  const shown = lockedTextOf(document, lock.passage).split("\n").map((line) => openingFence(line, { tildes: true })?.marks.length ?? 0);
+  return given && shown.every((marks) => marks < given.marks.length) ? to : inCodeBlock(to, code.language);
 }
 
 /** She has let a piece change, and the paper as it was read (`known`: her decision in it) does not show it yet: the server makes that change. */

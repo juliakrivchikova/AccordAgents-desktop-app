@@ -1,3 +1,4 @@
+import { closesFence, openingFence } from "./codeFence";
 import { DOCUMENT_INLINE, documentText, textsOfBlock, type PlacedBlock } from "./documentText";
 import { tableCellSpans, type MarkdownBlock } from "./markdownBlocks";
 import { inlineNodeText, placedInline, type MarkdownInlineNode, type PlacedInlineNode } from "./markdownInline";
@@ -118,8 +119,9 @@ function* textsOf(content: string): Generator<Text> {
       return { from: first + (row && row + 1), to: first + (row && row + 1) + 1 };
     }
     if (block.type !== "code") return { from: first + index, to: first + index + 1 };
+    const fence = openingFence(lineAt(first, depth))!;
     let last = first + 1;
-    while (last < lines.length && !lineAt(last, depth).trim().startsWith("```")) last += 1;
+    while (last < lines.length && !closesFence(lineAt(last, depth), fence)) last += 1;
     return { from: first, to: Math.min(last + 1, lines.length) };
   };
 

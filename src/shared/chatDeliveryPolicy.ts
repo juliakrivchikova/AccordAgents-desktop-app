@@ -1,3 +1,4 @@
+import { withoutFencedCode } from "./codeFence";
 import { mainSessionMemberOf } from "./mainSession";
 import type { ChatMessage, ChatParticipant, Conversation } from "./types";
 
@@ -250,10 +251,6 @@ function messageMatchesDispatchThread(message: ChatMessage, context: ChatDispatc
 
 function messageIsVisibleTopLevelChatParticipant(message: ChatMessage): boolean {
   return message.metadata?.hiddenFromTimeline !== true && !message.metadata?.chatThreadRootId;
-}
-
-function withoutFencedCode(content: string): string {
-  return content.replace(/```[\s\S]*?```/g, "");
 }
 
 function clone<T>(value: T): T {

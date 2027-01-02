@@ -25,7 +25,7 @@ import { isChatScriptChangeRequest, type ChatScriptChangeRequest } from "../../.
 import { isConnectorSignInRequest, type McpServerStatus } from "../../../../shared/connectorSignIn";
 import { isChatEnvironmentSaveRequest } from "../../../../shared/environmentSave";
 import { CHAT_GITHUB_APP_PERMISSION_MAX_LENGTH, CHAT_GITHUB_APP_PERMISSION_PATTERN, CHAT_GITHUB_APP_REPOSITORY_PATTERN } from "./constants";
-import { withoutFencedCode } from "../choices/mentions";
+import { withoutFencedCode } from "../../../../shared/codeFence";
 import type { ChatAppMcpActor } from "../types";
 import { liveRunPositions } from "../turns/liveRunPositions";
 import { createChatMessage } from "../store/messages";

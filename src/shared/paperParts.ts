@@ -1,3 +1,5 @@
+import { closesFence, openingFence, type CodeFence } from "./codeFence";
+
 /**
  * Parts of a paper's text, as it is written: what stands under a heading, or
  * around some words. A member changes a part it read with edits, so a part is
@@ -19,20 +21,18 @@ export interface PaperPart { from: number; to: number }
 interface PlacedHeading extends PaperHeading, PaperPart { /** "Plan > Steps": the headings it stands under, and itself. */ path: string }
 
 const HEADING = /^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/;
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 
 /** A title, or words that are looked for, as people read them: no marks, one blank, no case. */
 const read = (text: string): string => text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`~]+/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 
 function placedHeadings(content: string): PlacedHeading[] {
   const found: { title: string; level: number; line: number; from: number }[] = [];
-  let [at, fence] = [0, ""];
+  let at = 0;
+  let fence: CodeFence | undefined;
   content.split("\n").forEach((text, index) => {
-    const [, mark = "", info = ""] = FENCE.exec(text) ?? [];
-    if (fence) {
-      if (mark.startsWith(fence) && !info.trim()) fence = "";
-    } else if (mark) fence = mark;
-    else {
+    const open = fence;
+    fence = open ? (closesFence(text, open) ? undefined : open) : openingFence(text, { tildes: true, outsideLists: true });
+    if (!open && !fence) {
       const [, marks, title] = HEADING.exec(text) ?? [];
       if (marks && title) found.push({ title, level: marks.length, line: index + 1, from: at });
     }

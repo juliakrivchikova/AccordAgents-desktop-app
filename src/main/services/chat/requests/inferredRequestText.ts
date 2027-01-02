@@ -2,7 +2,8 @@ import { sessionsMentionSentenceTitle } from "../../../../shared/mainSessionView
 import type { ChatMessage, ChatParticipant, Conversation } from "../../../../shared/types";
 import { APP_CHAT_SEND_MESSAGE_TOOL } from "../../appMcp";
 import { confirmationRequestWasAsked } from "../approvals/approvalRecords";
-import { extractMentions, mentionHandlesForParticipant, withoutFencedCode } from "../choices/mentions";
+import { withoutFencedCode } from "../../../../shared/codeFence";
+import { extractMentions, mentionHandlesForParticipant } from "../choices/mentions";
 import { chatParticipants, formatHandleList } from "../members/identity";
 import { PARTICIPANT_REQUEST_SCRUTINY_APPENDIX } from "./constants";
 import { participantRequestBatches, participantRequestHasUnfinishedItems } from "./requestRecords";

@@ -1,3 +1,4 @@
+import { fenceEnd, openingFence } from "./codeFence";
 import { markdownBlocks, type MarkdownBlock } from "./markdownBlocks";
 import { fileNameKey, namesMeant } from "./fileNames";
 import { placedInline } from "./markdownInline";
@@ -117,12 +118,25 @@ export function decisionCardsProblem(content: string): string | undefined {
 
 const OPTION_LINE = /^\s*option\s*:\s*\S/i;
 
+/** Whether the example of a question in a block ends that block: then what stands after it, a real question too, becomes code. */
+const isEndedByExample = (block: MarkdownBlock): boolean => {
+  const lines = block.type === "code" && block.language !== DECISION_CARD_LANGUAGE ? block.content.split("\n") : [];
+  return lines.some((line, at) => {
+    const fence = openingFence(line);
+    return fence?.language === DECISION_CARD_LANGUAGE && fenceEnd(lines, at + 1, fence) === lines.length;
+  });
+};
+
 /** What an agent is told that wrote a question's lines without the block around them (Haiku did, 2026-12-31): the User would see plain text and nothing to press. */
 export function looseOptionsProblem(content: string): string | undefined {
-  const loose = markdownBlocks(content).some((block) =>
+  const blocks = markdownBlocks(content);
+  if (blocks.some(isEndedByExample)) {
+    return "An example of a question ends the code block it stands in, so what comes after it reads as code. Open and close the block around the example with more backticks than the example has.";
+  }
+  const loose = blocks.some((block) =>
     (block.type === "paragraph" ? block.lines : block.type === "ul" || block.type === "ol" ? block.items : []).filter((line) => OPTION_LINE.test(line)).length > 1);
   return loose
-    ? `The options of a question stand in the paper as plain text, so User has no card to answer. Write each question as a block of its own, fences included (an example goes in another code block):\n\`\`\`${DECISION_CARD_LANGUAGE}\nid: a-short-word\nquestion: …\noption: … | what it means\noption: … | what it means\nrecommended: 1\n\`\`\``
+    ? `The options of a question stand in the paper as plain text, so User has no card to answer. Write each question as a block of its own, fences included (an example goes in another code block, opened and closed with more backticks):\n\`\`\`${DECISION_CARD_LANGUAGE}\nid: a-short-word\nquestion: …\noption: … | what it means\noption: … | what it means\nrecommended: 1\n\`\`\``
     : undefined;
 }
 

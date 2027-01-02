@@ -1,4 +1,5 @@
 import { chatParticipantRequestPermissionRank, normalizeChatParticipantRequestPermission } from "../../shared/agentPermissions";
+import { withoutFencedCode } from "../../shared/codeFence";
 import type { ChatAppToolApprovalPolicy, ChatParticipant, ChatParticipantRequestPermission } from "../../shared/types";
 
 /** Where a member runs: what decides which device takes its turns, the
@@ -31,7 +32,7 @@ export function rank(value: ChatParticipantRequestPermission | undefined): numbe
 }
 
 export function withoutCode(content: string): string {
-  return content.replace(/```[\s\S]*?```/g, "").replace(/`[^`\r\n]*`/g, "");
+  return withoutFencedCode(content).replace(/`[^`\r\n]*`/g, "");
 }
 
 // --- members it adds and removes ----------------------------------------------

@@ -1,6 +1,7 @@
 import type { CommonRun } from "./commonRuns";
 import { locatePassage, passageOf, type DocumentText } from "./documentText";
 import { documentWords, sameWords, tellingRuns, textOfWords, withWords, wordsWithin, type DocumentWord, type WordedDocument } from "./documentWords";
+import type { MarkdownBlock } from "./markdownBlocks";
 import type { ArtifactLock, ChangedPiece, LockedPieceAsked, Passage } from "./types";
 
 /**
@@ -192,6 +193,12 @@ export const asksMoved = (before: WordedDocument, asks: readonly LockedPieceAske
 export function lockedTextOf(document: WordedDocument, passage: Passage): string {
   const range = rangeOf(document, passage);
   return range ? textOfWords(document, range.start, range.end) : passage.quote;
+}
+
+/** The block of code a passage is words of: what is written there is no block of its own. */
+export function codeAround({ blocks }: WordedDocument, { from, to }: Passage): Extract<MarkdownBlock, { type: "code" }> | undefined {
+  const block = blocks.find(({ at, end }) => at <= from && end >= to)?.block;
+  return block?.type === "code" ? block : undefined;
 }
 
 /** Whether what these locks hold in `now` still holds `passage` of `agreed`, word for word. */
