@@ -11,6 +11,8 @@ export interface AllowedChanges {
   at: PaperAt;
   /** The answers whose change is in it, by the member that asked for it. */
   made: { by: string; ids: string[] }[];
+  /** Their requests, in the order the changes were made. */
+  requests: string[];
   /** Those whose change was made before this message, by the answer's id. */
   earlier: Record<string, { version: number; draft?: true }>;
   /** Why a change is in no text, by the answer's id. */
@@ -52,6 +54,7 @@ export function allowedChanges(before: PaperAt, answers: readonly DecisionCommen
     return [];
   });
   const made = new Map<string, string[]>();
+  const requests: string[] = [];
   let at = before;
   let [content, locks] = [before.head.content, known];
   for (const { answer, asked } of allowed) {
@@ -62,6 +65,7 @@ export function allowedChanges(before: PaperAt, answers: readonly DecisionCommen
     if (next && !problem) {
       ({ content, locks } = next);
       made.set(asked.by, [...made.get(asked.by) ?? [], answer.id]);
+      requests.push(asked.id);
     } else {
       locks = withoutRequest(locks, asked.id);
       failed(answer, problem!, asked.by);
@@ -72,7 +76,7 @@ export function allowedChanges(before: PaperAt, answers: readonly DecisionCommen
   const author = [...made.keys()].at(-1);
   return {
     at: author === undefined ? withLocks(at, locks, decisions) : withText(at, { content, author, note: ALLOWED_CHANGE_NOTE, locks, decisions }, given.at),
-    made: [...made].map(([by, ids]) => ({ by, ids })), earlier, problems, lines
+    made: [...made].map(([by, ids]) => ({ by, ids })), requests, earlier, problems, lines
   };
 }
 

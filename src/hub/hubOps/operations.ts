@@ -415,6 +415,7 @@ export class Operations {
         const answers = device.role === "machine" ? undefined : await this.ops.paperAnswers.change(conversation, message, { seq: seq + 1, at: acceptedAt, device });
         if (answers && "refused" in answers) return reject(opId, answers.refused);
         if (answers && Object.keys(answers.outcomes).length) message.metadata = { ...message.metadata, lockedChanges: answers.outcomes };
+        if (answers && Object.keys(answers.declined).length) message.metadata = { ...message.metadata, declinedRequests: answers.declined };
         if (answers && Object.keys(answers.papers).length) message.metadata = { ...message.metadata, paperOutcomes: answers.papers };
         const done = accepted({ kind: "message.create", message, ...(turns.length ? { turns } : {}) });
         await this.ops.chatCache.save(conversation, done, (condition) => [...turns.map((turn) => store.turnSql(turn, condition)), answers?.sql(condition) ?? ""].join("\n"));
@@ -441,6 +442,7 @@ export class Operations {
           reactions: current.metadata?.reactions,
           queueEdit: current.metadata?.queueEdit,
           lockedChanges: current.metadata?.lockedChanges,
+          declinedRequests: current.metadata?.declinedRequests,
           paperOutcomes: current.metadata?.paperOutcomes
         });
         conversation.messages[index] = message;

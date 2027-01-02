@@ -194,6 +194,12 @@ export function answerWords({ place: { option }, text }: Pick<DecisionComment, "
   return { option: option.label, ...(why ? { why } : {}) };
 }
 
+/** What she wrote herself in an answer: all of it, or what she would change instead of a change of locked text. */
+export function typedIn(answer: Pick<DecisionComment, "place" | "text">): string {
+  const { why = "", words = "" } = answerWords(answer);
+  return why.trim() || words.trim();
+}
+
 /** An answer as the paper keeps it. */
 export const answerOf = (comment: DecisionComment, messageId: string): DecisionAnswer =>
   ({ ...answerWords(comment), at: comment.createdAt, messageId, ...(comment.confirmation ? { confirmation: comment.confirmation } : {}) });

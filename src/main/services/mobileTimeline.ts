@@ -17,6 +17,7 @@ import { compactingInTurn } from "../../shared/chatRosterStatus";
 import { APP_CHAT_SEND_MESSAGE_TOOL } from "../../shared/appMcpToolContracts";
 import { commentedPicture, commentPlaceName } from "../../shared/chatComments";
 import { chatInterimPostsOf } from "../../shared/interimPosts";
+import { shownRequestText } from "../../shared/lockedChangeWords";
 import { canTakeBack } from "../../shared/paperStatus";
 import { phoneLiveOrder, phoneWorkedOrder, type PhoneLiveOrder, type PhoneWorkedPiece } from "../../shared/liveReplyOrder";
 import { replyCardsOfMessage, withReplyCardEvents } from "../../shared/replyCards";
@@ -508,11 +509,12 @@ function messageTravelsToPhone(conversation: Pick<Conversation, "messages">, mes
   return message.role === "participant" || Boolean(message.metadata?.takenBack) || !messageIsHiddenOnPhone(conversation, message);
 }
 
-function mobileComment({ id, place, text, images }: ChatComment): MobileComment {
+function mobileComment(comment: ChatComment): MobileComment {
+  const { id, place, images } = comment;
   const picture = commentedPicture(place);
   const of = place.kind === "reply" ? { messageId: place.messageId } : place.kind === "artifact" ? { paper: place.name } : {};
   return {
-    id, place: commentPlaceName(place), text, ...(picture ? { picture: { ...picture, ...of } } : {}),
+    id, place: commentPlaceName(place), text: shownRequestText(comment), ...(picture ? { picture: { ...picture, ...of } } : {}),
     ...(images?.length ? { attachmentIds: images.map((image) => image.id) } : {})
   };
 }

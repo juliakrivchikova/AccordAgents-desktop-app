@@ -1,6 +1,6 @@
 import { NotePencilIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef } from "react";
-import { WHY_KEPT } from "../../shared/lockedChangeWords";
+import { WHAT_INSTEAD } from "../../shared/lockedChangeWords";
 import { OptionPicture, standInPairs, type PicturedOption } from "../chat/option-picture";
 import { AnswerField } from "../composer/answer-field";
 import type { Draft, Pick } from "../data/drafts";
@@ -72,7 +72,7 @@ const Group = ({ chatId, place, question: asked, pick, isChoice, isBegun, hasFil
   // To an option she picked instead of her own words.
   const isWithNote = takesFiles && !isChoice && !isOwn;
   const isOpen = canNote && isNoteOpen(pick, isWithNote && hasFiles);
-  const note = (isOpen || (canNote && asksWhy)) && words({ label: asksWhy ? WHY_KEPT : "Note", value: pick.note ?? "", onChange: (text) => onChange({ note: text }) }, isWithNote);
+  const note = (isOpen || (canNote && asksWhy)) && words({ label: asksWhy ? WHAT_INSTEAD : "Note", value: pick.note ?? "", onChange: (text) => onChange({ note: text }) }, isWithNote);
   const choose = (id: string): void => onChange(many ? { options: toggled(id) } : { options: [id], isOwn: false });
   const pictured = options.flatMap(({ picture, ...option }): PicturedOption[] => (picture ? [{ ...option, file: picture, isChosen: pick.options.includes(option.id) }] : []));
   const isUnderAll = many || pictured.length > 0;

@@ -11,7 +11,9 @@ import { useNames } from "../app/use-names";
 import { useTextParts } from "../chat/message-text";
 import { IconButton } from "../kit/button";
 import { Overlay, Scrim, useOverlay, useOverlayMotion } from "../kit/overlay";
+import { CardHeading } from "./card-answering";
 import { CardOptions } from "./card-options";
+import { questionHeading } from "./decision-card";
 import { DocumentFilesContext, drawPicture } from "./document-files";
 import { COMPARISON_WORDS } from "./lock-request";
 
@@ -173,8 +175,8 @@ interface ComparedQuestionProps {
 
 const ComparedQuestion = ({ card, side, isNew, answer }: ComparedQuestionProps): JSX.Element => (
   <section aria-label={card.question} className={cn("my-1 rounded-ui-12 border px-3 pt-2.5 pb-1.5", side === "before" ? "border-ui-danger/50" : "border-ui-success/50")}>
-    <h3 dir="auto" className="text-row whitespace-pre-wrap wrap-anywhere">{card.question}</h3>
-    {isNew ? <p className="text-note text-quiet">New question</p> : answer && <p dir="auto" className="text-note text-quiet wrap-anywhere">You chose «{answerText(answer)}»</p>}
+    <CardHeading {...questionHeading(answer !== undefined, false)}>{isNew ? "New question" : answer && <span dir="auto" className="wrap-anywhere">You chose «{answerText(answer)}»</span>}</CardHeading>
+    <h3 dir="auto" className="pt-0.5 text-row whitespace-pre-wrap wrap-anywhere">{card.question}</h3>
     <div className="pt-1.5">
       <CardOptions card={card} place={side} chosen={answer?.option === undefined ? [] : [answer.option]} />
     </div>

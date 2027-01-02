@@ -12,7 +12,6 @@ import { lockRequests } from "../../shared/requestedChange";
 import type { ArtifactLock, DecisionCard } from "../../shared/types";
 import { usePhone } from "../app/nav";
 import { useTextParts } from "../chat/message-text";
-import { PRESENCE_NAME } from "../data/presence";
 import { drawDecision } from "./decision-card";
 import { drawPicture } from "./document-files";
 import { LockRequestSheets, LockRequestView } from "./lock-request";
@@ -36,7 +35,7 @@ export const DocumentText = ({ text, chatId, locks: kept, views = NO_VIEWS }: Do
   const parts = useTextParts(chatId, false, true, drawDecision, drawPicture);
   const document = useMemo(() => documentText(text), [text]);
   const locks = useMemo(() => kept && locksInPlace(document, kept), [document, kept]);
-  const requests = useMemo(() => lockRequests(text, locks, PRESENCE_NAME), [text, locks]);
+  const requests = useMemo(() => lockRequests(text, locks), [text, locks]);
   // Once she has answered, the text itself is back in its place.
   const inPlace = JSON.stringify(requests.flatMap(({ card, place }) => {
     const { made, isApplying } = of?.(card) ?? {};

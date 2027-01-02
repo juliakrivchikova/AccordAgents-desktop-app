@@ -3,13 +3,11 @@ import { useCallback, useMemo, type ReactNode } from "react";
 import type { Side } from "@/components/content/comparison-cell";
 import type { MarkdownParts } from "@/components/content/markdown";
 import type { MarkdownBox, MarkdownMark, MarkdownNotes } from "@/components/content/markdown-notes";
-import { answerText } from "../../../shared/decisionCards";
 import type { DocumentChange } from "../../../shared/documentChanges";
 import type { ComparedRow } from "../../../shared/documentComparison";
 import type { DocumentRow } from "../../../shared/documentRows";
 import { documentText, locatePassage } from "../../../shared/documentText";
 import type { ArtifactCommentPlace } from "../../../shared/types";
-import { t } from "../../lib/i18n";
 import { PictureCommentsContext } from "../comments/commentable-picture";
 import type { UnderText } from "../comments/under-text";
 import type { PlacedComment } from "../comments/use-placed-comments";
@@ -72,10 +70,7 @@ export function useTextBeside({ beside, parts, changes, current, comments, drawC
     after: parts,
     before: {
       ...parts,
-      card: (card) => {
-        const answer = decisions?.find(({ id }) => id === card.id)?.answer;
-        return <ReadQuestion card={card} chosen={answer?.option} state={answer && t("You chose «{answer}»", { answer: answerText(answer) })} />;
-      },
+      card: (card) => <ReadQuestion card={card} answer={decisions?.find(({ id }) => id === card.id)?.answer} />,
       ...(version === undefined ? { piece: (piece) => <PictureCommentsContext.Provider value={undefined}>{parts.piece(piece)}</PictureCommentsContext.Provider> } : {})
     }
   }), [parts, decisions, version]);

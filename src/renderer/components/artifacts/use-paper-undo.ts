@@ -1,19 +1,17 @@
 import { useContext, useEffect, useRef, useState, type RefObject } from "react";
 
-import { answerWords } from "../../../shared/decisionCards";
+import { isDecisionComment } from "../../../shared/chatComments";
+import { typedIn } from "../../../shared/decisionCards";
 import type { ArtifactError, ArtifactReadResult, ChatComment } from "../../../shared/types";
 import { OPEN_DIALOG_SELECTOR } from "../../app/chat-search-shortcut";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { pressesCommandLetter } from "../../lib/pressed-letter";
 import { ChatCommentsContext } from "../comments/chat-comments-context";
-import { asideId, draftPictures, picturesToEdit, putAside, typedOf, useCommentDrafts } from "../comments/use-comment-drafts";
+import { asideId, draftPictures, picturesToEdit, pickAgain, pickId, putAside, useCommentDrafts } from "../comments/use-comment-drafts";
 import { allDone, doing, dropPaperStep, forgetPaperSteps, isSameComment, lastPaperStep, optionOf, type PaperStep } from "./paper-steps";
 
 /** Fields that take back what is typed in them themselves. */
 const TYPED_IN = 'input:not([type="checkbox"], [type="radio"]), textarea, [contenteditable]';
-
-/** What she typed herself in an answer to a card. */
-const typedIn = ({ place, text }: ChatComment): string => (place.kind === "decision" ? typedOf(answerWords({ place, text })) : "");
 
 interface PaperUndoArgs {
   panel: RefObject<HTMLElement>;
@@ -45,21 +43,24 @@ export function usePaperUndo({ panel, detail, isCurrent, undoLock, onError }: Pa
     const { id } = (before ?? after)!;
     // Sent or changed from elsewhere since.
     if (!chat || chat.sent.some((comment) => comment.id === id) || !isSameComment(chat.waiting.find((comment) => comment.id === id), after)) return forgetPaperSteps(paper);
-    const reopens = !before && after && optionOf(after) === undefined ? after : undefined;
+    const reopens = !before && after?.place.kind !== "decision" ? after : undefined;
     // Read while it waits: they go with it.
     const pictures = reopens?.images && await picturesToEdit(chat.conversationId, reopens.images);
     const unread = pictures?.find(({ error }) => error);
     if (unread) throw new Error(unread.error);
     await (before ? chat.save(before, true) : chat.remove(id, true));
+    const edited = drafts.find((draft) => draft.id === id);
     close(id);
-    const { place, createdAt } = (before ?? after)!;
-    if (place.kind === "decision") {
-      const typed = after ? typedIn(after) : drafts.find((draft) => draft.id === id)?.text.trim();
+    if (before && isDecisionComment(before)) {
+      const { place } = before;
+      const picked = drafts.find((draft) => draft.id === pickId(place) && !optionOf(draft as ChatComment));
+      const typed = (after && isDecisionComment(after) ? typedIn(after) : (edited ?? picked)?.text.trim()) ?? "";
       // On screen again, they are not kept twice: she may take them out there.
-      if (reopens || (before && typedIn(before))) close(asideId(place));
+      if (typedIn(before)) close(asideId(place));
       // Words for a card stay with it, whatever is chosen there now.
-      else if (typed) open(putAside(place, typed, createdAt));
-    }
+      else if (typed) open(putAside(place, typed, before.createdAt));
+      close(pickId(place));
+    } else if (after && isDecisionComment(after)) open(pickAgain(after));
     // Her words are not lost: they are in their box again, as before she added them.
     if (reopens) open(reopened.current = reopens, pictures);
   };

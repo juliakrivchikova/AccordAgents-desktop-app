@@ -41,17 +41,25 @@ export class PapersFirst {
   /** By the chat: what she sends meanwhile keeps its place behind. */
   private readonly going = new Map<string, Promise<void>>();
 
-  /** Undefined: no paper is waited for. A Stop (`signal`) ends the wait. */
-  wait(conversationId: string, message: ChatMessage, link: Pick<ChatServerLink, "messageAccepted" | "readThrough"> | undefined, signal: AbortSignal): Promise<unknown> | undefined {
+  /**
+   * `papers`: until they are on the screen; undefined, none is waited for. A Stop (`signal`) ends the wait.
+   * `turn`: until the message may take its place among its members' turns. Where they are at work (`queues`) it waits in
+   * their queue from the start, for her next answer to take it along (ChatComments.answerAlone): only what goes before it holds it.
+   */
+  wait(
+    conversationId: string, message: ChatMessage, link: Pick<ChatServerLink, "messageAccepted" | "readThrough"> | undefined, signal: AbortSignal, queues: boolean
+  ): { papers?: Promise<unknown>; turn?: Promise<unknown> } {
     const before = this.going.get(conversationId);
     const changes = papersAnsweredIn(message).length > 0 || Boolean(message.metadata?.papersSent?.length);
     const stopped = new Promise<void>((resolve) => { signal.addEventListener("abort", () => resolve(), { once: true }); });
-    if (!link || message.role !== "user" || !changes) return before && Promise.race([before, stopped]);
-    const wait = Promise.race([Promise.all([before, shown(conversationId, message, link, signal)]), stopped]).then(() => {
-      if (this.going.get(conversationId) === wait) this.going.delete(conversationId);
+    const held = before && Promise.race([before, stopped]);
+    if (!link || message.role !== "user" || !changes) return { papers: held, turn: held };
+    const papers = Promise.race([Promise.all([before, shown(conversationId, message, link, signal)]), stopped]).then(() => {
+      if (this.going.get(conversationId) === papers) this.going.delete(conversationId);
     });
-    this.going.set(conversationId, wait);
-    return wait;
+    if (queues) return { papers, turn: held };
+    this.going.set(conversationId, papers);
+    return { papers, turn: papers };
   }
 }
 

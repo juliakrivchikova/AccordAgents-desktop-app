@@ -104,7 +104,7 @@ test("allowed on her phone, a change is made at once and her computer takes the 
     place: first, ...(words ? { confirmation: phoneConfirmed(phone, at.artifactId, { id: first.decisionId.slice("lock ".length), ...words, to: first.wording! }) } : {})
   }], "rejected")).reason!));
   // Not confirmed, and confirmed for other words in the same place.
-  for (const reason of await refused(undefined, { from: "5 minutes" })) assert.match(reason, /needs Face ID/);
+  for (const reason of await refused(undefined, { from: "5 minutes" })) assert.match(reason, /needs your confirmation/);
   assert.match((await refused({}))[0]!, /older version of the app/, "a phone app that knows no requests about a piece");
   assert.equal((await server()).text, LOCKED);
   await allowOnPhone(first);

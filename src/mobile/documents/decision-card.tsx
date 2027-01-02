@@ -1,35 +1,52 @@
-import { CheckIcon } from "@phosphor-icons/react";
-import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { CheckCircleIcon, QuestionIcon } from "@phosphor-icons/react";
+import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { answerOnCard } from "../../shared/lockedChange";
 import type { DecisionCard } from "../../shared/types";
 import { Disclosure } from "../kit/disclosure";
-import { Field } from "../kit/field";
-import { Option } from "../kit/option";
 import type { Decision } from "../view/decisions";
-import { CardOptions } from "./card-options";
-import { DecidingContext, type Deciding } from "./use-deciding";
+import { clockOf } from "../view/time";
+import { CardAnswering, CardHeading, useCardAnswer } from "./card-answering";
+
+/** How a question stands, in its first row: "Decision needed", or that she has decided. In amber while it waits for her here. */
+export const questionHeading = (isDecided: boolean, isAsked: boolean) => ({
+  icon: isDecided ? CheckCircleIcon : QuestionIcon, title: isDecided ? "Decided" : "Decision needed", tone: isDecided ? "decided" as const : isAsked ? "asks" as const : undefined
+});
 
 /**
- * A question to her under the text it is about, amber while nothing is
- * picked. Picking sends nothing: one button under the document sends all she
- * picked. A change of locked text is asked another way (lock-request.tsx).
+ * A question to her under the text it is about, amber until she has answered
+ * it: a row she has only picked is no answer yet (card-answering.tsx). A change
+ * of locked text is asked with the same rows and buttons (lock-request.tsx).
  */
 const DecisionCardView = ({ card }: { card: DecisionCard }): JSX.Element => {
-  const { of, change } = useContext(DecidingContext) ?? {};
-  const decision = of?.(card) ?? { card, pick: { options: [] } };
-  const picks = <Picks decision={decision} change={change} />;
-  if (decision.made) return <DecidedCard question={card.question} decision={decision} canChange={change !== undefined}><div className="px-3 pb-1.5">{picks}</div></DecidedCard>;
+  const answer = useCardAnswer(card);
+  const { decision, change } = answer;
+  const { made, isBatched } = decision;
+  const heading = questionHeading(Boolean(made || isBatched), change !== undefined);
+  const answering = <CardAnswering answer={answer} />;
+  if (made) return <DecidedCard heading={heading} asked={card.question} decision={decision}><div className="px-3 pb-2.5">{answering}</div></DecidedCard>;
   return (
-    <section aria-label={card.question} className={cn("rounded-ui-12 border px-3 pt-2.5 pb-1.5", change && !decision.given ? "border-ui-warning/50" : "border-ui-border")}>
-      <h3 dir="auto" className="pb-1.5 text-row whitespace-pre-wrap wrap-anywhere">{card.question}</h3>
-      {picks}
+    <section aria-label={card.question} className={cn("rounded-ui-12 border px-3 py-2.5", change && !isBatched ? "border-ui-warning/50" : "border-ui-border")}>
+      <CardHeading {...heading}>{isBatched && "Not sent"}</CardHeading>
+      <h3 dir="auto" className="pt-0.5 pb-2 text-row whitespace-pre-wrap wrap-anywhere">{card.question}</h3>
+      {answering}
     </section>
   );
 };
 
-/** A decision she made: one line, which opens to what was asked. */
-export const DecidedCard = ({ question, decision: { made, isOnItsWay, given }, canChange, children }: { question: string; decision: Decision; canChange: boolean; children: ReactNode }): JSX.Element => {
-  const [isOpen, setOpen] = useState(given !== undefined);
+interface DecidedCardProps {
+  heading: Omit<Parameters<typeof CardHeading>[0], "children">;
+  /** What was asked: the question, or why a change is. */
+  asked?: string;
+  decision: Decision;
+  /** An option as it is shown, where its label is not. */
+  nameOf?: (label: string) => string;
+  children: ReactNode;
+}
+
+/** An answer she sent: what was asked and what she said, which opens to all of it. */
+export const DecidedCard = ({ heading, asked, decision: { card, made, isOnItsWay, given, isBatched = false }, nameOf = (label) => label, children }: DecidedCardProps): JSX.Element => {
+  const [isOpen, setOpen] = useState<boolean>(isBatched);
   const [madeAt, setMadeAt] = useState(made?.at);
   // Decided again just now, here or on another device: it folds to its line.
   if (made?.at !== madeAt) {
@@ -37,47 +54,20 @@ export const DecidedCard = ({ question, decision: { made, isOnItsWay, given }, c
     setOpen(false);
   }
   // Open, the line keeps the decision that stands: with another one it could grow, and move the options under her finger.
-  const said = isOpen ? made : given ?? made;
-  const mark = said !== made ? "Not sent" : isOnItsWay ? "On its way" : "Decided";
+  const said = isBatched && !isOpen ? given : made;
+  const { option, words } = said ? answerOnCard(card, said) : {};
   return (
-    <section aria-label={question} className="overflow-clip rounded-ui-12 border border-ui-border">
-      <Disclosure open={isOpen} onToggle={() => setOpen(!isOpen)} className="px-3 py-2.5" label={
-        <>
-          <CheckIcon size={20} role="img" aria-label={mark} className={cn("shrink-0", mark === "Decided" ? "text-ui-success" : "text-quiet")} />
-          <span className="min-w-0 flex-1">
-            <span dir="auto" className="block text-note font-normal wrap-anywhere">{question}</span>
-            <span dir="auto" className="block text-row whitespace-pre-wrap text-ui-text wrap-anywhere">{said?.option ?? said?.words}</span>
-            {said?.why && !(isOpen && canChange) && <span dir="auto" className="block text-note font-normal whitespace-pre-wrap text-ui-text-2 wrap-anywhere">{said.why}</span>}
-          </span>
-        </>
+    <section aria-label={heading.title} className="overflow-clip rounded-ui-12 border border-ui-border">
+      <Disclosure open={isOpen} onToggle={() => setOpen(!isOpen)} className="items-start px-3 py-2.5 [&>svg]:mt-0.5" label={
+        <span className="min-w-0 flex-1">
+          <CardHeading {...heading}>{isBatched ? "Not sent" : isOnItsWay ? "On its way" : made && clockOf(made.at)}</CardHeading>
+          {asked && <span dir="auto" className="block pt-0.5 text-note font-normal whitespace-pre-wrap text-ui-text-2 wrap-anywhere">{asked}</span>}
+          <span dir="auto" className="block text-row whitespace-pre-wrap text-ui-text wrap-anywhere">{option === undefined ? words : nameOf(option)}</span>
+        </span>
       }>
         {children}
       </Disclosure>
     </section>
-  );
-};
-
-/** For what a tap brings out: it comes into view; what was there as the document opened stays where it is. */
-export const useReveal = (): ((element: HTMLElement | null) => void) => {
-  const isShown = useRef(false);
-  useEffect(() => { isShown.current = true; }, []);
-  return useCallback((element) => {
-    if (isShown.current) element?.scrollIntoView({ block: "nearest" });
-  }, []);
-};
-
-const Picks = ({ decision, change }: { decision: Decision; change: Deciding["change"] }): JSX.Element => {
-  const { card, pick } = decision;
-  const reveal = useReveal();
-  return (
-    <CardOptions card={card} chosen={pick.options} disabled={!change} onPick={(label) => change?.(decision, { options: [label], isOwn: false })}>
-      {change && <Option title="Write your own answer" checked={pick.isOwn === true} onSelect={() => change(decision, { options: [], isOwn: true })} />}
-      {change && pick.isOwn && (
-        <div ref={reveal} className="px-2 pb-2">
-          <Field kind="lines" label="Your answer" value={pick.own ?? ""} onChange={(own) => change(decision, { own })} />
-        </div>
-      )}
-    </CardOptions>
   );
 };
 

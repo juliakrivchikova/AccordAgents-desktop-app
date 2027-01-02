@@ -15,6 +15,7 @@ interface AnsweredPaper {
 type Answered = ReadonlyMap<string, AnsweredPaper>;
 
 const NONE: Answered = new Map();
+const UNREAD: ReadonlySet<string> = new Set();
 
 /** The same for one question of one paper, however often she changes her mind. */
 export const answerId = ({ artifactId, decisionId }: Pick<DecisionPlace, "artifactId" | "decisionId">): string => `answer ${artifactId} ${decisionId}`;
@@ -37,6 +38,8 @@ export interface PaperAnswers {
   waiting: readonly DecisionComment[];
   /** Whether the paper keeps them: on a server of before that they wait with the chat. */
   keeps: (artifactId: string) => boolean;
+  /** The papers it has read: `waiting` has what they keep. With the questions that have no answer, where one has answers that wait. */
+  read: ReadonlyMap<string, readonly string[] | undefined>;
   /** Puts an answer into its paper, or (none) takes it back to what she sent last: what waits then. */
   answer: (place: DecisionPlace, text: string | undefined) => Promise<readonly DecisionComment[]>;
   /** The paper, where her button signs it as it sends its answers, with these comments of hers beside them. */
@@ -46,8 +49,8 @@ export interface PaperAnswers {
 }
 
 export function usePaperAnswers(conversationId: string, papers: readonly ArtifactSummary[], members: readonly { id: string; handle: string; roleConfigId?: string }[]): PaperAnswers {
-  const [kept, setKept] = useState<{ of: string; papers: Answered }>({ of: conversationId, papers: NONE });
-  const answered = kept.of === conversationId ? kept.papers : NONE;
+  const [kept, setKept] = useState<{ of: string; papers: Answered; known: ReadonlySet<string> }>({ of: conversationId, papers: NONE, known: UNREAD });
+  const { papers: answered, known } = kept.of === conversationId ? kept : { papers: NONE, known: UNREAD };
   const now = useRef(answered);
   now.current = answered;
   const shown = useRef(conversationId);
@@ -65,10 +68,11 @@ export function usePaperAnswers(conversationId: string, papers: readonly Artifac
     const paper = waits && detail.summary.paper ? await withSigned(detail, now.current.get(id)) : undefined;
     if (shown.current !== detail.summary.conversationId || last.current.get(id) !== number) return;
     setKept((current) => {
-      const next = new Map(current.of === shown.current ? current.papers : NONE);
+      const isHere = current.of === shown.current;
+      const next = new Map(isHere ? current.papers : NONE);
       if (paper) next.set(id, paper);
-      else if (!next.delete(id)) return current;
-      return { of: shown.current, papers: next };
+      else if (!next.delete(id) && isHere && current.known.has(id)) return current;
+      return { of: shown.current, papers: next, known: new Set(isHere ? current.known : UNREAD).add(id) };
     });
   }, []);
 
@@ -105,6 +109,10 @@ export function usePaperAnswers(conversationId: string, papers: readonly Artifac
   return useMemo(() => ({
     waiting: [...answered.values()].flatMap(({ detail }) => waitingIn(detail)),
     keeps,
+    read: new Map([...known].map((id) => {
+      const detail = answered.get(id)?.detail;
+      return [id, detail && (detail.summary.openDecisionIds ?? [])];
+    })),
     answer,
     sent: () => now.current.forEach((_paper, id) => read(id)),
     signs: (artifactId, comments) => {
@@ -113,5 +121,5 @@ export function usePaperAnswers(conversationId: string, papers: readonly Artifac
         content: detail.version.content, decisions: detail.decisions, locks: detail.locks, files: detail.files, change: detail.summary.paper?.change, signable: Boolean(detail.summary.paper?.signable)
       }, signed && { content: signed.version.content, files: signed.files }, comments) ? [{ artifactId, versionEventId: detail.version.versionEventId, sign: true }] : [];
     }
-  }), [answered, keeps, answer, read, waitingIn]);
+  }), [answered, known, keeps, answer, read, waitingIn]);
 }

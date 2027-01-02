@@ -30,8 +30,8 @@ export async function confirmUserPresence(reason: string): Promise<UserPresence>
 /** Before a change of the User's locked text is let through; false when she said no. */
 export async function confirmLockedChanges(papers: readonly string[]): Promise<boolean> {
   const presence = await confirmUserPresence(papers.length === 1
-    ? t("allow a change of locked text in “{name}”", { name: papers[0]! })
-    : t("allow {count} changes of locked text", { count: papers.length }));
+    ? t("apply a change of locked text in “{name}”", { name: papers[0]! })
+    : t("apply {count} changes of locked text", { count: papers.length }));
   if (!presence.confirmed && presence.refused) throw new Error(presence.refused);
   return presence.confirmed;
 }

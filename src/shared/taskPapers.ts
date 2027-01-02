@@ -64,7 +64,7 @@ export function paperQuestionSet(card: DecisionCard, name: string, content: stri
       id: TASK_CARD_QUESTION_ID,
       question: change ? lockedChangeQuestion(name, change.now, change.next, card.lock?.asked.why) : card.question,
       options: card.options.map(({ description }, index) => ({ label: shownLabel(card, index), ...(description ? { description } : {}) })),
-      // To a change of locked text she says yes or no; what is wrong with it is the answer's note.
+      // To a change of locked text she says yes or no; what she would change is the answer's note.
       multiSelect: false, allowsOther: !card.lock
     }]
   };

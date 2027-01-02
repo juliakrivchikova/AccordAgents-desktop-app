@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ARTIFACT_USER_MEMBER, type ArtifactDecision, type ArtifactFile, type ArtifactLock, type VersionMarks } from "../../../shared/types";
 import { answerText, openDecisionCount, sentAnswer } from "../../../shared/decisionCards";
-import { askedLocks, isUnsettled } from "../../../shared/lockedChange";
+import { askedLocks, isDeclined, isUnsettled, withoutDeclined } from "../../../shared/lockedChange";
 import { withPicturesOf } from "../../../shared/paperFiles";
 import { artifactRevision, type ArtifactRevision } from "../artifactRevisions";
 import type { ArtifactRecord, PaperMove, StoredPaper } from "../artifactStore";
@@ -52,7 +52,7 @@ export function inDraft(at: PaperAt, by: string, now: string): PaperAt {
   const draft = artifactRevision({
     artifactId: record.id, version: headVersion + 1, versionEventId: randomUUID(), baseVersionEventId: head.versionEventId, content: head.content, author: by, createdAt: now, draft: true
   });
-  const marks: VersionMarks = { ...(published ? { published } : {}), decisions: decisions ?? [], files: files ?? [] };
+  const marks: VersionMarks = { ...(published ? { published } : {}), decisions: ofText(decisions), files: files ?? [] };
   return {
     ...withPaper(at, { head: "draft", published: undefined, signRequest: undefined, asked: signRequest, removed: undefined }, { headVersion: headVersion + 1 }),
     head: draft, inForce: { revision: head, marks }, revisions: [...at.revisions, draft], frozen: [...at.frozen, { versionEventId: head.versionEventId, marks }]
@@ -107,12 +107,15 @@ export function withFiles(before: PaperAt, files: readonly ArtifactFile[], by: s
 export const withLocks = (at: PaperAt, locks: readonly ArtifactLock[], decisions: readonly ArtifactDecision[]): PaperAt =>
   ({ ...at, record: { ...at.record, locks: [...locks], decisions: [...decisions] } });
 
-/** The Draft as the next version. */
+/** The Draft as the next version. What she declined in it is said with the version before. */
 export const asVersion = (at: PaperAt, published: NonNullable<StoredPaper["published"]>): PaperAt =>
-  withPaper(at, { head: "published", published, asked: undefined, change: undefined, removed: undefined, signRequest: undefined }, { updatedAt: published.at });
+  withPaper(at, { head: "published", published, asked: undefined, change: undefined, removed: undefined, signRequest: undefined }, { updatedAt: published.at, ...withoutDeclined(at.record) });
 
 /** What the paper says of itself beside its text: whether it is there to be signed, a request, a change that waits. */
 export const withState = (at: PaperAt, paper: Partial<StoredPaper>, record?: Pick<Partial<ArtifactRecord>, "requiredSigners" | "lifecycle">): PaperAt => withPaper(at, paper, record);
+
+/** The answers that are part of what the paper says. */
+const ofText = (decisions: readonly ArtifactDecision[] = []): ArtifactDecision[] => decisions.filter((decision) => !isDeclined(decision));
 
 const sameAnswers = (one: readonly ArtifactDecision[], other: readonly ArtifactDecision[]): boolean =>
   one.length === other.length && one.every(({ id, question, answer }, index) => {
@@ -120,7 +123,7 @@ const sameAnswers = (one: readonly ArtifactDecision[], other: readonly ArtifactD
     return id === before.id && question === before.question && !answer?.unsent && (answer && answerText(answer)) === (before.answer && answerText(before.answer));
   });
 
-const sentTexts = (decisions: readonly ArtifactDecision[] = []): string => JSON.stringify(decisions.flatMap((decision) => {
+const sentTexts = (decisions: readonly ArtifactDecision[] | undefined): string => JSON.stringify(ofText(decisions).flatMap((decision) => {
   const sent = sentAnswer(decision);
   return sent ? [[decision.id, answerText(sent)]] : [];
 }));
@@ -136,10 +139,10 @@ export function withoutIdleDraft(at: PaperAt): PaperAt {
   const { record, head, inForce } = at;
   const marks = inForce?.marks;
   if (record.paper.head !== "draft" || !marks || record.paper.change || head.content !== inForce.revision.content || askedLocks(record.locks).some((lock) => isUnsettled(lock, record.decisions)) ||
-      !sameAnswers(record.decisions ?? [], marks.decisions ?? []) || !sameFiles(record.files ?? [], marks.files ?? [])) return at;
+      !sameAnswers(ofText(record.decisions), marks.decisions ?? []) || !sameFiles(record.files ?? [], marks.files ?? [])) return at;
   return {
     ...withPaper(at, { head: "published", published: marks.published, asked: undefined, removed: undefined, signRequest: record.paper.asked }, {
-      headVersion: inForce.revision.version, decisions: marks.decisions, files: marks.files
+      headVersion: inForce.revision.version, decisions: [...marks.decisions ?? [], ...(record.decisions ?? []).filter(isDeclined)], files: marks.files
     }),
     head: inForce.revision, inForce: undefined, revisions: [], frozen: at.frozen.filter(({ versionEventId }) => versionEventId !== inForce.revision.versionEventId)
   };

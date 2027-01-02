@@ -4,9 +4,9 @@ import type { ComparisonQuestion } from "@/components/content/document-compariso
 import { Button } from "@/components/ui/button";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { Textarea } from "@/components/ui/textarea";
-import { answerText, decisionCards } from "../../../shared/decisionCards";
+import { decisionCards } from "../../../shared/decisionCards";
 import type { ComparedTexts } from "../../../shared/documentComparison";
-import { WHY_KEPT } from "../../../shared/lockedChangeWords";
+import { WHAT_INSTEAD } from "../../../shared/lockedChangeWords";
 import type { ArtifactFile, PaperChange, PublishedArtifactReadResult } from "../../../shared/types";
 import { t, tMessage, useLocale } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
@@ -54,9 +54,8 @@ export const PaperChangeWindow = ({ detail, change, onDecided }: PaperChangeWind
   const question = useMemo((): ComparisonQuestion => {
     const known = new Set(decisionCards(before ?? "").map(({ id }) => id));
     return (card, side) => {
-      const answer = decisions?.find(({ id }) => id === card.id)?.answer;
-      if (side === "after" && !known.has(card.id)) return <ReadQuestion card={card} state={t("New question")} />;
-      return <ReadQuestion card={card} chosen={answer?.option} state={answer && t("You chose «{answer}»", { answer: answerText(answer) })} />;
+      if (side === "after" && !known.has(card.id)) return <ReadQuestion card={card} isNew />;
+      return <ReadQuestion card={card} answer={decisions?.find(({ id }) => id === card.id)?.answer} />;
     };
   }, [before, decisions]);
   const paper = useMemo(() => {
@@ -103,10 +102,10 @@ const ChangeAnswer = ({ detail: { summary: { id: artifactId, conversationId } },
     setDeciding(false);
   };
   return (
-    <div className="lock-request-answer">
+    <div className="card-answering">
       {problem && <p className="comment-box-error" role="alert">{tMessage(problem)}</p>}
       {words !== undefined && (
-        <Textarea autoFocus className="min-h-14" rows={2} aria-label={t(WHY_KEPT)} placeholder={t(WHY_KEPT)} value={words} readOnly={deciding}
+        <Textarea autoFocus className="min-h-14" rows={2} aria-label={t(WHAT_INSTEAD)} placeholder={t(WHAT_INSTEAD)} value={words} readOnly={deciding}
           onChange={(event) => setWords(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
@@ -114,7 +113,7 @@ const ChangeAnswer = ({ detail: { summary: { id: artifactId, conversationId } },
             void decide(false);
           }} />
       )}
-      <div className="lock-request-buttons">
+      <div className="card-buttons">
         {/* Each its own button: a second press on Decline does not send what she had no time to write. */}
         {words !== undefined ? (
           <>

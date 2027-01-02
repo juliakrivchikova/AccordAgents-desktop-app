@@ -1,9 +1,9 @@
 import { useCallback, useEffect, type SetStateAction } from "react";
 
 import { draftKey, isEmptyDraftList, setStoredDraft, storedDraft, useStoredDraft } from "../../app/composer-draft-store";
-import { answerWords, type AnswerWords } from "../../../shared/decisionCards";
-import { allowsLockedChange, isLockedChange, refusal } from "../../../shared/lockedChange";
-import type { ChatComment, ChatImageAttachment, DecisionPlace } from "../../../shared/types";
+import { typedIn } from "../../../shared/decisionCards";
+import { isLockedChange, refusal } from "../../../shared/lockedChange";
+import type { ChatComment, ChatImageAttachment, DecisionComment, DecisionPlace } from "../../../shared/types";
 import { heldNames, holdNames } from "../../lib/held-names";
 import { spokenInto } from "../chat/microphone-lock";
 import { isSpeakingInto } from "../chat/speaking-field";
@@ -20,9 +20,9 @@ export interface CommentDraft extends Omit<ChatComment, "to"> {
   isOnEarlier?: true;
 }
 
-/** Whether what is written can be sent: what is wrong with a change of locked text is up to her to say. `pictures` say it without words. */
-export const canSend = ({ text, place }: Pick<CommentDraft, "text" | "place">, pictures: readonly PendingChatImage[] = []): boolean =>
-  pictures.every(({ status }) => status === "ready") && (text.trim() !== "" || pictures.length > 0 || (place.kind === "decision" && isLockedChange(place)));
+/** Whether what is written can be sent. `pictures` say it without words. */
+export const canSend = ({ text }: Pick<CommentDraft, "text">, pictures: readonly PendingChatImage[] = []): boolean =>
+  pictures.every(({ status }) => status === "ready") && (text.trim() !== "" || pictures.length > 0);
 
 const NO_PICTURES: PendingChatImage[] = [];
 
@@ -66,7 +66,7 @@ export const readKeptPictures = async (conversationId: string, id: string): Prom
 };
 
 /** What a draft becomes once it is added or sent. An option put in other words is an answer of her own;
- *  on a change of locked text she writes only what is wrong with it, or nothing. */
+ *  to a request about locked text that keeps the text as it is. */
 export function draftedComment({ id, text, createdAt, place }: CommentDraft, to: string): ChatComment {
   const words = text.trim();
   if (place.kind !== "decision" || place.option?.label === words) return { id, to, text: words, createdAt, place };
@@ -75,15 +75,18 @@ export function draftedComment({ id, text, createdAt, place }: CommentDraft, to:
   return { id, to, text: words, createdAt, place: question };
 }
 
-/** The words of a waiting comment that can be edited; none where she lets locked text change, as she wrote nothing there. */
-export function wordsToEdit({ place, text }: ChatComment): string | undefined {
-  if (place.kind !== "decision" || !isLockedChange(place)) return text;
-  const { why, words } = answerWords({ place, text });
-  return allowsLockedChange(place) ? undefined : why ?? words ?? "";
-}
+/** The words of a waiting comment that can be edited; none where she accepted or declined a change of locked text, as she wrote nothing there. */
+export const wordsToEdit = ({ place, text }: ChatComment): string | undefined =>
+  (place.kind === "decision" && isLockedChange(place) ? typedIn({ place, text }) || undefined : text);
 
-/** What she typed herself of an answer: words of her own, or what is wrong with a change. */
-export const typedOf = ({ why = "", words = "" }: AnswerWords = {}): string => why.trim() || words.trim();
+/** The draft that keeps what she picked on a card, or writes there, until she says what becomes of it: on this device alone, and no answer yet. */
+export const pickId = ({ artifactId, decisionId }: Pick<DecisionPlace, "artifactId" | "decisionId">): string => `pick ${artifactId} ${decisionId}`;
+
+/** An answer that was in the batch, picked on its card again. */
+export function pickAgain({ place: { option, ...place }, text }: Pick<DecisionComment, "place" | "text">): CommentDraft {
+  const typed = typedIn({ place: { ...place, option }, text });
+  return { id: pickId(place), createdAt: new Date().toISOString(), ...(typed || !option ? { text: typed, place } : { text: option.label, place: { ...place, option } }) };
+}
 
 /** The draft that keeps her words on a card while its answer is an option that takes none: no answer itself, they come back with the one they are for. */
 export const asideId = ({ artifactId, decisionId }: Pick<DecisionPlace, "artifactId" | "decisionId">): string => `aside ${artifactId} ${decisionId}`;

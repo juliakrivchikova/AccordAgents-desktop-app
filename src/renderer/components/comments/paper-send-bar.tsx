@@ -11,6 +11,6 @@ export const PaperSendBar = ({ artifactId, summary }: { artifactId: string; summ
   const chat = useContext(ChatCommentsContext);
   if (!chat) return null;
   const own = chat.waiting.filter(({ place }) => batchKey(place) === artifactId);
-  const row = own.length ? waitingRows([], own, chat.sent, summary && new Map([[artifactId, summary]]), chat.underway).find(({ key }) => key === artifactId) : undefined;
+  const row = own.length ? waitingRows([], own, chat.sent, summary && new Map([[artifactId, summary]]), chat.read).find(({ key }) => key === artifactId) : undefined;
   return row && hasUnsent(row) ? <PaperBatch row={row} /> : null;
 };

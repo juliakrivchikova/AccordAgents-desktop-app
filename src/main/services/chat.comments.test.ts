@@ -11,6 +11,7 @@ import type { ChatComment, ChatMessage, ChatMessageMetadata, ChatParticipant, Ch
 import { waitingMessagesOfAll } from "../../shared/waitingMessages";
 import { ChatService } from "./chat";
 import type { AnsweredPaper } from "./chat/comments/batch";
+import type { PapersFirst } from "./chat/server/paperOutcomes";
 import { chatParts } from "./chat/test/chatParts";
 import type { CliAgentTurnImages } from "./cliAgents";
 
@@ -205,18 +206,70 @@ test("a change of a piece that she lets through is the app's to make: its member
   const promptOf = (id: string) => h.runs.find((run) => run.id === id)!.prompt;
   assert.match(promptOf(ann.id), /you asked about:\n\nOne step\.\n\nWhat you asked to put in its place:\n\nTwo steps\.\n[^]+The app makes the change itself/);
   assert.doesNotMatch(promptOf(ann.id), /Make the change now/);
-  assert.match(promptOf(bob.id), /<<<END QUOTE \w{8}>>>\nKeep as it is\n\n[^]*did not let the locked text change/);
+  assert.match(promptOf(bob.id), /<<<END QUOTE \w{8}>>>\nDecline\n\n[^]*did not let the locked text change[^]*leave the text and do not ask for the same change again/);
+  assert.doesNotMatch(promptOf(bob.id), /an answer of her own/);
   assert.match(h.own().find(({ metadata }) => metadata?.comments?.[0]?.id === "d1")!.content, /Now: One step\.\n[^]*New: Two steps\./);
 });
 
-test("what is wrong with a change she keeps out goes to its member with the refusal, in one message", async () => {
+test("her own answer to a request goes to the member in her words: it is to do it that way, and to ask for that wording", async () => {
   const h = harness();
   const asked = { kind: "decision", artifactId: "a1", name: "Plan", version: 2, decisionId: "lock l1", question: "Change locked text?", wording: "Two steps.", replaces: "One step." } as const;
   const kept = { ...comment("d1", ann.id, ""), ...refusal(asked, " There is one step. ") };
   await h.change({ action: "send", runId: "run-1", comment: kept });
   await h.settle(1);
-  assert.match(h.runs[0]!.prompt, /<<<END QUOTE \w{8}>>>\nKeep as it is:\n\nThere is one step\.\n\n[^]*stays exactly as it is\.[^]*ask for another wording with `app_paper_request_change`, not for the same one again/);
+  assert.match(h.runs[0]!.prompt, /<<<END QUOTE \w{8}>>>\nThere is one step\.\n\n[^]*stays exactly as it is\. Where she wrote an answer of her own, do it the way she writes: ask for that wording with `app_paper_request_change`[^]*publish it with `app_paper_publish`/);
+  assert.doesNotMatch(h.runs[0]!.prompt, /do not ask for the same change again/);
   assert.equal(h.own().length, 1);
+});
+
+// With a server the papers they change come on her screen first: the queue has them all the same.
+for (const isLinked of [false, true]) test(`answers sent one by one while their member is busy wake it once, with the last one to each question; a comment in the queue stays by itself${isLinked ? ", with a server too" : ""}`, async () => {
+  let finish = () => {};
+  const busy = new Promise<void>((resolve) => { finish = resolve; });
+  const h = harness([], async (_member, prompt) => { if (prompt.includes("Start")) await busy; });
+  let fingers = 0;
+  h.service.comments.confirmLockedChanges = async (answers) => { fingers += answers.filter(({ option }) => option?.label === "Allow this change").length; return true; };
+  const asked = { kind: "decision", artifactId: "a1", name: "Plan", version: 2, question: "Change locked text?", wording: "Two steps.", replaces: "One step." } as const;
+  const answer = (id: string, label: string): ChatComment => ({ ...comment(id, ann.id, label), place: { ...asked, decisionId: `lock ${id}`, option: { label } } });
+  if (isLinked) {
+    const { papersFirst } = chatParts(h.service).participantBatch as unknown as { papersFirst: PapersFirst };
+    const wait = papersFirst.wait.bind(papersFirst), link = { messageAccepted: () => new Promise<never>(() => {}) };
+    papersFirst.wait = (id, message, _link, signal, queues) => wait(id, message, link, signal, queues);
+  }
+  await h.service.sendMessage({ conversationId: CHAT, content: "@ann Start", runId: "run-0" });
+  await h.change({ action: "send", runId: "run-c", comment: comment("c1", ann.id, "Why?") });
+  await inQueue(h, 1);
+  const day = (id: string, label: string, before?: string): ChatComment => ({ ...comment(id, ann.id, label), place: { kind: "decision", artifactId: "a1", name: "Plan", version: 2, decisionId: "day", question: "Which day?", option: { label }, ...(before ? { before } : {}) } });
+  for (const [index, one] of [answer("d1", "Allow this change"), day("q1", "Friday"), answer("d2", "Keep as it is"), day("q2", "Saturday", "Friday"), answer("d3", "Allow this change")].entries()) {
+    await h.change({ action: "send", runId: `run-${index + 1}`, comment: one });
+    await inQueue(h, 2);
+  }
+  assert.deepEqual(h.own().slice(1).map(({ metadata }) => metadata?.comments?.map(({ id }) => id)), [["c1"], ["d1", "q2", "d2", "d3"]]);
+  assert.equal(fingers, 2, "once for each change, and for none a second time");
+  finish();
+  await h.settle(3);
+  const [told, ...others] = h.runs.filter(({ prompt }) => prompt.includes("Two steps."));
+  assert.equal(others.length, 0);
+  assert.match(told!.prompt, /\nSaturday\n[^]*User sent this by itself, so more may follow/);
+  assert.doesNotMatch(told!.prompt, /Friday|She changed her answer/, "it never read the first one");
+});
+
+test("a request is answered once: with Send all, or with the Send of its card, and not with the other after it", async () => {
+  const h = harness();
+  const lock = { id: "l", setAt: NOW, passage: { from: 0, to: 4, quote: "Meet", before: "", after: "" }, asks: [{ id: "r", by: "ann", at: NOW, from: "Meet", to: "Talk", passage: { from: 0, to: 4, quote: "Meet", before: "", after: "" } }] };
+  const paper = (artifactId: string): AnsweredPaper => ({ artifactId, name: "Plan", owner: "ann", version: 1, draft: true, content: "Meet.", locks: [lock],
+    decisions: [{ id: "lock r", question: "Change locked text?", answer: { option: "Keep as it is", at: "2030-01-01T00:00:00.000Z", messageId: "", unsent: true } }] });
+  h.service.comments.answeredPapers = async () => [paper("a1"), paper("a2")];
+  const onCard = (id: string, artifactId: string): ChatComment => ({ ...comment(id, ann.id, "Keep as it is"),
+    place: { kind: "decision", artifactId, name: "Plan", version: 1, draft: true, decisionId: "lock r", question: "Change locked text?", option: { label: "Keep as it is" }, wording: "Talk", replaces: "Meet" } });
+  await h.change({ action: "send", runId: "run-1", batch: "a1" });
+  await h.settle(1);
+  await h.change({ action: "send", runId: "run-2", comment: onCard("d1", "a1") });
+  await h.change({ action: "send", runId: "run-3", comment: onCard("d2", "a2") });
+  await h.settle(2);
+  await h.change({ action: "send", runId: "run-4", comment: onCard("d3", "a2") });
+  assert.deepEqual(h.own().map(({ metadata }) => [metadata?.sentAll, metadata?.comments?.map(({ place, pickedAt }) => ["artifactId" in place && place.artifactId, pickedAt])]),
+    [[true, [["a1", "2030-01-01T00:00:00.000Z"]]], [undefined, [["a2", "2030-01-01T00:00:00.000Z"]]]], "by the paper's clock, which this computer's may be behind");
 });
 
 /** A paper of @ann's that asks for a day, with what she picked: `[now, sent before]`. */

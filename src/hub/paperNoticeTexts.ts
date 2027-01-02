@@ -45,8 +45,8 @@ export function paperNewsText({ id, name, before, signs }: NewsPaper, news: Pape
     case "declined":
       return [
         `User declined your change of ${paper}. The Draft is as it was before it, with the questions and the answers it had.`,
-        news.words ? `What she says is wrong:\n${quoted(news.words)}` : "She did not say what is wrong with it.",
-        `Do not make the same change again. Read the paper with ${APP_ARTIFACT_READ_TOOL} and ${news.words ? "propose something else that takes her words into account" : "propose something else; if you cannot go on without this change, ask her about it in the paper with a decision block"}.`
+        news.words ? `What she would change:\n${quoted(news.words)}` : "She did not say what she would change.",
+        `Do not make the same change again. Read the paper with ${APP_ARTIFACT_READ_TOOL} and ${news.words ? "make the change her words describe, or none where she says to leave the text" : "propose something else; if you cannot go on without this change, ask her about it in the paper with a decision block"}.`
       ].join("\n\n");
     case "overtaken":
       return `The Draft of ${paper} has a new text of User's now, made before she decided about your change, so your change is not in it. Read the paper again with ${APP_ARTIFACT_READ_TOOL} and make the change on what it says now, if it is still needed.`;

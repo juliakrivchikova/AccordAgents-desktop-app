@@ -1,8 +1,8 @@
 import { artifactAddressee } from "../../shared/artifacts";
 import { commentsText, isDecisionComment } from "../../shared/chatComments";
 import { answerOf, answerText, isAnswerTo, laterAnswer, type AnswerWords } from "../../shared/decisionCards";
-import { asksWhy, changeOfPlace, isBeingMade, offeredAnswer } from "../../shared/lockedChange";
-import { ALLOW_LOCKED_CHANGE, KEEP_LOCKED_TEXT } from "../../shared/lockedChangeWords";
+import { answerOnCard, changeOfPlace, isBeingMade, keptAnswer } from "../../shared/lockedChange";
+import { ALLOW_LOCKED_CHANGE } from "../../shared/lockedChangeWords";
 import type { ArtifactDecision, ArtifactSummary, ChatComment, DecisionAnswer, DecisionCard, DecisionPlace, LockedChangeAsked, PhoneConfirmation } from "../../shared/types";
 import type { Draft, Pick as Picked } from "../data/drafts";
 import type { Chat } from "../protocol/chats";
@@ -22,6 +22,8 @@ export interface Decision {
   pick: Picked;
   /** What is picked, while it is something she has not sent. */
   given?: AnswerWords;
+  /** That is in the batch, and goes with the button under the document. A row she has only picked is no answer yet: it is on this phone alone. */
+  isBatched?: boolean;
 }
 
 /** Her answers on this phone that the document as it was read cannot have yet, oldest first. */
@@ -48,43 +50,47 @@ export const decisionsIn = (cards: readonly DecisionCard[], known: readonly Arti
     const sent = unread.filter(({ decisionId, question, answer }) => decisionId === card.id && isAnswerTo(card, question, answer)).at(-1);
     const kept = known?.find(({ id }) => id === card.id)?.answer;
     const made = laterAnswer(kept, sent?.answer);
-    return decisionOf(card, pickOf(card, draft, made && offeredAnswer(card, made)), made, made === kept ? undefined : sent);
+    return decisionOf(card, pickOf(card, draft, made), made, draft?.picks?.[questionKey(card)]?.saved !== undefined, made === kept ? undefined : sent);
   });
 
-/** `unread`: `made` is not in the document as it was read, and whether her server has it. */
-export const decisionOf = (card: DecisionCard, pick: Picked, made: DecisionAnswer | undefined, unread?: { isOnItsWay?: boolean }): Decision => {
+/** `inBatch`: the pick is. `unread`: `made` is not in the document as it was read, and whether her server has it. */
+export const decisionOf = (card: DecisionCard, pick: Picked, made: DecisionAnswer | undefined, inBatch: boolean, unread?: { isOnItsWay?: boolean }): Decision => {
   const given = answerBy(card, pick);
+  const isNew = given !== undefined && answerText(given) !== (made && answerText(keptAnswer(card, made)));
   return {
     card,
     ...(made ? { made } : {}),
     ...(made && unread?.isOnItsWay ? { isOnItsWay: true } : {}),
     ...(unread && isBeingMade(card, made, undefined) ? { isApplying: true } : {}),
     pick,
-    ...(given && answerText(given) !== (made && answerText(offeredAnswer(card, made))) ? { given } : {})
+    ...(isNew ? { given, isBatched: inBatch } : {})
   };
 };
 
-/** What she answers with a pick: nothing while she has not picked, or has written no words of her own yet. */
+/** What she answers with a pick, as it is kept: nothing while she has not picked, or has written no words of her own yet. */
 export const answerBy = (card: DecisionCard, { options: [option], isOwn, own }: Picked): AnswerWords | undefined => {
   const words = own?.trim();
-  if (option !== undefined) return { option, ...(words && asksWhy(card, option) ? { why: words } : {}) };
-  return isOwn && words ? { words } : undefined;
+  return option !== undefined ? { option } : isOwn && words ? keptAnswer(card, { words }) : undefined;
 };
 
 /** What she picked and has not sent, else what she decided. An option the card has no more is no pick. */
 export const pickOf = (card: DecisionCard, draft: Draft | undefined, made: AnswerWords | undefined): Picked => {
   const begun = draft?.picks?.[questionKey(card)];
-  // Words of her own, begun while a change of locked text still took them, say what is wrong with it.
-  if (card.lock && begun?.isOwn && begun.own?.trim()) return { options: [KEEP_LOCKED_TEXT], own: begun.own };
-  if (begun && ((begun.isOwn && !card.lock) || card.options.some(({ label }) => label === begun.options[0]))) return begun;
-  if (!made) return { options: [], own: begun?.own };
-  return made.option !== undefined ? { options: [made.option], own: made.why } : { options: [], isOwn: true, own: made.words };
+  if (begun && (begun.isOwn || card.options.some(({ label }) => label === begun.options[0]))) return begun;
+  const { option, words } = made ? answerOnCard(card, made) : {};
+  return option !== undefined ? { options: [option], own: begun?.own } : made ? { options: [], isOwn: true, own: words } : { options: [], own: begun?.own };
+};
+
+/** The draft once these answers went out, `sent` what was picked for each then. What she went on typing meanwhile stays. */
+export const withoutPicks = (draft: Draft | undefined, cards: readonly DecisionCard[], sent: Draft | undefined): Partial<Draft> => {
+  const gone = new Set(cards.map(questionKey).filter((key) => draft?.picks?.[key] === sent?.picks?.[key]));
+  return { picks: Object.fromEntries(Object.entries(draft?.picks ?? {}).filter(([key]) => !gone.has(key))) };
 };
 
 /** The picks with one of them changed. Her own words stay while an option is picked instead. */
-export const withDecision = (draft: Draft | undefined, { card, pick }: Decision, change: Partial<Picked>): Partial<Draft> =>
-  ({ picks: { ...draft?.picks, [questionKey(card)]: { ...pick, ...change, saved: undefined } }, problem: undefined });
+export const withPick = (draft: Draft | undefined, card: DecisionCard, pick: Picked): Partial<Draft> => ({ picks: { ...draft?.picks, [questionKey(card)]: pick }, problem: undefined });
 
+/** Whether she is about to let a change of locked text through. */
 const allows = ({ card, given }: Decision): boolean => card.lock !== undefined && given?.option === ALLOW_LOCKED_CHANGE;
 
 /** The changes of locked text she is about to allow. */

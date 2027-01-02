@@ -7,6 +7,8 @@ import { DocumentFilesContext, MissingPicture } from "./document-files";
 
 interface CardOptionsProps {
   card: DecisionCard;
+  /** An option as it is shown, where its label is not. */
+  nameOf?: (label: string) => string;
   chosen: readonly string[];
   /** Absent where they only show what there was to choose from. */
   onPick?: (label: string) => void;
@@ -19,7 +21,7 @@ interface CardOptionsProps {
 }
 
 /** The options of a paper's question, with their pictures among its files. */
-export const CardOptions = ({ card, chosen, onPick, disabled, place, children }: CardOptionsProps): JSX.Element => {
+export const CardOptions = ({ card, nameOf = (label) => label, chosen, onPick, disabled, place, children }: CardOptionsProps): JSX.Element => {
   const { chatId, files } = useContext(DocumentFilesContext);
   const pictured = card.options.flatMap(({ label, description, picture }, index): PicturedOption[] => {
     const file = picture && pictureNamed(files, picture);
@@ -30,7 +32,7 @@ export const CardOptions = ({ card, chosen, onPick, disabled, place, children }:
       {card.options.map(({ label, description, picture }, index) => {
         const shown = pictured.find(({ id }) => id === label);
         return (
-          <Option key={label} title={label} note={description} badge={index === card.recommended ? "Recommended" : undefined} checked={chosen.includes(label)}
+          <Option key={label} title={nameOf(label)} note={description} badge={index === card.recommended ? "Recommended" : undefined} checked={chosen.includes(label)}
             picture={shown ? <OptionPicture chatId={chatId} place={place} question={card.question} options={pictured} option={shown} onPick={disabled ? undefined : onPick} /> : picture && <MissingPicture name={picture} />}
             disabled={disabled} onSelect={onPick && (() => onPick(label))} />
         );
