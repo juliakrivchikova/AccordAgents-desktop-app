@@ -14,7 +14,7 @@ interface PaperActButtonProps {
   onPress: () => void;
 }
 
-/** Publish and Sign, beside what is only said or read. */
+/** Publish, and Sign in the same place, beside what is only said or read. */
 export const PaperActButton = ({ icon: Mark, name, disabled, problems = [], testId, size = "sm", onPress }: PaperActButtonProps): JSX.Element => {
   const isHeld = problems.length > 0;
   const button = (

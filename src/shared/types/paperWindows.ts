@@ -48,6 +48,14 @@ export interface PaperWindowState {
   over?: TabOver;
 }
 
+/** What the app's window knows of them. */
+export interface PapersInWindows {
+  /** Every paper with a tab. */
+  papers: readonly string[];
+  /** The ones on her screen there. */
+  onScreen: readonly string[];
+}
+
 /** What is done with the tabs of the window that asks. */
 export type PaperTabsChange =
   | { type: "select" | "close"; artifactId: string }
@@ -59,7 +67,9 @@ export type PaperTabsChange =
   | { type: "drag"; artifactId: string; x: number; y: number; grip: { x: number; y: number }; place?: ReadingPlace }
   /** Where among the tabs of this window the one held over it would stand. */
   | { type: "over"; index: number }
-  | { type: "drop" | "cancel" };
+  | { type: "drop" | "cancel" }
+  /** The window itself: it is neither minimized nor covered, or is no more. */
+  | { type: "seen"; isSeen: boolean };
 
 /** What the window of a paper knows of its chat: who is in it, and the User's comments. */
 export interface PaperChat {

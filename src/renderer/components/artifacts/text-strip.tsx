@@ -84,7 +84,6 @@ export const TextStrip = ({ decisions, hasLocks, approved, changes, earlier, car
   const switchId = useId();
   const { standing, ...cards } = useStopsInSight(cardStops);
   const { hasPrevious, hasNext } = useStopsInSight(changeStops);
-  const hasChanges = Boolean(changes?.count);
   const strip = useRef<HTMLDivElement>(null);
   useTextStays(strip, cardStops.area);
   return (
@@ -104,7 +103,7 @@ export const TextStrip = ({ decisions, hasLocks, approved, changes, earlier, car
             {beside ? <ChangesBeside count={changes.count} lines={beside} /> : <ChangesSince changes={changes} earlier={earlier} />}
             {view}
             <label htmlFor={switchId}>{t("Show changes")}</label>
-            <Switch id={switchId} aria-label={t("Show changes")} title={t("Show changes")} checked={!changes.isHidden} disabled={!hasChanges} onChange={changes.toggle} />
+            <Switch id={switchId} aria-label={t("Show changes")} title={t("Show changes")} checked={!changes.isHidden} onChange={changes.toggle} />
           </div>
         )}
       </div>

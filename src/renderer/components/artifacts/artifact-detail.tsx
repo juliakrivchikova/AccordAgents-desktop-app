@@ -7,7 +7,7 @@ import { artifactMemberLabel, versionSigners } from "../../../shared/artifacts";
 import { compareWhole } from "../../../shared/documentComparison";
 import { approvedPercent } from "../../../shared/lockedPieces";
 import { isDraft } from "../../../shared/paperStatus";
-import { CARD_STOP, CHANGE_STOP, useArtifactChanges, useArtifactShown, useTextStops, type ArtifactChanges, type OlderCompared, type OpenedArtifact } from "./artifact-changes";
+import { CARD_STOP, CHANGE_STOP, useArtifactChanges, useArtifactShown, useTextStops, type ArtifactChanges, type OpenedArtifact } from "./artifact-changes";
 import { ArtifactContentSurface, PaperActions } from "./artifact-content-surface";
 import type { ArtifactLocking } from "./artifact-locks";
 import { ArtifactDecisionsContext, useArtifactDecisions } from "./artifact-decisions";
@@ -18,6 +18,7 @@ import { NewerPaperLine, NewerPaperWindow } from "./newer-paper";
 import type { NewerTextState } from "./newer-text";
 import { PaperChangeWindow } from "./paper-change-window";
 import { PaperFilesList } from "./paper-files-list";
+import type { PaperTextId } from "./paper-memory";
 import { PaperFilesContext } from "./paper-picture";
 import { comparedOptions } from "./paper-versions";
 import { TextHint } from "./text-actions";
@@ -102,9 +103,11 @@ export interface ArtifactDetailViewProps {
   publish?: PaperActs["publish"];
   /** Absent: a newer text takes its place by itself. */
   newerText?: NewerTextState;
-  /** What an older version is compared with. */
-  older?: OlderCompared;
-  /** What a change or a newer text asks is asked in another window, or once it is on screen. */
+  /** Keeps what an older version is compared with. */
+  compareOlderWith?: (text: PaperTextId) => void;
+  /** Behind another tab: it asks nothing there, and nobody reads it. */
+  isHidden?: boolean;
+  /** What a change or a newer text asks is asked in another window. */
   isAskedElsewhere?: boolean;
   wide?: WideText;
   onStartRevise: () => void;
@@ -118,7 +121,8 @@ export interface ArtifactDetailViewProps {
 
 export function ArtifactDetailView(props: ArtifactDetailViewProps): JSX.Element {
   useLocale();
-  const { detail, files: { files, adding, add }, wide, isAskedElsewhere = false } = props;
+  const { detail, files: { files, adding, add }, wide } = props;
+  const isAsking = !props.isHidden && !props.isAskedElsewhere;
   const { conversationId } = detail.summary;
   const paper = useMemo(() => ({ conversationId, files }), [conversationId, files]);
   // The version or draft on screen is picked in the panel header.
@@ -135,7 +139,7 @@ export function ArtifactDetailView(props: ArtifactDetailViewProps): JSX.Element 
   // The newest text she opened is on screen as it is read; a newer one may wait for her.
   const reading = !selectedDraft && (!viewingOlder || detail.read !== undefined) && props.mode !== "revise" && !props.showDiff;
   const { newer, isAsked, stay, open: openNewer = () => undefined } = props.newerText ?? {};
-  const since = useArtifactChanges(detail, props.onReload, props.older);
+  const since = useArtifactChanges(detail, props.onReload, props.compareOlderWith);
   // Beside a newer text, that the one she signed has no changes since itself says nothing.
   const changes = newer && since?.since === `version:${detail.version.version}` ? undefined : since;
   const view = comparedView.use();
@@ -144,7 +148,7 @@ export function ArtifactDetailView(props: ArtifactDetailViewProps): JSX.Element 
   const comparedWith = isPair ? detail.read : undefined;
   const beside = useMemo(() => comparedWith && { ...comparedWith, ...compareWhole(comparedWith.content, detail.version.content) }, [comparedWith, detail.version.content]);
   // An older version that is looked up is not what she read last.
-  useArtifactShown(detail.summary.id, reading && !(viewingOlder && detail.read?.isOffered) ? detail.version.versionEventId : undefined);
+  useArtifactShown(detail.summary.id, reading && !props.isHidden && !(viewingOlder && detail.read?.isOffered) ? detail.version.versionEventId : undefined);
   const earlier = comparedOptions({ ...detail.summary, headVersion: detail.version.version }, detail.history ?? [], props.drafts);
   const asked = useArtifactDecisions(detail);
   const { questions, answers, isHidden } = changes ?? {};
@@ -160,19 +164,23 @@ export function ArtifactDetailView(props: ArtifactDetailViewProps): JSX.Element 
   const isRevising = props.mode === "revise";
   const readContent = isRevising ? props.edited ?? detail.version.content : selectedDraftContent?.content ?? detail.version.content;
   const actions = (
-    // With a status, or signers, Sign stands with them (SignableRow, ArtifactSubject). An older version of a paper with a status is only read: what is open to change is the newest text.
-    <PaperActions content={wide ? readContent : detail.version.content} floating={!wide && !hasActionsInStrip} size={hasActionsInStrip ? "xs" : "sm"} disabled={props.busy} publish={props.publish} signVersion={hasSigners || detail.summary.paper ? undefined : props.signVersion} onSign={props.onSign}
+    // An older version of a paper with a status is only read: what is open to change is the newest text.
+    <PaperActions content={wide ? readContent : detail.version.content} floating={!wide && !hasActionsInStrip} size={hasActionsInStrip ? "xs" : "sm"} disabled={props.busy} publish={props.publish} onSign={props.signVersion === undefined ? undefined : props.onSign}
       isRevising={isRevising} onRevise={props.canEdit && !selectedDraft && !(viewingOlder && detail.summary.paper) ? props.onStartRevise : undefined} />
   );
   useGoneWords(detail);
   // Over its differences too: the server holds the change for as long as the Draft is on screen in any way.
   const change = !selectedDraft && !viewingOlder && props.mode !== "revise" ? detail.summary.paper?.change : undefined;
+  // Asked here, it stays with what she has written of it, though she looks at the paper in another window meanwhile.
+  const askedHere = useRef<string>();
+  if (isAsking) askedHere.current = change?.id;
+  const isChangeAsked = isAsking || (!props.isHidden && askedHere.current === change?.id);
 
   return (
     <PaperFilesContext.Provider value={paper}>
     {wide?.acts && createPortal(actions, wide.acts)}
-    {change && !isAskedElsewhere && <PaperChangeWindow key={change.id} detail={detail} change={change} onDecided={props.onReload} />}
-    {newer && isAsked && !isAskedElsewhere && <NewerPaperWindow name={detail.summary.name} newer={newer} version={detail.version.version} onOpen={openNewer} onStay={stay!} />}
+    {change && isChangeAsked && <PaperChangeWindow key={change.id} detail={detail} change={change} onDecided={props.onReload} />}
+    {newer && isAsked && isAsking && <NewerPaperWindow name={detail.summary.name} newer={newer} version={detail.version.version} onOpen={openNewer} onStay={stay!} />}
     {newer && !selectedDraft && <NewerPaperLine area={body} newer={newer} version={detail.version.version} onOpen={openNewer} />}
     {reading && (changes || hasActionsInStrip || (wide && (decisions.open > 0 || hasLocks))) && (
       <TextStrip decisions={decisions.open} hasLocks={hasLocks} approved={approved} changes={changes} earlier={earlier} cardStops={cardStops} changeStops={changeStops} foldSlot={setFoldSlot} actions={hasActionsInStrip && actions} beside={beside} view={canBePair && <ComparedViewSelect />} />
