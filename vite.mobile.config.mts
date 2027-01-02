@@ -1,7 +1,23 @@
 import path from "node:path";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+
+/** An icon comes in six weights and the app draws three: regular, bold and fill. The other three are left out of the script. */
+const UNUSED_WEIGHT = /^  \[\n    "(?:duotone|light|thin)",\n[\s\S]*?\n  \],?\n/gm;
+/** An icon asked for in a weight that is left out would be an empty place on the screen. */
+const ASKS_FOR_UNUSED_WEIGHT = /\bweight=(?:\{[^}]*)?"(?:duotone|light|thin)"/;
+
+const iconWeights = (): Plugin => ({
+  name: "icon-weights",
+  enforce: "pre",
+  transform(code, id) {
+    if (id.endsWith(".tsx") && ASKS_FOR_UNUSED_WEIGHT.test(code)) this.error("This icon weight is left out of the phone app: see iconWeights in vite.mobile.config.mts.");
+    if (!id.includes("/@phosphor-icons/react/dist/defs/")) return null;
+    if (code.match(UNUSED_WEIGHT)?.length !== 3) this.error("The icons are written in another way now: correct UNUSED_WEIGHT in vite.mobile.config.mts.");
+    return { code: code.replace(UNUSED_WEIGHT, ""), map: null };
+  }
+});
 
 /** The page of the phone app; scripts/build-phone.mjs builds it together with the push worker. */
 export default defineConfig({
@@ -13,7 +29,7 @@ export default defineConfig({
   publicDir: "public",
   // Of its own: in the shared one this server and the desktop's would throw out each other's.
   cacheDir: path.resolve(__dirname, "out/vite-phone"),
-  plugins: [react(), tailwindcss()],
+  plugins: [iconWeights(), react(), tailwindcss()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src")
