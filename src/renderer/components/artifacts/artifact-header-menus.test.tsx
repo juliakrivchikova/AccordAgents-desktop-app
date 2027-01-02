@@ -102,7 +102,7 @@ test("Sign stands beside edit, and in the row of signers where there is one", ()
   };
   let signed = 0;
   const props: Parameters<typeof ArtifactDetailView>[0] = {
-    detail, drafts: [], mode: "view", busy: false, canEdit: true, signVersion: 3, reviseBase: 3,
+    detail, drafts: [], mode: "view", busy: false, canEdit: true, signVersion: 3, base: { version: 3 },
     showDiff: false, onStartRevise: noop, files: NO_PAPER_FILES, onSubmitRevise: async () => true, onCancelForm: noop, onSign: () => { signed += 1; },
     onShowVersion: noop, onShowDiffChange: noop, onReload: noop
   };

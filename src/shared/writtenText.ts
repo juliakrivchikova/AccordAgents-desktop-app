@@ -166,10 +166,17 @@ export function writtenTextAt(content: string, from: number, to: number): Writte
   return undefined;
 }
 
-/** Where `from`..`to` of a paper's text is written, its marks at the ends left out. */
-export function writtenPlace(content: string, from: number, to: number): Span | undefined {
-  const first = writtenTextAt(content, from, from + 1);
-  const last = writtenTextAt(content, to - 1, to);
-  const [one, other] = [first?.letters[from - first.at], last?.letters[to - 1 - last.at]];
-  return one && other && { from: one.from, to: other.to };
+/** Where each of these places of a paper's text is written, its marks at the ends left out. */
+export function writtenPlaces(content: string, places: readonly Span[]): (Span | undefined)[] {
+  const texts = [...textsOf(content)];
+  const letterAt = (place: number): Letter | undefined => {
+    const text = texts.find(({ at, end }) => place >= at && place < end);
+    return text?.read()[place - text.at];
+  };
+  return places.map(({ from, to }) => {
+    const [one, other] = [letterAt(from), letterAt(to - 1)];
+    return one && other && { from: one.from, to: other.to };
+  });
 }
+
+export const writtenPlace = (content: string, from: number, to: number): Span | undefined => writtenPlaces(content, [{ from, to }])[0];

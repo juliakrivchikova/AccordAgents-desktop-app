@@ -11,9 +11,9 @@ export interface OpenedPiece {
 /** Opens the folded piece a node stands in, as a press on its line does; undefined where nothing is folded. */
 export function openPieceOf(node: Node): OpenedPiece | undefined {
   const piece = foldedPieceOf(node);
-  const text = piece?.parentElement;
+  const text = piece?.closest(".artifact-text");
   if (!piece || !text) return undefined;
-  const frames = (): HTMLElement[] => [...text.querySelectorAll<HTMLElement>(`.locked-box[data-mark="${CSS.escape(piece.dataset.mark!)}"]`)];
+  const frames = (): HTMLElement[] => [...text.querySelectorAll<HTMLElement>(`:is(.locked-box, .comparison-cell)[data-mark="${CSS.escape(piece.dataset.mark!)}"]`)];
   const press = (button: string): void => frames()[0]?.querySelector<HTMLButtonElement>(button)?.click();
   press(".folded-piece");
   return {

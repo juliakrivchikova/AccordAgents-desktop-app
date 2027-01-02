@@ -1,7 +1,8 @@
 import { useRef, useState, type ReactNode } from "react";
 import { CheckIcon } from "@phosphor-icons/react";
 
-import { DocumentComparisonView, type OwnMarks } from "@/components/content/document-comparison";
+import type { OwnMarks } from "@/components/content/comparison-cell";
+import { DocumentComparisonView } from "@/components/content/document-comparison";
 import type { MarkdownParts } from "@/components/content/markdown";
 import { Button } from "@/components/ui/button";
 import { useDelayedFlag } from "@/components/ui/delayed";

@@ -1,39 +1,28 @@
-import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
-import type {
-  ArtifactError,
-  ArtifactVersionContent
-} from "../../../shared/types";
-import { isDraft } from "../../../shared/paperStatus";
-import { ArtifactDetailView, type ArtifactCompareState } from "./artifact-detail";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { ArtifactDetailView } from "./artifact-detail";
 import { PaperSearch } from "./paper-search";
-import { usePaperUndo } from "./use-paper-undo";
-import { deriveArtifactPanelView } from "./artifact-panel-view";
-import { useArtifactFocus } from "./use-artifact-focus";
+import { listedPapers } from "./artifact-panel-view";
 import { AccessArtifactForm, CreateArtifactForm } from "./artifact-forms";
 import { useArtifactsPanelResize } from "./use-artifacts-panel-resize";
 import { ArtifactDraftInbox } from "./draft-inbox";
 import { ArtifactsList } from "./artifacts-list";
 import type { ArtifactsPanelProps } from "./artifacts-panel-props";
-import { useArtifactDraftSelectionGuard } from "./use-artifact-draft-selection-guard";
 import { ArtifactErrorBanner } from "./artifact-error-banner";
 import { ArtifactListTabs, type ArtifactListStatus } from "./artifact-list-tabs";
 import { ArtifactsPanelHeader } from "./artifacts-panel-header";
 import { ArtifactSubject } from "./artifact-subject";
 import { ArtifactsPanelResizer } from "./artifacts-panel-resizer";
 import { shownApproval } from "./paper-status";
+import { openInWindow, useIsInWindow } from "./papers-in-windows";
+import { readingPlaceIn } from "./reading-place";
 import { SignableRow } from "./signable-row";
 import { useArtifactAccessDismiss } from "./use-artifact-access-dismiss";
-import { useArtifactMutations, type PanelMode } from "./use-artifact-mutations";
-import { useOpenedPaper } from "./use-opened-paper";
-import { usePaperActs } from "./use-paper-acts";
-import { usePaperFiles } from "./use-paper-files";
-import { usePaperView } from "./use-paper-view";
-import { useArtifactViewActions } from "./use-artifact-view-actions";
+import { useOpenPaper } from "./use-open-paper";
 import { Delayed } from "@/components/ui/delayed";
 import { t, useLocale } from "@/renderer/lib/i18n";
 export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
   useLocale();
-  const selectedSummary = props.artifacts.find((artifact) => artifact.id === props.selectedId);
+  const { conversationId, selectedId, createRequest } = props;
   const ownResize = useArtifactsPanelResize();
   const panelWidth = props.sharedResize?.width ?? ownResize.panelWidth;
   const resizing = props.sharedResize?.isResizing ?? ownResize.resizing;
@@ -41,224 +30,56 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
   const startResize = props.sharedResize?.startResize ?? ownResize.startResize;
   const resizeWithKeyboard = props.sharedResize?.resizeWithKeyboard ?? ownResize.resizeWithKeyboard;
   const resetWidth = props.sharedResize?.resetWidth ?? ownResize.resetWidth;
-  const [mode, setMode] = useState<PanelMode>("view");
-  const [viewVersion, setViewVersion] = useState<number | undefined>(undefined);
-  const [selectedDraftId, setSelectedDraftId] = useState<string | undefined>(undefined);
-  const [reviseBase, setReviseBase] = useState(1);
-  const [reviseIdentity, setReviseIdentity] = useState<{ versionEventId: string; contentHash: string }>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ArtifactError | undefined>(undefined);
-  const [staleCurrent, setStaleCurrent] = useState<ArtifactVersionContent | undefined>(undefined);
-  const [compare, setCompare] = useState<ArtifactCompareState | undefined>(undefined);
-  const [showDiff, setShowDiff] = useState(false);
-  const [diffBusy, setDiffBusy] = useState(false);
-  const [renaming, setRenaming] = useState(false);
-  const [renameValue, setRenameValue] = useState("");
-  const [accessOpen, setAccessOpen] = useState(false);
   const [listStatus, setListStatus] = useState<ArtifactListStatus>("active");
   const accessButtonRef = useRef<HTMLButtonElement>(null);
-  const compareGeneration = useRef(0);
   const mountedRef = useRef(true);
-  const conversationIdRef = useRef(props.conversationId);
-  conversationIdRef.current = props.conversationId;
-  const clearTransient = useCallback(() => {
-    setError(undefined);
-    setStaleCurrent(undefined);
-  }, []);
-  const { detail, setDetail, drafts, draftsFor, draftError, loadDetail, dropReads, forgetDrafts, newerText } = useOpenedPaper({
-    conversationId: props.conversationId, selectedId: props.selectedId, isRead: mode === "view" && !selectedDraftId, setViewVersion, setError
+  const conversationIdRef = useRef(conversationId);
+  conversationIdRef.current = conversationId;
+  const paper = useOpenPaper({
+    conversationId, selectedId, summary: props.artifacts.find((artifact) => artifact.id === selectedId), focus: props.focus, takeFocus: props.takeFocus, area: ownResize.panelRef,
+    onArchived: (archived) => setListStatus(archived ? "archived" : "active")
   });
+  const { mode, setMode, detail, publishedDetail, drafts, selectedDraft, isArchived, signVersion, busy, diffBusy, error, clearTransient, setAccessOpen } = paper;
+  const isInWindow = useIsInWindow(selectedId);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
     };
   }, []);
-  useArtifactAccessDismiss({ accessOpen, panelRef: ownResize.panelRef, accessButtonRef, setAccessOpen });
+  useArtifactAccessDismiss({ accessOpen: paper.accessOpen, panelRef: ownResize.panelRef, accessButtonRef, setAccessOpen });
   useEffect(() => {
-    setMode("view");
-    setViewVersion(undefined);
-    setSelectedDraftId(undefined);
-    setShowDiff(false);
-    setCompare(undefined);
-    compareGeneration.current += 1;
-    setDiffBusy(false);
-    setRenaming(false);
-    setAccessOpen(false);
-    forgetDrafts();
-    clearTransient();
-    if (props.selectedId) {
-      void loadDetail(props.selectedId);
-    } else {
-      dropReads();
-      setDetail(undefined);
-    }
-  }, [props.selectedId, clearTransient, loadDetail]);
-  useEffect(() => {
-    if (props.createRequest !== undefined && !props.selectedId) {
+    if (createRequest !== undefined && !selectedId) {
       setAccessOpen(false);
       clearTransient();
       setMode("create");
     }
-  }, [props.createRequest, props.selectedId, clearTransient]);
-  // Keep the open detail in sync when the list refreshes after a change.
-  useEffect(() => {
-    if (props.selectedId && selectedSummary) {
-      // A late signature or draft can change the detail without changing its
-      // timestamp. Each event-driven list refresh invalidates the open detail.
-      void loadDetail(props.selectedId, viewVersion);
-    }
-  }, [selectedSummary, props.selectedId, viewVersion, loadDetail]);
-  useArtifactDraftSelectionGuard({ detail, drafts, draftsFor, draftError, selectedDraftId, setSelectedDraftId });
-  useEffect(() => {
-    if (!detail?.summary.archivedAt) {
-      return;
-    }
-    setMode("view");
-    setRenaming(false);
-    setAccessOpen(false);
-  }, [detail?.summary.archivedAt]);
-  const viewActions = useArtifactViewActions({
-    conversationId: props.conversationId,
-    detail,
-    compareGeneration,
-    cancelFocusWait: () => focusWait.cancel(),
-    loadDetail,
-    setSelectedDraftId,
-    setViewVersion: (version) => {
-      // Without one held there is nothing to read: the newest she knows of is on screen.
-      if (version === undefined && viewVersion !== undefined) newerText.release();
-      setViewVersion(version);
-    },
-    setShowDiff,
-    setCompare,
-    setDiffBusy,
-    setError
-  });
-  const { pinVersion, showVersion, showDraft, changeShowDiff } = viewActions;
-  const focusWait = useArtifactFocus({
-    focus: props.focus,
-    takeFocus: props.takeFocus ?? (() => true),
-    selectedId: props.selectedId,
-    editing: mode !== "view",
-    headVersion: selectedSummary?.headVersion,
-    detail,
-    drafts,
-    draftsFor,
-    draftError,
-    showVersion: pinVersion,
-    showDraft,
-    reload: (version) => {
-      if (version === undefined) newerText.release();
-      if (props.selectedId) void loadDetail(props.selectedId, version);
-    }
-  });
-  const { run, attempt, startRevise, submitRevise, reviseAt, isRewording, locking, editing, undoLock, submitRename, submitSign, submitAccess, submitArchived } = useArtifactMutations({
-    conversationId: props.conversationId,
-    detail,
-    viewVersion,
-    reviseBase,
-    reviseIdentity,
-    renameValue,
-    compareGeneration,
-    loadDetail,
-    clearTransient,
-    setBusy,
-    setError,
-    setStaleCurrent,
-    setViewVersion,
-    setReviseBase,
-    setReviseIdentity,
-    setAccessOpen,
-    setMode,
-    setSelectedDraftId,
-    setShowDiff,
-    setCompare,
-    setDetail,
-    setRenaming,
-    setListStatus
-  });
-  const files = usePaperFiles({ conversationId: props.conversationId, detail, clearTransient, setDetail, setError });
-  // A background refresh can bring a new text while Changes is open; recompute the diff for it.
-  const shownRevision = detail?.lifecycle === "published" ? detail.version.versionEventId : undefined;
-  useEffect(() => {
-    if (showDiff && compare && shownRevision !== undefined && compare.toRevision !== shownRevision) {
-      changeShowDiff(true);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showDiff, compare?.toRevision, shownRevision]);
-  const {
-    isArchived, canManageArtifact, canEdit, detailTitle, activeArtifacts, archivedArtifacts, visibleArtifacts,
-    isListMode, publishedDetail, selectedDraft, signVersion, isDraftRead, subtitle, titleTag, menuMeta
-  } = deriveArtifactPanelView({
-    detail,
-    selectedSummary,
-    artifacts: props.artifacts,
-    selectedId: props.selectedId,
-    listStatus,
-    mode,
-    drafts,
-    selectedDraftId,
-    showDiff
-  });
-  const { publish, setSignable } = usePaperActs({
-    conversationId: props.conversationId, detail, isDraftRead, run, attempt, reload: async () => detail && loadDetail(detail.summary.id, viewVersion)
-  });
-  const isDraftShown = publishedDetail && isDraft(publishedDetail.summary) && !selectedDraftId && publishedDetail.version.version === publishedDetail.summary.headVersion;
-  usePaperView(props.conversationId, detail?.summary.paper && !isArchived ? props.selectedId : undefined, mode === "revise" || isRewording ? "editing" : isDraftShown ? "reading" : undefined);
-  const isCurrent = !selectedDraftId && !showDiff && publishedDetail?.version.version === publishedDetail?.summary.headVersion;
-  usePaperUndo({ panel: ownResize.panelRef, detail: mode === "view" && props.selectedId ? publishedDetail : undefined, isCurrent, undoLock, onError: setError });
+  }, [createRequest, selectedId, clearTransient]);
   // A form opened over the list or a document goes back to it; one the side
   // panel's + opened goes back to the side panel.
-  const formOverView = mode !== "view" && !(mode === "create" && props.createRequest !== undefined);
+  const formOverView = mode !== "view" && !(mode === "create" && createRequest !== undefined);
   const goBack = (): void => {
-    setMode("view");
+    paper.cancelRevise();
     setAccessOpen(false);
-    clearTransient();
     if (!formOverView) props.onBack?.();
   };
+  const lists = listedPapers(props.artifacts, listStatus);
+  const isShown = selectedId !== undefined && detail?.summary.id === selectedId && mode !== "create";
   return (
     <div ref={ownResize.panelRef} className="artifacts-panel" data-resizing={resizing ? "true" : undefined}
-      data-loading={props.selectedId && detail?.summary.id !== props.selectedId ? "true" : undefined}
+      data-loading={selectedId && detail?.summary.id !== selectedId ? "true" : undefined}
       data-testid="artifacts-panel" style={{ width: `${panelWidth}px` } as CSSProperties}>
       <ArtifactsPanelResizer width={panelWidth} limits={resizeLimits} onStart={startResize} onKeyDown={resizeWithKeyboard} onReset={resetWidth} />
       <ArtifactsPanelHeader
-        selectedId={props.selectedId}
-        mode={mode}
-        isListMode={isListMode}
-        detail={detail}
-        detailTitle={detailTitle}
-        subtitle={subtitle}
-        titleTag={titleTag}
-        menuMeta={menuMeta}
-        publishedDetail={publishedDetail}
-        drafts={drafts}
-        selectedDraft={selectedDraft}
-        showDiff={showDiff}
-        signVersion={signVersion}
-        publish={publish}
-        isArchived={isArchived}
-        canEdit={Boolean(canEdit)}
-        canManageArtifact={canManageArtifact}
-        busy={busy}
-        renaming={renaming}
-        renameValue={renameValue}
+        selectedId={selectedId}
+        paper={paper}
         accessButtonRef={accessButtonRef}
-        onRenameValueChange={setRenameValue}
         onBack={formOverView || props.onBack ? goBack : undefined}
         onNew={() => { clearTransient(); setAccessOpen(false); setMode("create"); }}
+        onOpenWindow={isShown ? () => void openInWindow({ conversationId, artifactId: selectedId, name: detail.summary.name, place: readingPlaceIn(ownResize.panelRef.current) }) : undefined}
         onClose={props.onClose}
-        onSubmitRename={() => void submitRename()}
-        onCancelRename={() => setRenaming(false)}
-        onShowVersion={showVersion}
-        onShowDraft={showDraft}
-        onShowDiffChange={changeShowDiff}
-        onSign={() => void submitSign()}
-        onStartRename={() => { setRenameValue(detail?.summary.name ?? ""); setRenaming(true); }}
-        onOpenAccess={() => { clearTransient(); setAccessOpen((open) => !open); }}
-        onArchivedChange={(archived) => void submitArchived(archived)}
       />
-      {props.selectedId && detail && detail.summary.id === props.selectedId && mode !== "create" && (
+      {isShown && (
         <ArtifactSubject
           name={detail.summary.name}
           subject={detail.subject}
@@ -266,13 +87,13 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
           participants={props.participants}
           hidesSigners={Boolean(detail.summary.paper)}
           linksInert={mode !== "view"}
-          sign={signVersion === undefined ? undefined : { version: signVersion, isBusy: busy || diffBusy, onSign: () => void submitSign() }}
+          sign={signVersion === undefined ? undefined : { version: signVersion, isBusy: busy || diffBusy, onSign: paper.submitSign }}
         />
       )}
-      {props.selectedId && detail?.summary.paper && detail.summary.id === props.selectedId && mode !== "create" && (
-        <SignableRow key={`signable ${detail.summary.id}`} signable={detail.summary.paper.signable} hasText={detail.lifecycle !== "collecting_drafts"} approval={shownApproval(detail)} participants={props.participants} onChange={setSignable} busy={busy} onSign={signVersion === undefined ? undefined : () => void submitSign()} />
+      {isShown && detail.summary.paper && (
+        <SignableRow key={`signable ${detail.summary.id}`} signable={detail.summary.paper.signable} hasText={detail.lifecycle !== "collecting_drafts"} approval={shownApproval(detail)} participants={props.participants} onChange={paper.setSignable} busy={busy} onSign={signVersion === undefined ? undefined : paper.submitSign} />
       )}
-      {accessOpen && detail ? (
+      {paper.accessOpen && detail ? (
         <AccessArtifactForm
           summary={detail.summary}
           members={props.members}
@@ -280,36 +101,26 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
           requiredDraftAuthors={detail.lifecycle === "collecting_drafts" ? detail.requiredDraftAuthors : []}
           readOnly={isArchived}
           busy={busy}
-          onSubmit={submitAccess}
+          onSubmit={paper.submitAccess}
         />
       ) : null}
-      {!props.selectedId && mode !== "create" && (
+      {!selectedId && mode !== "create" && (
         <ArtifactListTabs
           status={listStatus}
-          activeCount={activeArtifacts.length}
-          archivedCount={archivedArtifacts.length}
+          activeCount={lists.active.length}
+          archivedCount={lists.archived.length}
           onChange={setListStatus}
         />
       )}
-      {error && (
-        <ArtifactErrorBanner
-          error={error}
-          staleCurrent={staleCurrent}
-          onRedo={(current) => {
-            setReviseBase(current.version);
-            setReviseIdentity(current);
-            setError(undefined);
-          }}
-        />
-      )}
-      {props.selectedId && mode !== "create" && <PaperSearch key={`search ${props.selectedId}`} panel={ownResize.panelRef} />}
+      {error && <ArtifactErrorBanner error={error} staleCurrent={paper.staleCurrent} onRedo={paper.redoOn} />}
+      {selectedId && mode !== "create" && <PaperSearch key={`search ${selectedId}`} panel={ownResize.panelRef} />}
       {mode === "create" ? (
         <CreateArtifactForm
           busy={busy}
           onCancel={goBack}
           onSubmit={(values) => {
-            const startedConversationId = props.conversationId;
-            void run(() => window.consensus.createArtifact({ conversationId: startedConversationId, ...values }))
+            const startedConversationId = conversationId;
+            void paper.run(() => window.consensus.createArtifact({ conversationId: startedConversationId, ...values }))
               .then((value) => {
                 if (value && mountedRef.current && conversationIdRef.current === startedConversationId) {
                   setMode("view");
@@ -318,13 +129,13 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
               });
           }}
         />
-      ) : !props.selectedId ? (
+      ) : !selectedId ? (
         props.loading && props.artifacts.length === 0 ? (
           <div className="artifacts-panel-body artifacts-empty"><Delayed>{t("Loading papers…")}</Delayed></div>
         ) : (
           <div className="artifacts-panel-body">
             <ArtifactsList
-              artifacts={visibleArtifacts}
+              artifacts={lists.shown}
               onSelect={props.onSelect}
               emptyMessage={listStatus === "archived" ? t("No archived papers.") : undefined}
             />
@@ -332,36 +143,11 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
         )
       ) : !detail ? (
         <div className="artifacts-panel-body artifacts-empty"><Delayed>{t("Loading paper…")}</Delayed></div>
-      ) : detail.lifecycle === "collecting_drafts" ? (
-        <ArtifactDraftInbox detail={detail} selectedDraftId={selectedDraft?.id} />
+      ) : !publishedDetail ? (
+        <ArtifactDraftInbox detail={detail as Exclude<typeof detail, { lifecycle: "published" }>} selectedDraftId={selectedDraft?.id} />
       ) : (
-        <ArtifactDetailView
-          key={detail.summary.id}
-          detail={detail}
-          drafts={drafts}
-          selectedDraftId={selectedDraftId}
-          draftError={draftError}
-          mode={isArchived ? "view" : mode}
-          busy={busy || diffBusy}
-          canEdit={canEdit}
-          signVersion={signVersion}
-          reviseBase={reviseBase}
-          compare={compare}
-          showDiff={showDiff}
-          locking={locking}
-          editing={editing}
-          reviseAt={reviseAt}
-          files={files}
-          publish={publish}
-          newerText={newerText}
-          onStartRevise={() => void startRevise()}
-          onSubmitRevise={submitRevise}
-          onCancelForm={() => { setMode("view"); clearTransient(); }}
-          onSign={() => void submitSign()}
-          onShowVersion={showVersion}
-          onShowDiffChange={changeShowDiff}
-          onReload={() => void loadDetail(detail.summary.id, viewVersion)}
-        />
+        // What a newer text asks is asked in the window of papers alone, while it is open there.
+        <ArtifactDetailView key={detail.summary.id} detail={publishedDetail} {...paper.text} isAskedElsewhere={isInWindow} />
       )}
     </div>
   );

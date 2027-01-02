@@ -14,28 +14,29 @@ function canBeSigned({ summary: { headVersion, approval, paper }, version: { ver
   return version === headVersion || approval.requiredSigners.includes(ARTIFACT_USER_MEMBER);
 }
 
-/** What the panel shows, worked out from what it holds: permissions, the list, the draft and the title. */
-export function deriveArtifactPanelView(props: {
+/** The papers of a chat in the two lists the panel has, and the one it shows. */
+export function listedPapers(artifacts: readonly ArtifactSummary[], status: ArtifactListStatus) {
+  const active = artifacts.filter((artifact) => !artifact.archivedAt);
+  const archived = artifacts.filter((artifact) => artifact.archivedAt);
+  return { active, archived, shown: status === "archived" ? archived : active };
+}
+
+/** What is on screen of an open paper, worked out from what is held of it: what the User may do, the proposal and the title. */
+export function derivePaperView(props: {
   detail: ArtifactReadResult | undefined;
-  selectedSummary: ArtifactSummary | undefined;
-  artifacts: ArtifactSummary[];
-  selectedId: string | undefined;
-  listStatus: ArtifactListStatus;
+  /** As its chat's list has it. */
+  selectedSummary: Pick<ArtifactSummary, "name"> | undefined;
   mode: PanelMode;
   drafts: ArtifactDraftView[];
   selectedDraftId: string | undefined;
   showDiff: boolean;
 }) {
-  const { detail, selectedSummary, listStatus, mode, drafts, selectedDraftId, showDiff } = props;
+  const { detail, selectedSummary, mode, drafts, selectedDraftId, showDiff } = props;
   const me = ARTIFACT_USER_MEMBER;
   const isArchived = Boolean(detail?.summary.archivedAt);
   const canManageArtifact = detail ? me === ARTIFACT_USER_MEMBER || detail.summary.owner === me : false;
   const canEdit = detail && !isArchived ? me === ARTIFACT_USER_MEMBER || detail.summary.owner === me || detail.summary.contributors.includes(me) : false;
   const detailTitle = detail?.summary.name ?? selectedSummary?.name ?? "Paper";
-  const activeArtifacts = props.artifacts.filter((artifact) => !artifact.archivedAt);
-  const archivedArtifacts = props.artifacts.filter((artifact) => artifact.archivedAt);
-  const visibleArtifacts = listStatus === "archived" ? archivedArtifacts : activeArtifacts;
-  const isListMode = !props.selectedId && mode !== "create";
   const publishedDetail = detail?.lifecycle === "published" ? detail : undefined;
   const selectedDraft = !detail
     ? undefined
@@ -74,7 +75,6 @@ export function deriveArtifactPanelView(props: {
     `${t(detail.summary.paper && detail.lifecycle === "published" ? paperStatusLabel(detail.summary) : artifactSummaryStatusLabel(detail.summary))} · ${t("Updated {when}", { when: formatArtifactRelativeTimestamp(detail.summary.updatedAt) })}`
   ] : [];
   return {
-    isArchived, canManageArtifact, canEdit, detailTitle, activeArtifacts, archivedArtifacts, visibleArtifacts,
-    isListMode, publishedDetail, selectedDraft, signVersion, isDraftRead, subtitle, titleTag, menuMeta
+    isArchived, canManageArtifact, canEdit, detailTitle, publishedDetail, selectedDraft, signVersion, isDraftRead, subtitle, titleTag, menuMeta
   };
 }

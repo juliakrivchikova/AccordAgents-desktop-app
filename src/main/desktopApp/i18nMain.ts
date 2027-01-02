@@ -11,6 +11,7 @@ import { updateBackgroundTrayMenu } from "../backgroundTray";
 import { showMainWindow } from "./appEvents";
 import { installApplicationMenu } from "./applicationMenu";
 import type { DesktopApp } from "./desktopApp";
+import { sendToAppWindows } from "./windowState";
 
 export function getElectronSystemLanguages(): string[] {
   const languages: string[] = [];
@@ -56,11 +57,7 @@ export function applyMainProcessLanguage(
   }
 
   if (options.broadcast) {
-    for (const win of [desktopApp.mainWindow, desktopApp.boardWindow]) {
-      if (win && !win.isDestroyed()) {
-        win.webContents.send("app:language-changed", normalized);
-      }
-    }
+    sendToAppWindows(desktopApp, "app:language-changed", normalized);
   }
 
   return resolved;

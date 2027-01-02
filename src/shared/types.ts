@@ -28,6 +28,7 @@ export * from "./types/fileChanges";
 export * from "./types/projectTree";
 export * from "./types/artifacts";
 export * from "./types/papers";
+export * from "./types/paperWindows";
 export * from "./types/appBridge";
 export * from "./types/phoneInvites";
 export * from "./types/speechToText";

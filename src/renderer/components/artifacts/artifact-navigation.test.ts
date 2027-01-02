@@ -37,7 +37,7 @@ test("late diff success and failure cannot replace the latest selection", async 
 test("historical revise waits for a current head load before opening the form", () => {
   const source = artifactsPanelSource();
   assert.match(source, /const head = await loadDetail\(detail\.summary\.id\)/);
-  assert.match(source, /setReviseBase\(head\.summary\.headVersion\)/);
+  assert.match(source, /setEditBase\(editBaseOf\(head\.version\)\)/);
   assert.match(source, /if \(!head \|\| head\.lifecycle !== "published"/);
 });
 

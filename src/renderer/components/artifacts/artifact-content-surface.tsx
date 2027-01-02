@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { SealCheckIcon, CheckCircleIcon, CopyIcon, InfoIcon, PencilSimpleIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 
 import { t, tOwn, useLocale } from "@/renderer/lib/i18n";
@@ -8,11 +8,13 @@ import { IconButton } from "../primitives/icon-button";
 import { PaperText } from "./decision-card";
 import { PaperActButton } from "./paper-act-button";
 import type { PaperActs } from "./use-paper-acts";
+import { REVISED_TEXT } from "./use-text-edit";
 
 interface PaperActionsProps {
   content: string;
-  /** Over the text, in its corner; without it, in the strip above it. */
+  /** Over the text, in its corner; without it, in a row above it. */
   floating?: boolean;
+  size?: "sm" | "xs";
   disabled?: boolean;
   /** Of a Draft. */
   publish?: PaperActs["publish"];
@@ -20,14 +22,18 @@ interface PaperActionsProps {
   signVersion?: number;
   onSign?: () => void;
   onRevise?: () => void;
+  /** All of the text is being edited: the pencil stays lit, and leads back into it. */
+  isRevising?: boolean;
 }
 
+const goOnRevising = ({ currentTarget }: MouseEvent): void => currentTarget.closest(".paper-pane")?.querySelector<HTMLElement>(`.${REVISED_TEXT}`)?.focus();
+
 /** What is done with the text on screen. */
-export const PaperActions = ({ content, floating = false, disabled, publish, signVersion, onSign, onRevise }: PaperActionsProps): JSX.Element => {
+export const PaperActions = ({ content, floating = false, size = "sm", disabled, publish, signVersion, onSign, onRevise, isRevising }: PaperActionsProps): JSX.Element => {
   useLocale();
   const [copied, setCopied] = useState(false);
   const resetRef = useRef<number | undefined>(undefined);
-  const look = { floating, size: floating ? "sm" : "xs" } as const;
+  const look = { floating, size };
 
   useEffect(() => () => window.clearTimeout(resetRef.current), []);
   useEffect(() => {
@@ -49,7 +55,7 @@ export const PaperActions = ({ content, floating = false, disabled, publish, sig
     <>
       {publish && <PaperActButton size={look.size} icon={UploadSimpleIcon} name={t("Publish")} problems={publish.problems} disabled={disabled} testId="paper-publish" onPress={publish.act} />}
       {signVersion !== undefined && <IconButton {...look} icon={SealCheckIcon} label={sign} tooltip={sign} disabled={disabled} data-testid="artifact-sign-shortcut" onClick={onSign} />}
-      {onRevise && <IconButton {...look} icon={PencilSimpleIcon} label={t("Revise")} tooltip={t("Revise")} disabled={disabled} onClick={onRevise} />}
+      {onRevise && <IconButton {...look} icon={PencilSimpleIcon} label={t("Revise")} tooltip={t("Revise")} disabled={disabled} pressed={isRevising} onClick={isRevising ? goOnRevising : onRevise} />}
       <IconButton {...look} icon={copied ? CheckCircleIcon : CopyIcon} label={copy} tooltip={copy} data-testid="artifact-copy-content" onClick={copyContent} />
     </>
   );

@@ -153,17 +153,26 @@ test("an open asking for a draft keeps a revision she is typing on screen", asyn
     const revise = panel.container.querySelector<HTMLButtonElement>('button[aria-label="Revise"]');
     assert.ok(revise, "the document can be revised here");
     await act(async () => { revise.click(); });
-    const field = panel.container.querySelector<HTMLTextAreaElement>("#artifact-revise-content");
+    const field = panel.container.querySelector<HTMLTextAreaElement>(".artifact-content-edit-textarea");
     assert.ok(field, "the revision form is open");
     await act(async () => {
       Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(field, "My unsaved edit");
       field.dispatchEvent(new window.Event("input", { bubbles: true }));
     });
     await panel.render(toDraft("taylor", 1));
-    assert.equal(panel.container.querySelector<HTMLTextAreaElement>("#artifact-revise-content")?.value, "My unsaved edit");
+    assert.equal(panel.container.querySelector<HTMLTextAreaElement>(".artifact-content-edit-textarea")?.value, "My unsaved edit");
     assert.doesNotMatch(panel.text(), /Viewing a proposal/);
   } finally {
     await panel.unmount();
+  }
+  const again = await mount({ detail: published(3), drafts: [], reads: [] });
+  try {
+    await again.render();
+    assert.equal(again.container.querySelector<HTMLTextAreaElement>(".artifact-content-edit-textarea")?.value, "My unsaved edit", "a closed panel loses nothing of it");
+    await act(async () => { again.container.querySelector<HTMLButtonElement>('button[aria-label="Cancel editing"]')!.click(); });
+    assert.match(again.text(), /Version 3/, "only Cancel does");
+  } finally {
+    await again.unmount();
   }
 });
 
@@ -219,7 +228,7 @@ test("a row of the batch lands on its comment or question, in the version it sta
 
     await act(async () => { panel.container.querySelector<HTMLButtonElement>('button[aria-label="Revise"]')!.click(); });
     await goTo("format", 8);
-    assert.ok(panel.container.querySelector("#artifact-revise-content"), "the version she is typing stays");
+    assert.ok(panel.container.querySelector(".artifact-content-edit-textarea"), "the version she is typing stays");
     assert.deepEqual(shown, []);
     bridge.detail = withQuestion({ ...published(3), summary: { ...summary(3), id: "other" } });
     await panel.render({ artifactId: "other", seq: 9, place: { at: "format" } });

@@ -1,7 +1,8 @@
-import { useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import type { MarkdownBox, MarkdownMark, MarkdownNotes, MarkdownRemoved } from "@/components/content/markdown-notes";
+import { ComparedText } from "@/components/content/compared-text";
 import { NotedMarkdown } from "@/components/content/noted-markdown";
 import { useLockedPieces } from "@/components/content/use-locked-pieces";
 import { useStillText } from "@/components/content/use-still-text";
@@ -26,6 +27,7 @@ import { usePaperParts } from "./decision-card";
 import { EditedWordsField, LostWords } from "./edited-words";
 import { LockRequestView } from "./lock-request";
 import { COMMENT_ON_PICTURE, EDIT_ACTION, TEXT_ACTIONS, TextActionButton, UNLOCK_ACTION, useTextSelectedOnce } from "./text-actions";
+import { notesBeside, useTextBeside, versionBeside, type TextBeside } from "./use-text-beside";
 import { useWordsEdit, type PaperEditing } from "./use-words-edit";
 import { TextSelectionMenu, useTextSelection, type TextSelection } from "./text-selection-menu";
 
@@ -75,17 +77,20 @@ interface ArtifactTextProps {
   editing?: PaperEditing;
   /** Over the text, where it says how much of it is approved. */
   foldSlot?: Element | null;
+  /** The earlier text it stands beside; without it, it is read alone, with the changes marked in it. */
+  beside?: TextBeside;
 }
 
 /** A version of an artifact as it is read: the User's comments on the words
  *  they are about, the text she locked, what changed since she read it, and
  *  the menu for what she selects. */
-export const ArtifactText = ({ detail, changes, currentChange, locking, editing, foldSlot }: ArtifactTextProps): JSX.Element => {
+export const ArtifactText = ({ detail, changes, currentChange, locking, editing, foldSlot, beside }: ArtifactTextProps): JSX.Element => {
   const { content } = detail.version;
   const parts = usePaperParts();
   const document = useMemo(() => documentText(content), [content]);
   const { text } = document;
-  const comments = useArtifactComments(detail, text);
+  const version = versionBeside(beside);
+  const comments = useArtifactComments(detail, text, useMemo(() => (version === undefined ? undefined : { version, text: documentText(beside!.content).text }), [version, beside?.content]));
   const area = useRef<HTMLDivElement>(null);
   const { selection, clear } = useTextSelection(area, comments || editing || locking?.lock ? text : undefined);
   const { edit, ...words } = useWordsEdit(detail, text, editing);
@@ -97,7 +102,8 @@ export const ArtifactText = ({ detail, changes, currentChange, locking, editing,
   const locks = useMemo(() => detail.locks && locksInPlace(document, detail.locks), [document, detail.locks]);
   const { restored } = detail.summary;
   const changed = useMemo(() => changeMarks(changes, currentChange), [changes, currentChange]);
-  const under = (comments?.items ?? []).map((item) => ({ item, ...locatePassage(text, item.place.passage) }));
+  const compared = useTextBeside({ beside, parts, changes, current: currentChange, comments: comments?.items ?? [], drawComment: (item) => comments && <CommentItem item={item} comments={comments} /> });
+  const under = (comments?.items ?? []).filter(({ id }) => !compared?.comments.has(id)).map((item) => ({ item, ...locatePassage(text, item.place.passage) }));
   const commented = under.filter(({ found }) => found).map(({ item: { id }, from, to }): MarkdownMark => ({ id, from, to, className: "commented-text" }));
 
   const restoredCard = restored && locking && <RestoredText key="restored" restored={restored} onSeen={locking.seen} />;
@@ -117,13 +123,16 @@ export const ArtifactText = ({ detail, changes, currentChange, locking, editing,
   const field = edit?.field;
   // What waits for the User, or for an agent, is never folded away with the text it is about.
   const waits: readonly { from: number; to: number }[] = [
-    ...under, ...(restoredLock ? [restoredLock.passage] : []),
+    ...under, ...(compared?.across ?? []), ...(restoredLock ? [restoredLock.passage] : []),
     ...(edit ? [field ?? { from: words.place, to: words.place }] : []),
     ...asked.flatMap(({ card }) => (isAsking(card) ? [card.lock.passage] : []))
   ];
   const isHeld = (piece: LockedPiece): boolean => piece.cards.some(isAsking) || waits.some(({ from, to }) => from <= piece.to && to >= piece.from);
   const { pieces, words: lockedWords, setOpen, isMoving } = useLockedPieces({ document, locks, isHeld, views: pieceViews.use(), keep: keepViews });
-  useStillText(() => area.current?.closest<HTMLElement>(".artifact-content-markdown"), area, { isMoving });
+  const wasBeside = useRef(beside !== undefined);
+  // From one drawing to the other what she reads stays in its place too.
+  useStillText(() => area.current?.closest<HTMLElement>(".artifact-content-markdown"), area, { isMoving: isMoving || wasBeside.current !== (beside !== undefined) });
+  useLayoutEffect(() => { wasBeside.current = beside !== undefined; }, [beside]);
 
   // Once she has answered, the text itself is back in its place; while a change she let through is made, the next text takes it.
   // Words she is changing herself stay text: the request about them stands under it meanwhile.
@@ -144,7 +153,7 @@ export const ArtifactText = ({ detail, changes, currentChange, locking, editing,
     return { id, at: place?.to ?? lock.passage.to, node: <LockRequestView request={request} parts={parts} paperName={detail.summary.name} own={isInPlace ? own : undefined} lockMark={signOf(lock.id) === id ? drawIn(lock.id) : undefined} /> };
   });
   const all: UnderText[] = [
-    ...changed.under,
+    ...(compared ? compared.under : changed.under),
     ...requests,
     ...(restoredCard && restoredLock ? [{ id: "restored", at: restoredLock.passage.to, node: restoredCard }] : []),
     ...(edit?.isLost ? [{ id: "words", at: words.place, node: <LostWords edit={edit} onClose={words.close} /> }] : []),
@@ -153,17 +162,18 @@ export const ArtifactText = ({ detail, changes, currentChange, locking, editing,
 
   const { drawUnder, hosted } = useUnderText(all, comments?.items.find((item) => item.draft && !item.draft.text)?.id);
   const notes: MarkdownNotes = {
-    marks: [...lockedWords.map((mark): MarkdownMark => ({ ...mark, className: "locked-text" })), ...own.marks],
+    marks: [...lockedWords.map((mark): MarkdownMark => ({ ...mark, className: "locked-text" })), ...(compared ? [...compared.marks.after, ...commented] : own.marks)],
     boxes: pieces.map((piece): MarkdownBox => ({
       id: piece.id, from: piece.from, to: piece.to, isFolded: !piece.isOpen, className: cn("locked-box", piece.isOpen && piece.paragraphs > 0 && "is-foldable", piece.hasOpened && "ui-motion-unfold"),
+      onOpen: () => setOpen([piece], true),
       drawn: <PieceFrame piece={piece} onUnlock={unlockOf(piece.id)} onOpenChange={(isOpen) => setOpen([piece], isOpen)} />
     })),
-    removed: own.removed,
-    under: all.filter(({ id }) => !inPlace.some((one) => one.id === id)).map(({ id, at }) => ({ id, at })), parts: parted, drawUnder, drawIn,
+    removed: compared ? [] : own.removed,
+    under: all.filter(({ id }) => !inPlace.some((one) => one.id === id) && !compared?.comments.has(id)).map(({ id, at }) => ({ id, at })), parts: parted, drawUnder, drawIn,
     edited: field && { from: field.from, to: field.to, draw: drawWords }
   };
 
-  const within = useMemo(() => (selection ? lockedWithin(content, locks ?? [], selection.from, selection.to) : undefined), [selection, content, locks]);
+  const within = useMemo(() => (selection && !selection.isBefore ? lockedWithin(content, locks ?? [], selection.from, selection.to) : undefined), [selection, content, locks]);
   const canLock = Boolean(locking?.lock && within?.unlocked);
   const canOpen = Boolean(locking?.unlock && within?.locked);
   const [opening, setOpening] = useState<UnlockedPiece & { isConfirming?: boolean }>();
@@ -177,17 +187,19 @@ export const ArtifactText = ({ detail, changes, currentChange, locking, editing,
   return (
     <div ref={area} className="artifact-text">
       {restoredCard && !restoredLock && <div className="artifact-text-over">{restoredCard}</div>}
-      {changed.over.length > 0 && <div className="artifact-text-over">{changed.over}</div>}
-      <PictureCommentsContext.Provider value={comments?.startOnPicture}><NotedMarkdown content={content} parts={parts} notes={notes} /></PictureCommentsContext.Provider>
+      {!compared && changed.over.length > 0 && <div className="artifact-text-over">{changed.over}</div>}
+      <PictureCommentsContext.Provider value={comments?.startOnPicture}>
+        {compared ? <ComparedText rows={beside!.rows} before={notesBeside(compared, notes)} after={notes} parts={compared.parts} foldedBefore={compared.foldedBefore} /> : <NotedMarkdown content={content} parts={parts} notes={notes} />}
+      </PictureCommentsContext.Provider>
       {hosted}
       {foldSlot && createPortal(<FoldAll pieces={pieces} onOpenChange={setOpen} />, foldSlot)}
       {edit && field && (
         <EditedWordsField key={`${edit.passage.from}-${edit.passage.to}`} edit={{ ...edit, field }} host={wordsHost} area={area} onType={words.type} onSave={() => void words.save()} onCancel={words.close} />
       )}
-      {selection && (comments || editing || canLock || canOpen) && (
+      {selection && (selection.isBefore ? comments && version !== undefined : comments || editing || canLock || canOpen) && (
         <TextSelectionMenu selection={selection}>
           {comments && <TextActionButton action={selection.picture ? COMMENT_ON_PICTURE : TEXT_ACTIONS.comment} onPress={() => { comments.start(selection); clear(); }} />}
-          {editing && <TextActionButton action={EDIT_ACTION} onPress={() => { words.start(selection.letters ?? selection); clear(); }} />}
+          {editing && !selection.isBefore && <TextActionButton action={EDIT_ACTION} onPress={() => { words.start(selection.letters ?? selection); clear(); }} />}
           {canLock && <LockAction selection={selection} lock={locking!.lock!} onLocked={clear} />}
           {canOpen && (
             <TextActionButton action={UNLOCK_ACTION} disabled={opening?.isConfirming}

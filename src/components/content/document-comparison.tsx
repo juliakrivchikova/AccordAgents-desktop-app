@@ -3,8 +3,8 @@ import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode, t
 import type { ComparedPlace, ComparedRow, ComparisonPart, DocumentComparison, FoldedRows } from "../../shared/documentComparison";
 import type { DocumentRow } from "../../shared/documentRows";
 import type { DecisionCard } from "../../shared/types";
-import { Block, type MarkdownParts } from "./markdown";
-import { notesWithin, type MarkdownNotes } from "./markdown-notes";
+import { ComparisonCell, drawCode, headedRows, NO_MARKS, type OwnMarks, type Side } from "./comparison-cell";
+import type { MarkdownParts } from "./markdown";
 
 /** What the app says around the two texts, in its language. */
 export interface ComparisonWords {
@@ -16,10 +16,7 @@ export interface ComparisonWords {
   removed: (lines: number) => string;
 }
 
-export type Side = "before" | "after";
 type SideParts = Record<Side, MarkdownParts>;
-
-const NO_MARKS: OwnMarks = { marks: [], removed: [] };
 
 /** Higher than the first it is cut to the second; the lines under the cut fade out. */
 const CUT_OVER = 440;
@@ -29,9 +26,6 @@ export type ComparisonQuestion = (card: DecisionCard, side: Side) => JSX.Element
 
 /** What the arrows through a comparison stop at: each place that changed. */
 export const PLACE_ID = "place:";
-
-/** What is marked on the words of a paper besides what is compared. */
-export type OwnMarks = Pick<MarkdownNotes, "marks" | "removed">;
 
 interface DocumentComparisonViewProps {
   comparison: DocumentComparison;
@@ -149,20 +143,6 @@ const Folded = ({ part: { type, rows, lines }, words, draw, onOpen }: FoldedProp
   );
 };
 
-/** The rows with which a table or code begins on their side: only there its heads, or its language, are drawn. */
-function headedRows(rows: readonly ComparedRow[]): ReadonlySet<DocumentRow> {
-  const headed = new Set<DocumentRow>();
-  for (const side of ["before", "after"] as const) {
-    let last: number | undefined;
-    for (const { [side]: row } of rows) {
-      if (!row) continue;
-      if (row.block !== last) headed.add(row);
-      last = row.block;
-    }
-  }
-  return headed;
-}
-
 interface RowsProps {
   rows: readonly ComparedRow[];
   headed: ReadonlySet<DocumentRow>;
@@ -177,45 +157,12 @@ const Rows = ({ rows, headed, parts, own, whole }: RowsProps): JSX.Element => {
     <div className="comparison-rows" data-pictures={isPictures || undefined}>
       {rows.map(({ before, after, isSame = false, marks }, index) => (
         <Fragment key={index}>
-          <Cell side="before" row={before} isSame={isSame} marks={marks?.before} own={own} parts={parts.before} whole={whole} hasHeads={before !== undefined && headed.has(before)} />
-          <Cell side="after" row={after} isSame={isSame} marks={marks?.after} own={NO_MARKS} parts={parts.after} whole={whole} hasHeads={after !== undefined && headed.has(after)} />
+          <ComparisonCell side="before" row={before} isSame={isSame} marks={marks?.before} notes={own} parts={parts.before} hasLines={whole} hasHeads={before !== undefined && headed.has(before)} />
+          <ComparisonCell side="after" row={after} isSame={isSame} marks={marks?.after} parts={parts.after} hasLines={whole} hasHeads={after !== undefined && headed.has(after)} />
         </Fragment>
       ))}
     </div>
   );
 };
 
-interface CellProps {
-  side: Side;
-  row?: DocumentRow;
-  isSame: boolean;
-  marks?: readonly { from: number; to: number }[];
-  own: OwnMarks;
-  parts: MarkdownParts;
-  whole: boolean;
-  hasHeads: boolean;
-}
-
-const nothing = (): null => null;
-const NO_NOTES: MarkdownNotes = { ...NO_MARKS, boxes: [], under: [], drawUnder: nothing, drawIn: nothing };
-
-const Cell = ({ side, row, isSame, marks = [], own, parts, whole, hasHeads }: CellProps): JSX.Element => {
-  if (!row) return <div className="comparison-cell" data-side={side} data-none="" />;
-  const isGone = side === "before";
-  const { block, at, end } = row.placed;
-  const notes = notesWithin({ ...NO_NOTES, removed: own.removed, marks: [...own.marks, ...marks.map(({ from, to }) => ({ id: `${from}`, from, to, className: "comparison-words" }))] }, { at, end, until: end });
-  return (
-    // What stayed is read once.
-    <div className="comparison-cell" data-side={side} data-changed={!isSame || undefined} data-kind={row.kind} role={isSame ? undefined : isGone ? "deletion" : "insertion"} aria-hidden={(isSame && isGone) || undefined}>
-      {whole && <span className="comparison-line" aria-hidden>{row.line}</span>}
-      <span className="comparison-sign" aria-hidden>{isSame ? null : isGone ? "−" : "+"}</span>
-      <div className="comparison-text" data-no-heads={(row.kind === "table" && !hasHeads) || undefined}>
-        {hasHeads && row.kind === "code" && block.type === "code" && block.language && <span className="comparison-language">{block.language}</span>}
-        <Block block={block} parts={parts} placed={row.placed} notes={notes} />
-      </div>
-    </div>
-  );
-};
-
-const drawCode: MarkdownParts["code"] = (content, _language, words) => <code className="comparison-code">{words ?? content}</code>;
 const drawQuestion: MarkdownParts["card"] = ({ question }) => <span className="comparison-question">{question}</span>;

@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from "react";
+import { useRef, useState, type ReactNode, type Ref } from "react";
 import { ArchiveIcon, SealCheckIcon, CheckIcon, CaretDownIcon, GitDiffIcon, FileTextIcon, PencilSimpleIcon, ArrowCounterClockwiseIcon, UploadSimpleIcon, UsersIcon } from "@phosphor-icons/react";
 import { DropdownMenu } from "radix-ui";
 
@@ -30,6 +30,8 @@ export interface ArtifactActionsMenuProps {
   onRename: () => void;
   onOpenAccess: () => void;
   onArchivedChange: (archived: boolean) => void;
+  /** What is done with the tab it is the name of, under the rest. A tab is dragged by its name: the menu opens once the press ends. */
+  tabItems?: ReactNode;
 }
 
 // Which actions the title menu offers. Edit and copy stay on the content itself; Publish
@@ -57,9 +59,13 @@ export function ArtifactActionsMenu(props: ArtifactActionsMenuProps): JSX.Elemen
   const actions = artifactMenuActions(props);
   const main = actions.filter((action) => action !== "archive" && action !== "restore");
   const lifecycle = actions.filter((action) => action === "archive" || action === "restore");
+  const [open, setOpen] = useState(false);
+  const isInTab = props.tabItems !== undefined;
+  // The field of the new name has the focus then, not the button of the menu.
+  const isRenamed = useRef(false);
   return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
+    <DropdownMenu.Root open={open} onOpenChange={setOpen}>
+      <DropdownMenu.Trigger asChild onPointerDown={isInTab ? (event) => event.preventDefault() : undefined} onClick={isInTab ? () => setOpen(true) : undefined}>
         <button
           ref={props.triggerRef}
           type="button"
@@ -74,13 +80,11 @@ export function ArtifactActionsMenu(props: ArtifactActionsMenuProps): JSX.Elemen
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content className="artifact-menu ui-motion-popup" align="start" sideOffset={6} collisionPadding={12}>
-          <div className="artifact-menu-meta">
-            {props.meta.map((line) => <div key={line}>{line}</div>)}
-          </div>
+        <DropdownMenu.Content className="artifact-menu ui-motion-popup" align="start" sideOffset={6} collisionPadding={12} onCloseAutoFocus={(event) => { if (isRenamed.current) event.preventDefault(); isRenamed.current = false; }}>
+          {props.meta.length > 0 && <div className="artifact-menu-meta">{props.meta.map((line) => <div key={line}>{line}</div>)}</div>}
           {props.versionMenu && (
             <>
-              <DropdownMenu.Separator className="artifact-menu-separator" />
+              {props.meta.length > 0 && <DropdownMenu.Separator className="artifact-menu-separator" />}
               {props.versionMenu}
             </>
           )}
@@ -116,7 +120,7 @@ export function ArtifactActionsMenu(props: ArtifactActionsMenuProps): JSX.Elemen
                 <SealCheckIcon aria-hidden /><span className="artifact-menu-item-label">{t("Sign v{version}", { version: props.signVersion ?? "" })}</span>
               </DropdownMenu.Item>
             ) : action === "rename" ? (
-              <DropdownMenu.Item key={action} className="artifact-menu-item" disabled={props.busy} onSelect={props.onRename}>
+              <DropdownMenu.Item key={action} className="artifact-menu-item" disabled={props.busy} onSelect={() => { isRenamed.current = true; props.onRename(); }}>
                 <PencilSimpleIcon aria-hidden /><span className="artifact-menu-item-label">{t("Rename")}</span>
               </DropdownMenu.Item>
             ) : (
@@ -137,6 +141,7 @@ export function ArtifactActionsMenu(props: ArtifactActionsMenuProps): JSX.Elemen
               <span className="artifact-menu-item-label">{t(action === "archive" ? "Archive" : "Restore")}</span>
             </DropdownMenu.Item>
           ))}
+          {props.tabItems && <><DropdownMenu.Separator className="artifact-menu-separator" />{props.tabItems}</>}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

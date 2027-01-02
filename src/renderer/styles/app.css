@@ -71,6 +71,8 @@
 @import "./views/file-panel.css" layer(components);
 @import "./views/file-changes.css" layer(components);
 @import "./views/document-comparison.css" layer(components);
+@import "./views/artifacts/compared-text.css" layer(components);
+@import "./views/paper-window.css" layer(components);
 @import "./views/comments.css" layer(components);
 @import "./views/project-files.css" layer(components);
 @import "./views/content-markdown.css" layer(components);

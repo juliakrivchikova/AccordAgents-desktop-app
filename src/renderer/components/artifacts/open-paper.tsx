@@ -2,9 +2,10 @@ import { useCallback, useContext, useEffect, useRef, type ReactNode } from "reac
 import { toast } from "sonner";
 
 import type { TaskPaper } from "../../../shared/taskPapers";
+import type { ArtifactFocus } from "../../../shared/types";
 import { openTaskChat } from "../tasks/open-task-chat";
 import { artifactErrorText } from "./artifact-error-banner";
-import { ArtifactsContext, PaperLinkContext, type ArtifactFocus, type ArtifactsContextValue } from "./artifacts-context";
+import { ArtifactsContext, PaperLinkContext, type ArtifactsContextValue } from "./artifacts-context";
 
 /** A link or a card names only the paper, not its chat. */
 type PaperPlace = Pick<TaskPaper, "artifactId"> & { conversationId?: string };

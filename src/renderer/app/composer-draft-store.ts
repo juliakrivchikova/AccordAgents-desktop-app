@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore, type SetStateAction } from "react";
 
-import type { AppBridge, ComposerDraftEntry, ComposerDraftWrite, LoadedComposerDrafts } from "../../shared/types";
+import type { AppBridge, ComposerDraftEntry, ComposerDraftWrite, LoadedComposerDrafts, SharedDraft } from "../../shared/types";
 import { browserOnlyDraftKey, draftComposer, type DRAFT_PARTS } from "../../shared/composerDraftCodec";
 import { notify, subscribeKey } from "./composer-draft-listeners";
 import {
@@ -32,6 +32,10 @@ import {
  * (comments being written: comments/use-comment-drafts.ts; words of a paper
  * being changed: artifacts/use-words-edit.ts) or `new` (the
  * New chat screen, which also keeps what was chosen on it: new-chat-draft.ts).
+ *
+ * A paper in a window of its own shows the same drafts as its chat: while
+ * there is one, each change goes to the other windows at once (`shareDrafts`),
+ * and only the window it was made in writes it.
  */
 
 const WRITE_DELAY_MS = 200;
@@ -58,6 +62,9 @@ const forgottenChats = new Set<string>();
  *  IndexedDB when the profile could not be read; until one such write is taken (`replaced`). */
 const whole = new Set<string>();
 const replaced = new Set<string>();
+/** Drafts another window changed while the saved ones were read: those are older. */
+const shared = new Set<string>();
+let isSharing = false;
 let savedShown = false;
 let shownFromBrowser = false;
 /** The drafts being written (a closing window sends them again). */
@@ -124,6 +131,32 @@ export async function loadComposerDrafts(): Promise<void> {
   if (!await Promise.race([read.then(() => true), new Promise<boolean>((resolve) => setTimeout(resolve, LOAD_TIMEOUT_MS, false))])) browserWaited();
 }
 
+/** A window of papers starts with what the profile has: the app's window, which wrote it there, settled it at its own start. */
+export async function loadSavedDrafts(): Promise<void> {
+  shareDrafts(true);
+  savedShown = true;
+  show(await window.consensus.readComposerDrafts());
+}
+
+/** Whether another window shows what is typed in this one. */
+export function shareDrafts(shares: boolean): void {
+  isSharing = shares;
+}
+
+if (typeof window !== "undefined") window.consensus?.onComposerDraftShared?.((draft) => {
+  const { key } = draft;
+  shared.add(key);
+  revokePictures(values.get(key));
+  if ("remove" in draft) {
+    values.delete(key);
+    onDisk.delete(key);
+  } else {
+    values.set(key, draft.value);
+    onDisk.set(key, draft.value);
+  }
+  notify(key);
+});
+
 function forgottenChat(key: string): boolean {
   const chat = chatOf(key);
   return chat !== undefined && forgottenChats.has(chat);
@@ -134,7 +167,7 @@ function show(drafts: readonly ComposerDraftEntry[]): void {
   for (const { key, value } of drafts) {
     if (browserOnlyDraftKey(key) || !key.includes("|")) continue;
     if (forgottenChat(key)) scheduleWrite(key, undefined);
-    else if (!touchedComposers.has(draftComposer(key))) {
+    else if (!touchedComposers.has(draftComposer(key)) && !shared.has(key)) {
       values.set(key, value);
       onDisk.set(key, value);
     }
@@ -234,6 +267,7 @@ function scheduleWrite(key: string, kept: unknown): void {
   if (kept === undefined) onDisk.delete(key);
   else onDisk.set(key, kept);
   dirty.add(key);
+  if (isSharing) window.consensus.shareComposerDraft(kept === undefined ? { key, remove: true } : { key, value: kept } satisfies SharedDraft);
   browserChanged([composer]);
   writeTimer ??= setTimeout(() => void flushWrites(), WRITE_DELAY_MS);
 }

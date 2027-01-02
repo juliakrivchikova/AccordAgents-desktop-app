@@ -92,51 +92,92 @@ interface BatchProps {
   state: BatchState;
   change: (next: BatchState) => void;
   onSent?: () => void;
+  /** Only what is on this paper: what else waits in the chat stays there. */
+  paper?: string;
 }
 
-/** The batch at the end of its line, and under it once asked for: each member gets its own as one message. */
-const Batch = ({ head, state: { open = false, sending = false, problem }, change: changeState, onSent }: BatchProps & { head: ReactNode }): JSX.Element | null => {
-  useLocale();
+/** The batch and sending it. */
+function useBatch({ state: { sending = false }, change, onSent, paper }: BatchProps) {
   const chat = useContext(ChatCommentsContext);
-  const { drafts, open: openDraft, change, close } = useCommentDrafts(chat?.conversationId);
   const isSlow = useDelayedFlag(sending);
-  if (!chat) return null;
-  const { waiting } = chat;
+  const signs = (paper ? chat?.signsOf?.(paper) : chat?.signs) ?? [];
   const sendAll = async (): Promise<void> => {
-    changeState({ sending: true, problem: undefined });
+    change({ sending: true, problem: undefined });
     try {
-      if (await chat.send({ papers: [...chat.signs] })) onSent?.();
-      changeState({ sending: false });
+      if (await chat!.send({ ...(paper ? { paper } : {}), papers: [...signs] })) onSent?.();
+      change({ sending: false });
     } catch (cause) {
-      changeState({ sending: false, problem: cleanIpcError(cause) });
+      change({ sending: false, problem: cleanIpcError(cause) });
     }
   };
+  // In the place of the words: nothing beside them moves.
+  const words = <><span className={cn(isSlow && "opacity-0")}>{t(signs.length ? "Send and sign" : "Send all")}</span>{isSlow && <Spinner size={14} className="absolute" />}</>;
+  return { words, sendAll: () => void sendAll(), waiting: paper ? chat?.waiting.filter(({ place }) => "artifactId" in place && place.artifactId === paper) : chat?.waiting };
+}
+
+const BatchToggle = ({ open = false, onPress }: { open?: boolean; onPress: () => void }): JSX.Element =>
+  <IconButton size="xs" icon={open ? CaretDownIcon : CaretUpIcon} label={t(open ? "Hide the comments" : "Show the comments")} aria-expanded={open} onClick={onPress} />;
+
+/** All of it, by the member each goes to. */
+const BatchList = ({ open = false, waiting }: { open?: boolean; waiting: readonly ChatComment[] }): JSX.Element | null => {
+  const chat = useContext(ChatCommentsContext);
+  const { drafts, open: openDraft, change, close } = useCommentDrafts(chat?.conversationId);
+  if (!chat) return null;
+  return (
+    <Fold open={open} motion="fade" className="comment-batch-list">
+      {commentsByMember(waiting, chat.recipient).map(({ to, comments }) => (
+        <div key={to.id}>
+          <h4 className="comment-batch-member"><ChatProviderMark member={to.provider} /> {to.name}</h4>
+          {comments.map((comment) => {
+            const draft = drafts.find(({ id, editing }) => id === comment.id && editing === "batch");
+            const words = wordsToEdit(comment);
+            return draft
+              ? <CommentBox key={comment.id} draft={draft} onChange={(next) => change(draft.id, next)} onClose={() => close(draft.id)} />
+              : <WaitingComment key={comment.id} comment={comment} onEdit={words === undefined ? undefined : () => openDraft({ ...comment, text: words, editing: "batch" })} />;
+          })}
+        </div>
+      ))}
+    </Fold>
+  );
+};
+
+/** The batch at the end of its line, and under it once asked for: each member gets its own as one message. */
+const Batch = ({ head, ...props }: BatchProps & { head: ReactNode }): JSX.Element | null => {
+  useLocale();
+  const { state: { open, sending, problem }, change } = props;
+  const { words, sendAll, waiting } = useBatch(props);
+  if (!waiting) return null;
   return (
     <>
       <div className="comment-batch-head">
         {head}
-        <Button type="button" variant="ghost" size="xs" className="relative text-ui-link" disabled={sending} onClick={() => void sendAll()}>
-          {/* In the place of the words: nothing beside them moves. */}
-          <span className={cn(isSlow && "opacity-0")}>{t(chat.signs.length ? "Send and sign" : "Send all")}</span>{isSlow && <Spinner size={14} className="absolute" />}
-        </Button>
-        <IconButton size="xs" icon={open ? CaretDownIcon : CaretUpIcon} label={t(open ? "Hide the comments" : "Show the comments")} aria-expanded={open} onClick={() => changeState({ open: !open })} />
+        <Button type="button" variant="ghost" size="xs" className="relative text-ui-link" disabled={sending} onClick={sendAll}>{words}</Button>
+        <BatchToggle open={open} onPress={() => change({ open: !open })} />
       </div>
       {problem && <p className="comment-batch-problem" role="alert">{tMessage(problem)}</p>}
-      <Fold open={open} motion="fade" className="comment-batch-list">
-        {commentsByMember(waiting, chat.recipient).map(({ to, comments }) => (
-          <div key={to.id}>
-            <h4 className="comment-batch-member"><ChatProviderMark member={to.provider} /> {to.name}</h4>
-            {comments.map((comment) => {
-              const draft = drafts.find(({ id, editing }) => id === comment.id && editing === "batch");
-              const words = wordsToEdit(comment);
-              return draft
-                ? <CommentBox key={comment.id} draft={draft} onChange={(next) => change(draft.id, next)} onClose={() => close(draft.id)} />
-                : <WaitingComment key={comment.id} comment={comment} onEdit={words === undefined ? undefined : () => openDraft({ ...comment, text: words, editing: "batch" })} />;
-            })}
-          </div>
-        ))}
-      </Fold>
+      <BatchList open={open} waiting={waiting} />
     </>
+  );
+};
+
+/** What of hers on one paper is not sent, across the bottom of its window (the User, 2027-01-02). `row`: its line (waitingRows). */
+export const PaperBatch = ({ row: { open, answered, comments, answers }, paper }: { row: WaitingRow; paper: string }): JSX.Element | null => {
+  useLocale();
+  const [state, setState] = useState(AT_REST);
+  const change = (next: BatchState): void => setState((now) => ({ ...now, ...next }));
+  const { words, sendAll, waiting } = useBatch({ state, change, paper });
+  if (!waiting) return null;
+  return (
+    <footer className="paper-send" data-testid="paper-send">
+      {state.problem && <p className="comment-batch-problem" role="alert">{tMessage(state.problem)}</p>}
+      <BatchList open={state.open} waiting={waiting} />
+      <div className="paper-send-bar">
+        {comments + answers > 0 && <span>{unsentLabel(comments, answers)}</span>}
+        {open > 0 && <strong>{answered ? t("{answered} of {open} answered", { answered, open }) : t(decisionsNeeded(open))}</strong>}
+        <BatchToggle open={state.open} onPress={() => change({ open: !state.open })} />
+        <Button type="button" className="relative ml-auto" disabled={state.sending} onClick={sendAll}>{words}</Button>
+      </div>
+    </footer>
   );
 };
 

@@ -210,6 +210,10 @@ function countedLines({ before, after }: ComparedRow): { deletions: number; addi
   return { deletions: (before?.lines ?? 0) - (before ? kept : 0), additions: (after?.lines ?? 0) - (after ? kept : 0) };
 }
 
+/** The lines that all these rows take out and put in. */
+const linesChanged = (rows: readonly ComparedRow[]): Pick<DocumentComparison, "additions" | "deletions"> =>
+  rows.filter(({ isSame }) => !isSame).map(countedLines).reduce((sum, { additions, deletions }) => ({ additions: sum.additions + additions, deletions: sum.deletions + deletions }), { additions: 0, deletions: 0 });
+
 /** `whole`: with the heading over the first change and the lines folded at both ends, where nothing else of the document is on screen. */
 function comparisonOf(rows: readonly ComparedRow[], whole: boolean): DocumentComparison {
   const changed = rows.filter(({ isSame }) => !isSame);
@@ -245,16 +249,26 @@ function comparisonOf(rows: readonly ComparedRow[], whole: boolean): DocumentCom
     if (stays.length) parts.push({ type: "same", rows: stays });
   }
   close(whole ? folded(rows.slice(last + 1)) : undefined);
-  const counts = changed.map(countedLines);
+  const lines = linesChanged(rows);
   const isRemoval = changed.length > 0 && changed.every(({ after, marks }) => !after || marks?.after.length === 0);
   const held = first === -1 ? [] : rows.slice(first, last + 1).flatMap(({ before }) => before ?? []);
   return {
     places, folds,
-    additions: isRemoval ? 0 : counts.reduce((sum, { additions }) => sum + additions, 0),
-    deletions: counts.reduce((sum, { deletions }) => sum + deletions, 0),
+    additions: isRemoval ? 0 : lines.additions,
+    deletions: lines.deletions,
     kind: changed.length > 0 && changed.every(({ before, after }) => (before ?? after)!.kind === "picture" && (after ?? before)!.kind === "picture") ? "picture" : isRemoval ? "removal" : "text",
     place: held.length ? { from: held[0]!.placed.at, to: held.at(-1)!.placed.end } : { between: [rows[first - 1]?.before, rows[last + 1]?.before] }
   };
+}
+
+/** Two texts with all their rows, as they stand side by side in the window of papers. */
+export interface WholeComparison extends Pick<DocumentComparison, "additions" | "deletions"> {
+  rows: readonly ComparedRow[];
+}
+
+export function compareWhole(before: string, after: string): WholeComparison {
+  const rows = comparedRows(documentRows(before), documentRows(after));
+  return { rows, ...linesChanged(rows) };
 }
 
 export interface ComparedTexts {

@@ -18,6 +18,7 @@ import { registerMachineFilesIpc } from "./machineFilesIpc";
 import { registerHubIpc } from "./hubIpc";
 import { registerSpeechIpc } from "./speechIpc";
 import { registerArtifactsIpc } from "./artifactsIpc";
+import { registerPapersIpc } from "./papersIpc";
 import { registerCliImportIpc } from "./cliImportIpc";
 import { registerPlanUsageIpc } from "./planUsageIpc";
 import { registerTasksIpc } from "./tasksIpc";
@@ -46,6 +47,7 @@ export function registerIpc(desktopApp: DesktopApp): void {
   registerHubIpc(desktopApp);
   registerSpeechIpc(desktopApp);
   registerArtifactsIpc(desktopApp);
+  registerPapersIpc(desktopApp);
   registerCliImportIpc(desktopApp);
   registerPlanUsageIpc(desktopApp);
   registerTasksIpc(desktopApp);

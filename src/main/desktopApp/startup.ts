@@ -45,7 +45,7 @@ import { broadcastScripts, machineChatScripts } from "./scheduledScripts";
 import { startServerChatLinkOnce } from "./serverChat";
 import { installMediaPermissionGate } from "./speech";
 import { USAGE_DAILY_CHECK_MS, USAGE_SNAPSHOT_CHECK_MS } from "./usageSignals";
-import { sendToMainWindow } from "./windowState";
+import { appWindows, sendToMainWindow, sideWindows } from "./windowState";
 import { createWindow, updatePromptWindow } from "./windows";
 import { MAIN_DIRECTORY } from "../mainDirectory";
 import type { DesktopApp } from "./desktopApp";
@@ -78,8 +78,8 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     }
     const previews = new ChatImagePreviews();
     ipcMain.handle("chat:image-preview-url", (event, request) => {
-      // The board shows the pictures of a task's question.
-      const isOurs = [desktopApp.mainWindow, desktopApp.boardWindow].some((window) => window?.webContents === event.sender);
+      // The board shows the pictures of a task's question, a paper's window those of the paper.
+      const isOurs = appWindows(desktopApp).some((window) => window.webContents === event.sender);
       if (!isOurs || event.senderFrame !== event.sender.mainFrame) throw new Error("Unknown image viewer.");
       return previews.url(request);
     });
@@ -174,7 +174,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         });
         // A restart for an update skips the normal quit cleanup, so the file
         // panel saves here, before the windows close.
-        return () => { void flushRendererFileEdits(desktopApp).finally(restart); };
+        return () => { void flushRendererFileEdits(desktopApp, "all").finally(restart); };
       })(),
       log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
     });
@@ -619,8 +619,9 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         openAfterQuit(desktopApp, describeThisLaunch());
         return;
       }
-      // The task board open alone: the Dock icon still brings the app's window back.
-      if (!BrowserWindow.getAllWindows().some((window) => window !== desktopApp.boardWindow)) {
+      // The task board or a paper open alone: the Dock icon still brings the app's window back.
+      const beside = sideWindows(desktopApp);
+      if (BrowserWindow.getAllWindows().every((window) => beside.includes(window))) {
         createWindow(desktopApp);
       }
     });

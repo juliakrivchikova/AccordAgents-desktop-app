@@ -6,6 +6,7 @@ import { t, tMessage } from "../../lib/i18n";
 import { cleanIpcError } from "../../lib/ipc-error";
 import { readFileAsBase64 } from "../../lib/read-file";
 import { formatBytes } from "../chat/chat-format";
+import { useTextEdit, type EditBase } from "./use-text-edit";
 
 /** A file on its way into the paper. */
 export interface AddingFile {
@@ -24,16 +25,18 @@ export interface PaperFiles {
   isEdited: boolean;
   /** Out of the paper once the edit is saved. */
   takeOut: (fileId: string) => void;
-  /** Saved: what was taken out goes for good. Not saved: it is back, and what the edit added goes. */
+  /** Saved: what was taken out goes for good. Given up: it is back, and what the edit added goes. */
   endEdit: (isSaved: boolean) => Promise<void>;
 }
 
 const NO_FILES: readonly ArtifactFile[] = [];
+const NO_IDS: readonly string[] = [];
 const without = <Item>(items: readonly Item[], gone: readonly Item[]): readonly Item[] => items.filter((item) => !gone.includes(item));
 
-export function usePaperFiles({ conversationId, detail, clearTransient, setDetail, setError }: {
+export function usePaperFiles({ conversationId, detail, editBase, clearTransient, setDetail, setError }: {
   conversationId: string;
   detail: ArtifactReadResult | undefined;
+  editBase: EditBase;
   clearTransient: () => void;
   setDetail: Dispatch<SetStateAction<ArtifactReadResult | undefined>>;
   setError: Dispatch<SetStateAction<ArtifactError | undefined>>;
@@ -41,8 +44,8 @@ export function usePaperFiles({ conversationId, detail, clearTransient, setDetai
   const artifactId = detail?.summary.id;
   const held = (detail?.lifecycle === "published" && detail.files) || NO_FILES;
   const [adding, setAdding] = useState<readonly AddingFile[]>([]);
-  const [out, setOut] = useState<readonly string[]>([]);
-  const [added, setAdded] = useState<readonly string[]>([]);
+  const { edit: textEdit, change: changeEdit } = useTextEdit(detail, editBase);
+  const { added, out } = textEdit ?? { added: NO_IDS, out: NO_IDS };
   // Of the edits of a text, the one that is open.
   const edit = useRef(0);
 
@@ -90,8 +93,7 @@ export function usePaperFiles({ conversationId, detail, clearTransient, setDetai
       } else if (result) {
         kept.push(result);
         change(artifactId, (files) => [...files.filter(({ id }) => id !== result.id), result]);
-        if (isEdit && isNew) setAdded((current) => [...current, result.id]);
-        setOut((current) => without(current, [result.id]));
+        if (isEdit) changeEdit((now) => ({ added: isNew ? [...now.added, result.id] : now.added, out: without(now.out, [result.id]) }));
       }
       setAdding((current) => current.filter(({ id }) => id !== item.id));
     }
@@ -102,19 +104,14 @@ export function usePaperFiles({ conversationId, detail, clearTransient, setDetai
   const endEdit = async (isSaved: boolean): Promise<void> => {
     const gone = isSaved ? out : added;
     edit.current += 1;
-    setAdded([]);
-    if (!isSaved) setOut([]);
     if (!artifactId) return;
     const problems: string[] = [];
     for (const fileId of gone) {
       const problem = await remove(artifactId, fileId);
       if (problem) problems.push(problem);
     }
-    // The User pressed Save for these; what an edit she left cannot take back stays in the list.
-    if (isSaved) {
-      setOut((current) => without(current, gone));
-      if (problems.length) setError({ code: "invalid_request", message: problems.join(" ") });
-    }
+    // The User pressed Save for these; what an edit she gave up cannot take back stays in the list.
+    if (isSaved && problems.length) setError({ code: "invalid_request", message: problems.join(" ") });
   };
 
   return {
@@ -122,7 +119,7 @@ export function usePaperFiles({ conversationId, detail, clearTransient, setDetai
     adding: adding.filter((item) => item.artifactId === artifactId),
     add,
     isEdited: out.length > 0 || added.length > 0,
-    takeOut: (fileId) => setOut((current) => [...current, fileId]),
+    takeOut: (fileId) => changeEdit((now) => ({ out: [...now.out, fileId] })),
     endEdit
   };
 }

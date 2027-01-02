@@ -35,7 +35,7 @@ export function useArtifactShown(artifactId: string, versionEventId: string | un
 }
 
 /** An artifact as the panel holds it: the newest text of it the User opened comes with the one that is compared with. */
-export type OpenedArtifact = ArtifactReadResult & { read?: ReadText & { id: PaperTextId } };
+export type OpenedArtifact = ArtifactReadResult & { read?: ReadText & { id: PaperTextId; /** Nothing in it is new to her: it is there to compare with. */ isOffered?: true } };
 
 /** What is new in the current version since an earlier one. */
 export interface ArtifactChanges {
@@ -56,9 +56,20 @@ export interface ArtifactChanges {
   toggle: () => void;
 }
 
+/** What an older version is compared with in the window of papers, kept while that is open. */
+export interface OlderCompared {
+  isHidden: boolean;
+  hide: (isHidden: boolean) => void;
+  compareWith: (text: PaperTextId) => void;
+}
+
 /** `reload` reads the artifact again, with the text it is now compared with. */
-export function useArtifactChanges({ summary: { id }, version, decisions, read: before }: PublishedArtifactReadResult & Pick<OpenedArtifact, "read">, reload: () => void): ArtifactChanges | undefined {
-  const isHidden = usePaperMarksHidden(id, version.versionEventId);
+export function useArtifactChanges(
+  { summary: { id, headVersion }, version, decisions, read: before }: PublishedArtifactReadResult & Pick<OpenedArtifact, "read">, reload: () => void, older?: OlderCompared
+): ArtifactChanges | undefined {
+  const isNewHidden = usePaperMarksHidden(id, version.versionEventId);
+  const isOffered = Boolean(before?.isOffered);
+  const isOlder = isOffered && version.version !== headVersion;
   const { list, questions } = useMemo(() => {
     const ids = (content: string): string[] => decisionCards(content).map((card) => card.id);
     const asked = new Set(before && ids(before.content));
@@ -72,10 +83,18 @@ export function useArtifactChanges({ summary: { id }, version, decisions, read: 
   })), [before, decisions]);
   if (!before) return undefined;
   const compareWith = (text: PaperTextId): void => {
-    comparePaperWith(id, text);
+    if (isOlder) older?.compareWith(text);
+    else comparePaperWith(id, text);
     reload();
   };
-  return { list, questions, answers, count: list.length + questions.size + answers.size, since: before.id, compareWith, isHidden, toggle: () => hidePaperMarks(id, !isHidden) };
+  const isHidden = isOlder ? older?.isHidden ?? true : isOffered || isNewHidden;
+  const toggle = (): void => {
+    if (isOlder) older?.hide(!isHidden);
+    // Asked for, it is what she compares with.
+    else if (isOffered) compareWith(before.id);
+    else hidePaperMarks(id, !isHidden);
+  };
+  return { list, questions, answers, count: list.length + questions.size + answers.size, since: before.id, compareWith, isHidden, toggle };
 }
 
 /** Where the arrows over a text stop: at each change, and, by arrows of their own, at each decision that waits. */

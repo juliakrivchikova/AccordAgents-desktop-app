@@ -172,6 +172,13 @@ if (crashReportsActive) {
 // sandboxed preload is a single script, with no runtime module imports.
 let chatWindow: { id: string; revision: number; ranges: Set<string>[]; isolated: Set<string> } | undefined;
 let selecting: { id: string; standaloneRevision: number } | undefined;
+/** What the main process tells this window of, until it is no longer listened to. */
+function listen<Payload>(channel: string, callback: (payload: Payload) => void): () => void {
+  const listener = (_event: Electron.IpcRendererEvent, payload: Payload): void => callback(payload);
+  ipcRenderer.on(channel, listener);
+  return () => void ipcRenderer.removeListener(channel, listener);
+}
+
 const bases = new Map<string, { revision: number; metadata: Conversation["metadata"] }>();
 function acknowledgeConversationPage(id: string, messageIds: string[], nextMessageId?: string | null): void {
   if (chatWindow?.id !== id || !messageIds.length) return;
@@ -429,6 +436,9 @@ const bridge: AppBridge = {
   loadComposerDrafts: (browser, page) => ipcRenderer.invoke("drafts:load", browser, page),
   writeComposerDrafts: (writes, page) => ipcRenderer.invoke("drafts:write", writes, page),
   writeComposerDraftsOnClose: (writes, page) => ipcRenderer.send("drafts:write-on-close", writes, page),
+  readComposerDrafts: () => ipcRenderer.invoke("drafts:read"),
+  shareComposerDraft: (draft) => ipcRenderer.send("drafts:share", draft),
+  onComposerDraftShared: (callback) => listen("drafts:shared", callback),
   onFlushFileEdits: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, requestId: string) => callback(requestId);
     ipcRenderer.on("files:flush", listener);
@@ -846,6 +856,14 @@ const bridge: AppBridge = {
     ipcRenderer.on("artifacts:updated", listener);
     return () => ipcRenderer.removeListener("artifacts:updated", listener);
   },
+  openPaperWindow: (request) => ipcRenderer.invoke("papers:open-window", request),
+  getPaperWindow: () => ipcRenderer.invoke("papers:window"),
+  onPaperWindow: (callback) => listen("papers:window", callback),
+  changePaperTabs: (change) => ipcRenderer.send("papers:tabs", change),
+  getPapersInWindows: () => ipcRenderer.invoke("papers:in-windows"),
+  onPapersInWindows: (callback) => listen("papers:in-windows", callback),
+  getPaperChat: (conversationId) => ipcRenderer.invoke("papers:chat", conversationId),
+  onPaperChat: (callback) => listen("papers:chat", callback),
   resyncReviewProgress: (key) => ipcRenderer.invoke("conversations:resync-progress", key),
   onReviewProgress: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, progress: import("../shared/types/desktopProgress").DesktopProgress) => callback(progress);

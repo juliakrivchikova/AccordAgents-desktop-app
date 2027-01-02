@@ -1,0 +1,207 @@
+/* A paper's text beside an earlier one, in the window of papers
+   (components/content/compared-text.tsx): the rows of document-comparison.css
+   with all that stands on a paper's text. What was approved:
+   docs/design/comments-and-decisions, "A paper in a window of its own". */
+
+/* Over the columns, apart from what scrolls: nothing of the text goes under it. */
+.compared-names {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: var(--ui-bg-subtle);
+  color: var(--ui-text-2);
+  font-size: var(--ui-fs-13);
+  font-weight: 500;
+}
+
+.compared-names > span {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 16px 4px 10px;
+}
+
+.compared-names > span + span {
+  border-left: 1px solid var(--ui-border);
+}
+
+.artifact-detail[data-pair] > .artifact-content-surface > .artifact-content-markdown {
+  padding: 0;
+}
+
+.compared-text {
+  color: var(--ui-text);
+  font-size: var(--ui-fs-14);
+  line-height: 1.5714;
+  overflow-wrap: anywhere;
+}
+
+.compared-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.compared-row > [data-side="after"] {
+  border-left: 1px solid var(--ui-border);
+}
+
+/* A selection keeps to the text it began in. */
+.compared-text[data-selecting="after"] > .compared-row > [data-side="before"],
+.compared-text[data-selecting="before"] > .compared-row > [data-side="after"] {
+  user-select: none;
+}
+
+.compared-row > .comparison-cell {
+  position: relative;
+  isolation: isolate;
+}
+
+.compared-row .comparison-cell > :is(.comparison-line, .comparison-sign) {
+  user-select: none;
+}
+
+.compared-row .comparison-cell[data-side] > .comparison-sign {
+  width: 18px;
+}
+
+.compared-row .comparison-cell[data-side] > .comparison-text {
+  padding: 4px 16px 4px 6px;
+}
+
+.compared-row .comparison-cell[data-kind="card"] > .comparison-text {
+  padding-block: 8px;
+}
+
+/* The frame of locked text: a part of it in each of its rows. */
+.compared-row > .comparison-cell[data-lock]::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 8px 0 60px;
+  background: color-mix(in srgb, var(--ui-text) 8%, transparent);
+  content: "";
+  pointer-events: none;
+}
+
+.compared-row > .comparison-cell[data-lock~="first"]::before {
+  top: 2px;
+  border-start-start-radius: var(--ui-radius-8);
+  border-start-end-radius: var(--ui-radius-8);
+}
+
+.compared-row > .comparison-cell[data-lock~="last"]::before {
+  bottom: 2px;
+  border-end-start-radius: var(--ui-radius-8);
+  border-end-end-radius: var(--ui-radius-8);
+}
+
+/* Collapse and the lock in the corner; only the first line goes round them. */
+.comparison-corner {
+  position: absolute;
+  top: 6px;
+  right: 14px;
+  display: flex;
+  flex-direction: row;
+  gap: 4px;
+  line-height: 18px;
+}
+
+.comparison-cell[data-kind="heading"] > .comparison-corner {
+  top: 11px;
+}
+
+.comparison-corner > .text-lock > * {
+  vertical-align: top;
+}
+
+.comparison-cell[data-corner] > .comparison-text > :is(p, .markdown-list, .markdown-heading)::before {
+  float: right;
+  width: 44px;
+  height: 22px;
+  content: "";
+}
+
+.comparison-cell[data-corner] > .comparison-text > :is(.comparison-code, .markdown-table) {
+  margin-right: 44px;
+}
+
+/* A request stands in the place of its rows, across from what they were. */
+.comparison-cell.compared-instead {
+  display: block;
+  padding: 8px 16px 8px 68px;
+}
+
+.comparison-cell.compared-instead .comment-slot:has(> div > .lock-request) {
+  margin: 0;
+}
+
+.comparison-cell.compared-instead .comment-slot + .comment-slot {
+  margin-top: 8px;
+}
+
+.comparison-cell.compared-instead > .comparison-corner {
+  top: 21px;
+  right: 24px;
+}
+
+.comparison-cell.compared-instead[data-corner] .lock-request-head {
+  padding-right: 48px;
+}
+
+/* Folded, a piece is one line on both sides; the lock is only on the text that is locked. */
+.compared-folded {
+  min-width: 0;
+  padding: 12px 36px 12px 70px;
+}
+
+.compared-folded[data-side="before"] > .locked-box::after {
+  background: none;
+}
+
+.compared-folded[data-side="before"] > .locked-box > .folded-piece {
+  padding-right: 12px;
+  color: var(--ui-text-2);
+}
+
+/* What is said about a row, under it. */
+.compared-under {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 16px 10px 68px;
+}
+
+.compared-under:empty {
+  padding-block: 0;
+}
+
+.compared-under .comment-slot,
+.compared-under .comment-slot > div > :is(.comment-box, .comment-card) {
+  margin: 0;
+}
+
+/* Where the arrows brought her. */
+.compared-change {
+  background: none;
+  color: inherit;
+}
+
+.compared-change.is-current {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ui-success) 24%, transparent);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+[data-side="before"] .compared-change.is-current {
+  background: color-mix(in srgb, var(--ui-danger) 24%, transparent);
+}
+
+.artifact-detail[data-pair] :is(.paper-files, .artifact-version-note, .artifact-rationale, .artifact-text-over) {
+  margin-inline: 68px 16px;
+}
