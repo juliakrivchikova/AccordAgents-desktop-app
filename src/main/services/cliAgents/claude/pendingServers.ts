@@ -4,9 +4,10 @@ import type { ClaudeToolActivityContext } from "../../cliToolActivity";
 import { claudeHasPendingServers, claudeToolSurfaceNow } from "./replies";
 import type { ClaudeWarmControlAsk } from "./types";
 
-/** Waits between two looks at servers still connecting. A server that takes
- *  longer is told by the next turn's `system/init`. */
-const LOOKS_MS = [1_000, 2_000, 4_000, 8_000, 15_000];
+/** Waits between two looks at servers still connecting: past the 30 s the CLI
+ *  gives one and its second try. A server that takes longer is told by the next
+ *  turn's `system/init`. */
+const LOOKS_MS = [1_000, 2_000, 4_000, 8_000, 17_000, 30_000];
 const ANSWER_TIMEOUT_MS = 5_000;
 
 /** `system/init` comes before slow MCP servers have connected, and the CLI

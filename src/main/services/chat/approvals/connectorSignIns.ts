@@ -4,7 +4,7 @@ import type {
 import { CliAgentRunner } from "../../cliAgents";
 import { APP_CONNECTOR_SIGN_IN_TOOL } from "../../appMcp";
 import {
-  CONNECTOR_CONTROL_TIMEOUT_MS, CONNECTOR_PENDING_WAIT_MS, CONNECTOR_SIGN_IN_WAIT_MS, connectorSignInHost, connectorSignInSummary, isConnectorSignInRequest,
+  CONNECTOR_CONNECT_WAIT_MS, CONNECTOR_CONTROL_TIMEOUT_MS, CONNECTOR_PENDING_WAIT_MS, CONNECTOR_SIGN_IN_WAIT_MS, connectorSignInHost, connectorSignInSummary, isConnectorSignInRequest,
   matchMcpServer, parseConnectorSignInInput, parseMcpServerStatuses, sameMcpServerAddress, signInReturnAddress, signInReturnsToMemberComputer, type McpServerStatus
 } from "../../../../shared/connectorSignIn";
 import { deliverSignInReturn } from "./signInReturn";
@@ -190,7 +190,7 @@ export class ConnectorSignIns {
     let joined: ChatAppToolApproval | undefined;
     try {
       // Still connecting: given a moment, as the CLI's own list would show it settle.
-      const pendingUntil = Date.now() + CONNECTOR_PENDING_WAIT_MS;
+      const pendingUntil = Date.now() + (cli.reconnects ? CONNECTOR_CONNECT_WAIT_MS : CONNECTOR_PENDING_WAIT_MS);
       while (server.status === "pending" && Date.now() < pendingUntil && !signal?.aborted) {
         await new Promise((resolve) => setTimeout(resolve, 1000));
         server = (await cli.servers())?.find((item) => item.name === server.name) ?? server;
