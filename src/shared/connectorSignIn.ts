@@ -46,6 +46,10 @@ export const CONNECTOR_CALL_WAIT_MS = 2 * CONNECTOR_SIGN_IN_WAIT_MS;
 export const CONNECTOR_CONTROL_TIMEOUT_MS = 30_000;
 /** A server the CLI is still connecting is given this long before it counts as failed. */
 export const CONNECTOR_PENDING_WAIT_MS = 15_000;
+/** The same for a CLI whose turns start while servers connect (Claude Code):
+ *  a little over the 30 s it gives one (its MCP_TIMEOUT), so a slow server is
+ *  not offered for a reconnect while it is still connecting. */
+export const CONNECTOR_CONNECT_WAIT_MS = 32_000;
 
 const MAX_CONNECTOR_LENGTH = 200;
 const MAX_REASON_LENGTH = 300;

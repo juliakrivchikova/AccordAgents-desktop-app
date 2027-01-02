@@ -7,7 +7,7 @@ import {
   capturePosixDescendantsFromTable, capturePosixProcessIdentity, type CapturedPosixProcess, type PosixProcessRow
 } from "../../processTermination";
 import type { ParticipantRunResult } from "../../providers";
-import { claudeCodeMemberEnvOptions } from "./commandEnvironment";
+import { claudeCodeMemberEnvOptions, claudeLiveProcessEnvDefaults } from "./commandEnvironment";
 import { applyClaudeStatus } from "./apiRetry";
 import { CLAUDE_WARM_CANCELLED_MESSAGE } from "./constants";
 import { claudeInstructionsGoInFile, writeClaudeInstructionsFile } from "./instructionsFile";
@@ -82,11 +82,12 @@ export class ClaudeProcess {
     );
     this.cli.claudeSettings.logClaudeLaunch(participant, repoPath, kind, options, args, toolConfig, extraReadableDirs, "warm");
 
+    const ownProfile = runsOnOwnSignIn(participant, options.agentEnv);
     let child: ChildProcessWithoutNullStreams;
     try {
       child = await this.cli.warmAgents.spawnResidentProcess(scopeKey, claudeExecutable, args, {
         cwd: repoPath,
-        env: commandEnvironment(agentRunEnv(options), claudeCodeMemberEnvOptions(options.claudeEnvDefaults)),
+        env: commandEnvironment(agentRunEnv(options), claudeCodeMemberEnvOptions(claudeLiveProcessEnvDefaults(args, ownProfile, options.claudeEnvDefaults))),
         detached: process.platform !== "win32",
         stdio: ["pipe", "pipe", "pipe"]
       });
@@ -132,7 +133,6 @@ export class ClaudeProcess {
       onCliPermissionMode: options.warm?.onCliPermissionMode
     };
     const epoch = this.cli.planUsage.epoch("claude-code");
-    const ownProfile = runsOnOwnSignIn(participant, options.agentEnv);
     const ownSignIn = () => ownProfile && epoch === this.cli.planUsage.epoch("claude-code");
     const capturedBackgroundProcesses = new Map<string, CapturedPosixProcess>();
     /** Each waiter settles once its condition holds (or the process is gone). */
