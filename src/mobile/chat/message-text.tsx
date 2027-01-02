@@ -1,4 +1,4 @@
-import { ArrowUpRightIcon, ChatCircleIcon, FileTextIcon, type Icon } from "@phosphor-icons/react";
+import { ArrowUpRightIcon, ChatCircleIcon, type Icon } from "@phosphor-icons/react";
 import { memo, useMemo, type ReactNode } from "react";
 import { Markdown, MarkdownPieces, type MarkdownParts, type MarkdownPiece } from "@/components/content/markdown";
 import { DOCUMENT_INLINE } from "../../shared/documentText";
@@ -7,6 +7,7 @@ import { sessionsMentionPieces } from "../../shared/mainSessionView";
 import { useNav, usePhone } from "../app/nav";
 import type { Place } from "../app/places";
 import { useStore } from "../data/store";
+import { PaperChip } from "../documents/paper-chip";
 import { ProviderMark } from "../kit/marks";
 import { memberNamed, type LinkedMember } from "../view/sessions";
 import { CodeBlock, TableFrame } from "./message-code";
@@ -61,7 +62,7 @@ const Piece = ({ piece, chatId }: { piece: Exclude<MarkdownPiece, { type: "pictu
     case "messageLink":
       return <Way to={{ kind: "chat", chatId, messageId: piece.messageId }}>{piece.label ?? "a message"}</Way>;
     case "artifactLink":
-      return <Way to={{ kind: "document", chatId, documentId: piece.artifactId }} icon={FileTextIcon}>{piece.label ?? "Paper"}</Way>;
+      return <PaperChip chatId={chatId} documentId={piece.artifactId} label={piece.label} />;
     // It lies on the computer: there is nothing here to open, only to read where it is (INLINE leaves it as written itself).
     case "fileLink":
       return <>[<MarkdownPieces pieces={parseMarkdownInline(piece.label, INLINE)} parts={FILE_LABEL} />]({[piece.path, piece.line, piece.column].filter(Boolean).join(":")})</>;

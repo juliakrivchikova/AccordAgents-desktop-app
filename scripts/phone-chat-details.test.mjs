@@ -142,7 +142,7 @@ test("DET-2, notes: what happened to a document is told by who, what, the versio
     ];
     await phone.chat.says("did something new");
     assert.deepEqual(await phone.documents.notes(), told);
-    assert.equal((await phone.chat.message("did something new")).words, "@taylor did something new to Plan", "one this app cannot read yet is told in its own words");
+    assert.equal((await phone.chat.message("did something new")).words, "@taylor did something new to Память участников — план v1", "one this app cannot read yet is told in its own words, the paper by the name it has now");
     assert.doesNotMatch(await phone.words(), /#artifact:/);
     await hub.addMessages("conv-notes", [reply("m-2", TAYLOR, "One more thing.", 29)]);
     await hub.updateMessages("conv-notes", [{ ...unknown, content: "@taylor archived artifact [Plan](#artifact:art-1)" }]);
@@ -177,7 +177,7 @@ test("DET-2: a document opens from its link and from its note at its current ver
 
   await phone.openChat("Docs");
   await phone.chat.says("Then Second round");
-  await phone.chat.openChip("See the plan", "the plan");
+  await phone.chat.openChip("See Plan", "Plan");
   await phone.shows("paper");
   await reads(now, "the current version, not the signed one before it");
   assert.equal(await phone.documents.detailsNotSigned(), true, "what is signed is the document, not what goes with it");
@@ -201,7 +201,7 @@ test("DET-2: a document opens from its link and from its note at its current ver
   await eventually(async () => assert.doesNotMatch(await phone.words(), /logs\.pdf/));
   await phone.back();
 
-  await phone.chat.openChip("See the plan", "Paper");
+  await phone.chat.openChip("See Plan", "Paper");
   await eventually(async () => {
     const { words, details } = await phone.documents.read();
     assert.deepEqual([words, details], ["This paper is no longer on your server.", ""]);
@@ -215,8 +215,8 @@ test("DET-2: a document opens from its link and from its note at its current ver
   assert.equal(await phone.documents.detailsNotSigned(), false);
   await phone.back();
   await phone.documents.open("Then Second round");
-  await eventually(async () => assert.equal((await phone.documents.read()).subject, "The plan Context: version 2 of the plan"));
-  await phone.documents.followSubject("the plan");
+  await eventually(async () => assert.equal((await phone.documents.read()).subject, "The plan Context: version 2 of Plan", "by the name it has now"));
+  await phone.documents.followSubject("Plan");
   await eventually(async () => assert.deepEqual([(await phone.documents.read()).title, (await phone.documents.read()).words], ["Plan", "Plan v2 Step one"]));
   await phone.notifications.tap({ chat: "conv-doc" });
   await phone.goToChats();

@@ -177,7 +177,8 @@
    to another chat, with a chat's icon, opens that chat (markdown-chips.tsx);
    a paper's, with the papers icon, opens the paper (markdown-links.tsx).
    All of it is inline: a flex box would put its words on a line of their own
-   in copied text. As high as the line, so its words stand on the line's. */
+   in copied text. As high as the line, so its words stand on the line's. Its
+   ground shows on a message of the User's too, which has the same gray. */
 .chat-member-chip {
   display: inline-block;
   max-width: 100%;
@@ -185,7 +186,7 @@
   overflow: hidden;
   border: 0;
   border-radius: var(--radius-control);
-  background: var(--app-surface-hover);
+  background: color-mix(in srgb, var(--ui-text) 5%, transparent);
   color: var(--app-text-strong);
   font: inherit;
   text-overflow: ellipsis;

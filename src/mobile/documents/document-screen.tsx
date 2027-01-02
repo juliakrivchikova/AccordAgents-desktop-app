@@ -168,6 +168,7 @@ type Signable = PaperAnswering["signable"];
 /** What it is about, unless that only repeats its name, whether it is there to be signed, and who signs the current version. */
 const About = ({ document: { reading: { name, subject = "", signers } }, chat, signable }: { document: FoundDocument; chat: Chat; signable?: Signable }): JSX.Element | null => {
   const [open, setOpen] = useState(subject.length <= SHORT_SUBJECT_CHARS);
+  const names = useStore(usePhone().documents, (documents) => documents.names);
   const hasSubject = subject !== "" && asWords(subject).toLowerCase() !== asWords(name).toLowerCase();
   const signed = signers.filter((signer) => signer.signed).length;
   if (!hasSubject && !signable && signers.length === 0) return null;
@@ -177,7 +178,7 @@ const About = ({ document: { reading: { name, subject = "", signers } }, chat, s
     <div className="flex flex-col gap-2 border-b border-ui-border pb-3">
       {hasSubject && (
         <div>
-          <Disclosure open={open} onToggle={() => setOpen(!open)} label={<><span className="shrink-0">Subject</span>{!open && <span dir="auto" className="min-w-0 truncate font-normal">{asWords(linkedTextWords(subject))}</span>}</>}>
+          <Disclosure open={open} onToggle={() => setOpen(!open)} label={<><span className="shrink-0">Subject</span>{!open && <span dir="auto" className="min-w-0 truncate font-normal">{asWords(linkedTextWords(subject, names))}</span>}</>}>
             <p dir="auto" className="whitespace-pre-wrap text-note wrap-anywhere"><LinkedText text={subject} chatId={chat.id} /></p>
           </Disclosure>
         </div>

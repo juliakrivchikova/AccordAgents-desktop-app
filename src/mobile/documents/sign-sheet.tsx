@@ -21,6 +21,7 @@ import { isKind, type PaperAct } from "../queue/entry";
 import { actOnPaper } from "../queue/operations";
 import type { ToSign } from "../view/cards";
 import { memberNamed } from "../view/names";
+import { PaperChip } from "./paper-chip";
 
 /** A member asks her to sign a version of a paper. */
 export const SignSheet = ({ id, chat, requests }: { id: string; chat: Chat; requests: Requests }): JSX.Element => {
@@ -54,10 +55,10 @@ const Signing = ({ sign, chat, onAnswer }: { sign: ToSign; chat: Chat; onAnswer:
   return (
     <Sheet start={member && <ProviderMark provider={member.kind} size={18} />}
       title={(
-        <>
-          <button type="button" className="relative text-start text-ui-link active:opacity-60 after:absolute after:-inset-y-2" onClick={() => nav.go({ kind: "document", chatId, documentId: artifactId })}>{name}</button>
-          <span className="ms-2 font-normal text-ui-text-2">v{version}</span>
-        </>
+        <span className="flex gap-2">
+          <PaperChip chatId={chatId} documentId={artifactId} name={name} />
+          <span className="shrink-0 font-normal text-ui-text-2">v{version}</span>
+        </span>
       )}
       footer={(
         <>

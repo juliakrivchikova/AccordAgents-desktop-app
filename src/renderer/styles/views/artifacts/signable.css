@@ -72,30 +72,22 @@
 
 .paper-sign p.paper-sign-title {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 6px;
+  gap: 6px;
   margin: 0;
   color: var(--ui-text-3);
   font-size: 13px;
   line-height: 20px;
 }
 
-.paper-sign-name {
-  border-radius: 4px;
-  color: var(--ui-link);
-  font-weight: 500;
+/* What she signs is named whole, however long. */
+.paper-sign-title .chat-member-chip {
+  overflow-wrap: anywhere;
   text-align: start;
+  white-space: normal;
 }
 
-.paper-sign-name:is(:hover, :focus-visible),
-.task-card .paper-sign-name {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.task-card .paper-sign-name {
-  color: var(--ui-text);
+.paper-sign-title > span {
+  flex: none;
 }
 
 .paper-sign-notes {

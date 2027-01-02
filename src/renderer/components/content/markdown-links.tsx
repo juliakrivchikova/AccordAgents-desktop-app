@@ -84,8 +84,9 @@ export function MessageLink({ messageId, label }: { messageId: string; label: st
 // The link always shows the artifact's CURRENT name (falling back to the authored
 // label if the artifact is unknown), while approval stays in the hover text. It
 // never embeds the artifact body. Activating it opens the artifact in the panel,
-// one of another chat in that chat.
-export function ArtifactLink({ artifactId, label, inert }: { artifactId: string; label?: string; inert?: boolean }): JSX.Element {
+// one of another chat in that chat; `onOpen` opens it at a place of its own.
+// Every name that opens its paper is this chip (the User, 2027-01-02).
+export function ArtifactLink({ artifactId, label, inert, onOpen }: { artifactId: string; label?: string; inert?: boolean; onOpen?: () => void }): JSX.Element {
   useLocale();
   const artifacts = useContext(ArtifactsContext);
   const open = useContext(PaperLinkContext);
@@ -104,7 +105,7 @@ export function ArtifactLink({ artifactId, label, inert }: { artifactId: string;
     ? t('Open paper "{name}" · {status}', { name: summary.name, status: t(artifactSummaryStatusLabel(summary)) })
     : t("Paper reference");
   return (
-    <button type="button" className="chat-member-chip" title={title} data-testid="artifact-link" onClick={() => open?.(artifactId)}>
+    <button type="button" className="chat-member-chip" title={title} data-testid="artifact-link" onClick={onOpen ?? (() => open?.(artifactId))}>
       <FilesIcon size={14} aria-hidden />
       <span>{name}</span>
     </button>

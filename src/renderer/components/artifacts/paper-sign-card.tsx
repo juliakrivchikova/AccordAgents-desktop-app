@@ -14,6 +14,7 @@ import { participantProviderLabel } from "../chat/chat-conversation-data";
 import { useSessionsViewLabel } from "../chat/chat-sessions-links";
 import { ChatTime } from "../chat/chat-time";
 import { avatarForParticipant } from "../avatar/avatar";
+import { ArtifactLink } from "../content/markdown-links";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { useOpenPaper } from "./open-paper";
 import { ArtifactsContext } from "./artifacts-context";
@@ -67,7 +68,7 @@ export const PaperSignBlock = ({ sign, conversationId: chatId }: SignCardProps):
   return (
     <div className="paper-sign" data-testid="paper-sign-card">
       <p className="paper-sign-title">
-        <button type="button" className="paper-sign-name" onClick={() => openPaper({ artifactId, conversationId: sign.conversationId }, { version: request.version })}>{known?.name ?? name}</button>
+        <ArtifactLink artifactId={artifactId} label={name} onOpen={() => openPaper({ artifactId, conversationId: sign.conversationId }, { version: request.version })} />
         <span>{`v${request.version}`}</span>
       </p>
       {noted.length > 0 && (
