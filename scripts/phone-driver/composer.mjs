@@ -81,11 +81,12 @@ export function composer(page) {
       editing: () => page.run((see) => {
         const box = see.editor();
         return box && {
-          words: see.one("textarea", box).value, attached: see.all("li", box).map((node) => see.words(node)), offers: see.all("button", box).filter((node) => !node.disabled).map((node) => see.words(node)),
+          words: see.one("textarea", box).value, attached: see.all("li", box).map((node) => see.words(node)), files: see.files(box), offers: see.all("button", box).filter((node) => !node.disabled && !node.closest("[aria-label='Attached files']")).map((node) => see.name(node)),
           says: see.all("p", box).map((node) => see.words(node)).join(" ")
         };
       }),
       retype: (text) => page.write(text, (see) => see.one("textarea", see.editor())),
+      attach: (...files) => page.pickFiles(files, (see) => see.control("Attach files", see.editor())),
       /** "Save", "Cancel", "Close" or "Copy" of the edit. */
       press: (label) => page.tap((see, name) => see.control(name, see.editor()), label)
     }

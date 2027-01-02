@@ -34,9 +34,9 @@ interface MessageProps {
 
 /** One message: the start of an Accord, hers, a member's with its words and steps as they are written, or a line of the app. */
 export const Message = ({ row, chat, attributed = false, head, isHeadAbove, handled, tasks }: MessageProps): JSX.Element => {
-  if (row.role === "system") return <div className="text-note text-quiet"><MessageText chatId={chat.id} text={row.content} /></div>;
+  if (row.role === "system") return <div className="flex flex-col gap-2 text-note text-quiet"><MessageText chatId={chat.id} text={row.content} /><MessageFiles row={row} chatId={chat.id} files={filesOf(row)} /></div>;
   const launch = launchOf(row);
-  if (launch) return <AccordStart row={row} chat={chat} launch={launch} />;
+  if (launch) return <><AccordStart row={row} chat={chat} launch={launch} /><MessageFiles row={row} chatId={chat.id} files={filesOf(row)} /></>;
   if (row.role === "you") return <Own row={row} chatId={chat.id} />;
   return <Reply row={row} chat={chat} tasks={tasks} handled={handled} isHeadAbove={isHeadAbove} head={attributed ? <Author row={row} chat={chat} /> : head} />;
 };

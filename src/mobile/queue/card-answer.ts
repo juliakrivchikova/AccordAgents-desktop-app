@@ -1,9 +1,11 @@
+import { attachedOf } from "../../shared/attached";
 import { compactionAnswerForChat } from "../../shared/compactionCard";
 import type { MobileLockedChange } from "../../shared/mobileControlCards";
 import { CHAT_CUSTOM_CHOICE_OPTION_ID, type ChatUserQuestionAnswers } from "../../shared/types";
 import { userQuestionAnswerLine } from "../../shared/userQuestions";
 import type { Card } from "../protocol/cards";
-import type { Payloads } from "./entry";
+import type { Payloads, PendingFile } from "./entry";
+import type { UploadedFiles } from "./message";
 
 /** What she did on a card. */
 export type CardAnswer =
@@ -24,8 +26,23 @@ export type CardAnswer =
 type OptionAnswer = Extract<CardAnswer, { option: string }>;
 
 /** Her answer as the server takes it, and how it reads on the folded card and in the send log. */
-export const answerOf = (card: Card, given: CardAnswer): Required<Pick<Payloads["card.answer"], "answer" | "label">> =>
-  ({ answer: card.kind === "choice" ? choiceAnswer(given) : permissionAnswer(card, given), label: labelOf(card, given) });
+export const answerOf = (card: Card, given: CardAnswer, files: readonly PendingFile[] = []): Required<Pick<Payloads["card.answer"], "answer" | "label">> => {
+  const words = labelOf(card, given);
+  const names = files.map(({ filename = "picture" }) => filename).join(", ");
+  return { answer: card.kind === "choice" ? choiceAnswer(given) : permissionAnswer(card, given), label: names ? `${words} (attached: ${names})` : words };
+};
+
+/** The answer with its files, once they are on the server: each where its words are. */
+export const withFiles = ({ answer, attachments = [] }: Pick<Payloads["card.answer"], "answer" | "attachments">, { imageAttachments, fileAttachments }: UploadedFiles): Record<string, unknown> => {
+  const of = (question?: string) => {
+    const ids = new Set(attachments.filter((file) => question === undefined || file.for === question).map(({ id }) => id));
+    const attached = attachedOf(imageAttachments.filter(({ id }) => ids.has(id)), fileAttachments.filter(({ id }) => ids.has(id)));
+    return attached ? { attached } : {};
+  };
+  const { questionAnswers, planDecision } = answer as { questionAnswers?: ChatUserQuestionAnswers; planDecision?: Record<string, unknown> };
+  if (questionAnswers) return { ...answer, questionAnswers: Object.fromEntries(Object.entries(questionAnswers).map(([id, words]) => [id, { ...words, ...of(id) }])) };
+  return planDecision ? { ...answer, planDecision: { ...planDecision, ...of() } } : { ...answer, ...of() };
+};
 
 /** The change of locked text this answer lets through: the phone first makes sure that it is she. */
 export const allowedBy = ({ blocksTask }: Card, given: CardAnswer): MobileLockedChange | undefined => {

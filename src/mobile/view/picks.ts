@@ -4,6 +4,7 @@ import { USER_QUESTION_ANSWER_MAX_CHARS } from "../../shared/userQuestions";
 import type { Draft, Pick } from "../data/drafts";
 import type { Card } from "../protocol/cards";
 import type { CardAnswer } from "../queue/card-answer";
+import type { PendingFile } from "../queue/entry";
 
 /** One question of a card: a choice is a single one, a CLI's card has several. */
 export interface Question {
@@ -17,6 +18,8 @@ export interface Question {
   options: { id: string; label: string; description?: string; picture?: ChatImageAttachment; isRecommended?: boolean }[];
   takesOwn: boolean;
   isSecret?: boolean;
+  /** Its answer takes files: not a secret one, nor one that a paper keeps. */
+  takesFiles?: boolean;
   /** With this option alone it takes a note: what is wrong with a change of locked text that she does not allow. */
   asksWhy?: string;
 }
@@ -26,7 +29,7 @@ type Picks = Readonly<Record<string, Pick>>;
 export const questionsOf = (card: Card): Question[] => {
   if (card.kind === "choice") {
     const options = card.options.map((option) => ({ ...option, isRecommended: option.id === card.recommendedOptionId }));
-    return [{ id: card.id, question: card.summary || card.title, many: false, options, takesOwn: card.allowsCustomAnswer }];
+    return [{ id: card.id, question: card.summary || card.title, many: false, options, takesOwn: card.allowsCustomAnswer, takesFiles: true }];
   }
   // To a change of locked text she says yes or no, whatever a server from before 2027 offers too.
   const allows = card.blocksTask?.lockedChange?.option;
@@ -36,7 +39,8 @@ export const questionsOf = (card: Card): Question[] => {
     // Without options there is nothing else to answer with.
     takesOwn: (allowsOther && !allows) || options.length === 0,
     ...(allows ? { asksWhy: options.find(({ label }) => label !== allows)?.label } : {}),
-    ...(secret ? { isSecret: true } : {})
+    ...(secret ? { isSecret: true } : {}),
+    takesFiles: !secret && !paper
   }));
 };
 
@@ -71,19 +75,23 @@ export const withPick = (card: Card, draft: Draft | undefined, { id, isSecret }:
 /** Whether a question is answered in her own words: picked, or without options the only way. */
 export const isInOwnWords = ({ options, takesOwn }: Question, pick: Pick): boolean => options.length === 0 || (takesOwn && pick.isOwn === true);
 
-export const isAnswered = (question: Question, pick: Pick): boolean =>
-  pick.options.length > 0 || (isInOwnWords(question, pick) && Boolean(pick.own?.trim()));
+/** `files`: what she attached to the card's answers. */
+export const isAnswered = (question: Question, pick: Pick, files: readonly PendingFile[] = []): boolean =>
+  pick.options.length > 0 || (isInOwnWords(question, pick) && (Boolean(pick.own?.trim()) || files.some((file) => file.for === question.id)));
 
 /** A note goes with an answer, never alone. */
 export const takesNote = (question: Question, pick: Pick): boolean =>
   question.asksWhy === undefined ? isAnswered(question, pick) || pick.isOwn === true : pick.options.includes(question.asksWhy);
 
+/** Whether its note stands open: what is attached is not out of sight either, unless she closed it. */
+export const isNoteOpen = ({ hasNoteOpen }: Pick, hasFiles: boolean): boolean => hasNoteOpen ?? hasFiles;
+
 /** What Submit sends, without the questions she left; undefined while nothing is answered. */
-export const givenBy = (card: Card, picks: Picks): CardAnswer | undefined => {
+export const givenBy = (card: Card, picks: Picks, files: readonly PendingFile[] = []): CardAnswer | undefined => {
   const isChoice = card.kind === "choice";
   // A CLI takes no longer words with its questions; a choice takes them whole.
   const wordsOf = (text = ""): string | undefined => (isChoice ? text.trim() : text.trim().slice(0, USER_QUESTION_ANSWER_MAX_CHARS)) || undefined;
-  const answers = questionsOf(card).filter((question) => isAnswered(question, picks[question.id]!)).map((question) => {
+  const answers = questionsOf(card).filter((question) => isAnswered(question, picks[question.id]!, files)).map((question) => {
     const pick = picks[question.id]!;
     const own = isInOwnWords(question, pick) ? wordsOf(pick.own) : undefined;
     const note = takesNote(question, pick) ? wordsOf(pick.note) : undefined;
@@ -99,8 +107,12 @@ export const givenBy = (card: Card, picks: Picks): CardAnswer | undefined => {
   if (isChoice) {
     const { selected, other, note } = first;
     // A note belongs to an option: her own words say it all.
-    return other ? { custom: other } : { option: selected[0]!, ...(note ? { note } : {}) };
+    return selected.length === 0 ? { custom: other ?? "" } : { option: selected[0]!, ...(note ? { note } : {}) };
   }
   const questionAnswers: ChatUserQuestionAnswers = Object.fromEntries(answers.map(({ id, ...answer }) => [id, answer]));
   return { questionAnswers };
 };
+
+/** Those of her files that go with an answer: not what she attached to one she left since. */
+export const sentFiles = (given: CardAnswer, files: readonly PendingFile[]): PendingFile[] =>
+  "questionAnswers" in given ? files.filter((file) => file.for !== undefined && file.for in given.questionAnswers) : "custom" in given ? [...files] : [];

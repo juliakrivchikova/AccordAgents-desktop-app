@@ -225,7 +225,7 @@
 }
 
 /* A message's words, read or edited in the queue: one size for both. */
-.chat-message :is(.markdown-text, .chat-queued-editor-text) {
+.chat-message :is(.markdown-text, .chat-queued-editor textarea) {
   font-size: var(--ui-fs-14);
   line-height: var(--ui-lh-14);
 }
@@ -294,35 +294,15 @@
   background: transparent;
 }
 
+/* With its border, the bubble's 9px 14px (sessions-view.css): her words stay where they stood. */
 .chat-queued-editor {
-  display: flex;
-  flex-direction: column;
   gap: 8px;
-}
-
-.chat-queued-editor-text {
-  width: 100%;
-  /* With its border, the bubble's 9px 14px (sessions-view.css). */
-  padding: 8px 13px;
-  border: 1px solid var(--app-border);
-  border-radius: 12px;
+  padding: 8px 8px 8px 13px;
   background: var(--app-surface);
-  color: inherit;
-  font: inherit;
-  resize: none;
-  field-sizing: content;
-  outline: none;
 }
 
-.chat-queued-editor-text:focus {
+.chat-queued-editor:focus-within {
   border-color: var(--app-border-strong);
-}
-
-.chat-queued-editor-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
 }
 
 .chat-queued-editor-reason {

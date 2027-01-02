@@ -4,14 +4,14 @@ import { toast } from "sonner";
 import { chatViewFor, mainSessionParticipantId } from "../../../../shared/mainSession";
 import type { TaskChatTarget, TaskRecord } from "../../../../shared/tasks";
 import type {
-  AppSettings, ChatAppToolApprovalRequest, ChatAppToolApprovalScope, ChatClaudePlanDecision, ChatParticipant, ChatUserQuestionAnswers, Conversation
+  AppSettings, ChatAppToolApprovalRequest, ChatAppToolApprovalScope, ChatClaudePlanDecision, ChatParticipant, GivenAnswers, Given, Conversation
 } from "../../../../shared/types";
 import { Button } from "@/components/ui/button";
 import { Delayed } from "@/components/ui/delayed";
 import { t, useLocale } from "@/renderer/lib/i18n";
 import { markTyped } from "../../../lib/unsaved-text";
 import { ChatSessionsPresentationContext } from "../../chat/chat-member-mark";
-import { ChatPictures } from "../../files/chat-pictures";
+import { ChatFiles } from "../../files/chat-files";
 import { cardsUnder, taskCardMember, taskCards, taskWaits, type TaskWaits } from "../task-cards-data";
 import type { PapersNow } from "../task-papers";
 import { TaskWaitCards } from "../task-wait-cards";
@@ -150,7 +150,7 @@ const AnsweredCards = ({ title, conversation, settings, waits, reload, onAnswere
   const mainId = mainSessionParticipantId(conversation.metadata);
   const submitting = new Set([...answers].filter(([, answer]) => answer === "sending" || answer === conversation).map(([id]) => id));
   const respond = (approvalId: string, approve: boolean, scope?: ChatAppToolApprovalScope, draftOverride?: ChatAppToolApprovalRequest,
-    codexDecisionId?: string, planDecision?: ChatClaudePlanDecision, questionAnswers?: ChatUserQuestionAnswers,
+    codexDecisionId?: string, planDecision?: Given<ChatClaudePlanDecision>, questionAnswers?: GivenAnswers,
     signInCallbackUrl?: string): Promise<void> =>
     run(approvalId, () => window.consensus.respondToChatAppToolApproval({
       conversationId, approvalId, approve, scope, draftOverride, codexDecisionId, planDecision, questionAnswers, signInCallbackUrl
@@ -158,7 +158,7 @@ const AnsweredCards = ({ title, conversation, settings, waits, reload, onAnswere
   return (
     // Its chat is shown in the sessions view: its cards look as they do there (no handles, no roles).
     <ChatSessionsPresentationContext.Provider value={shownInSessionsView(conversation)}>
-      <ChatPictures conversationId={conversationId} participants={chatParticipants(conversation)}>
+      <ChatFiles conversationId={conversationId} participants={chatParticipants(conversation)} repoFileOpenAction={settings.repoFileOpenAction}>
         <TaskWaitCards
           waits={waits}
           participants={chatParticipants(conversation)}
@@ -172,7 +172,7 @@ const AnsweredCards = ({ title, conversation, settings, waits, reload, onAnswere
           }))}
           onOpenInChat={(card) => onOpenInChat(card.kind === "message" ? { messageId: card.message.id } : { approvalId: card.approval.id, participantId: taskCardMember(card, mainId) })}
         />
-      </ChatPictures>
+      </ChatFiles>
     </ChatSessionsPresentationContext.Provider>
   );
 };

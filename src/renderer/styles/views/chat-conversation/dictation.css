@@ -51,25 +51,6 @@
   text-align: start;
 }
 
-/* A card's field with the microphone in its corner: its text keeps the line over it free (pb-9). */
-.dictated-field {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.dictated-field > :is(textarea, .dictated-field-microphone) {
-  grid-area: 1 / 1;
-}
-
-.dictated-field-microphone {
-  display: flex;
-  align-self: end;
-  justify-self: end;
-  /* Clear of the corner the field is resized by. */
-  margin: 4px 14px 4px 4px;
-}
-
 .chat-composer-actions {
   min-width: 0;
 }

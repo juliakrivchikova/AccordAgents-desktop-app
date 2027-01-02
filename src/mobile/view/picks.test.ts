@@ -4,7 +4,7 @@ import type { Draft, Pick } from "../data/drafts";
 import { signedPaperAsks } from "../../shared/signedPaperWords";
 import { readCard, type Card } from "../protocol/cards";
 import type { CardAnswer } from "../queue/card-answer";
-import { givenBy, picksOf, questionsOf, takesNote, withPick } from "./picks";
+import { givenBy, isNoteOpen, picksOf, questionsOf, sentFiles, takesNote, withPick } from "./picks";
 
 const base = { conversationId: "chat", title: "Choice", summary: "Which?", allowsCustomAnswer: true, allowsCancel: true, status: "pending", createdAt: "" } as const;
 const choice: Card = { ...base, id: "c", kind: "choice", options: [{ id: "a", label: "Blue" }, { id: "b", label: "Green" }], recommendedOptionId: "b" };
@@ -60,6 +60,7 @@ test("words for a secret question are never among the picks that are written on 
 test("a note opens only where it goes with an answer", () => {
   const can = [takesNote(many!, { options: [] }), takesNote(many!, { options: ["Blue"] }), takesNote(many!, { options: [], isOwn: true }), takesNote(open!, { options: [] }), takesNote(token!, { options: [], own: "x" })];
   assert.deepEqual(can, [false, true, true, false, true]);
+  assert.deepEqual([isNoteOpen({ options: ["Blue"] }, true), isNoteOpen({ options: ["Blue"], hasNoteOpen: false }, true), isNoteOpen({ options: ["Blue"] }, false)], [true, false, false], "what she attached is in sight");
   assert.equal(questionsOf(locked)[0]!.takesOwn, false, "yes or no, whatever an older server offers");
 });
 
@@ -69,4 +70,16 @@ test("a question about a signed paper links it by name; one raised without it, o
     questionsOf(readCard({ ...questions, questions: [{ id: "q1", question, options: colors, ...(named ? { paper: named } : {}) }] })!)[0]!.linked;
   assert.equal(linkedOf(signedPaperAsks("Plan"), paper), signedPaperAsks("[Plan](#artifact:a-1)"));
   assert.deepEqual([linkedOf(signedPaperAsks("Plan")), linkedOf("About Plan?", paper), linkedOf(signedPaperAsks("Plan"), { name: "Plan" })], [undefined, undefined, undefined]);
+});
+
+test("a file alone answers in her own words, and goes only with the question she answered", () => {
+  const file = (question: string) => ({ kind: "file" as const, dataBase64: "AA==", mimeType: "text/plain", filename: "log.txt", for: question });
+  const draft = drafted(questions, { many: { isOwn: true } });
+  const given = givenBy(questions, picksOf(questions, draft), [file("many")])!;
+  assert.deepEqual(given, { questionAnswers: { many: { selected: [] } } });
+  assert.deepEqual(sentFiles(given, [file("many"), file("open")]).map((one) => one.for), ["many"]);
+  const own = drafted(choice, { c: { options: [], isOwn: true } });
+  assert.deepEqual(givenBy(choice, picksOf(choice, own), [file("c")]), { custom: "" });
+  assert.deepEqual(sentFiles({ option: "a" }, [file("c")]), [], "she picked an option instead");
+  assert.deepEqual(questionsOf(questions).map(({ takesFiles }) => takesFiles), [true, true, false], "a secret takes none");
 });

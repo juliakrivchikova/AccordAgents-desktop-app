@@ -17,7 +17,7 @@ import type { MemoryMirror } from "./memoryMirror";
 import { announceTaskCards } from "./taskCardsReady";
 import { ServerCopies, memoryCopy, type CopyLink, type CopyServer, type ServerCopy } from "./serverCopies/serverCopies";
 import type { BackgroundFailures } from "./backgroundFailures";
-import { ServerFiles, filesOfOps, filesOfTasks, namesFiles } from "./chat/attachments/serverFiles";
+import { ServerFiles, attachesToTask, filesOfOps, filesOfTasks, namesFiles } from "./chat/attachments/serverFiles";
 
 /** Messages in one page of a chat moving to the server (well under the
  *  server's limit for one operation). */
@@ -174,6 +174,9 @@ export class ServerChatLink {
 
   private async tasksVia<T>(client: HubClient, request: HubTasksRequest, cancel?: AbortSignal): Promise<TaskResult<T>> {
     try {
+      if (!this.embedded && attachesToTask(request) && await this.files.supported(client, undefined, "writtenFilesSupported") === false) {
+        return { ok: false, error: { code: "invalid_request", message: "Your server runs an older program that cannot keep files with a task yet. Update your server in Settings and try again." } };
+      }
       if (!this.embedded) await this.files.putAll(client, filesOfTasks(request));
       return await client.tasks<T>(request, cancel);
     } catch (error) {
@@ -376,7 +379,8 @@ export class ServerChatLink {
       readThrough: async (seq, timeoutMs) => this.ops ? this.ops.waitApplied(seq, timeoutMs) : false,
       cardSettleQueued: async (conversationId, cardId) => (await this.options.storage.hubClientOps().forConversation(conversationId))
         .some((row) => row.op.kind === "card.settle" && row.op.cardId === cardId),
-      fileAttachmentsSupported: async () => this.embedded ? true : (this.client ? this.files.supported(this.client, 2_500) : undefined)
+      fileAttachmentsSupported: async () => this.embedded ? true : (this.client ? this.files.supported(this.client, 2_500) : undefined),
+      writtenFilesSupported: async () => this.embedded ? true : (this.client ? this.files.supported(this.client, 2_500, "writtenFilesSupported") : undefined)
     };
   }
 

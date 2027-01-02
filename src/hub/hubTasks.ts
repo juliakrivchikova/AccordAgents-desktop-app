@@ -6,7 +6,7 @@ import type { ChatImageAttachment, ChatParticipant } from "../shared/types";
 import {
   TASKS_MAX, TASK_DONE_SHOWN, TASK_LINKS_MAX, TASK_LIST_MAX, TASK_NOTES_MAX_CHARS, TASK_SYNC_MAX, TASK_TITLE_MAX_CHARS,
   TASK_APP_ACTOR, appMoveColumn, backlogColumn, boardColumn, boardEntry, defaultTaskBoard, defaultTaskPriority, taskTypeRefusal, workColumn,
-  type HubTasksRequest, type TaskBoard, type TaskError, type TaskHeadValue, type TaskHistoryEntry,
+  type HubTasksRequest, type TaskBoard, type TaskDeleted, type TaskError, type TaskHeadValue, type TaskHistoryEntry,
   type TaskLink, type TaskListValue, type TaskProjectsValue, type TaskRecord, type TaskResult, type TaskSummary
 } from "../shared/tasks";
 import { homeDeviceId } from "./hubOps";
@@ -17,6 +17,7 @@ import { TaskCards, cardsAfterChange, needsCard, type TaskCardChats, type TaskCa
 import { TaskChats, type ChatChanges } from "./taskChats";
 import { TaskPapers } from "./taskPapers";
 import { checklistApplied } from "./taskChecklist";
+import { filesAsked, filesChanged, filesOfTaskDeleted, taskFile, taskFileHashes } from "./taskFiles";
 import { pauseSql, tellPaused, type PauseTold } from "./taskFocus";
 import { listChatsSql, listFilters, listHandlesSql } from "./taskListFilters";
 import { blockedReason, memberReason } from "./taskReasons";
@@ -109,6 +110,12 @@ export class HubTasks {
     });
   }
 
+  /** The bodies of what the User attached to tasks: kept while a task names them. */
+  async fileHashes(): Promise<string[]> {
+    await this.init();
+    return taskFileHashes(this.io);
+  }
+
   private init(): Promise<void> {
     this.ready ??= (async () => {
       await this.run(TASK_SCHEMA_SQL);
@@ -182,6 +189,7 @@ export class HubTasks {
         });
       case "list":
       case "read":
+      case "file":
       case "create":
       case "update":
       case "block":
@@ -196,6 +204,7 @@ export class HubTasks {
         if ("code" in actor) return { ok: false, error: actor };
         if (request.action === "list") return this.list(actor, request);
         if (request.action === "read") return this.read(actor, request.taskId);
+        if (request.action === "file") return taskFile(this.io, actor, request.fileId);
         if (request.action === "board") {
           const project = projectOf(actor, request.project);
           if (typeof project !== "string") return { ok: false, error: project };
@@ -359,12 +368,12 @@ export class HubTasks {
     const pause = await pauseSql(this.io, undefined, row, board, at, `${key}:${hash}`);
     await this.run(`begin immediate; ${TASK_BUMP_SQL} insert into hub_tasks(id, project, title, type, priority, column_id, column_at, column_seq, moved_by, fields_json,
       conversation_id, assignee_id, assignee_handle, links_json, version, created_at, updated_at, created_by, updated_by, change_seq,
-      create_request_key, create_request_hash, last_request, history_json, notes, search_text, column_note, column_note_at, members_json, checklist_json, papers_json, moved_in) values (
+      create_request_key, create_request_hash, last_request, history_json, notes, search_text, column_note, column_note_at, members_json, checklist_json, papers_json, files_json, moved_in) values (
       ${quote(row.id)}, ${quote(project)}, ${quote(row.title)}, ${nullable(row.type)}, ${nullable(row.priority)}, ${quote(row.columnId)}, ${quote(at)},
       ${TASK_SEQ_SQL}, ${quote(actor.by)}, ${quote(row.fieldsJson)}, ${nullable(row.conversationId)}, ${nullable(row.assigneeId)}, ${nullable(row.assigneeHandle)},
       ${quote(row.linksJson)}, 1, ${quote(at)}, ${quote(at)}, ${quote(actor.by)}, ${quote(actor.by)}, ${TASK_SEQ_SQL},
       ${quote(key)}, ${quote(hash)}, ${quote(`${key}:${hash}`)}, ${quote(JSON.stringify(entries))}, ${quote(row.notes ?? "")},
-      ${quote(taskSearchText(row.title, row.notes ?? ""))}, ${nullable(row.columnNote ?? null)}, ${row.columnNote ? quote(at) : "null"}, ${nullable(row.membersJson)}, ${nullable(row.checklistJson)}, ${nullable(row.papersJson)}, ${nullable(moverChat(actor))});
+      ${quote(taskSearchText(row.title, row.notes ?? ""))}, ${nullable(row.columnNote ?? null)}, ${row.columnNote ? quote(at) : "null"}, ${nullable(row.membersJson)}, ${nullable(row.checklistJson)}, ${nullable(row.papersJson)}, ${nullable(row.filesJson)}, ${nullable(moverChat(actor))});
       ${pause.sql} commit;`);
     this.log("hub.tasks.created", { taskId: row.id, deviceId: actor.deviceId, by: actor.kind, paused: pause.count });
     await tellPaused(this.io, row.id, actor, `${key}:${hash}`, this.toldMoved);
@@ -439,7 +448,7 @@ export class HubTasks {
     await this.run(`begin immediate; ${TASK_BUMP_SQL} update hub_tasks set title = ${quote(row.title)}, type = ${nullable(row.type)}, priority = ${nullable(row.priority)},
       conversation_id = ${nullable(row.conversationId)}, column_id = ${quote(row.columnId)}${moveSql},
       fields_json = ${quote(row.fieldsJson)}, assignee_id = ${nullable(row.assigneeId)}, assignee_handle = ${nullable(row.assigneeHandle)},
-      members_json = ${nullable(row.membersJson)},${row.papersJson === found.papersJson ? "" : ` papers_json = ${nullable(row.papersJson)},`}${row.planJson === found.planJson ? "" : ` plan_json = ${nullable(row.planJson ?? null)},`}${row.checklistJson === found.checklistJson ? "" : ` checklist_json = ${nullable(row.checklistJson)},`}${row.cardsJson === found.cardsJson ? "" : ` cards_json = ${nullable(row.cardsJson)},`}
+      members_json = ${nullable(row.membersJson)},${row.papersJson === found.papersJson ? "" : ` papers_json = ${nullable(row.papersJson)},`}${row.planJson === found.planJson ? "" : ` plan_json = ${nullable(row.planJson ?? null)},`}${row.checklistJson === found.checklistJson ? "" : ` checklist_json = ${nullable(row.checklistJson)},`}${row.cardsJson === found.cardsJson ? "" : ` cards_json = ${nullable(row.cardsJson)},`}${row.filesJson === found.filesJson ? "" : ` files_json = ${nullable(row.filesJson)},`}
       links_json = ${quote(row.linksJson)}, notes = ${quote(row.notes ?? "")}, search_text = ${quote(taskSearchText(row.title, row.notes ?? ""))},
       history_json = ${quote(JSON.stringify(withHistory(rowHistory(found), history)))}, version = version + 1, updated_at = ${quote(at)},
       updated_by = ${quote(actor.by)}, last_request = ${quote(done)}, change_seq = ${TASK_SEQ_SQL}
@@ -533,6 +542,8 @@ export class HubTasks {
         row.notes = change.notes;
       }
     }
+    const files = filesChanged(row, change, actor, note);
+    if (files) return files;
     let members = rowMembers(row);
     // A member doing a part of the task (not its assignee) moves its part,
     // never the task: its assignee, which leads the work, owns the task's
@@ -776,16 +787,17 @@ export class HubTasks {
     return { ok: true, value: { updated: statements.length } };
   }
 
-  private async deleteTask(taskId: unknown, device: HubDevice): Promise<TaskResult<{ deleted: boolean }>> {
+  private async deleteTask(taskId: unknown, device: HubDevice): Promise<TaskResult<TaskDeleted>> {
     if (typeof taskId !== "string" || !TASK_ID.test(taskId)) return invalid("Name the task by its id.");
     const at = this.now().toISOString();
     const found = await this.row(taskId);
     if (!found) return { ok: true, value: { deleted: false } };
+    const files = await filesOfTaskDeleted(this.io, taskId);
     await this.run(`begin immediate; ${TASK_BUMP_SQL} delete from hub_tasks where id = ${quote(taskId)}; ${this.comments.deletionSql(taskId)}
       insert or replace into hub_task_deleted(id, change_seq, deleted_at) values (${quote(taskId)}, ${TASK_SEQ_SQL}, ${quote(at)}); commit;`);
     this.log("hub.tasks.deleted", { taskId, deviceId: device.deviceId });
     await this.cards.close(found.conversationId, rowCards(found), "The task was deleted");
-    return { ok: true, value: { deleted: true } };
+    return { ok: true, value: { deleted: true, ...(files.length ? { files } : {}) } };
   }
 
   /** Tasks with an assignee not in a done column of their board. Done
@@ -875,6 +887,7 @@ export function requestHash(request: object): string {
   asked.push(["boardFields", fields.action === "board-update" ? fields.fields ?? null : null]);
   // Fields added since, only when sent: a retry of a change a server before them recorded still matches it.
   for (const field of ["addMember", "reason", "checklist", "cards", "withdraw", "member", "addPapers", "removePapers"]) if (fields[field] !== undefined) asked.push([field, fields[field]]);
+  if (fields.attached !== undefined || fields.detached !== undefined) asked.push(["files", [filesAsked(fields.attached), fields.detached ?? []]]);
   // A picture of a card's option is taken in anew by each call: the same by what it shows.
   const same = (key: string, value: unknown): unknown => (key === "picture" && (value as Partial<ChatImageAttachment> | null)?.hubBlob?.blobHash) || value;
   return createHash("sha256").update(JSON.stringify(asked, same)).digest("hex").slice(0, 32);

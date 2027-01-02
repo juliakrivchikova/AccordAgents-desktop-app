@@ -41,12 +41,12 @@ export interface TaskImportValue {
 export const TASK_COPY_COLUMNS = [
   "id", "project", "title", "type", "priority", "column_id", "column_at", "column_seq", "moved_by", "fields_json", "conversation_id",
   "assignee_id", "assignee_handle", "links_json", "plan_json", "live_json", "version", "created_at", "updated_at", "created_by",
-  "updated_by", "history_json", "notes", "search_text", "column_note", "column_note_at", "moved_in", "members_json", "checklist_json", "cards_json", "papers_json"
+  "updated_by", "history_json", "notes", "search_text", "column_note", "column_note_at", "moved_in", "members_json", "checklist_json", "cards_json", "papers_json", "files_json"
 ] as const;
 export const TASK_BOARD_COPY_COLUMNS = ["project", "board_json", "version", "updated_at", "updated_by"] as const;
 export const TASK_COMMENT_COPY_COLUMNS = [
   "id", "task_id", "project", "seq", "at", "by", "conversation_id", "participant_id", "chat_title", "body", "reply_to", "chain",
-  "deliveries_json", "quiet"
+  "deliveries_json", "quiet", "files_json"
 ] as const;
 export const TASK_SUBSCRIPTION_COPY_COLUMNS = ["task_id", "conversation_id", "participant_id", "handle", "at", "by", "events_json"] as const;
 

@@ -6,7 +6,7 @@ import type {
 import { APP_CHAT_ASK_USER_TOOL, APP_TOOL_PERMISSION_TOOL } from "../../../../shared/appMcpToolContracts";
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import {
-  appUserQuestionFromToolInput, chatUserQuestionSet, keepsWorking, keptUserQuestionAnswers, normalizeUserQuestionAnswers, questionAnsweredAsMessage,
+  answersAttached, appUserQuestionFromToolInput, chatUserQuestionSet, keepsWorking, keptUserQuestionAnswers, normalizeUserQuestionAnswers, questionAnsweredAsMessage,
   userQuestionAnswersSummary, userQuestionAnswerText, userQuestionSummary
 } from "../../../../shared/userQuestions";
 import { asRecord } from "../../../../shared/stableJson";
@@ -393,6 +393,7 @@ export class QuestionMessages {
       threadId: trigger?.metadata?.threadId ?? trigger?.id ?? "main",
       ...(trigger ? { parentMessageId: trigger.id, sourceMessageId: trigger.id } : {}),
       ...(trigger?.metadata?.chatThreadRootId ? { chatThreadRootId: trigger.metadata.chatThreadRootId } : {}),
+      ...answersAttached(approval.questionAnswers),
       hiddenFromTimeline: true
     });
     conversation.messages.push(answer);

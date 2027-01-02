@@ -1,0 +1,92 @@
+/* Where the User writes to an agent (writing-field.tsx): the words, what is
+   attached to them, and under them the paperclip, the microphone and the
+   buttons that send it. */
+.writing-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-12);
+  background: var(--ui-bg);
+}
+
+/* A file is held over it, as over the composer. */
+.writing-field[data-drag-over="true"] {
+  border-color: var(--ui-primary);
+  background: var(--ui-row-hover);
+}
+
+.writing-field > .pending-image-strip {
+  padding: 0;
+}
+
+/* The name of who it is for gives way first, then the buttons stand under it.
+   A recording is wider than its button and moves nothing. */
+.writing-field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.writing-field-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.writing-field-tools:not(:last-child) {
+  flex: 1 1 auto;
+}
+
+.writing-field-tools:has([role="combobox"]) {
+  flex-basis: 176px;
+}
+
+.writing-field-tools > :not([role="combobox"]) {
+  flex: none;
+}
+
+.writing-field-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* In a form or a card with buttons of its own: as any field of the kit. */
+.writing-field.is-plain {
+  gap: 2px;
+  padding: 7px 7px 4px 10px;
+  border-radius: var(--ui-radius-8);
+  transition: border-color 120ms var(--ease-ui-out), box-shadow 120ms var(--ease-ui-out);
+}
+
+.writing-field.is-plain:has(textarea:focus-visible) {
+  border-color: var(--ui-primary);
+  box-shadow: 0 0 0 3px var(--ui-focus);
+}
+
+.writing-field[data-disabled] {
+  opacity: 0.5;
+}
+
+/* Of one row: its tools at the end of the line. */
+.writing-field.is-line {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  padding: 1px 3px 1px 10px;
+}
+
+.writing-field.is-line > :not(textarea, .writing-field-row) {
+  grid-column: 1 / -1;
+}
+
+.writing-field.is-line > .writing-field-row {
+  grid-area: 1 / 2;
+}

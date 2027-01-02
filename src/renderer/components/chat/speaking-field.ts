@@ -32,6 +32,9 @@ const subscribe = (listener: () => void): (() => void) => {
 
 export const isSpeakingInto = (name: string): boolean => speaking?.names.includes(name) ?? false;
 
+/** The same, for what is drawn. */
+export const useIsSpeakingInto = (name: string): boolean => useSyncExternalStore(subscribe, () => isSpeakingInto(name));
+
 /** Ends a dictation into a field of this name (none, into any of this window) and puts its words there. False when some
  *  could not be made out: the field says so, and nothing is sent without them. Throws while another window dictates into it. */
 export async function endSpeaking(name?: string): Promise<boolean> {
@@ -104,11 +107,12 @@ export function useFieldDictation({ names, field, value, onChange, onSpoken, onL
   return dictation;
 }
 
-/** A button that sends what stands in a field of this name: with what she is saying into it, once that is there. `send`: as it is drawn then; one that is gone by then sends nothing. */
-export function useSendSpoken(name: string, send: () => void): { isSpeaking: boolean; send: () => void } {
+/** A button that sends what stands in a field of this name: with what she is saying into it, once that is there. `send`: as it is drawn then;
+ *  one that is gone by then sends nothing, unless it `outlives` its field, whose onLate has the words. */
+export function useSendSpoken(name: string, send: () => void, outlives = false): { isSpeaking: boolean; send: () => void } {
   const latest = useRef(send);
   latest.current = send;
-  const isSpeaking = useSyncExternalStore(subscribe, () => isSpeakingInto(name));
+  const isSpeaking = useIsSpeakingInto(name);
   const isHere = useRef(false);
   useEffect(() => {
     isHere.current = true;
@@ -121,8 +125,8 @@ export function useSendSpoken(name: string, send: () => void): { isSpeaking: boo
     into.isAwaited = true;
     void into.end().then((isWhole) => {
       into.isAwaited = false;
-      if (isWhole && isHere.current) latest.current();
+      if (isWhole && (isHere.current || outlives)) latest.current();
     });
-  }, [name]);
+  }, [name, outlives]);
   return { isSpeaking, send: press };
 }

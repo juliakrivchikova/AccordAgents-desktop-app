@@ -2,9 +2,8 @@ import React from "react";
 import { CheckIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Textarea } from "@/components/ui/textarea";
 import { CLI_PROVIDER_SETUP } from "../../../shared/cliReadiness";
-import type { AccordProviderChoice, ChatParticipant, ChatProviderKind, EffectiveSubagentProvider } from "../../../shared/types";
+import type { AccordProviderChoice, AttachedInputs, ChatParticipant, ChatProviderKind, EffectiveSubagentProvider } from "../../../shared/types";
 import {
   type AccordLauncherChoices,
   accordAgentOrder,
@@ -33,6 +32,9 @@ import { ChatMemberMark, ChatProviderMark, ChatSessionsPresentationContext } fro
 import { AccordMergeIcon } from "./accord-merge-icon";
 import { ChatAccordAgentPickers } from "./chat-accord-agent-pickers";
 import { providerLabel } from "./chat-conversation-data";
+import { useSendSpoken } from "./speaking-field";
+import { useAttachedFiles } from "./use-attached-files";
+import { WritingField } from "./writing-field";
 import { sessionsViewLabel, type SessionsViewNames } from "../../../shared/sessionsViewText";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
@@ -44,6 +46,7 @@ export interface ChatAccordLauncherPayload {
   /** The model and effort chosen for some of those CLIs. */
   targetProviderChoices: AccordProviderChoice[];
   subject: string;
+  attached?: AttachedInputs;
 }
 
 /** The chat's main session as the window needs it: its CLI's new agent is
@@ -127,7 +130,10 @@ function ChatAccordLauncherForm(props: ChatAccordLauncherProps & { saving: boole
   const facilitator = participants.find((participant) => participant.id === resolvedFacilitatorId);
   const subject = choices.subject;
   const validation = validationMessage(resolvedFacilitatorId, selection.targetIds.length + selection.agentKinds.length, subject);
-  const canSubmit = !saving && !props.disabled && !validation;
+  const name = React.useId();
+  const spoken = useSendSpoken(name, () => void submit());
+  const { files, attached, isReady } = useAttachedFiles();
+  const canSubmit = !saving && !props.disabled && isReady && (!validation || (spoken.isSpeaking && validation === SUBJECT_REQUIRED));
   const locked = saving || props.disabled;
 
   // Saved at once, not in a state update: a start from New chat leaves its
@@ -151,7 +157,7 @@ function ChatAccordLauncherForm(props: ChatAccordLauncherProps & { saving: boole
   };
 
   const submit = async (): Promise<void> => {
-    if (!canSubmit) {
+    if (!canSubmit || validation) {
       return;
     }
     setSaving(true);
@@ -161,7 +167,8 @@ function ChatAccordLauncherForm(props: ChatAccordLauncherProps & { saving: boole
         targetParticipantIds: selection.targetIds,
         targetProviderKinds: selection.agentKinds,
         targetProviderChoices: selection.agentChoices,
-        subject: subject.trim()
+        subject: subject.trim(),
+        ...(attached ? { attached } : {})
       });
       if (started) {
         updatePreferences((current) => ({
@@ -186,19 +193,18 @@ function ChatAccordLauncherForm(props: ChatAccordLauncherProps & { saving: boole
             <p className="chat-accord-hint" id="chat-accord-subject-hint">
               {t("What should the members agree on? Each one answers on its own first, then they settle on one resolution that everyone signs.")}
             </p>
-            <Textarea
+            <WritingField
               id="chat-accord-subject"
-              className="chat-accord-subject"
+              className="min-h-14"
               value={subject}
               rows={3}
               placeholder={t("Decision or topic to resolve")}
               aria-describedby="chat-accord-subject-hint"
               disabled={locked}
               data-testid="chat-accord-subject"
-              onChange={(event) => {
-                const value = event.currentTarget.value;
-                setChoices((current) => ({ ...current, subject: value }));
-              }}
+              names={[name]}
+              files={files}
+              onValueChange={(value) => setChoices((current) => ({ ...current, subject: value }))}
             />
             {preferences.subjects.length > 0 && (
               <div className="chat-accord-subject-history" data-testid="chat-accord-subject-history">
@@ -325,7 +331,7 @@ function ChatAccordLauncherForm(props: ChatAccordLauncherProps & { saving: boole
           <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => props.onOpenChange(false)}>
             {t("Cancel")}
           </Button>
-          <Button type="button" size="sm" disabled={!canSubmit} data-testid="chat-accord-start" onClick={() => void submit()}>
+          <Button type="button" size="sm" disabled={!canSubmit} data-testid="chat-accord-start" onClick={spoken.send}>
             {saving && <Delayed><Spinner size={14} /></Delayed>}
             {t("Start Accord")}
           </Button>

@@ -286,7 +286,7 @@ export const CHAT_TOOLS: readonly AppMcpToolContract[] = [
         "properties": {
           "attachmentId": {
             "type": "string",
-            "description": "Attachment id from app_chat_list_attachments or message metadata."
+            "description": "Attachment id from app_chat_list_attachments, message metadata, or the files of a task (app_tasks_read)."
           },
           "conversationId": {
             "type": "string",

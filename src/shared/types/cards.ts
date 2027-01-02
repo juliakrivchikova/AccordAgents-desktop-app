@@ -4,7 +4,7 @@ import type { ChatToolPermissionScope } from "../toolPermissionScope";
 import type { DecisionPlace } from "./chatComments";
 import type { PaperToSign } from "./papers";
 import type { ChatCodexApprovalRequest } from "./codexApprovals";
-import type { ChatImageAttachment } from "./messages";
+import type { Attached, ChatImageAttachment, Given } from "./messages";
 import type { ChatParticipantRequestApprovalRequest } from "./memberRequests";
 import type { ChatAgentMode, ChatAppToolCapability, ChatShellPermissionRule } from "./members";
 import type {
@@ -43,6 +43,8 @@ export interface ChatPendingChoice {
   selectedOptionId?: string;
   customAnswer?: string;
   note?: string;
+  /** What she attached to either: among the chat's files. */
+  attached?: Attached;
   selectedAt?: string;
   cancelledAt?: string;
   /** When the member asked it (the end of the reply that carries it). */
@@ -182,10 +184,15 @@ export interface ChatUserQuestionAnswer {
   /** A secret question answered in her own words: the words reached the
    *  member and are not kept. */
   hidden?: boolean;
+  /** What she attached to it, among the chat's files. */
+  attached?: Attached;
 }
 
 /** Her answers to a question card, by question id. */
 export type ChatUserQuestionAnswers = Record<string, ChatUserQuestionAnswer>;
+
+/** The same as she gives them on a card of this device. */
+export type GivenAnswers = Record<string, Given<ChatUserQuestionAnswer>>;
 
 /** What Claude Code's plan approval shows and offers. Answered, it keeps
  *  the plan only up to CLAUDE_PLAN_KEPT_CHARS (until 2026-12-13 it was
@@ -211,6 +218,8 @@ export interface ChatClaudePlanApproval {
 export interface ChatClaudePlanDecision {
   optionId: string;
   feedback?: string;
+  /** With her words, or without them: among the chat's files. */
+  attached?: Attached;
 }
 
 /** A member asks the User to sign in to (or reconnect) an MCP server its task

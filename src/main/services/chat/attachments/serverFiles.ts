@@ -1,10 +1,12 @@
 import type { DeviceEventBlobReference } from "../../../../shared/deviceEventBlobs";
-import type { HubApprovalCardPayload } from "../../../../shared/hubCards";
+import { attachedFiles } from "../../../../shared/attached";
+import { isStoredChatImage } from "../../../../shared/chatAttachments";
+import { answerFiles, type HubApprovalCardPayload } from "../../../../shared/hubCards";
 import { chatInterimPostAttachmentIds } from "../../../../shared/interimPosts";
 import type { HubOp } from "../../../../shared/hubOps";
 import type { TaskCopyRow } from "../../../../shared/serverMove";
-import type { HubTasksRequest } from "../../../../shared/tasks";
-import type { AddArtifactFileRequest, ChatAttachment, ChatUserQuestionSet } from "../../../../shared/types";
+import { TASK_FILES_CHAT, type HubTasksRequest } from "../../../../shared/tasks";
+import type { AddArtifactFileRequest, Attached, ChatAttachment, ChatUserQuestionSet } from "../../../../shared/types";
 import { chatUserQuestionSet, optionPictures } from "../../../../shared/userQuestions";
 import type { HubClient } from "../../hubClient";
 
@@ -20,13 +22,15 @@ const listed = (value: unknown): ChatAttachment[] => (Array.isArray(value) ? val
  * What an operation names that the User's server keeps apart, by its bytes. A
  * picture is in a message from the message's creation, so an update brings
  * only those of posts made into a running reply during its turn
- * (interimPosts.ts); a chat, or its papers, moving to a server come whole.
+ * (interimPosts.ts), and what the User added to a message of hers in the queue; a chat, or its papers, moving to a server come whole.
  */
 function attachmentsOf(op: HubOp): ChatAttachment[] {
   switch (op.kind) {
     case "message.create":
       return [...listed(op.message.metadata?.imageAttachments), ...listed(op.message.metadata?.fileAttachments)];
     case "message.update": {
+      // Her queued message, with what she added to it as she edited it.
+      if (op.message.role === "user") return op.message.metadata?.editedAt ? attachedFiles(op.message.metadata) : [];
       const posted = chatInterimPostAttachmentIds(op.message);
       return listed(op.message.metadata?.imageAttachments).filter((attachment) => posted.has(attachment?.id));
     }
@@ -36,6 +40,10 @@ function attachmentsOf(op: HubOp): ChatAttachment[] {
       return [(op.request as unknown as AddArtifactFileRequest).file];
     case "card.raise":
       return optionPictures(chatUserQuestionSet((op.card as Partial<HubApprovalCardPayload>).approval?.request)?.questions);
+    case "card.answer":
+      return answerFiles(op.answer);
+    case "turn.edit":
+      return attachedFiles(op.attached);
     case "artifact.import":
       return (op.rows.artifacts ?? []).flatMap(({ files }) => files ?? []);
     default:
@@ -46,24 +54,33 @@ function attachmentsOf(op: HubOp): ChatAttachment[] {
 export const filesOfOps = (ops: readonly HubOp[]): NamedFiles[] => ops.map((op) => ({ conversationId: op.conversationId, attachments: attachmentsOf(op) }));
 
 /** Whether they name a file that is no picture: a server from before those keeps none. */
-export const namesFiles = (ops: readonly HubOp[]): boolean => ops.some((op) => (op.kind === "message.create" ? [op.message] : op.kind === "chat.import" ? op.messages : [])
+export const namesFiles = (ops: readonly HubOp[]): boolean => ops.some((op) => (op.kind === "card.answer" && answerFiles(op.answer).some((file) => !isStoredChatImage(file))) || (op.kind === "message.create" ? [op.message] : op.kind === "chat.import" ? op.messages : [])
   .some((message) => listed(message.metadata?.fileAttachments).length > 0));
 
-/** The same of a request about tasks: the pictures of the cards it raises, or brings with tasks from another server. */
+/** The same of a request about tasks: what the User attached, and the pictures of the cards it raises, or all of it with tasks from another server. */
 export function filesOfTasks(request: HubTasksRequest): NamedFiles[] {
   if (request.action === "block") return request.conversationId ? [{ conversationId: request.conversationId, attachments: optionPictures(request.cards) }] : [];
-  return request.action === "import" ? (request.tasks ?? []).flatMap(filesOfTask) : [];
+  if (request.action === "comment" || request.action === "create" || request.action === "update") return [{ conversationId: TASK_FILES_CHAT, attachments: attachedFiles(request.attached) }];
+  return request.action === "import" ? [...(request.tasks ?? []).flatMap(filesOfTask), ...[...request.tasks ?? [], ...request.comments ?? []].flatMap(filesAttached)] : [];
 }
+
+/** Whether it attaches files, which a server from before them would drop without a word. */
+export const attachesToTask = (request: HubTasksRequest): boolean => "attached" in request && attachedFiles(request.attached).length > 0;
+
+const filesAttached = ({ files_json: files }: TaskCopyRow): NamedFiles[] =>
+  (typeof files === "string" ? [{ conversationId: TASK_FILES_CHAT, attachments: attachedFiles(JSON.parse(files) as Attached) }] : []);
 
 function filesOfTask({ conversation_id: conversationId, cards_json: cards }: TaskCopyRow): NamedFiles[] {
   if (typeof conversationId !== "string" || typeof cards !== "string" || !cards.includes("hubBlob")) return [];
-  return [{ conversationId, attachments: (JSON.parse(cards) as Array<{ set: ChatUserQuestionSet }>).flatMap(({ set }) => optionPictures(set.questions)) }];
+  return [{ conversationId, attachments: (JSON.parse(cards) as Array<{ set: ChatUserQuestionSet; attached?: Attached }>).flatMap(({ set, attached }) => [...optionPictures(set.questions), ...attachedFiles(attached)]) }];
 }
 
 /** How long a file put on the server is taken to be there without putting it
  *  again: well under the day the server keeps a body nothing names yet (a
  *  message deleted since may have let it go). */
 const PUT_REMEMBERED_MS = 10 * 60_000;
+
+type KeptFiles = "fileAttachmentsSupported" | "writtenFilesSupported";
 
 /** Where a device's files are (ChatService). */
 interface FilesOnDevice {
@@ -75,7 +92,8 @@ interface FilesOnDevice {
 export class ServerFiles {
   /** By content, with when. */
   private readonly lately = new Map<string, number>();
-  private keepsFiles?: HubClient;
+  /** The server that said so. */
+  private readonly keeps: Partial<Record<KeptFiles, HubClient>> = {};
 
   constructor(private readonly device: () => FilesOnDevice) {}
 
@@ -105,16 +123,16 @@ export class ServerFiles {
     return put;
   }
 
-  /** Whether this server keeps files that are no pictures; undefined when it does not say (within `timeoutMs`). */
-  async supported(client: HubClient, timeoutMs?: number): Promise<boolean | undefined> {
-    if (this.keepsFiles === client) return true;
+  /** Whether this server keeps files that are no pictures, or what comes with any words of hers but a message; undefined when it does not say (within `timeoutMs`). */
+  async supported(client: HubClient, timeoutMs?: number, what: KeptFiles = "fileAttachmentsSupported"): Promise<boolean | undefined> {
+    if (this.keeps[what] === client) return true;
     const probe = client.health().catch(() => undefined);
     const health = timeoutMs
       ? await Promise.race([probe, new Promise<undefined>((resolve) => { const t = setTimeout(() => resolve(undefined), timeoutMs); t.unref?.(); })])
       : await probe;
     if (!health) return undefined;
-    const supported = health.fileAttachmentsSupported === true;
-    if (supported) this.keepsFiles = client;
+    const supported = health[what] === true;
+    if (supported) this.keeps[what] = client;
     return supported;
   }
 }

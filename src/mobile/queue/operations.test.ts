@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { hubTurnRunId } from "../../shared/hubOps";
+import type { Card } from "../protocol/cards";
 import type { TimelineEvent } from "../protocol/timeline";
 import { isUnmade, type NewEntry, type OfKind, type Payloads, type QueueEntry } from "./entry";
 import { handlesOf, messageOf, messageRefusal, uploadFiles } from "./message";
-import { sendMessage, startChat, turnOf } from "./operations";
+import { answerCard, editQueued, hasFiles, operationOf, sendMessage, startChat, turnOf } from "./operations";
 
 const members = [{ id: "p-1" }, { id: "p-1-2" }];
 
@@ -60,4 +61,24 @@ test("a chat the server refused to make is not there to be read", () => {
   const entries = (status: QueueEntry["status"]) => [{ ...create, status }] as QueueEntry[];
   const { conversationId } = create ?? assert.fail();
   assert.deepEqual([isUnmade(entries("refused"), conversationId), isUnmade(entries("acked"), conversationId)], [true, false]);
+});
+
+test("files go up with an answer and an edit, each to the words they came with, and never to a server that would lose them", async () => {
+  const server = (writtenFilesSupported?: true) => ({ health: async () => ({ fileAttachmentsSupported: true, writtenFilesSupported }), upload: async () => ({}) }) as unknown as Parameters<typeof uploadFiles>[0];
+  const file = (question?: string) => ({ kind: "file" as const, dataBase64: "AA==", mimeType: "text/plain", filename: `${question}.txt`, for: question });
+  const sent = async ([entry]: NewEntry[]) => {
+    assert.ok(entry && hasFiles(entry) && !entry.op, "it waits for its files");
+    await assert.rejects(uploadFiles(server(), entry, () => true), /older program that cannot take files/);
+    return operationOf(entry, [], (await uploadFiles(server(true), entry, () => true))!) as unknown as Record<string, any>;
+  };
+  const base = { id: "k", conversationId: "c", title: "", summary: "", allowsCustomAnswer: true, allowsCancel: false, status: "pending", createdAt: "", options: [] } as unknown as Card;
+  const names = (attached: { fileAttachments: Array<{ filename: string }> }) => attached.fileAttachments.map(({ filename }) => filename);
+  const questions = await sent(answerCard({ ...base, kind: "permission", questions: [] } as Card, { questionAnswers: { q1: { selected: [] }, q2: { selected: [], other: "So" } } }, undefined, [file("q1"), file("q2")]));
+  assert.deepEqual(Object.values(questions.answer.questionAnswers).map((answer: any) => names(answer.attached)), [["q1.txt"], ["q2.txt"]]);
+  const choice = await sent(answerCard({ ...base, kind: "choice" } as Card, { custom: "" }, undefined, [file("k")]));
+  assert.deepEqual([choice.answer.selectedOptionId, names(choice.answer.attached)], ["__custom__", ["k.txt"]]);
+  const turns = ["p-1", "p-2"].map((participantId) => ({ runId: hubTurnRunId("m", participantId), messageId: "m", participantId }));
+  const edits = editQueued("c", turns, { editId: "e", action: "save", content: "now", attachments: [file("m")] });
+  const ids = await Promise.all(edits.map(async (edit) => (await sent([edit])).attached.fileAttachments[0].id));
+  assert.equal(ids[0], ids[1], "one file, whichever of its members saves the edit");
 });

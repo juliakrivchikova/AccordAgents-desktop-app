@@ -1,9 +1,9 @@
 import type {
-  ChatAppToolApprovalRequest, ChatAppToolApprovalScope, ChatApprovalAnsweredBy, ChatClaudePlanDecision, ChatUserQuestionAnswers
+  ChatAppToolApprovalRequest, ChatAppToolApprovalScope, ChatApprovalAnsweredBy, ChatClaudePlanDecision, GivenAnswers
 } from "./cards";
 import type { CloudRunRemoteExecutionMode } from "./cloudRuns";
 import type { ChatAgentMode, ChatAgentPermissions, ChatParticipantInput, ChatReasoningEffort } from "./members";
-import type { ChatAttachment, ChatFileAttachment, ChatFileInput, ChatImageAttachment, ChatImageInput, ChatMessage } from "./messages";
+import type { Attached, AttachedInputs, ChatAttachment, ChatFileAttachment, ChatFileInput, ChatImageAttachment, ChatImageInput, ChatMessage, Given } from "./messages";
 import type { ChatProviderKind } from "./providers";
 import type { RepoFileMention } from "./repositories";
 import type { ChatSkillMention } from "./skills";
@@ -129,6 +129,8 @@ export interface StartChatAccordRequest {
    *  task would (subagentMemberRuntime). */
   targetProviderChoices?: AccordProviderChoice[];
   subject: string;
+  /** What the User attached to the subject. */
+  attached?: AttachedInputs;
 }
 
 /** A CLI's new member's model and effort, both as shown when chosen; ""
@@ -192,6 +194,9 @@ export interface EditQueuedMessageRequest {
   messageId: string;
   action: "hold" | "save" | "cancel";
   content?: string;
+  /** Files she adds to it with its save: from her other device they are on her server already. */
+  inputs?: AttachedInputs;
+  attached?: Attached;
   /** The edit's id from its hold (EditQueuedMessageResult.editId), for its save or cancel. */
   editId?: string;
 }
@@ -315,6 +320,9 @@ export interface RespondToChatChoiceRequest {
   selectedOptionId?: string;
   customAnswer?: string;
   note?: string;
+  /** What she attached, as she picked it here (`inputs`), or among the chat's files already. */
+  inputs?: AttachedInputs;
+  attached?: Attached;
   runId?: string;
 }
 
@@ -326,10 +334,10 @@ export interface RespondToChatAppToolApprovalRequest {
   draftOverride?: ChatAppToolApprovalRequest;
   codexDecisionId?: string;
   /** Claude Code's plan approval: the row she picked and her words. */
-  planDecision?: ChatClaudePlanDecision;
+  planDecision?: Given<ChatClaudePlanDecision>;
   /** A question card: her answers, by question id (unchecked here; the
    *  card's owner checks them against its questions). */
-  questionAnswers?: ChatUserQuestionAnswers;
+  questionAnswers?: GivenAnswers;
   /** A question card declined because the User wrote to its member instead
    *  (that message): as the CLI's Esc, her message goes to the member. */
   declinedByMessageId?: string;

@@ -126,6 +126,7 @@ const ChatAwaitingCard = (props: ChatAwaitingDockSlotProps & { item: ChatAwaitin
         return (
           <ChatSessionsChoiceRow
             message={message}
+            conversationId={props.conversationId}
             title={sessions.sessions.memberTitle(message.participantId)}
             participant={props.participants.find((participant) => participant.id === message.participantId)}
             submittingChoiceIds={props.submittingChoiceIds}
@@ -137,6 +138,7 @@ const ChatAwaitingCard = (props: ChatAwaitingDockSlotProps & { item: ChatAwaitin
       return (
         <ChatChoiceCard
           choice={choice}
+          conversationId={props.conversationId}
           requesterLabel={authorForMessage(message, "chat")}
           submitting={props.submittingChoiceIds.has(choice.id)}
           onConfirm={(response) => props.onRespondToChoice(message.id, choice.id, response)}

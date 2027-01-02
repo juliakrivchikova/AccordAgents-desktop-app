@@ -16,7 +16,7 @@ import { usedApprovalCard } from "../shared/usedCardView";
 import { buildMobileChatList, buildMobileTimelinePage, mobileChatMembers, mobileListedChats } from "../main/services/mobileChatCatalog";
 import { timelineEventsFromSnapshot, type MobileChatListItem, type MobileTimelineEvent, type MobileTimelineTurn } from "../main/services/mobileTimeline";
 import { TURN_FINISHED_NOTE_ID_PREFIX, TURN_FINISHED_NOTE_REMOVALS_PER_PAGE } from "../shared/turnFinishedNote";
-import type { HubApprovalCardPayload } from "../shared/hubCards";
+import { answerFiles, type HubApprovalCardPayload } from "../shared/hubCards";
 import { chatUserQuestionSet, optionPictures } from "../shared/userQuestions";
 import { OPEN_CARDS_MAX } from "../main/services/hubOpsStore";
 import type { StorageService } from "../main/services/storage";
@@ -730,7 +730,7 @@ export class HubPhoneApi {
     if (!attachmentId || attachmentId.length > 200 || messageId.length > 256) return { status: 400, body: { ok: false, error: "attachmentId required" } };
     const files = messageId ? await this.messageFiles(conversationId, messageId) : await this.options.paperFiles(conversationId);
     const record: Partial<ChatAttachment> | null | undefined = files.find((item) => item?.id === attachmentId) ??
-      (messageId ? undefined : await this.cardPicture(conversationId, attachmentId));
+      (messageId ? undefined : await this.cardFile(conversationId, attachmentId));
     if (!record) return { status: 200, body: { ...base, reason: "unavailable" } };
     if (typeof record.sizeBytes === "number" && record.sizeBytes > PHONE_ATTACHMENT_MAX_BYTES) return { status: 200, body: { ...base, reason: "too-large" } };
     if (!isDeviceEventBlobReference(record.hubBlob)) {
@@ -743,9 +743,9 @@ export class HubPhoneApi {
     return { status: 200, body: dataBase64 !== undefined ? { ...base, filename: record.filename, mimeType: record.mimeType, dataBase64 } : { ...base, reason: "unavailable" } };
   }
 
-  private async cardPicture(conversationId: string, attachmentId: string): Promise<ChatAttachment | undefined> {
-    const cards = await this.options.store.hubOps().cardsWithPicture(conversationId, attachmentId);
-    return cards.flatMap(({ card }) => optionPictures(chatUserQuestionSet((card as Partial<HubApprovalCardPayload>).approval?.request)?.questions)).find(({ id }) => id === attachmentId);
+  private async cardFile(conversationId: string, attachmentId: string): Promise<ChatAttachment | undefined> {
+    const cards = await this.options.store.hubOps().cardsWithFile(conversationId, attachmentId);
+    return cards.flatMap(({ card, answer }) => [...optionPictures(chatUserQuestionSet((card as Partial<HubApprovalCardPayload>).approval?.request)?.questions), ...answerFiles(answer)]).find(({ id }) => id === attachmentId);
   }
 
   private async messageFiles(conversationId: string, messageId: string): Promise<Array<ChatAttachment | null>> {

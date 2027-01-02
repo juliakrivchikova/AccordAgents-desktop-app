@@ -1,13 +1,14 @@
 import { accordClosedLine } from "../../shared/accordProgress";
+import { attachedOf } from "../../shared/attached";
 import { hubTurnMessageId, hubTurnOfRun, type HubConversationFields, type HubOp } from "../../shared/hubOps";
 import { newChatIntro, newChatMetadata } from "../../shared/newChat";
 import { ARTIFACT_USER_MEMBER, type ChatMessage, type ChatParticipant, type ChatViewMode, type PhoneConfirmation } from "../../shared/types";
 import type { Card } from "../protocol/cards";
 import { memberOf, type Chat, type Member } from "../protocol/chats";
 import type { TimelineEvent } from "../protocol/timeline";
-import { answerOf, type CardAnswer } from "./card-answer";
-import type { Act, NewEntry, OfKind, PaperAct, Payloads, TurnName } from "./entry";
-import { deliveryOf, handlesOf, messageOf, type UploadedFiles } from "./message";
+import { answerOf, withFiles, type CardAnswer } from "./card-answer";
+import type { Act, NewEntry, PaperAct, Payloads, PendingFile, TurnName } from "./entry";
+import { deliveryOf, handlesOf, messageOf, type FiledEntry, type UploadedFiles } from "./message";
 
 /*
  * Everything she can do to a chat, one builder each: give what it returns to
@@ -21,7 +22,7 @@ export const sendMessage = (
   events: readonly TimelineEvent[],
   said: Payloads["message.created"]
 ): NewEntry[] => {
-  const payload = said.attachments ? { ...said, attachments: said.attachments.map((file) => ({ id: crypto.randomUUID(), ...file })) } : said;
+  const payload = said.attachments ? { ...said, attachments: named(said.attachments) } : said;
   const delivery = deliveryOf(chat, events, payload);
   const message = written({ kind: "message.created", payload }, chat.id, { hubDelivery: delivery }, handlesOf(chat.members, delivery.targets));
   return [message, ...delivery.unknownHandles.map((handle) => systemLine(chat.id, `No member named @${handle}.`, message, {
@@ -30,6 +31,9 @@ export const sendMessage = (
     ...(payload.threadRootId ? { chatThreadRootId: payload.threadRootId } : {})
   }))];
 };
+
+/** Each file by an id of its own, the same wherever it goes. */
+const named = (files: readonly PendingFile[]): PendingFile[] => files.map((file) => ({ id: crypto.randomUUID(), ...file }));
 
 /** A new chat and its first message, which are kept together or not at all. A fork has no first message. */
 export const startChat = (
@@ -70,17 +74,21 @@ export const sendNow = (conversationId: string, turn: TurnName & { rowRunId?: st
   [written({ kind: "turn.stop", payload: { ...turn, sendNow: true, ...(waiting ? { waitingRunId: waiting.runId } : {}) } }, conversationId)];
 
 /** One edit of a queued message, asked of every member it waits for. */
-export const editQueued = (conversationId: string, turns: readonly TurnName[], edit: Omit<Payloads["turn.edit"], keyof TurnName>): NewEntry[] =>
-  turns.map((turn) => written({ kind: "turn.edit", payload: { ...turn, ...edit } }, conversationId));
+export const editQueued = (conversationId: string, turns: readonly TurnName[], { attachments, ...edit }: Omit<Payloads["turn.edit"], keyof TurnName>): NewEntry[] => {
+  const files = attachments?.length ? { attachments: named(attachments) } : {};
+  return turns.map((turn) => written({ kind: "turn.edit", payload: { ...turn, ...edit, ...files } }, conversationId));
+};
 
 /** Stops a member that only waits for answers to its own requests: it has no turn to stop. */
 export const stopRequest = (conversationId: string, requestMessageId: string, participantId: string): NewEntry[] =>
   [written({ kind: "request.stop", payload: { requestMessageId, participantId } }, conversationId)];
 
 /** Her answer to a card a member waits on. `confirmation`: the phone's word that it is she, where the answer needs it. */
-export const answerCard = (card: Card, given: CardAnswer, confirmation?: PhoneConfirmation): NewEntry[] => {
-  const { answer, label } = answerOf(card, given);
-  return [written({ kind: "card.answer", payload: { cardId: card.id, cardKind: card.kind, answer: { ...answer, ...(confirmation ? { confirmation } : {}) }, label } }, card.conversationId)];
+export const answerCard = (card: Card, given: CardAnswer, confirmation?: PhoneConfirmation, files: readonly PendingFile[] = []): NewEntry[] => {
+  const { answer, label } = answerOf(card, given, files);
+  return [written({ kind: "card.answer", payload: {
+    cardId: card.id, cardKind: card.kind, answer: { ...answer, ...(confirmation ? { confirmation } : {}) }, label, ...(files.length ? { attachments: named(files) } : {})
+  } }, card.conversationId)];
 };
 
 /** One thing she does to a paper: nothing of it is a message. */
@@ -115,9 +123,10 @@ const written = (
   return hasFiles(entry) ? entry : { ...entry, op: operationOf(entry, handles) };
 };
 
-export const hasFiles = <Entry extends NewEntry>(entry: Entry): entry is OfKind<Entry, "message.created"> => entry.kind === "message.created" && Boolean(entry.payload.attachments?.length);
+export const hasFiles = <Entry extends NewEntry>(entry: Entry): entry is Entry & FiledEntry =>
+  (entry.kind === "message.created" || entry.kind === "card.answer" || entry.kind === "turn.edit") && Boolean(entry.payload.attachments?.length);
 
-/** The operation an entry is, also for one the old app wrote without it. `handles` and `files` belong to a message. */
+/** The operation an entry is, also for one the old app wrote without it. `handles` belong to a message; `files` are what went up for it. */
 export const operationOf = (entry: NewEntry, handles: readonly string[] = [], files?: UploadedFiles): HubOp => {
   const base = { opId: entry.eventId, conversationId: entry.conversationId };
   switch (entry.kind) {
@@ -136,12 +145,12 @@ export const operationOf = (entry: NewEntry, handles: readonly string[] = [], fi
     }
     case "turn.edit": {
       const { runId, messageId, participantId, editId, action, content } = entry.payload;
-      return { ...base, kind: "turn.edit", runId, messageId, participantId, editId, action, ...(content !== undefined ? { content } : {}) };
+      return { ...base, kind: "turn.edit", runId, messageId, participantId, editId, action, ...(content !== undefined ? { content } : {}), ...(files ? { attached: attachedOf(files.imageAttachments, files.fileAttachments) } : {}) };
     }
     case "request.stop":
       return { ...base, kind: "request.stop", requestMessageId: entry.payload.requestMessageId, participantId: entry.payload.participantId };
     case "card.answer":
-      return { ...base, kind: "card.answer", cardId: entry.payload.cardId, answer: entry.payload.answer };
+      return { ...base, kind: "card.answer", cardId: entry.payload.cardId, answer: files ? withFiles(entry.payload, files) : entry.payload.answer };
     case "message.remove":
       return { ...base, kind: "message.remove", messageId: entry.payload.messageId };
     case "paper.act": {

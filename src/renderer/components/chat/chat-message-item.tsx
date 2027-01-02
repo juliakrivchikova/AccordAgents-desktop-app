@@ -110,7 +110,7 @@ function ChatMessageRow(props: ChatMessageItemProps): JSX.Element | null {
   const taskNotice = taskNoticeOfMessage(message);
   if (taskNotice) {
     return (
-      <ChatTaskNoticeCard message={message} notice={taskNotice} waiting={props.waiting}
+      <ChatTaskNoticeCard message={message} conversationId={props.conversationId} notice={taskNotice} waiting={props.waiting}
         onStopRun={props.onStopRun} onSendNow={props.onSendNow} />
     );
   }
@@ -281,6 +281,7 @@ function ChatMessageRow(props: ChatMessageItemProps): JSX.Element | null {
           <div className="chat-choice-row-body">
             <ChatChoiceCard
               choice={choice}
+              conversationId={props.conversationId}
               requesterLabel={author}
               submitting={props.submittingChoiceIds?.has(choice.id) === true}
               onConfirm={(response) => props.onRespondToChoice(message.id, choice.id, response)}

@@ -29,6 +29,7 @@ import type {
   ChatImageAttachment, ChatProviderKind, ChatUserQuestion, ChatUserQuestionAnswer, ChatUserQuestionAnswers, ChatUserQuestionOption, ChatUserQuestionSet
 } from "./types";
 import { APP_CHAT_ASK_USER_TOOL } from "./appMcpToolContracts/toolNames";
+import { attachedNames, attachedTogether, storedAttached, withAttachedNamed } from "./attached";
 import { isStoredChatImage } from "./chatAttachments";
 import { asRecord } from "./stableJson";
 import type { AppText } from "./i18n/appText";
@@ -233,7 +234,7 @@ export function userQuestionAsk(set: ChatUserQuestionSet): string {
 export function userQuestionAnswerLine(set: ChatUserQuestionSet, answers: ChatUserQuestionAnswers | undefined): string {
   return set.questions.flatMap((question) => {
     const answer = answers?.[question.id];
-    const words = answer ? [...answer.selected, ...(answer.other ? [answer.other] : []), ...(answer.hidden ? ["(hidden)"] : [])].join(", ") : "";
+    const words = answer ? [...answer.selected, ...(answer.other ? [answer.other] : []), ...(answer.hidden ? ["(hidden)"] : [])].join(", ") || attachedNames(answer.attached) : "";
     return words ? [words] : [];
   }).join("; ");
 }
@@ -330,6 +331,15 @@ export function appUserQuestionFromToolInput(toolInput: unknown): ChatUserQuesti
   }) };
 }
 
+/** An answer for a CLI that takes words alone: what is attached to it is named in them, in her own ones or in the note to what she picked. */
+function inWords(answer: ChatUserQuestionAnswer | undefined): ChatUserQuestionAnswer | undefined {
+  if (!answer?.attached) return answer;
+  return answer.selected.length > 0 ? { ...answer, note: withAttachedNamed(answer.note, answer.attached) } : { ...answer, other: withAttachedNamed(answer.other, answer.attached) };
+}
+
+/** What is attached to these answers, for the message that brings them. */
+export const answersAttached = (answers: ChatUserQuestionAnswers | undefined): ReturnType<typeof attachedTogether> => attachedTogether(Object.values(answers ?? {}).map(({ attached }) => attached));
+
 /** The allow's input for Claude Code: what it asked, with her answers in
  *  its own shape (keyed by the question's text as it asked it). */
 export function claudeAnsweredToolInput(toolInput: unknown, set: ChatUserQuestionSet, answers: ChatUserQuestionAnswers): Record<string, unknown> {
@@ -338,7 +348,7 @@ export function claudeAnsweredToolInput(toolInput: unknown, set: ChatUserQuestio
   const answerMap: Record<string, string> = {};
   const annotations: Record<string, { notes: string }> = {};
   set.questions.forEach((question, index) => {
-    const answer = answers[question.id];
+    const answer = inWords(answers[question.id]);
     const key = asRecord(asked[index])?.question;
     if (!answer || typeof key !== "string") return;
     const words = [...answer.selected, ...(answer.other ? [answer.other] : [])].join(", ");
@@ -387,7 +397,7 @@ export function codexUserQuestionFromParams(params: unknown): ChatUserQuestionSe
 export function codexUserInputResponse(set: ChatUserQuestionSet, answers: ChatUserQuestionAnswers): { answers: Record<string, { answers: string[] }> } {
   const result: Record<string, { answers: string[] }> = {};
   for (const question of set.questions) {
-    const answer = answers[question.id];
+    const answer = inWords(answers[question.id]);
     if (!answer) continue;
     result[question.id] = {
       answers: [...answer.selected, ...(answer.other ? [answer.other] : []), ...(answer.note ? [`user_note: ${answer.note}`] : [])]
@@ -427,7 +437,7 @@ export function grokAskUserQuestionResponse(params: unknown, set: ChatUserQuesti
   const answerMap: Record<string, string[]> = {};
   const annotations: Record<string, { notes: string }> = {};
   set.questions.forEach((question, index) => {
-    const answer = answers[question.id];
+    const answer = inWords(answers[question.id]);
     const key = asRecord(list[index])?.question;
     // A note alone answers nothing in Grok's shape: the question is left
     // unanswered, not given as "Other".
@@ -471,15 +481,17 @@ export function normalizeUserQuestionAnswers(set: ChatUserQuestionSet, raw: unkn
     if (selected.length !== new Set(picked).size) throw new Error(`"${question.question.slice(0, 80)}" has no such option.`);
     const other = answerText(answer.other);
     const note = answerText(answer.note);
+    const attached = question.secret ? undefined : storedAttached(answer.attached);
     if (other && !question.allowsOther) throw new Error(`"${question.question.slice(0, 80)}" takes one of its options only.`);
+    if (attached && selected.length === 0 && !question.allowsOther) throw new Error(`"${question.question.slice(0, 80)}" takes one of its options only.`);
     if (!question.multiSelect && selected.length + (other ? 1 : 0) > 1) throw new Error(`"${question.question.slice(0, 80)}" takes one answer.`);
     // A note goes with an answer, as on the cards: alone it answers nothing
     // (Grok's and Codex's shapes have no place for it).
-    if (selected.length === 0 && !other) {
+    if (selected.length === 0 && !other && !attached) {
       if (note) throw new Error(`"${question.question.slice(0, 80)}": pick an option or write an answer; a note goes with one.`);
       continue;
     }
-    result[id] = { selected, ...(other ? { other } : {}), ...(note ? { note } : {}) };
+    result[id] = { selected, ...(other ? { other } : {}), ...(note ? { note } : {}), ...(attached ? { attached } : {}) };
   }
   if (Object.keys(result).length === 0) throw new Error("Answer at least one question.");
   return result;
@@ -504,8 +516,10 @@ export function keptUserQuestionAnswers(set: ChatUserQuestionSet, answers: ChatU
 export function userQuestionAnswerText(answer: ChatUserQuestionAnswer | undefined): string {
   if (!answer) return "not answered";
   const parts = [...answer.selected, ...(answer.other ? [`"${answer.other}"`] : []), ...(answer.hidden ? ["(hidden)"] : [])];
-  const words = parts.join(", ") || "no option picked";
-  return answer.note ? `${words} (note: ${answer.note})` : words;
+  const files = attachedNames(answer.attached);
+  const words = parts.join(", ") || (files ? `attached: ${files}` : "no option picked");
+  const more = [...(answer.note ? [`note: ${answer.note}`] : []), ...(files && parts.length > 0 ? [`attached: ${files}`] : [])];
+  return more.length > 0 ? `${words} (${more.join("; ")})` : words;
 }
 
 /** Her answers in one line: each question (by its chip) and its answer. */

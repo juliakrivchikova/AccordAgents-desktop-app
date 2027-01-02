@@ -80,12 +80,12 @@ export class MachineSupport {
     return Object.fromEntries([...known.entries()].sort(([a], [b]) => a.localeCompare(b)));
   }
 
-  /** Whether a machine delivers generic file attachments (`metadata.fileAttachments`)
+  /** Whether a machine delivers generic file attachments (`metadata.fileAttachments`), or those of an answer on a card,
    *  to its members, by the last hello it sent this desktop. */
-  fileAttachmentsSupport(machineId: string): "supported" | "outdated" | "unknown" {
+  fileAttachmentsSupport(machineId: string, what: "fileAttachmentsSupported" | "writtenFilesSupported" = "fileAttachmentsSupported"): "supported" | "outdated" | "unknown" {
     const hello = (this.link.machineConnections.connections.get(machineId)?.record ?? this.link.machineConnections.enrolled.get(machineId))?.lastHello;
     if (!hello) return "unknown";
-    return hello.fileAttachmentsSupported === true ? "supported" : "outdated";
+    return hello[what] === true ? "supported" : "outdated";
   }
 
   /** fileAttachmentsSupport of every machine that has greeted this desktop,

@@ -335,15 +335,19 @@ test("her edit of a queued message from her phone (turn.edit) reaches the member
   assert.equal((await h.write(h.machine, edit("hold"))).body.results[0].status, "rejected", "a machine never edits her words");
   const before = (await h.call<HubFeedResponse>(h.machine, "GET", "/v3/feed?after=0")).body.entries.length;
   await h.write(h.phone, edit("hold"));
-  await h.write(h.phone, edit("save", { content: "@box go now" }));
+  const attached = { fileAttachments: [{ id: "file-1", filename: "log.txt", mimeType: "text/plain", sizeBytes: 4, storageKey: "attachments/11111111-1111-4111-8111-111111111111.txt", createdAt: "2027-01-02T00:00:00.000Z" }] };
+  await h.write(h.phone, edit("save", { content: "@box go now", attached }));
   const fed = (await h.call<HubFeedResponse>(h.machine, "GET", "/v3/feed?after=0")).body.entries.slice(before).map((entry) => (entry.effect as { kind: string; turn: HubTurn }));
   assert.deepEqual(fed.map((effect) => [effect.kind, effect.turn.editRequest?.action, effect.turn.editRequest?.content, effect.turn.stopRequestedAt]),
     [["turn.stop", "hold", undefined, undefined], ["turn.stop", "save", "@box go now", undefined]], "read by an older program as nothing");
+  assert.deepEqual(fed[1]!.turn.editRequest?.attached, attached);
   assert.equal((await h.write(h.phone, edit("saved", { content: "@box no" }))).body.results[0].status, "rejected", "only the device that took it answers");
-  await h.write(h.machine, edit("saved", { content: "@box go now" }));
+  // Two members of hers may each save the same edit.
+  for (let member = 0; member < 2; member += 1) await h.write(h.machine, edit("saved", { content: "@box go now", attached }));
   let message = (await h.call<HubChatPage>(h.owner, "GET", `/v3/chat?conversationId=${chat}`)).body.messages.find((item) => item.id === "u1")!;
   assert.equal(message.content, "@box go now", "her server writes the text the phone wrote, for the device that saved it");
   assert.ok(message.metadata?.editedAt);
+  assert.deepEqual(message.metadata?.fileAttachments, attached.fileAttachments);
   assert.deepEqual(message.metadata?.queueEdit, { editId: "e1", states: { "p-box": "saved" } });
   await h.write(h.machine, edit("refused", { editId: "e2", reason: "This message was already taken." }));
   message = (await h.call<HubChatPage>(h.owner, "GET", `/v3/chat?conversationId=${chat}`)).body.messages.find((item) => item.id === "u1")!;

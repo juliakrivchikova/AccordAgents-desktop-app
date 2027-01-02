@@ -14,7 +14,7 @@
  */
 
 import type {
-  ArtifactDecision, ArtifactFile, ArtifactLock, ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor, LockedChangeAsked, PaperNews, PaperPublished, PaperState, PhoneConfirmation, VersionMarks
+  ArtifactDecision, ArtifactFile, ArtifactLock, ArtifactResult, Attached, ChatMessage, ChatMessageReactions, ChatReactor, LockedChangeAsked, PaperNews, PaperPublished, PaperState, PhoneConfirmation, VersionMarks
 } from "./types";
 import { MAX_AGENT_TOOL_SURFACE_JSON } from "./agentToolSurface";
 import type { JsonDelta } from "./jsonDelta";
@@ -224,7 +224,7 @@ export type HubOpBody =
    *  cancel), in the feed only, as a Send now is; answered by the device
    *  that took the turn (refused with why, saved with the text it saved),
    *  which her server writes on her message (ChatMessageMetadata.queueEdit). */
-  | { kind: "turn.edit"; runId: string; messageId: string; participantId: string; editId: string; action: HubQueueEditAction; content?: string; reason?: string }
+  | { kind: "turn.edit"; runId: string; messageId: string; participantId: string; editId: string; action: HubQueueEditAction; content?: string; attached?: Attached; reason?: string }
   /** `contextUsage`: the member's context use as its CLI reported it after
    *  the turn, which every device shows as it shows a local member's;
    *  `toolSurface`: what its CLI said its session can use (AgentToolSurface),
@@ -334,7 +334,7 @@ export interface HubTurn {
   withdrawRequestedAt?: string;
   /** Her edit of the message it answers, asked on another device
    *  (turn.edit): its executor does it, if still in time. Feed only. */
-  editRequest?: { editId: string; action: HubQueueEditAsk; content?: string; requestedAt: string };
+  editRequest?: { editId: string; action: HubQueueEditAsk; content?: string; attached?: Attached; requestedAt: string };
   finishedAt?: string;
   outcome?: HubTurnOutcome;
   /** The member's context use after the turn, as its device said when it
@@ -837,7 +837,7 @@ export function hubOpShapeProblem(value: unknown): string | undefined {
       return isHubTurnRunId(value.runId) && isHubOpId(value.messageId) && isName(value.participantId) ? undefined : "Invalid turn.";
     case "turn.edit":
       if (!isHubOpId(value.editId) || !["hold", "save", "cancel", "refused", "saved"].includes(value.action as string) ||
-        (value.content !== undefined && !isText(value.content, HUB_OP_MAX_BYTES)) || (value.reason !== undefined && !isText(value.reason, 2_000))) return "Invalid edit.";
+        (value.content !== undefined && !isText(value.content, HUB_OP_MAX_BYTES)) || (value.reason !== undefined && !isText(value.reason, 2_000)) || (value.attached !== undefined && !isRecord(value.attached))) return "Invalid edit.";
       return isHubTurnRunId(value.runId) && isHubOpId(value.messageId) && isName(value.participantId) ? undefined : "Invalid turn.";
     case "request.stop":
       return isHubOpId(value.requestMessageId) && isName(value.participantId) ? undefined : "Invalid request stop.";
