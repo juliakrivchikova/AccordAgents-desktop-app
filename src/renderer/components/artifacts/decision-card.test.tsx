@@ -23,7 +23,7 @@ async function mount(decisions?: ArtifactDecision[], paper: { version?: number; 
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const state = { waiting: [] as ChatComment[], sent: [] as SentComment[], decisions, open: 0, isCalledOff: false };
+  const state = { waiting: [] as ChatComment[], sent: [] as SentComment[], decisions, open: 0, isCalledOff: false, fails: "" };
   const { conversationId = `decisions-${chats += 1}` } = paper;
   const Paper = (): JSX.Element => {
     const { version = 2, archivedAt, locks, owner = "ann", keeps } = paper;
@@ -44,7 +44,7 @@ async function mount(decisions?: ArtifactDecision[], paper: { version?: number; 
       conversationId, members, ...state, recipient: (to) => members.find(({ id }) => id === to) ?? members[0],
       save: async (item) => { state.waiting = withWaitingComment(state.waiting, item); draw(); },
       remove: async (id) => { state.waiting = state.waiting.filter((item) => item.id !== id); draw(); },
-      send: async ({ comment }) => { if (state.isCalledOff) return false; state.sent = [{ ...comment!, messageId: `m${state.sent.length + 1}` }]; state.waiting = []; draw(); return true; }
+      send: async ({ comment }) => { if (state.fails) throw new Error(state.fails); if (state.isCalledOff) return false; state.sent = [{ ...comment!, messageId: `m${state.sent.length + 1}` }]; state.waiting = []; draw(); return true; }
     };
     root.render(<ChatCommentsContext.Provider value={chat}><Paper /></ChatCommentsContext.Provider>);
   };
@@ -155,6 +155,19 @@ test("Apply now sends what is picked at once, in the batch or not, and nothing e
   const { place } = state.sent[0]!;
   assert.deepEqual([place.kind === "decision" && place.before, line()], ["Both", "PDF"]);
   await unmount();
+});
+
+test("an answer that did not go stays picked on its card, and why comes into sight: in a low window the buttons stand over its place", async () => {
+  const shown: unknown[] = [];
+  const { scrollIntoView } = Element.prototype;
+  Element.prototype.scrollIntoView = function show() { shown.push(this.textContent); };
+  const { state, card, press, looks, unmount } = await mount(undefined, { keeps: true });
+  state.fails = "This chat has no member to answer.";
+  await press("PDF");
+  await press("Apply now");
+  assert.deepEqual([card().querySelector("[role=alert]")?.textContent, shown, looks()[3]], [state.fails, [state.fails], "PDF"]);
+  await unmount();
+  Element.prototype.scrollIntoView = scrollIntoView;
 });
 
 test("the answers to a paper whose owner has left are for the main session, and one that waits stays with the member it was turned to", async () => {

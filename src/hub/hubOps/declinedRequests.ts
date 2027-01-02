@@ -1,7 +1,7 @@
 import { inDraft, type PaperAt, withLocks } from "../../main/services/artifacts/paperMoves";
 import { pieceOfLock, withoutAsks } from "../../shared/askedPiece";
 import { answerOf } from "../../shared/decisionCards";
-import { askedDecisions, askedLockOf, type AskedLock } from "../../shared/lockedChange";
+import { askedDecisions, askedLockOf, type AskedLock, madeChangeAnswer } from "../../shared/lockedChange";
 import type { ArtifactDecision, ArtifactLock, ChatMessage, DecisionComment, DeclinedRequest, LockedPieceAsked } from "../../shared/types";
 
 /** A request she declines, as it stands now: her message keeps it, for the next version of the paper has it no more. */
@@ -32,7 +32,8 @@ export function withRequestsBack(at: PaperAt, answers: readonly DecisionComment[
   const back: ArtifactDecision[] = [];
   const declined = answers.flatMap((answer) => (kept[answer.id] ? [{ answer, request: kept[answer.id]! }] : [])).sort((one, other) => one.request.index - other.request.index);
   const locks = declined.reduce<readonly ArtifactLock[]>((before, { answer, request }) => {
-    const next = askedLockOf(before, answer.place) ? undefined : askedAgain(content, before, request);
+    // One she let through since, on a card of a task, is done.
+    const next = askedLockOf(before, answer.place) || madeChangeAnswer(before, answer.place) ? undefined : askedAgain(content, before, request);
     if (next) back.push({ id: answer.place.decisionId, question: answer.place.question, answer: { ...answerOf(answer, ""), unsent: true } });
     return next ?? before;
   }, at.record.locks ?? []);

@@ -118,7 +118,8 @@ export const usePaper = (found: FoundDocument, paper: PaperSummary, chat: Chat):
     }
     picked(card, { ...pick, ...next });
     flush();
-    if (isInBatch(answerNow(card))) void inTurn(() => tell(card, null));
+    // Looked at in its turn: what she has just put into the batch is there only then.
+    void inTurn(async () => { if (isInBatch(answerNow(card))) await tell(card, null); });
   }, [keepPick, picked, save, flush, answerNow, inTurn, tell]);
   const batch = useCallback(({ card, pick, given, isBatched }: Decision): void => {
     flush();
