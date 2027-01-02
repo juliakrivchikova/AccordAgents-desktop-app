@@ -121,7 +121,7 @@ export interface PaperSummary {
   /** The version in force: the head, or beside a Draft the one published last. None before v1. */
   inForce?: { version: number; versionEventId: string; approval: ArtifactApproval };
   /** The last version the User signed. */
-  signedByUser?: { version: number; versionEventId: string };
+  signedByUser?: { version: number; versionEventId: string; at: string };
   /** Answers of hers in the Draft that she has not sent. */
   unsentAnswers?: number;
   signRequest?: PaperSignRequest;

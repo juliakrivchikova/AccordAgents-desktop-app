@@ -3,7 +3,8 @@ import test from "node:test";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { memberApprovalChoices } from "../../shared/memberApprovalChoices";
 import { controlCardFromHubCard } from "../../shared/mobileControlCards";
-import type { ChatAppToolApproval, ChatParticipant, ChatParticipantSession } from "../../shared/types";
+import type { ArtifactSummary, ChatAppToolApproval, ChatParticipant, ChatParticipantSession } from "../../shared/types";
+import { signedPaperQuestion } from "./chat/approvals/signedPaperQuestion";
 import { chatParts } from "./chat/test/chatParts";
 import { approvalOf, at, chat, desk, linkedDesktop, until } from "./chat/test/cardFixtures";
 import { toolPermissionActor } from "./chat/test/permissionFixtures";
@@ -120,6 +121,33 @@ test("app_chat_ask_user about a signed paper: any member asks it, it holds no tu
   assert.equal((await approvalOf(h.desktopStorage, conversationId, approval.id))?.status, "pending");
   assert.deepEqual(memberApprovalChoices(approval), [], "only she answers it");
   assert.equal((await chatsWorkWaitingForUser({ sqlite: storageParts(h.desktopStorage).sqlite }, [conversationId])).size, 0);
+});
+
+const paper = (id: string, name: string, signedAt?: string, more: Partial<ArtifactSummary> = {}): ArtifactSummary => ({
+  id, name, owner: "codex", contributors: [], approval: { state: "approved", requiredSigners: [], signedCurrent: [] },
+  paper: { status: "signed", signable: true, ...(signedAt ? { signedByUser: { version: 1, versionEventId: `${id}-v1`, at: signedAt } } : {}) }, ...more
+}) as ArtifactSummary;
+
+test("the card about a signed paper names it: the one its member gave, else the last signed of those it writes or signs", async (t) => {
+  const papers = [
+    paper("plan", "Release [1.2] *plan*", "2027-01-01T10:00:00.000Z"), paper("report", "Report", "2027-01-01T12:00:00.000Z"),
+    paper("old", "Old plan", "2027-01-01T13:00:00.000Z", { archivedAt: "2027-01-01T14:00:00.000Z" }), paper("other", "Somebody's", "2027-01-01T15:00:00.000Z", { owner: "drew" }), paper("draft", "Unsigned")
+  ];
+  const named = (artifactId?: string, member = "codex", of = papers) => signedPaperQuestion({ signedPaperChanges: true, ...(artifactId ? { artifactId } : {}) }, of, member).questions[0]!.paper?.artifactId;
+  assert.deepEqual([named("plan"), named("release [1.2] *plan* "), named("old"), named("other")], ["plan", "plan", "old", "other"], "the one given, by its id or its name");
+  assert.deepEqual([named(), named(undefined, "drew"), named("draft", "codex", [papers[4]!])], ["report", "other", undefined]);
+  assert.throws(() => named("draft"), /has not signed "draft"\. She signed: .*"Report" \(artifactId report\)/);
+  assert.throws(() => named(undefined, "nora"), /^Error: Pass artifactId, .*work by\. She signed: /);
+
+  const conversationId = "cards-signed-paper";
+  const h = await linkedDesktop(t, chat(conversationId, { participants: [desk, CODEX] } as never));
+  // She signed it on her phone a moment ago: this copy has the paper, and the signature once it is read again.
+  let held = [paper("plan", papers[0]!.name), papers[1]!];
+  chatParts(h.desktopChat).paperFiles.papers = { list: async () => ({ ok: true, value: held }), refresh: async (_chat: string, id: string) => { if (id === "plan") held = papers; } } as never;
+  const asked = await h.desktopChat.memberControlFromTool("ask", askActor(CODEX, conversationId, "run-1", []), { signedPaperChanges: true, artifactId: "plan" });
+  const approval = await card(h, conversationId, String(asked.approvalId));
+  assert.match(approval.summary, /^You signed Release \[1\.2\] \*plan\*\. If it has to change while I work, which/);
+  assert.deepEqual(controlCardFromHubCard((await h.card(approval.id))!)!.questions![0]!.paper, { artifactId: "plan", name: "Release [1.2] *plan*" }, "the phone links it");
 });
 
 test("Antigravity's own ask_question at the end of its turn is the same card; her answer is its next message", async (t) => {

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { WHY_KEPT } from "../../shared/lockedChangeWords";
 import { OptionPicture, standInPairs, type PicturedOption } from "../chat/option-picture";
 import type { Draft, Pick } from "../data/drafts";
+import { LinkedText } from "../documents/linked-text";
 import { Button, IconButton } from "../kit/button";
 import { Field } from "../kit/field";
 import { Option, Options } from "../kit/option";
@@ -46,7 +47,7 @@ interface GroupProps {
 }
 
 const Group = ({ chatId, place, question: asked, pick, isChoice, isBegun, onChange }: GroupProps): JSX.Element => {
-  const { header, question, many, options, takesOwn, isSecret, asksWhy } = asked;
+  const { header, question, linked, many, options, takesOwn, isSecret, asksWhy } = asked;
   const isShown = useRef(false);
   useEffect(() => { isShown.current = true; }, []);
   /** A field that a tap brings out comes into view; one that was there as the request opened stays where it is. */
@@ -70,7 +71,7 @@ const Group = ({ chatId, place, question: asked, pick, isChoice, isBegun, onChan
         <div className="flex items-start gap-1">
           <div className="min-w-0 flex-1 py-2">
             {header && <p className="text-caption text-quiet">{header}</p>}
-            <h3 className="text-row whitespace-pre-wrap">{question}</h3>
+            <h3 className="text-row whitespace-pre-wrap">{linked ? <LinkedText text={linked} chatId={chatId} /> : question}</h3>
             {many && <p className="text-caption text-quiet">Select all that apply</p>}
           </div>
           {!asksWhy && <IconButton icon={NotePencilIcon} label={`Note: ${question}`} weight={pick.note ? "fill" : "regular"} className="-me-3" disabled={!canNote}

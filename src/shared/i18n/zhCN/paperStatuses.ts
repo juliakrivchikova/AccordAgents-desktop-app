@@ -42,6 +42,7 @@ export const zhCNPaperStatuses = {
   "Open draft": "打开草稿",
   // Which changes of a signed paper need her approval first.
   "If the signed paper has to change, which changes need your approval first?\n\nWhile you decide, I keep working on everything else.": "如果已签署的文档需要更改，哪些更改要先经你批准？\n\n在你决定期间，我会继续处理其他所有工作。",
+  "You signed {name}. If it has to change while I work, which changes need your approval first?\n\nWhile you decide, I keep working on everything else.": "你已签署“{name}”。如果在我工作期间需要更改它，哪些更改要先经你批准？\n\n在你决定期间，我会继续处理其他所有工作。",
   "Only locked text and new decisions": "仅锁定文本和新的决定",
   "I make other changes and keep working. You sign them once, at the end.": "其他更改我直接完成并继续工作，最后由你统一签署一次。",
   "Every change": "所有更改",

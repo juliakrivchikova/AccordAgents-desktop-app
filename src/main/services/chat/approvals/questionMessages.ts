@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
-  ChatAppToolApproval, ChatMessage, ChatParticipant, ChatUserQuestionAnswers, ChatUserQuestionRequest, ChatUserQuestionSet, Conversation,
+  ArtifactSummary, ChatAppToolApproval, ChatMessage, ChatParticipant, ChatUserQuestionAnswers, ChatUserQuestionRequest, ChatUserQuestionSet, Conversation,
   RespondToChatAppToolApprovalRequest
 } from "../../../../shared/types";
 import { APP_CHAT_ASK_USER_TOOL, APP_TOOL_PERMISSION_TOOL } from "../../../../shared/appMcpToolContracts";
@@ -43,8 +43,8 @@ export class QuestionMessages {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "approvalDecisions" | "choiceAnswers" | "codexApprovals" | "deletion" | "host" | "members" | "optionPictures" | "promptSuggestions" | "serverCards"
-      | "serverLink" | "store" | "toolPermissions"
+      | "accord" | "activeRuns" | "approvalDecisions" | "choiceAnswers" | "codexApprovals" | "deletion" | "host" | "members" | "optionPictures" | "paperFiles"
+      | "promptSuggestions" | "serverCards" | "serverLink" | "store" | "toolPermissions"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress" | "storage">
   ) {}
@@ -88,7 +88,7 @@ export class QuestionMessages {
     }
     let set: ChatUserQuestionSet;
     try {
-      set = askedSet(rawRequest);
+      set = asRecord(rawRequest)?.signedPaperChanges === true ? await this.signedPaperSet(actor, rawRequest) : askedSet(rawRequest);
     } catch (error) {
       return { ok: false, status: "invalid_request", error: error instanceof Error ? error.message : String(error) };
     }
@@ -110,6 +110,24 @@ export class QuestionMessages {
           ? SIGNED_PAPER_ASKED
           : "User has your questions on a card. End your turn now: her answers come as your next message."
     };
+  }
+
+  /** The question about a signed paper, which it names: this device's copy of the chat's papers says which ones she signed. */
+  private async signedPaperSet(actor: ChatAppMcpActor, rawRequest: unknown): Promise<ChatUserQuestionSet> {
+    const { conversationId } = actor;
+    const member = await this.chat.accord.artifactActorMember(actor);
+    const { papers } = this.chat.paperFiles;
+    const inChat = async (): Promise<ArtifactSummary[]> => {
+      const listed = await papers?.list(member, conversationId);
+      return listed?.ok ? listed.value : [];
+    };
+    const held = await inChat();
+    const given = asRecord(rawRequest)?.artifactId;
+    // Signed a moment ago on another device: its member is told at once, and this copy may not have the signature yet.
+    const unsigned = held.find(({ id, paper }) => id === given && !paper?.signedByUser);
+    if (!unsigned) return signedPaperQuestion(rawRequest, held, member);
+    await papers?.refresh(conversationId, unsigned.id).catch(() => undefined);
+    return signedPaperQuestion(rawRequest, await inChat(), member);
   }
 
   /** A turn that ended on Antigravity's ask_question, left pending when agy
@@ -477,11 +495,10 @@ export class QuestionMessages {
   }
 }
 
-/** What an app_chat_ask_user call asks: the question about a signed paper, a
- *  proposal with buttons, or one to four questions. Throws with what is wrong with it. */
+/** What an app_chat_ask_user call asks, but for the question about a signed
+ *  paper (signedPaperSet): a proposal with buttons, or one to four questions.
+ *  Throws with what is wrong with it. */
 function askedSet(raw: unknown): ChatUserQuestionSet {
-  const aboutSignedPaper = signedPaperQuestion(raw);
-  if (aboutSignedPaper) return aboutSignedPaper;
   const proposal = asRecord(raw)?.proposal;
   if (proposal !== undefined) return proposalFromInput(asRecord(proposal) ?? {}, "The proposal", false);
   const set = appUserQuestionFromToolInput(raw);

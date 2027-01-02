@@ -29,7 +29,7 @@ export function paperNewsText({ id, name, before, signs }: NewsPaper, news: Pape
   const paper = `the paper "${name}" (artifactId ${id})`;
   switch (news.kind) {
     case "signed":
-      return [`User signed v${news.version} of ${paper}.`, ...(signs ? [`${READ} ${yourSignature(news.version)}`] : []), firstSigned].join("\n\n");
+      return [`User signed v${news.version} of ${paper}.`, ...(signs ? [`${READ} ${yourSignature(news.version)}`] : []), firstSigned(id)].join("\n\n");
     case "not-now":
       return `User answered your request to sign v${news.version} of ${paper}: Not now. If the work cannot go on without her signature, ask her with a card on the task (app_tasks_block) what to do with it: pause it, or change something in the paper. If it can, go on with it. Do not remind her of it.`;
     case "published":

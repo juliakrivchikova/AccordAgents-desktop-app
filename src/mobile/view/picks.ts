@@ -1,3 +1,4 @@
+import { linkedQuestion } from "../../shared/signedPaperWords";
 import type { ChatImageAttachment, ChatUserQuestionAnswers } from "../../shared/types";
 import { USER_QUESTION_ANSWER_MAX_CHARS } from "../../shared/userQuestions";
 import type { Draft, Pick } from "../data/drafts";
@@ -10,6 +11,8 @@ export interface Question {
   /** A word or two on what it is about, from the CLI. */
   header?: string;
   question: string;
+  /** The same, with the paper it names as a link to it. */
+  linked?: string;
   many: boolean;
   options: { id: string; label: string; description?: string; picture?: ChatImageAttachment; isRecommended?: boolean }[];
   takesOwn: boolean;
@@ -27,9 +30,9 @@ export const questionsOf = (card: Card): Question[] => {
   }
   // To a change of locked text she says yes or no, whatever a server from before 2027 offers too.
   const allows = card.blocksTask?.lockedChange?.option;
-  return (card.questions ?? []).map(({ id, header, question, multiSelect, options, allowsOther, secret }) => ({
+  return (card.questions ?? []).map(({ id, header, question, paper, multiSelect, options, allowsOther, secret }) => ({
     // A CLI knows its options by their words.
-    id, header, question, many: multiSelect, options: options.map((option) => ({ ...option, id: option.label })),
+    id, header, question, linked: linkedQuestion({ question, paper }), many: multiSelect, options: options.map((option) => ({ ...option, id: option.label })),
     // Without options there is nothing else to answer with.
     takesOwn: (allowsOther && !allows) || options.length === 0,
     ...(allows ? { asksWhy: options.find(({ label }) => label !== allows)?.label } : {}),

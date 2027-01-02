@@ -109,9 +109,9 @@ Locked text changes only with User's permission and only through the app.
 
 Do not depart from the paper silently: if you do something differently from what it says, change the paper.
 
-When User first signs a paper that you will work by, find out which changes need approval. Look in your instructions, skills and notes first. If they do not say, ask once with a card in the chat: `app_chat_ask_user` with `signedPaperChanges: true`, whatever your CLI. The app writes the card:
+When User first signs a paper that you will work by, find out which changes need approval. Look in your instructions, skills and notes first. If they do not say, ask once with a card in the chat: `app_chat_ask_user` with `signedPaperChanges: true` and the paper's `artifactId`, whatever your CLI. The app writes the card:
 
-> If the signed paper has to change, which changes need your approval first?
+> You signed *the paper's name*. If it has to change while I work, which changes need your approval first?
 >
 > While you decide, I keep working on everything else.
 >
