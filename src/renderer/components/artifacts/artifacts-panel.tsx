@@ -41,7 +41,7 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
     conversationId, selectedId, summary, focus: props.focus, takeFocus: props.takeFocus, area: ownResize.panelRef,
     onArchived: (archived) => setListStatus(archived ? "archived" : "active")
   });
-  const { mode, setMode, detail, publishedDetail, drafts, selectedDraft, isArchived, signVersion, busy, diffBusy, error, clearTransient, setAccessOpen } = paper;
+  const { mode, setMode, detail, publishedDetail, drafts, selectedDraft, isArchived, busy, error, clearTransient, setAccessOpen } = paper;
   const isSeenInWindow = useIsSeenInWindow(selectedId);
   useEffect(() => {
     mountedRef.current = true;
@@ -89,11 +89,10 @@ export function ArtifactsPanel(props: ArtifactsPanelProps): JSX.Element {
           participants={props.participants}
           hidesSigners={Boolean(detail.summary.paper)}
           linksInert={mode !== "view"}
-          sign={signVersion === undefined ? undefined : { version: signVersion, isBusy: busy || diffBusy, onSign: paper.submitSign }}
         />
       )}
       {isShown && detail.summary.paper && (
-        <SignableRow key={`signable ${detail.summary.id}`} signable={detail.summary.paper.signable} hasText={detail.lifecycle !== "collecting_drafts"} approval={shownApproval(detail)} participants={props.participants} onChange={paper.setSignable} busy={busy} onSign={signVersion === undefined ? undefined : paper.submitSign} />
+        <SignableRow key={`signable ${detail.summary.id}`} signable={detail.summary.paper.signable} hasText={detail.lifecycle !== "collecting_drafts"} approval={shownApproval(detail)} participants={props.participants} onChange={paper.setSignable} />
       )}
       {paper.accessOpen && detail ? (
         <AccessArtifactForm

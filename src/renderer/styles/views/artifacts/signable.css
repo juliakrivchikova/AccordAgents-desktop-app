@@ -1,7 +1,7 @@
 /* Whether a paper is there to be signed, and by whom, under its name
    (signable-row.tsx): 48px. Signers who do not fit whole between the switch and
-   Sign go to a line of their own, so these two are a float and inline boxes,
-   each with the 9px under it that is between the lines. */
+   "Signed 1/2" go to a line of their own, so these two are a float and inline
+   boxes, each with the 9px under it that is between the lines. */
 .signable-row {
   display: flow-root;
   flex: none;

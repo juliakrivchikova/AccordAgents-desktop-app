@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { create } from "react-test-renderer";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
-import type { ArtifactApproval, ArtifactDraftView, PublishedArtifactReadResult } from "../../../shared/types";
+import type { ArtifactDraftView, PublishedArtifactReadResult } from "../../../shared/types";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ArtifactActionsMenu, artifactMenuActions } from "./artifact-actions-menu";
 import { ArtifactDetailView } from "./artifact-detail";
 import { appSentence } from "../../lib/i18n";
+import { SETTLES_MS } from "./paper-change-window";
 import { NO_PAPER_FILES } from "./artifact-drafts.test-helpers";
 import { artifactPickerEntries, artifactSubtitleParts } from "./artifact-version-selector";
 
@@ -89,13 +90,13 @@ test("the header line names the version, or the draft being read", () => {
   assert.equal(join(artifactSubtitleParts({ ...base, archived: false, version: { version: 2, author: "drew" }, draft })), "Proposal by Taylor · Submitted");
 });
 
-test("Sign stands beside edit, and in the row of signers where there is one", () => {
+test("Sign takes the place of Publish, signs on a press of its own, and is gone once signed", async () => {
   const detail: PublishedArtifactReadResult = {
     lifecycle: "published",
     summary: {
       id: "a", conversationId: "chat-1", name: "Plan", owner: "drew", contributors: [], labels: [], lifecycle: "published",
       headVersion: 3, draftRosterRevision: 0, requiredDraftCount: 0, submittedDraftCount: 0, createdAt: NOW, updatedAt: NOW,
-      approval: { state: "none-required", requiredSigners: [], signedCurrent: [] }
+      approval: { state: "partially-signed", requiredSigners: ["user", "drew"], signedCurrent: ["drew"] }
     },
     version: { version: 3, versionEventId: "v3", contentHash: "3".repeat(64), author: "drew", content: "# Plan", createdAt: NOW, signatures: [] },
     history: []
@@ -106,12 +107,19 @@ test("Sign stands beside edit, and in the row of signers where there is one", ()
     showDiff: false, onStartRevise: noop, files: NO_PAPER_FILES, onSubmitRevise: async () => true, onCancelForm: noop, onSign: () => { signed += 1; },
     onShowVersion: noop, onShowDiffChange: noop, onReload: noop
   };
-  const renderer = create(<TooltipProvider><ArtifactDetailView {...props} /></TooltipProvider>);
-  const shortcut = renderer.root.findByProps({ "data-testid": "artifact-sign-shortcut" });
-  shortcut.props.onClick();
+  const button = (testId: string) => renderer.root.findAll(({ type, props }) => type === "button" && props["data-testid"] === testId)[0];
+  const draw = (more: Partial<typeof props>): JSX.Element => <TooltipProvider><ArtifactDetailView {...props} {...more} /></TooltipProvider>;
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(draw({ signVersion: undefined, publish: { problems: [], act: noop } })); });
+  assert.deepEqual([Boolean(button("paper-publish")), Boolean(button("paper-sign"))], [true, false]);
+  await act(async () => renderer.update(draw({})));
+  assert.equal(button("paper-publish"), undefined);
+  button("paper-sign")!.props.onClick();
+  assert.equal(signed, 0, "a second press on Publish");
+  await act(async () => { await new Promise((done) => setTimeout(done, SETTLES_MS + 50)); });
+  button("paper-sign")!.props.onClick();
   assert.equal(signed, 1);
-  const approval: ArtifactApproval = { state: "partially-signed", requiredSigners: ["user", "drew"], signedCurrent: ["drew"] };
-  renderer.update(<TooltipProvider><ArtifactDetailView {...props} detail={{ ...detail, summary: { ...detail.summary, approval } }} /></TooltipProvider>);
-  assert.equal(renderer.root.findAllByProps({ "data-testid": "artifact-sign-shortcut" }).length, 0);
-  renderer.unmount();
+  await act(async () => renderer.update(draw({ signVersion: undefined })));
+  assert.equal(button("paper-sign"), undefined, "once she has signed");
+  await act(async () => renderer.unmount());
 });

@@ -164,8 +164,8 @@ export function ArtifactDetailView(props: ArtifactDetailViewProps): JSX.Element 
   const isRevising = props.mode === "revise";
   const readContent = isRevising ? props.edited ?? detail.version.content : selectedDraftContent?.content ?? detail.version.content;
   const actions = (
-    // With a status, or signers, Sign stands with them (SignableRow, ArtifactSubject). An older version of a paper with a status is only read: what is open to change is the newest text.
-    <PaperActions content={wide ? readContent : detail.version.content} floating={!wide && !hasActionsInStrip} size={hasActionsInStrip ? "xs" : "sm"} disabled={props.busy} publish={props.publish} signVersion={hasSigners || detail.summary.paper ? undefined : props.signVersion} onSign={props.onSign}
+    // An older version of a paper with a status is only read: what is open to change is the newest text.
+    <PaperActions content={wide ? readContent : detail.version.content} floating={!wide && !hasActionsInStrip} size={hasActionsInStrip ? "xs" : "sm"} disabled={props.busy} publish={props.publish} onSign={props.signVersion === undefined ? undefined : props.onSign}
       isRevising={isRevising} onRevise={props.canEdit && !selectedDraft && !(viewingOlder && detail.summary.paper) ? props.onStartRevise : undefined} />
   );
   useGoneWords(detail);

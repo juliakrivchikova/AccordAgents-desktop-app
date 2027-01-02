@@ -52,7 +52,7 @@ export const PaperPane = ({ tab, slot, isActive, isAlone, others, chat, summary,
   const menuButton = useRef<HTMLButtonElement>(null);
   const [acts, setActs] = useState<HTMLSpanElement | null>(null);
   const paper = useOpenPaper({ conversationId, selectedId: artifactId, summary, focus, takeFocus, area, isHidden: !isActive, comparesAll: true });
-  const { detail, publishedDetail, accessOpen, setAccessOpen, selectedDraft, signVersion, busy, diffBusy } = paper;
+  const { detail, publishedDetail, accessOpen, setAccessOpen, selectedDraft, busy } = paper;
   const participants = chat.metadata.participants ?? [];
   useArtifactAccessDismiss({ accessOpen, panelRef: area, accessButtonRef: menuButton, setAccessOpen });
   const isUnsent = useUnsent(conversationId, artifactId) || paper.edit !== undefined;
@@ -75,8 +75,8 @@ export const PaperPane = ({ tab, slot, isActive, isAlone, others, chat, summary,
 
   const status = publishedDetail && !selectedDraft && shownStatus(publishedDetail);
   const signable = detail?.summary.paper && (
-    <SignableRow size={isNarrow ? "xs" : "sm"} signable={detail.summary.paper.signable} hasText={detail.lifecycle !== "collecting_drafts"} approval={shownApproval(detail)} participants={participants}
-      onChange={paper.setSignable} busy={busy} onSign={signVersion === undefined ? undefined : paper.submitSign} />
+    <SignableRow signable={detail.summary.paper.signable} hasText={detail.lifecycle !== "collecting_drafts"} approval={shownApproval(detail)} participants={participants}
+      onChange={paper.setSignable} />
   );
   const openChat = (): void => void openTaskChat({ conversationId });
   return (
@@ -103,8 +103,7 @@ export const PaperPane = ({ tab, slot, isActive, isAlone, others, chat, summary,
         </header>
         {isNarrow && signable}
         {detail && (
-          <ArtifactSubject name={detail.summary.name} subject={detail.subject} approval={detail.summary.approval} participants={participants} hidesSigners={Boolean(detail.summary.paper)} linksInert={paper.mode !== "view"}
-            sign={signVersion === undefined ? undefined : { version: signVersion, isBusy: busy || diffBusy, onSign: paper.submitSign }} />
+          <ArtifactSubject name={detail.summary.name} subject={detail.subject} approval={detail.summary.approval} participants={participants} hidesSigners={Boolean(detail.summary.paper)} linksInert={paper.mode !== "view"} />
         )}
         {accessOpen && detail && (
           <AccessArtifactForm summary={detail.summary} members={artifactMembersForConversation(chat)} drafts={detail.lifecycle === "collecting_drafts" ? detail.drafts : paper.drafts}
