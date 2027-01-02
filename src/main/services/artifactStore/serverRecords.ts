@@ -47,7 +47,7 @@ export function hubRecord(record: ArtifactRecord): HubArtifactRecord {
 }
 
 /** Where a paper stands, without what the server keeps to itself. */
-export function paperState({ asked: _asked, edit: _edit, hers: _hers, refused: _refused, notNow: _notNow, ...state }: StoredPaper): PaperState {
+export function paperState({ asked: _asked, takenDown: _takenDown, edit: _edit, hers: _hers, refused: _refused, notNow: _notNow, ...state }: StoredPaper): PaperState {
   return state;
 }
 

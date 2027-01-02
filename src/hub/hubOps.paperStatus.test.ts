@@ -349,6 +349,46 @@ test("while she looks at another answer the card that asks to sign is gone, and 
   assert.equal(await asked(), undefined, "her comment is answered first");
 });
 
+test("her comment or answer taken out of the queue gives back the card it took down, while it still makes sense", async (t) => {
+  const { act, publish, sign, pick, sendAll, post, takeBack, comment, read, stands, write } = await paperStand(t);
+  const asked = async () => (await read()).summary.paper!.signRequest;
+  const sends = async (...comments: ReturnType<typeof comment>[]) =>
+    (await post({ id: comments[0]!.id, role: "user", content: "Why?", status: "done", createdAt: new Date().toISOString(), metadata: { deliveryTargets: ["p-desk"], comments } } as Parameters<typeof post>[0])).message;
+  await pick("day", "Friday");
+  await sendAll();
+  await publish("desk");
+  await sign("desk", 1);
+  await act("askSign", "desk");
+  const card = await asked();
+
+  const [one, other] = [await sends(comment()), await sends(comment("And this?"))];
+  assert.equal(await takeBack(one), undefined);
+  assert.equal(await asked(), undefined, "the other comment still waits for its member");
+  await takeBack(other);
+  assert.deepEqual(await asked(), card, "the very card");
+
+  // Her changed answer: the card is back once she leaves the answer as it was.
+  await pick("day", "Saturday");
+  const { message } = await sendAll({ comments: [comment()] });
+  await takeBack(message);
+  assert.deepEqual([await asked(), await stands()], [undefined, "Draft beside v1"]);
+  await pick("day", "Friday");
+  assert.deepEqual([await asked(), await stands()], [card, "v1 published"]);
+
+  // A member's Draft came meanwhile, and she signed the version: nothing is asked any more.
+  const late = await sends(comment());
+  await write("desk", (text) => `${text}\n\nNoon.`);
+  await takeBack(late);
+  assert.deepEqual([await asked(), await stands()], [undefined, "Draft beside v1"]);
+  await publish("desk");
+  await sign("desk", 2);
+  await act("askSign", "desk");
+  const last = await sends(comment());
+  await sign("user", 2);
+  await takeBack(last);
+  assert.deepEqual([await asked(), await stands()], [undefined, "v2 signed"]);
+});
+
 test("Signable off keeps the signatures for the day it is on again; what she set no member changes unasked", async (t) => {
   const { act, publish, sign, read, stands, told } = await paperStand(t, "Meet.");
   await publish("desk");

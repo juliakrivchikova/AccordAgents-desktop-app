@@ -108,7 +108,7 @@ export class ArtifactLocks {
       if (!isVersionNumber(request.version) || !isArtifactRevision(request.revision) || validateContent(request.revision.content) ||
           !Array.isArray(request.locks) || !request.locks.every(isArtifactLock)) return invalid("The version to put back is not valid.");
       const { record } = resolved.value;
-      const { asked: _setAside, signRequest: _asked, change: _change, published: _published, ...stands } = standOf(record);
+      const { asked: _setAside, takenDown: _takenDown, signRequest: _asked, change: _change, published: _published, ...stands } = standOf(record);
       await this.artifacts.artifactMutations.commit({ conversationId: request.conversationId, artifactId: record.id }, "1", (sql) =>
         this.deps.store.restoreVersion({
           ...request, artifactId: record.id, decisions: askedDecisions(request.revision.content, request.locks, record.decisions),

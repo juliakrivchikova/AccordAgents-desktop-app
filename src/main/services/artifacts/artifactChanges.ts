@@ -346,7 +346,7 @@ export class ArtifactChanges {
       const signable = isSaid ? nextRequiredSigners.length > 0 : paper.signable;
       const access = {
         owner: nextOwner, contributors: nextContributors.filter(member => member !== nextOwner), requiredSigners: nextRequiredSigners, labels: nextLabels,
-        paper: signable === paper.signable ? paper : { ...paper, signable, signableBy: actor, asked: undefined, signRequest: undefined }
+        paper: signable === paper.signable ? paper : { ...paper, signable, signableBy: actor, asked: undefined, takenDown: undefined, signRequest: undefined }
       };
       await this.artifacts.artifactMutations.commit({ conversationId: request.conversationId, artifactId: record.id }, "1",
         sql => this.deps.store.updateAccess(record.id, access, this.artifacts.artifactMutations.now(), sql)

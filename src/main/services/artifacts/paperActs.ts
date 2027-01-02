@@ -60,7 +60,7 @@ export class PaperActs {
       }
       const requiredSigners = !request.signable || (!isUser && record.requiredSigners.length > 0) ? record.requiredSigners : signersWith(record);
       await this.artifacts.artifactMutations.store(
-        withState(at, { signable: request.signable, signableBy: isUser || request.askedByUser ? ARTIFACT_USER_MEMBER : actor, asked: undefined, signRequest: undefined }, { requiredSigners }),
+        withState(at, { signable: request.signable, signableBy: isUser || request.askedByUser ? ARTIFACT_USER_MEMBER : actor, asked: undefined, takenDown: undefined, signRequest: undefined }, { requiredSigners }),
         isUser ? { tell: concerned(record).map((to) => ({ kind: "signable", to, signable: request.signable })) } : {});
       return undefined;
     }));
@@ -85,7 +85,7 @@ export class PaperActs {
       const comments = await this.deps.openComments?.(record.conversationId, record.id) ?? 0;
       if (comments > 0) return no(`${comments === 1 ? "a comment she sent about it is" : `${comments} comments she sent about it are`} still open. Take each into account or answer it, mark it done, then ask again: for this same version, when its text did not have to change.`);
       if (at.record.paper.signRequest?.versionEventId === versionEventId) return undefined;
-      await this.artifacts.artifactMutations.store(withState(at, { signRequest: { id: randomUUID(), version, versionEventId, by: actor, at: now } }));
+      await this.artifacts.artifactMutations.store(withState(at, { takenDown: undefined, signRequest: { id: randomUUID(), version, versionEventId, by: actor, at: now } }));
       return undefined;
     }));
   }

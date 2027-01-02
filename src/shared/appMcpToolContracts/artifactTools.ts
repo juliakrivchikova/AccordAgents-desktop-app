@@ -25,7 +25,7 @@ const PICTURE_HELP = " A picture stands in the text where the text names it, as 
 const CONTENT_QUESTIONS = " What the User has to decide is asked in it with decision blocks (see app_paper_create).";
 
 /** What a note said of a Draft is still read once that Draft is a version. */
-export const NOTE_STAYS = " Never write in it that the paper is a Draft or waits for something: the note stays with the version.";
+export const NOTE_STAYS = " Never write in it that the paper is a Draft, or that it waits for an answer or a signature: the note stays with the version.";
 
 /** Documents of the chat. */
 export const ARTIFACT_TOOLS: readonly AppMcpToolContract[] = [

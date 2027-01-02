@@ -109,7 +109,7 @@ export const withLocks = (at: PaperAt, locks: readonly ArtifactLock[], decisions
 
 /** The Draft as the next version. */
 export const asVersion = (at: PaperAt, published: NonNullable<StoredPaper["published"]>): PaperAt =>
-  withPaper(at, { head: "published", published, asked: undefined, change: undefined, removed: undefined, signRequest: undefined }, { updatedAt: published.at });
+  withPaper(at, { head: "published", published, asked: undefined, takenDown: undefined, change: undefined, removed: undefined, signRequest: undefined }, { updatedAt: published.at });
 
 /** What the paper says of itself beside its text: whether it is there to be signed, a request, a change that waits. */
 export const withState = (at: PaperAt, paper: Partial<StoredPaper>, record?: Pick<Partial<ArtifactRecord>, "requiredSigners" | "lifecycle">): PaperAt => withPaper(at, paper, record);
@@ -145,12 +145,20 @@ export function withoutIdleDraft(at: PaperAt): PaperAt {
   };
 }
 
+/** The card that asks her to sign, once the message of hers that took it down is gone: while the version it asks about is in force; aside, beside a Draft. */
+export function withCardBack(at: PaperAt): PaperAt {
+  const { head, takenDown, asked, signRequest = asked } = at.record.paper;
+  const inForce = head === "draft" ? at.inForce?.revision : at.head;
+  if (!takenDown || signRequest || inForce?.versionEventId !== takenDown.versionEventId) return at;
+  return withPaper(at, { takenDown: undefined, ...(head === "draft" ? { asked: takenDown } : { signRequest: takenDown }) });
+}
+
 /** A version that is out, signed. Signed by the User, it is not asked of her any more. */
 export function withSignature(at: PaperAt, { versionEventId, contentHash }: Pick<ArtifactRevision, "versionEventId" | "contentHash">, signer: string, now: string): PaperAt {
-  const { asked, signRequest = asked } = at.record.paper;
+  const { asked, takenDown, signRequest = asked ?? takenDown } = at.record.paper;
   const isAnswered = signer === ARTIFACT_USER_MEMBER && signRequest?.versionEventId === versionEventId;
   const signed = { ...at, record: { ...at.record, updatedAt: now }, signature: { versionEventId, contentHash, signer, signedAt: now } };
-  return isAnswered ? withPaper(signed, { asked: undefined, signRequest: undefined }) : signed;
+  return isAnswered ? withPaper(signed, { asked: undefined, takenDown: undefined, signRequest: undefined }) : signed;
 }
 
 /** The steps taken as one change to store. */

@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { type ArtifactRecord, paperMoveSql } from "../../main/services/artifactStore";
 import { concerned, freed, keptFrom, notNow } from "../../main/services/artifacts/paperGate";
-import { moveOf, type PaperAt, renewed, withAnswers, withLocks, withoutIdleDraft, withSignature, withState } from "../../main/services/artifacts/paperMoves";
+import { moveOf, type PaperAt, renewed, withAnswers, withCardBack, withLocks, withoutIdleDraft, withSignature, withState } from "../../main/services/artifacts/paperMoves";
 import { paperNow } from "../../main/services/artifacts/paperNow";
 import { asNextVersion } from "../../main/services/artifacts/paperPublishing";
 import { artifactApprovalShortLabel, artifactReference, computeArtifactApproval, normalizeArtifactMember } from "../../shared/artifacts";
 import { withoutRequest } from "../../shared/askedPiece";
-import { decisionKey } from "../../shared/chatComments";
+import { decisionKey, openComments } from "../../shared/chatComments";
 import { answerOf, answerText, decisionsWith, sentAnswer } from "../../shared/decisionCards";
 import type { HubDevice } from "../../shared/hubProtocol";
 import type { HubCardOutcome } from "../../shared/hubCards";
@@ -190,15 +190,17 @@ export class PaperAnswers {
     return change ? { ...change, outcomes } : Object.keys(outcomes).length ? { applied: [], outcomes, papers: {}, sql: () => "" } : undefined;
   }
 
-  /** What `message`, just taken out of the chat, leaves of the answers it carried: they are
-   *  picked and not sent, as they were before she sent it. Nothing, in a version that is out. */
+  /** What `message`, just taken out of the chat, leaves in the papers it was about, as it was before she sent it. Its
+   *  answers are picked and not sent, but in a version that is out. The card that asks her to sign, which it took down,
+   *  is back once no other comment of hers on the paper waits for its member. */
   async takenBack(conversation: Conversation, message: ChatMessage, place: Place): Promise<PaperAnswersChange | { refused: string } | undefined> {
     const answers = answersIn(message);
     if (!canTakeBack({ metadata: { ...message.metadata, comments: answers } })) return { refused: "What this message did to a paper is done: it cannot be taken back. Change your answer in the paper instead." };
     const papers: PaperDone[] = [];
-    for (const artifactId of new Set(answers.map((answer) => answer.place.artifactId))) {
+    const open = new Set(openComments(conversation.messages, (conversation.metadata?.participants ?? []) as ChatParticipant[]).flatMap(({ place: about }) => (about.kind === "artifact" ? [about.artifactId] : [])));
+    for (const artifactId of new Set([...answers.map((answer) => answer.place.artifactId), ...commentedIn(message)])) {
       const at = await this.open(artifactId, conversation.id);
-      if (!at || at.record.paper.head !== "draft") continue;
+      if (!at) continue;
       const cards = askedCards(at.head.content, at.record.locks);
       const unsentAgain = (decision: ArtifactDecision, cards: readonly DecisionCard[]): ArtifactDecision => {
         const { id, question, answer } = decision;
@@ -216,9 +218,10 @@ export class PaperAnswers {
         const decision = question.was && unsentAgain(question.was.decision, [question.was.card]);
         return decision && decision !== question.was!.decision ? { ...question, was: { ...question.was!, decision } } : question;
       });
-      if (decisions.some((decision, index) => decision !== known[index]) || out?.some((question, index) => question !== removed![index])) {
-        papers.push({ at: withState(withAnswers(at, decisions, ARTIFACT_USER_MEMBER, place.at), { removed: out }), lines: [], outcomes: {} });
-      }
+      const isUnsent = at.record.paper.head === "draft" && (decisions.some((decision, index) => decision !== known[index]) || out?.some((question, index) => question !== removed![index]));
+      const unsent = isUnsent ? withState(withAnswers(at, decisions, ARTIFACT_USER_MEMBER, place.at), { removed: out }) : at;
+      const back = open.has(artifactId) ? unsent : withCardBack(unsent);
+      if (back !== at) papers.push({ at: back, lines: [], outcomes: {} });
     }
     return papers.length === 0 ? undefined : this.written(conversation, papers, [], place);
   }
@@ -304,7 +307,7 @@ export class PaperAnswers {
     const isRewritten = next.head.contentHash !== head.contentHash;
     const overtaken = isRewritten && change ? [{ kind: "overtaken" as const, to: change.by, askedAt: change.at }, ...freed(record, change.by)] : [];
     if (overtaken.length) next = withState(next, { change: undefined, refused: undefined });
-    if (signRequest && (next !== at || isCommented)) next = withState(next, { asked: undefined, signRequest: undefined });
+    if (signRequest && (next !== at || isCommented)) next = withState(next, { asked: undefined, takenDown: signRequest, signRequest: undefined });
     if (!sent) {
       const settled = withoutIdleDraft(next);
       if (altered.length > 0 && !isRewritten && settled.record.paper.head === "draft" && record.paper.head === "draft") next = renewed(settled, now);
