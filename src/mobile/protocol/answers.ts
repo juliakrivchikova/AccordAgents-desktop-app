@@ -1,5 +1,6 @@
 import type { HubNotice } from "../../main/services/hubStorage";
-import type { HubArtifactResponse, HubArtifactRevisionResponse, HubArtifactState, HubOpResult } from "../../shared/hubOps";
+import type { HubArtifactResponse, HubArtifactRevisionResponse } from "../../shared/hubArtifactAnswers";
+import type { HubArtifactState, HubOpResult } from "../../shared/hubOps";
 import { isHubPhoneScope, type HubMachineStatus, type HubNewChatOptions, type HubPhoneCertificate, type HubPhoneEnrollResponse, type HubPhoneForkSource } from "../../shared/hubProtocol";
 import type { MachineStartRequestView } from "../../shared/machineDiskKey";
 import type { AccordRecord, ChatSkillMention, OpenDecisions, OpenSignRequest, PaperOnPage } from "../../shared/types";

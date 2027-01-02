@@ -1,6 +1,5 @@
-import {
-  isHubChatId, isHubOpId, type HubArtifactResponse, type HubArtifactRevisionResponse, type HubArtifactsResponse
-} from "../../shared/hubOps";
+import type { HubArtifactResponse, HubArtifactRevisionResponse, HubArtifactsResponse } from "../../shared/hubArtifactAnswers";
+import { isHubChatId, isHubOpId } from "../../shared/hubOps";
 import { HubOpsRequestError } from "./types";
 import type { HubOpsModules } from "./modules";
 import type { HubOpsDependencies } from "./dependencies";

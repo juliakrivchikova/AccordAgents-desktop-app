@@ -56,7 +56,7 @@ interface SignOfferProps {
  */
 export const SignOffer = ({ detail, progress, isRead, onDone }: SignOfferProps): JSX.Element | null => {
   useLocale();
-  const { summary, version: { version, contentHash } } = detail;
+  const { summary, version: { contentHash } } = detail;
   const isHers = isHersToSign(detail);
   const isWhole = progress?.percent === 100;
   const isDone = Boolean(progress?.isDone);
