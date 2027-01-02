@@ -110,6 +110,14 @@ export interface LockedPieceMade extends Pick<LockedPieceAsked, "id" | "from" | 
 /** What came of a change of a piece of locked text the User allowed: the version it is in (`draft`: that one is not out yet), or why it is in none. */
 export type LockedChangeOutcome = { version: number; draft?: true } | { problem: string };
 
+/** A request about locked text that her message declined, as it stood: taken out of the queue, the message gives it back. */
+export interface DeclinedRequest {
+  lockId: string;
+  asked: LockedChangeAsked;
+  /** Its place among the requests about pieces of that text. */
+  index: number;
+}
+
 export interface LockedChangeAllowed {
   /** The change it was (LockedChangeAsked.id), and the text it made. */
   id: string;

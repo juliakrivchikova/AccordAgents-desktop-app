@@ -294,6 +294,27 @@ test("locked text a member asked to change is unlocked: it goes on with the same
 });
 
 /** The User's Send all: her answers to the questions of papers, in one message to a member. */
+test("a request she declined with Send all blocks the task again once that message is out of the queue", async (t) => {
+  const context = await stand(t);
+  const { write, update, open, ops } = context;
+  const taskId = await context.started();
+  const { value } = await write("artifact.create", "taylor", { name: "Plan", content: "The export is a folder." });
+  const artifactId = value!.summary!.id;
+  ok(await update(taskId, { addPapers: [artifactId] }));
+  assert.ok((await write("artifact.lock", "user", { artifactId, versionEventId: value!.version!.versionEventId, from: 0, to: 23 })).ok);
+  assert.ok((await write("artifact.ask", "taylor", { artifactId, lockId: "", piece: { oldText: "a folder", newText: "one file" } })).ok);
+  await until(() => open(taskId), (list) => list.length === 1);
+  const before = (await ops.artifacts.store.getById(artifactId))!.locks;
+  const [id, createdAt] = [`answer-${randomUUID()}`, new Date().toISOString()];
+  const place: DecisionPlace = { kind: "decision", artifactId, name: "Plan", version: 1, decisionId: `lock ${before![0]!.asks![0]!.id}`, question: "Change locked text?", option: { label: "Keep as it is" }, wording: "one file", replaces: "a folder" };
+  const message = { id, role: "user", content: "", createdAt, metadata: { deliveryTargets: [main.id], sentAll: true, comments: [{ id: `c-${id}`, to: main.id, text: "Keep as it is", createdAt, place }] } };
+  assert.equal((await context.apply({ kind: "message.create", message })).status, "accepted");
+  await until(() => open(taskId), (list) => list.length === 0);
+  assert.equal((await context.apply({ kind: "message.remove", messageId: id })).status, "accepted");
+  await until(() => open(taskId), (list) => list.length === 1);
+  assert.deepEqual((await ops.artifacts.store.getById(artifactId))!.locks, before);
+});
+
 test("her answers to requests sent one by one to a busy member are one message: the task of the first goes on with the turn that takes it", async (t) => {
   let finish = () => {};
   const busy = new Promise<void>((resolve) => { finish = resolve; });

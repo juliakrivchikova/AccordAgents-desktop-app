@@ -38,8 +38,10 @@ by every device in `src/shared/paperStatus.ts` and `src/shared/paperSummary.ts`.
 - "Send and sign" is one commit: her answers, the allowed changes of locked
   text, the version and her signature, or none of it.
 - Her message taken out of the queue leaves everything as it was before she
-  sent it. What it published, signed or changed in locked text is done: such a
-  message has no cross (`canTakeBack`).
+  sent it. A request about locked text that it declined is over at once, so the
+  message keeps it (`metadata.declinedRequests`) and gives it back, declined
+  and not sent (`hub/hubOps/declinedRequests.ts`). What it published, signed or
+  changed in locked text is done: such a message has no cross (`canTakeBack`).
 - Send all is of one paper, or of the comments on files and replies
   (`batchKey`): nothing sends all that waits in the chat. Pressed again while
   its message waits, it leaves one message with her last answers

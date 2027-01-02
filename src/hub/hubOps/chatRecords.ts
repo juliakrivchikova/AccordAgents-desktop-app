@@ -92,7 +92,7 @@ export function sharedFieldsOf(conversation: Conversation): HubConversationField
 
 /** The message as the server keeps it: a device's own bookkeeping removed,
  *  the server's set, reactions only as the reactions operation left them. */
-export function storedMessage(message: ChatMessage, server: { serverSeq: number; serverWriter: string; reactions?: ChatMessageReactions } & Pick<ChatMessageMetadata, "queueEdit" | "lockedChanges" | "paperOutcomes">): ChatMessage {
+export function storedMessage(message: ChatMessage, server: { serverSeq: number; serverWriter: string; reactions?: ChatMessageReactions } & Pick<ChatMessageMetadata, "queueEdit" | "lockedChanges" | "declinedRequests" | "paperOutcomes">): ChatMessage {
   const metadata: Record<string, unknown> = { ...(message.metadata ?? {}) };
   for (const key of LOCAL_MESSAGE_METADATA_KEYS) delete metadata[key];
   delete metadata.reactions;
@@ -110,9 +110,11 @@ export function storedMessage(message: ChatMessage, server: { serverSeq: number;
   // keeps what it holds.
   delete metadata.queueEdit;
   if (server.queueEdit) metadata.queueEdit = server.queueEdit;
-  // What came of the changes of locked text its answers let through is the server's too (paperAnswers.ts).
+  // What came of its answers to requests about locked text is the server's too (paperAnswers.ts).
   delete metadata.lockedChanges;
   if (server.lockedChanges) metadata.lockedChanges = server.lockedChanges;
+  delete metadata.declinedRequests;
+  if (server.declinedRequests) metadata.declinedRequests = server.declinedRequests;
   delete metadata.paperOutcomes;
   if (server.paperOutcomes) metadata.paperOutcomes = server.paperOutcomes;
   if (server.reactions && Object.keys(server.reactions).length) metadata.reactions = server.reactions;

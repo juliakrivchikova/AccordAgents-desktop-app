@@ -21,12 +21,13 @@ import { paperAsked, TASK_CARD_QUESTION_ID, taskBlockOf } from "../../shared/tas
 import { paperNoteMessage } from "../../shared/paperNoteMessage";
 import { paperAnswer, signAnswer } from "../../shared/taskPapers";
 import {
-  ARTIFACT_USER_MEMBER, type ArtifactDecision, type ChatMessage, type ChatParticipant, type Conversation, type DecisionCard, type DecisionComment, type LockedChangeAsked, type LockedChangeOutcome, type PaperNews,
+  ARTIFACT_USER_MEMBER, type ArtifactDecision, type ChatMessage, type ChatParticipant, type Conversation, type DecisionCard, type DecisionComment, type DeclinedRequest, type LockedChangeAsked, type LockedChangeOutcome, type PaperNews,
   type PaperSent, type PaperSentOutcome, type PhoneConfirmation
 } from "../../shared/types";
 import { allowedChanges, changesNotMade } from "./allowedChanges";
 import { storedMessage } from "./chatRecords";
 import { HUB_SERVER_WRITER } from "./constants";
+import { declinedBefore, declinedRequest, withRequestsBack } from "./declinedRequests";
 import type { HubOpsDependencies } from "./dependencies";
 import type { HubOpsModules } from "./modules";
 import type { HubOpApplied } from "./types";
@@ -39,6 +40,8 @@ export interface PaperAnswersChange {
   applied: HubOpApplied[];
   /** What came of the changes of locked text it lets through, by the answer's id. */
   outcomes: Record<string, LockedChangeOutcome>;
+  /** The requests about locked text it declined, by the answer's id. */
+  declined: Record<string, DeclinedRequest>;
   /** The papers it published, and signed. */
   papers: Record<string, PaperSentOutcome>;
   /** The chat of the papers, when the server wrote lines about those changes into it: saved with them. */
@@ -55,6 +58,7 @@ interface PaperDone {
   at: PaperAt;
   lines: string[];
   outcomes: Record<string, LockedChangeOutcome>;
+  declined?: Record<string, DeclinedRequest>;
   tell?: PaperNews[];
   sent?: PaperSentOutcome;
 }
@@ -205,40 +209,26 @@ export class PaperAnswers {
       else lines.push(...linesOf(done));
     }
     const change = papers.length === 0 && lines.length === 0 ? undefined : this.written(conversation, papers, lines, place);
-    return change ? { ...change, outcomes } : Object.keys(outcomes).length ? { applied: [], outcomes, papers: {}, sql: () => "" } : undefined;
+    const declined = { ...declinedBefore(conversation.messages, answers), ...change?.declined };
+    return change ? { ...change, outcomes, declined } : Object.keys({ ...outcomes, ...declined }).length ? { applied: [], outcomes, declined, papers: {}, sql: () => "" } : undefined;
   }
 
   /** What `message`, just taken out of the chat, leaves of the answers it carried: they are
-   *  picked and not sent, as they were before she sent it. Nothing, in a version that is out,
-   *  nor where another message of hers says them again. */
+   *  picked and not sent, as they were before she sent it, and the requests it declined are
+   *  asked again. Nothing else, in a version that is out, nor anything where another message
+   *  of hers says them again. */
   async takenBack(conversation: Conversation, message: ChatMessage, place: Place): Promise<PaperAnswersChange | { refused: string } | undefined> {
     const answers = answersIn(message);
     if (isSaidAgain(withItsAnswers(message), conversation.messages.filter((other) => answersIn(other).length > 0).map(withItsAnswers))) return undefined;
     if (!canTakeBack(withItsAnswers(message))) return { refused: "What this message did to a paper is done: it cannot be taken back. Change your answer in the paper instead." };
+    const again = declinedBefore(conversation.messages, answers);
     const papers: PaperDone[] = [];
     for (const artifactId of new Set(answers.map((answer) => answer.place.artifactId))) {
       const at = await this.open(artifactId, conversation.id);
-      if (!at || at.record.paper.head !== "draft") continue;
-      const cards = askedCards(at.head.content, at.record.locks);
-      const unsentAgain = (decision: ArtifactDecision, cards: readonly DecisionCard[]): ArtifactDecision => {
-        const { id, question, answer } = decision;
-        if (!answer || sentAnswer(decision)?.messageId !== message.id) return decision;
-        const before = answeredBefore(conversation.messages, `${artifactId} ${id}`, (earlier, messageId) => decisionsWith(cards, undefined, earlier.place, answerOf(earlier, messageId))?.find((one) => one.id === id)?.answer);
-        // What she has changed since stays as she changed it.
-        if (before && answerText(before) === answerText(answer)) return { id, question, answer: before };
-        const { confirmation: _confirmed, ...picked } = answer;
-        return { id, question, answer: { ...picked, messageId: "", unsent: true }, ...(before ? { sent: before } : {}) };
-      };
-      const { decisions: known = [], paper: { removed } } = at.record;
-      const decisions = known.map((decision) => unsentAgain(decision, cards));
-      // Put back, a question has the answer it had: that one is not sent any more either.
-      const out = removed?.map((question) => {
-        const decision = question.was && unsentAgain(question.was.decision, [question.was.card]);
-        return decision && decision !== question.was!.decision ? { ...question, was: { ...question.was!, decision } } : question;
-      });
-      if (decisions.some((decision, index) => decision !== known[index]) || out?.some((question, index) => question !== removed![index])) {
-        papers.push({ at: withState(withAnswers(at, decisions, ARTIFACT_USER_MEMBER, place.at), { removed: out }), lines: [], outcomes: {} });
-      }
+      if (!at) continue;
+      const own = answers.filter(({ id, place: about }) => about.artifactId === artifactId && !again[id]);
+      const next = withRequestsBack(withAnswersBack(at, message.id, conversation.messages, place.at), own, message.metadata?.declinedRequests ?? {}, place.at);
+      if (next !== at) papers.push({ at: next, lines: [], outcomes: {} });
     }
     return papers.length === 0 ? undefined : this.written(conversation, papers, [], place);
   }
@@ -271,6 +261,7 @@ export class PaperAnswers {
     return {
       applied: entries.map(({ entry }) => ({ deviceId: entry.deviceId, entry, ...(entry.effect.kind === "message.create" ? { conversation } : {}) })),
       outcomes: Object.assign({}, ...papers.map((paper) => paper.outcomes)) as PaperAnswersChange["outcomes"],
+      declined: Object.assign({}, ...papers.map((paper) => paper.declined)) as PaperAnswersChange["declined"],
       papers: Object.fromEntries(papers.flatMap((paper) => (paper.sent ? [[paper.at.record.id, paper.sent]] : []))), ...(lines.length > 0 ? { chat: conversation } : {}),
       sql: (condition) => [...moves.map((move) => paperMoveSql(move, condition)), ...entries.map(({ entry, result }) => store.insertSql({ ...entry, kind: entry.effect.kind, result }, condition))].join("\n")
     };
@@ -295,10 +286,11 @@ export class PaperAnswers {
     let decisions = known;
     // A member that wrote under her former answer writes again under this one.
     const altered: string[] = [];
-    const refused: string[] = [];
+    const declined: Record<string, DeclinedRequest> = {};
     for (const answer of answers) {
       const { place: about } = answer;
-      const asked = askedLockOf(record.locks, about)?.asked;
+      const request = askedLockOf(record.locks, about);
+      const asked = request?.asked;
       if (asked && about.option?.label === ALLOW_LOCKED_CHANGE && device.role !== "owner" &&
           !(answer.confirmation?.deviceId === device.deviceId && isConfirmedOnPhone(answer.confirmation, device.publicKeyDerBase64, record.id, asked))) return unconfirmed(answer.confirmation, record.id, asked);
       const given = answerOf(answer, messageId);
@@ -309,15 +301,16 @@ export class PaperAnswers {
       // The same answer sent again changes nothing in a version that is out.
       if (record.paper.head === "published" && told && !before.answer?.unsent && answerText(told) === answerText(given)) continue;
       if (told && answerText(told) !== answerText(given)) altered.push(withQuestion(about.question, `${answerText(told)} → ${answerText(given)}`));
-      if (asked && about.option?.label === KEEP_LOCKED_TEXT) refused.push(asked.id);
+      if (request && about.option?.label === KEEP_LOCKED_TEXT) declined[answer.id] = declinedRequest(request);
       decisions = taken;
     }
     let next = decisions === known ? at : withAnswers(at, decisions, ARTIFACT_USER_MEMBER, now);
     const allowed = allowedChanges(next, answers, { at: now, messageId });
     if (allowed) next = allowed.at;
     // A request she refused is over: what is asked about that text next is another one.
-    if (refused.length > 0) {
-      const locks = refused.reduce((left, id) => withoutRequest(left, id), next.record.locks ?? []);
+    const ended = Object.values(declined);
+    if (ended.length > 0) {
+      const locks = ended.reduce((left, { asked: { id } }) => withoutRequest(left, id), next.record.locks ?? []);
       next = withLocks(next, locks, askedDecisions(next.head.content, locks, next.record.decisions));
     }
     const isRewritten = next.head.contentHash !== head.contentHash;
@@ -332,7 +325,7 @@ export class PaperAnswers {
       else next = settled;
       if (next.record.paper.head === "draft" && next.head !== head && record.paper.head === "draft") next = withState(next, { hers: { was: same, now: next.head.versionEventId } });
     }
-    const done: PaperDone = { at: next, lines: [...allowed?.lines ?? []], outcomes: { ...allowed?.earlier, ...allowed?.problems }, ...(overtaken.length ? { tell: overtaken } : {}) };
+    const done: PaperDone = { at: next, lines: [...allowed?.lines ?? []], outcomes: { ...allowed?.earlier, ...allowed?.problems }, declined, ...(overtaken.length ? { tell: overtaken } : {}) };
     const isOut = sent !== undefined;
     if (sent) {
       const kept = keptFrom(next, ARTIFACT_USER_MEMBER);
@@ -369,6 +362,30 @@ export class PaperAnswers {
       tell: concerned(record, record.paper.signRequest?.by).filter((to) => !told.includes(to)).map((to) => ({ kind: "signed" as const, to, version }))
     };
   }
+}
+
+/** The Draft with the answers the message `messageId` brought picked and not sent; `at` itself when it has none of them, or is out. `messages`: those that are left. */
+function withAnswersBack(at: PaperAt, messageId: string, messages: readonly ChatMessage[], now: string): PaperAt {
+  const { head, record: { id: artifactId, locks, decisions: known = [], paper } } = at;
+  if (paper.head !== "draft") return at;
+  const unsentAgain = (decision: ArtifactDecision, cards: readonly DecisionCard[]): ArtifactDecision => {
+    const { id, question, answer } = decision;
+    if (!answer || sentAnswer(decision)?.messageId !== messageId) return decision;
+    const before = answeredBefore(messages, `${artifactId} ${id}`, (earlier, from) => decisionsWith(cards, undefined, earlier.place, answerOf(earlier, from))?.find((one) => one.id === id)?.answer);
+    // What she has changed since stays as she changed it.
+    if (before && answerText(before) === answerText(answer)) return { id, question, answer: before };
+    const { confirmation: _confirmed, ...picked } = answer;
+    return { id, question, answer: { ...picked, messageId: "", unsent: true }, ...(before ? { sent: before } : {}) };
+  };
+  const cards = askedCards(head.content, locks);
+  const decisions = known.map((decision) => unsentAgain(decision, cards));
+  // Put back, a question has the answer it had: that one is not sent any more either.
+  const removed = paper.removed?.map((question) => {
+    const decision = question.was && unsentAgain(question.was.decision, [question.was.card]);
+    return decision && decision !== question.was!.decision ? { ...question, was: { ...question.was!, decision } } : question;
+  });
+  const isSame = decisions.every((decision, index) => decision === known[index]) && !removed?.some((question, index) => question !== paper.removed![index]);
+  return isSame ? at : withState(withAnswers(at, decisions, ARTIFACT_USER_MEMBER, now), { removed });
 }
 
 /** What the last earlier answer to a question that still answers it makes of it. */
