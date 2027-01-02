@@ -65,6 +65,10 @@
   --ui-control-sm: 28px;
   --ui-control-md: 32px;
   --ui-reading-width: 768px;
+  /* What a low window has beside its title row, the composer with one line, and
+     a card or some lines of the chat: the terminal, a long message and the list
+     of comments to send grow no higher, so none pushes another out of it. */
+  --ui-low-window-room: max(80px, calc(100vh - 300px));
   /* Motion: hover, press and everything that leaves; popups, folds and
      marks that move; side panels that come in. */
   --ui-duration-fast: 120ms;

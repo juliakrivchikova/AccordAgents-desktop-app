@@ -50,6 +50,7 @@ import { ChatBackgroundTasksContext } from "./components/chat/chat-roster-status
 import { ChatEnvironmentPendingContext } from "./components/chat/chat-environment-pending";
 import { TerminalPanel } from "./components/terminal/terminal-panel";
 import { useTerminalPanel } from "./components/terminal/use-terminal-panel";
+import { useWindowRoom } from "./app/window-room";
 import { useWindowScreenReport, windowScreenView } from "./app/window-screen";
 import { TopBarPlanUsage } from "./components/chat/plan-usage/top-bar-plan-usage";
 import { useAppAccord } from "./app/use-app-accord";
@@ -117,6 +118,8 @@ function App(): JSX.Element {
     hasResultContext: view.hasResultContext,
     hasChat: Boolean(view.activeChatConversation)
   }), terminal.open);
+  // Settings is laid out for a wide window, its sidebar shown or not.
+  useWindowRoom(!state.sidebarCollapsed || state.railView === "settings");
   const topBarTitle = view.activeChatConversation
     ? <ChatTopBarTitle conversation={view.activeChatConversation} onRenameTitle={chatActions.renameChatConversation} />
     : view.hasResultContext

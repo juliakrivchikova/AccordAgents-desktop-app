@@ -5,7 +5,8 @@ import { MAIN_DIRECTORY } from "../mainDirectory";
 import { CRASH_REPORTS_ACTIVE_ARG, crashReportingActive } from "../services/crashReporting";
 import { showNewWindow, showOnCreate } from "../services/backgroundTestCopy";
 import type { DesktopApp } from "./desktopApp";
-import { followScreens, openExternalUrl, sizeOnScreen, tellFullScreen } from "./windows";
+import { openExternalUrl, tellFullScreen } from "./windows";
+import { followScreens, sizeOnScreen } from "./windowSize";
 
 interface SideWindowOptions {
   title: string;

@@ -17,7 +17,7 @@ export const ResizableTextarea = React.forwardRef<HTMLTextAreaElement, Resizable
   ) {
     const composedStyle: React.CSSProperties = {
       ...style,
-      ...(maxHeight ? { maxHeight: `${maxHeight}px` } : undefined)
+      ...(maxHeight ? { maxHeight: `min(${maxHeight}px, var(--ui-low-window-room))` } : undefined)
     };
     const effectiveRows = rows ?? minRows;
     return (

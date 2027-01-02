@@ -25,6 +25,7 @@ import { ChatMembersWaitingForUserContext } from "./use-chat-work-held";
 import { ChatViewHeaderContext } from "./chat-view-switch";
 import type { ChatPanelMessageContext } from "./chat-sessions-right-panel";
 import { ChatSessionsLinksContext, ChatSessionsNamesContext } from "./chat-sessions-links";
+import { useWindowRoom } from "../../app/window-room";
 import { useWindowChatPanelReport } from "../../app/window-screen";
 import type { ChatConversationViewProps } from "./chat-conversation-types";
 import { useChatViewModel } from "./use-chat-view-model";
@@ -94,6 +95,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   useWindowChatPanelReport(selectedThreadRoot ? "thread"
     : sessionsPanelOpen && panel ? panel.kind
     : showArtifactsPanel ? (artifacts.fileTarget?.kind ?? "documents") : undefined);
+  useWindowRoom(hasThread || showArtifactsPanel);
 
   function openThread(messageId: string): void {
     artifacts.leavePanel();

@@ -13,6 +13,26 @@
     border-color 120ms ease;
 }
 
+/* A dialog longer than a low window scrolls inside it, over its buttons'
+   row, and a popover where it has no room; one with a height of its own keeps it. */
+@media (height < 720px) {
+  :where([data-slot="dialog-content"]) {
+    max-height: calc(100% - 2rem);
+    overflow-y: auto;
+  }
+
+  :where([data-slot="popover-content"]) {
+    max-height: var(--radix-popover-content-available-height);
+    overflow-y: auto;
+  }
+
+  :where([data-slot="dialog-content"], [data-slot="dialog-content"] > form) > :where([data-slot="dialog-footer"]) {
+    position: sticky;
+    /* The row reaches over the dialog's padding (-mb-4). */
+    bottom: -1rem;
+  }
+}
+
 .content-area {
   flex: 1 1 auto;
   min-height: 0;
