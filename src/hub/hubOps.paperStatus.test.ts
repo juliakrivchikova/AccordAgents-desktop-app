@@ -449,6 +449,25 @@ test("a request she declined comes back only once no message of hers declines it
   assert.deepEqual([(await read()).locks, Object.values(await answers())], [locks, ["Friday", "Keep as it is?"]]);
 });
 
+test("a request she declined and then answered another way does not come back as the message that declined it leaves the queue", async (t) => {
+  const { ask, act, pick, publish, read, sendAll, takeBack, answers } = await askedStand(t);
+  const [noon, coffee] = [await ask("noon", "one"), await ask("tea", "tea and cake")];
+  for (const one of [noon, coffee]) await pick(one, "Keep as it is");
+  const first = await sendAll();
+  // The new words have the old ones in them: there is where to ask it again.
+  await pick(coffee, "Allow this change");
+  await sendAll({ only: coffee });
+  await act("answer", "user", { decisionId: noon, question: "Change locked text?", answer: { option: "Keep as it is", why: "Ask me at one." } });
+  await sendAll({ only: noon });
+  await pick("day", "Friday");
+  await sendAll();
+  assert.equal(await publish("desk"), undefined, "the next version has the declined one no more");
+  const { locks, version } = await read();
+  assert.ok(version.content.includes("Bring tea and cake."));
+  assert.equal(await takeBack(first.message), undefined);
+  assert.deepEqual([(await read()).locks, (await read()).version.content, await answers()], [locks, version.content, { day: "Friday" }]);
+});
+
 test("what a message says again is not done anew: no second line of a change that was not made, and a signature asked for since still waits", async (t) => {
   const { h, ask, act, read, sendAll, pick, post, publish, sign, messages } = await askedStand(t);
   const noon = await ask("noon", "one");

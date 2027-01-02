@@ -254,6 +254,46 @@ for (const isLinked of [false, true]) test(`answers sent one by one while their 
   assert.doesNotMatch(told!.prompt, /Friday|She changed her answer/, "it never read the first one");
 });
 
+for (const isBusy of [true, false]) test(`answers sent at one go reach ${isBusy ? "a busy member" : "an idle member, which starts on the first one,"} in one message, however long each takes to its place in the queue`, async () => {
+  let finish = () => {};
+  const busy = new Promise<void>((resolve) => { finish = resolve; });
+  const h = harness([], async () => busy);
+  // As its server's word on the message and the turn: what stands between a press and the place in the queue.
+  chatParts(h.service).messageSending.skillRunBlockForParticipant = async () => { await new Promise((resolve) => setTimeout(resolve, 60)); return undefined; };
+  if (isBusy) {
+    await h.service.sendMessage({ conversationId: CHAT, content: "@ann Start", runId: "run-0" });
+    while (h.runs.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  const about = (id: string): ChatComment => ({ ...comment(id, ann.id, "Yes"), place: { kind: "decision", artifactId: "a1", name: "Plan", version: 2, decisionId: id, question: `${id}?`, option: { label: "Yes" } } });
+  await Promise.all(["q1", "q2", "q3"].map((id, index) => h.change({ action: "send", runId: `run-${index + 1}`, comment: about(id) })));
+  await inQueue(h, 1);
+  assert.deepEqual(h.own().map(({ metadata }) => metadata?.comments?.map(({ id }) => id)), isBusy ? [undefined, ["q1", "q2", "q3"]] : [["q1"], ["q2", "q3"]]);
+  finish();
+  await h.settle(2);
+  assert.equal(h.runs.length, 2);
+});
+
+test("an answer she gave anew is not said again in its old words: not by the next Send all, nor by the next answer sent alone", async () => {
+  let finish = () => {};
+  const busy = new Promise<void>((resolve) => { finish = resolve; });
+  const h = harness([], async (_member, prompt) => { if (prompt.includes("Start")) await busy; });
+  await h.service.sendMessage({ conversationId: CHAT, content: "@ann Start", runId: "run-0" });
+  const about = (question: string, answer: string): ChatComment => ({ ...comment(`${question} ${answer}`, ann.id, answer), place: { kind: "decision", artifactId: "a1", name: "Plan", version: 2, decisionId: question, question, option: { label: answer } } });
+  let runs = 0;
+  const alone = async (one: ChatComment, queued: number) => { await h.change({ action: "send", runId: `run-${runs += 1}`, comment: one }); await inQueue(h, queued); };
+  const all = async (one: ChatComment, queued: number) => { await h.change({ action: "save", comment: one }); await h.change({ action: "send", runId: `run-${runs += 1}`, batch: "a1" }); await inQueue(h, queued); };
+  const said = () => h.own().slice(1).map(({ metadata }) => metadata?.comments?.map(({ id }) => id));
+  await all(about("day", "Friday"), 1);
+  await alone(about("day", "Saturday"), 2);
+  await all(onPaper("c1", "a1"), 2);
+  assert.deepEqual(said(), [["day Saturday"], ["c1"]]);
+  await all(about("day", "Sunday"), 2);
+  await alone(about("place", "Office"), 3);
+  assert.deepEqual(said(), [["day Saturday"], ["c1", "day Sunday"], ["place Office"]], "the older one is read before the newer");
+  finish();
+  await h.settle(4);
+});
+
 test("a request is answered once: with Send all, or with the Send of its card, and not with the other after it", async () => {
   const h = harness();
   const lock = { id: "l", setAt: NOW, passage: { from: 0, to: 4, quote: "Meet", before: "", after: "" }, asks: [{ id: "r", by: "ann", at: NOW, from: "Meet", to: "Talk", passage: { from: 0, to: 4, quote: "Meet", before: "", after: "" } }] };

@@ -18,6 +18,8 @@ import { type AnsweredPaper, answeredAlone, batchOf, queuedAnswers, queuedSends,
 /** How long a send waits for the server's word on a message before it: one sent anew leaves its member's queue first, on another device too. */
 const SERVER_SAYS_MS = 10_000;
 const SERVER_SAYS_STEP_MS = 50;
+/** How long her next answer waits for the one before it to have its place in the queue: later than that it goes by itself. */
+const PLACED_MS = 4_000;
 
 /**
  * The User's comments on files, changes, artifacts and replies. Until she sends
@@ -42,6 +44,9 @@ export class ChatComments {
 
   /** Pictures that went with comments she deleted or rewrote, by their paper and id, until she sends what she wrote on it: ⌘Z there puts a comment back. */
   private readonly droppedPictures = new Map<string, Map<string, Buffer>>();
+
+  /** By a chat and its member: until her last answer sent alone has its place there (inOrder). */
+  private readonly placing = new Map<string, Promise<unknown>>();
 
   constructor(
     private readonly chat: Pick<ChatModules, "activeRuns" | "attachments" | "host" | "messageSending" | "runCancel" | "serverLink" | "store">,
@@ -170,11 +175,11 @@ export class ChatComments {
     }
     const queued = one ? [] : queuedSends(conversation.messages, key);
     for (const group of groups.values()) group.instead = queued.filter(({ metadata }) => metadata?.comments?.every(({ to }) => to === group.to) && metadata.chatThreadRootId === group.thread?.chatThreadRootId);
-    const changes = lockedChangeAnswers([...groups.values()].flatMap(({ comments, instead = [] }) => withQueued(comments, instead)));
+    const changes = lockedChangeAnswers([...groups.values()].flatMap(({ comments, instead = [] }) => withQueued(comments, instead, conversation.messages)));
     if (!await this.confirmed(changes)) return { ...commentsOf(conversation), declined: true };
     for (const [key, group] of groups) {
       const left = await Promise.all(group.instead!.map(async (message) => (await this.takeOutOfQueue(conversation, message.id) ? [message] : [])));
-      group.comments = withQueued(group.comments, left.flat());
+      group.comments = withQueued(group.comments, left.flat(), conversation.messages);
       // She is back at what its member knows.
       if (group.comments.length === 0) groups.delete(key);
     }
@@ -221,16 +226,34 @@ export class ChatComments {
     const to = presentRecipient(members, answer.to)?.id;
     if (!to) throw new Error("This chat has no member to answer.");
     if (!await this.confirmed(lockedChangeAnswers([answer]))) return { ...commentsOf(conversation), declined: true };
-    const papers = await this.answeredPapers?.(conversationId) ?? [];
-    const earlier = queuedAnswers((await this.chat.store.requireChat(conversationId)).messages, to);
-    const comments = answeredAlone({ ...answer, to }, earlier, papers, members);
-    const sent = await this.chat.messageSending.sendMessage({ conversationId, content: "", comments, targetParticipantIds: [to], runId }, signal, progress);
+    const { sent, earlier } = await this.inOrder(`${conversationId} ${to}`, async () => {
+      const papers = await this.answeredPapers?.(conversationId) ?? [];
+      const now = await this.chat.store.requireChat(conversationId);
+      const waits = this.chat.activeRuns.isAtWork(now, to), earlier = queuedAnswers(now.messages, to);
+      const comments = answeredAlone({ ...answer, to }, earlier, papers, members);
+      const sent = await this.chat.messageSending.sendMessage({ conversationId, content: "", comments, targetParticipantIds: [to], runId }, signal, progress);
+      return { sent, earlier, ...(waits ? { placed: this.hasPlace(sent.conversation, answer.id) } : {}) };
+    });
     const { takenAlongMessageIds } = this.chat.activeRuns;
     for (const { id } of earlier) {
       takenAlongMessageIds.add(id);
       await this.takeOutOfQueue(sent.conversation, id).finally(() => takenAlongMessageIds.delete(id));
     }
     return { ...commentsOf(await this.chat.store.requireChat(conversationId)), warnings: sent.warnings };
+  }
+
+  /** Her answers sent alone to one member (`to`), one after another: each once the one before it has its place in the queue, for only there it is found and taken along. */
+  private async inOrder<T extends { placed?: Promise<unknown> }>(to: string, send: () => Promise<T>): Promise<T> {
+    const sending = Promise.resolve(this.placing.get(to)).then(send);
+    const placing: Promise<unknown> = sending.then(({ placed }) => placed).catch(() => undefined).finally(() => { if (this.placing.get(to) === placing) this.placing.delete(to); });
+    this.placing.set(to, placing);
+    return sending;
+  }
+
+  /** Until the message with this answer, the last of `conversation`, has its place in its member's queue. */
+  private hasPlace({ messages }: Conversation, answerId: string): Promise<unknown> {
+    const message = messages.filter(({ metadata }) => metadata?.comments?.some(({ id }) => id === answerId)).at(-1);
+    return this.comesTrue(async () => !message || !this.chat.activeRuns.comingMessageIds.has(message.id), PLACED_MS);
   }
 
   /** As her × does. False when its member has taken it: then it stays as it was sent. */
@@ -256,8 +279,8 @@ export class ChatComments {
     return isRefused;
   }
 
-  private async comesTrue(isTrue: () => Promise<boolean>): Promise<boolean> {
-    for (const until = Date.now() + SERVER_SAYS_MS; Date.now() < until;) {
+  private async comesTrue(isTrue: () => Promise<boolean>, within = SERVER_SAYS_MS): Promise<boolean> {
+    for (const until = Date.now() + within; Date.now() < until;) {
       if (await isTrue()) return true;
       await new Promise((resolve) => setTimeout(resolve, SERVER_SAYS_STEP_MS));
     }

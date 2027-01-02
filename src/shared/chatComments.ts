@@ -210,6 +210,12 @@ export function leftToSend<T extends ChatComment>(answers: readonly T[], message
   return answers.filter((answer) => !isDecisionComment(answer) || going.get(decisionKey(answer.place)) !== answer.text);
 }
 
+/** These without the answers to questions that one of `messages` answers later: said after it, an old one would take its place. */
+export function withoutOldAnswers<T extends ChatComment>(comments: readonly T[], messages: ChatOfComments["messages"]): T[] {
+  const answers = sentWith(messages).filter(isDecisionComment);
+  return comments.filter((comment) => !isDecisionComment(comment) || !answers.some((later) => later.createdAt > comment.createdAt && decisionKey(later.place) === decisionKey(comment.place)));
+}
+
 /** The User's last answer to each question, as her messages hold it. */
 export function sentAnswers(messages: ChatOfComments["messages"]): DecisionComment<SentComment>[] {
   return [...new Map(sentWith(messages).filter(isDecisionComment).map((answer) => [decisionKey(answer.place), answer])).values()];

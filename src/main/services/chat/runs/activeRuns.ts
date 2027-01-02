@@ -3,6 +3,7 @@ import {
   readActiveRunIds, readActiveRunParticipants, withParticipantCompactionStarted, withParticipantCompactionsForRunRemoved
 } from "../../../../shared/chatRunState";
 import { canTakeBack, isAnsweredAlone, isSaidAgain } from "../../../../shared/paperStatus";
+import { hasReplyPending } from "../../../../shared/waitingMessages";
 import { agentContextUsageByParticipant } from "../compaction/contextUsage";
 import { ARCHIVE_STOP, isRequestWithdrawal, MEMBER_STOP } from "../requests/requestAnswers";
 import { ACTIVE_RUN_OWNERS_KEY } from "./constants";
@@ -64,6 +65,8 @@ export class ActiveRuns {
    *  from the queue without a "stopped" line and without marking the User's
    *  message taken back, so later turns still see it. Until the run unregisters. */
   readonly memberStoppedWaitingRunIds = new Set<string>();
+  /** Messages of hers whose replies are not in the chat yet, so they stand in no queue: until their turns are given by her server. */
+  readonly comingMessageIds = new Set<string>();
   /** Messages of hers whose answers her next one has taken along, while they leave the queue for it (ChatComments.answerAlone). */
   readonly takenAlongMessageIds = new Set<string>();
   /** Cuts asked for a message the member takes now while the run's prompt
@@ -196,6 +199,12 @@ export class ActiveRuns {
       ...[...this.chatRunMeta.values()].flatMap((meta) => (meta.conversationId === conversationId && meta.answers ? [meta.answers] : [])),
       ...this.chat.store.lastSavedSnapshots.get(conversationId)?.snapshot.messages ?? []
     ];
+  }
+
+  /** Whether a member has a reply to write, started or not, a turn that is only being got ready here too: what is sent to it now waits. */
+  isAtWork({ id, messages }: Pick<Conversation, "id" | "messages">, participantId: string): boolean {
+    return hasReplyPending(messages, participantId) ||
+      [...this.chatRunMeta.values()].some((meta) => meta.conversationId === id && meta.participantId === participantId);
   }
 
   /** Whether a run's message waits (for its place here, or in the member's

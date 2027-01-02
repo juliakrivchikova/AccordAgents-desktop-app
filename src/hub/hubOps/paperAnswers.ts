@@ -5,7 +5,7 @@ import { inDraft, moveOf, type PaperAt, renewed, withAnswers, withoutIdleDraft, 
 import { paperNow } from "../../main/services/artifacts/paperNow";
 import { asNextVersion } from "../../main/services/artifacts/paperPublishing";
 import { artifactApprovalShortLabel, artifactReference, computeArtifactApproval, normalizeArtifactMember } from "../../shared/artifacts";
-import { decisionKey } from "../../shared/chatComments";
+import { decisionKey, withoutOldAnswers } from "../../shared/chatComments";
 import { answerOf, answerText, decisionsWith, sentAnswer } from "../../shared/decisionCards";
 import type { HubDevice } from "../../shared/hubProtocol";
 import type { HubCardOutcome } from "../../shared/hubCards";
@@ -217,17 +217,18 @@ export class PaperAnswers {
   /** What `message`, just taken out of the chat, leaves of the answers it carried: they are
    *  picked and not sent, as they were before she sent it, and the requests it declined are
    *  asked again, those a later version took out too. Nothing else, in a version that is out, nor anything where another message
-   *  of hers says them again. */
+   *  of hers says them again, or answers them otherwise since. */
   async takenBack(conversation: Conversation, message: ChatMessage, place: Place): Promise<PaperAnswersChange | { refused: string } | undefined> {
     const answers = answersIn(message);
-    if (isSaidAgain(withItsAnswers(message), conversation.messages.filter((other) => answersIn(other).length > 0).map(withItsAnswers))) return undefined;
+    const others = conversation.messages.filter((other) => other.id !== message.id && answersIn(other).length > 0).map(withItsAnswers);
+    if (isSaidAgain(withItsAnswers(message), others)) return undefined;
     if (!canTakeBack(withItsAnswers(message))) return { refused: "What this message did to a paper is done: it cannot be taken back. Change your answer in the paper instead." };
     const again = declinedBefore(conversation.messages, answers);
     const papers: PaperDone[] = [];
     for (const artifactId of new Set(answers.map((answer) => answer.place.artifactId))) {
       const at = await this.open(artifactId, conversation.id);
       if (!at) continue;
-      const own = answers.filter(({ id, place: about }) => about.artifactId === artifactId && !again[id]);
+      const own = withoutOldAnswers(answers, others).filter(({ id, place: about }) => about.artifactId === artifactId && !again[id]);
       // With nothing else in it the Draft went as she declined: the request stands in one.
       const isDeclinedHere = own.some(({ place: about }) => at.record.decisions?.some((decision) => decision.id === about.decisionId && isDeclined(decision) && decision.answer!.messageId === message.id));
       const stands = isDeclinedHere ? inDraft(at, ARTIFACT_USER_MEMBER, place.at) : at;

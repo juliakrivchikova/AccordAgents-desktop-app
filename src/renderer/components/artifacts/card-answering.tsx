@@ -42,6 +42,9 @@ interface CardAnsweringProps {
   onBatched?: () => void;
 }
 
+/** In a low window the buttons stand over the place of an error (decisions.css). */
+const comeIntoSight = (error: HTMLElement | null): void => error?.scrollIntoView?.({ block: "nearest" });
+
 /**
  * Where she answers a card of a paper, the same under a question and under a
  * request about locked text (the User, 2027-01-02, paper "Заголовок у карточки
@@ -75,7 +78,7 @@ export const CardAnswering = ({ card, answer, label, nameOf = (name) => name, pi
       </div>
       <AnswerField card={card} answer={answer} />
       {answering && <CardButtons name={answerKey(answering.batch, card)} answer={answer} hint={hint} onBatched={onBatched} />}
-      {problem && <p className="comment-box-error" role="alert">{tMessage(problem)}</p>}
+      {problem && <p ref={comeIntoSight} className="comment-box-error" role="alert">{tMessage(problem)}</p>}
     </div>
   );
 };
