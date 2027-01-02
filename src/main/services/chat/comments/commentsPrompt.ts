@@ -54,7 +54,7 @@ const unchangedText = (gone: string): string => "If nothing in the text has to c
   `${gone ? "put that card up again" : "if the card that asks her to sign was up (a comment takes it down), put it up again"} for the same version, in this turn, with \`${APP_ARTIFACT_REQUEST_SIGNATURE_TOOL}\`.`;
 const cardGone = (gone: string): string => (gone ? ` Her comment took down the card that asks her to sign ${gone}.` : "");
 const PAPER_ROUND_DONE = ` Make every change this calls for in one call of \`${APP_ARTIFACT_REVISE_TOOL}\` with publish: true; with nothing to change, publish the Draft as it is with \`${APP_ARTIFACT_PUBLISH_TOOL}\`. Then do what the answer of that call names as next, before you reply.`;
-const PAPER_COMMENT_ALONE = "If it asks for a change, make it in the Draft and do not publish yet: once you have dealt with everything she sent and no question of the paper is open, ask her in the chat whether that is all, and publish when she says so.";
+const PAPER_COMMENT_ALONE = "If it asks for a change, make it in the Draft and do not publish yet. While the paper has a Draft, also one from before: once you have dealt with everything she sent and no question of the paper is open, ask her in the chat whether that is all, and publish when she says so.";
 
 /** The app's note on what to do with the comments and answers above it. */
 function whatNext(comments: readonly ChatComment[], { lockedChanges, paperOutcomes = {}, sentAll, signCardsGone = {} }: CameOfIt): string {
@@ -73,7 +73,8 @@ function whatNext(comments: readonly ChatComment[], { lockedChanges, paperOutcom
   }
   lines.push(...paperAnswersNote(decided.map(({ id, place }) => ({ ...place, ...(lockedChanges?.[id] ? { outcome: lockedChanges[id] } : {}) }))));
   lines.push(...Object.entries(paperOutcomes).map(([artifactId, outcome]) => paperSentNote({ artifactId, name: nameOf(artifactId) }, outcome)));
-  if (sentAll === "goes-on") lines.push("This is the first part of what User sent you at once (Send all): the rest comes in her next message. Publish nothing until you have read it; if it does not come, ask her in the chat whether that is all.");
+  if (sentAll === "goes-on") lines.push("This is the first part of what User sent you at once (Send all): the rest comes in her next message. Publish nothing until you have read it; if it does not come, ask her in the chat whether that is all." +
+    (gone ? `${cardGone(gone)} Once the rest is done too, and nothing in the text had to change, put it up again for the same version with \`${APP_ARTIFACT_REQUEST_SIGNATURE_TOOL}\`.` : ""));
   else if (sentAll) lines.push(`User sent you all she had at once (Send all): she is done with this round.${onPaper ? `${cardGone(gone)}${PAPER_ROUND_DONE}${asked.length > 0 ? ` ${unchangedText(gone)}` : ""}` : isPublished ? "" : " Go on with your work."}`);
   else if (onPaper && asked.length > 0) lines.push(`User sent this by itself, so more may follow.${cardGone(gone)} ${PAPER_COMMENT_ALONE} ${unchangedText(gone)}`);
   return lines.join("\n");

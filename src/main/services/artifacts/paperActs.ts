@@ -73,7 +73,7 @@ export class PaperActs {
       const version = versionInForce(record);
       const no = (why: string): ArtifactResult<never> => invalid(`User was not asked to sign "${record.name}": ${why}`);
       if (!at.record.paper.signable) return no("it is not there to be signed (signable is off).");
-      if (record.owner !== actor && !record.contributors.includes(actor) && !record.requiredSigners.includes(actor)) return no("only its owner, those who write it and its signers ask for that.");
+      if (record.owner !== actor && !record.contributors.includes(actor) && !record.requiredSigners.includes(actor)) return no(`only its owner (${artifactMemberLabel(record.owner)}), those who write it and its signers ask for that. Tell the owner that it is to be asked for.`);
       if (at.record.paper.head === "draft") return no(version ? `there is a Draft beside v${version}. Publish it first: she signs the text she will find there.` : "it is a Draft. Publish it first.");
       if (request.version !== undefined && Math.floor(request.version) !== version) return no(`v${version} is the version in force.`);
       const { versionEventId, contentHash } = at.head;

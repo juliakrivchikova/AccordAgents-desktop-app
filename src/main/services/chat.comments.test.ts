@@ -241,6 +241,8 @@ test("Send all takes what she picked in the papers; of one paper, only that pape
   await h.change({ action: "send", runId: "run-3", comment: onPaper("c2", "a2") });
   await h.settle(3);
   assert.match(h.runs[2]!.prompt, /do not publish yet[^]+If nothing in the text has to change[^]+if the card that asks her to sign was up[^]+put it up again/);
+  assert.match(commentsPromptText([onPaper("c2", "a2")], "n", { signCardsGone: { a2: 1 } }), /While the paper has a Draft[^]+whether that is all/);
+  assert.match(commentsPromptText([onPaper("c2", "a2")], "n", { sentAll: "goes-on", signCardsGone: { a2: 1 } }), /Publish nothing until[^]+Once the rest is done too[^]+put it up again for the same version/);
   assert.match(commentsPromptText([onPaper("c2", "a2")], "n", { signCardsGone: { a2: 1 } }), /took down the card that asks her to sign v1 of the paper "Plan" \(artifactId a2\)[^]+put that card up again for the same version/);
 });
 
