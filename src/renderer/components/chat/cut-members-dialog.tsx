@@ -62,7 +62,7 @@ export const CutMembersDialog = ({ onRemember }: CutMembersDialogProps): JSX.Ele
           <DialogTitle>{t("Restart agents?")}</DialogTitle>
           <DialogDescription>{t("They were working when the app closed.")}</DialogDescription>
         </div>
-        <ul className="-mx-2 grid max-h-64 overflow-y-auto" aria-label={tc("chat", "Agents")}>
+        <ul className="-mx-2 grid max-h-[min(16rem,calc(100vh-12rem))] overflow-y-auto" aria-label={tc("chat", "Agents")}>
           {members.map((member) => (
             <li key={`${member.conversationId}:${member.participantId}`} className="flex h-8 min-w-0 items-center gap-2 px-2" data-testid="cut-member">
               <ChatProviderMark member={{ kind: member.kind }} className="is-mini shrink-0" />

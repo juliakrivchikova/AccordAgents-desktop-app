@@ -10,6 +10,7 @@ import {
 } from "../../lib/sidebar-sizing";
 import { t } from "../../lib/i18n";
 import { isMacPlatform } from "../../lib/platform";
+import { setWindowRoomFullScreen } from "../../app/window-room";
 import { useWindowFullScreen } from "./use-window-full-screen";
 
 export interface AppShellProps {
@@ -41,6 +42,7 @@ export const AppShell = ({
   const sidebarSlotRef = React.useRef<HTMLDivElement>(null);
   const [isResizingSidebar, setIsResizingSidebar] = React.useState(false);
   const fullScreen = useWindowFullScreen();
+  React.useEffect(() => setWindowRoomFullScreen(fullScreen), [fullScreen]);
   const [rootWidth, setRootWidth] = React.useState<number | undefined>();
   const normalizedSidebarWidth = normalizeAppSidebarWidth(sidebarWidth);
   const effectiveSidebarMax = rootWidth !== undefined

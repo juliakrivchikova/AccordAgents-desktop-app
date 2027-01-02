@@ -1,13 +1,23 @@
 /* Terminal panel: shells on this computer under the chat, as in Codex. */
 
 .terminal-panel {
+  /* As high as the User made it: set inline (terminal-panel.tsx). */
+  --terminal-chosen-height: 260px;
+  --terminal-height: var(--terminal-chosen-height);
   position: relative;
   flex: none;
   display: flex;
   flex-direction: column;
+  height: var(--terminal-height);
   min-height: 0;
   border-top: 1px solid var(--app-shell-border);
   background: var(--app-terminal-bg);
+}
+
+@media (height < 720px) {
+  .terminal-panel {
+    --terminal-height: min(var(--terminal-chosen-height), max(120px, var(--ui-low-window-room)));
+  }
 }
 
 .terminal-panel[hidden],
@@ -26,6 +36,7 @@
 }
 
 .terminal-panel[data-motion="closing"] {
+  margin-top: calc(-1 * var(--terminal-height));
   z-index: var(--z-dropdown);
   animation: ui-exit var(--ui-duration-base) var(--ui-ease-out) forwards;
 }

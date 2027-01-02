@@ -4,6 +4,9 @@
 .chat-awaiting-dock-wrap {
   position: relative;
   z-index: 20;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
   background: var(--app-surface);
 }
 
@@ -23,12 +26,14 @@
 .chat-awaiting-dock {
   /* How many cards are folded to a line (chat-awaiting-dock.tsx sets it). */
   --awaiting-lines: 0;
+  /* With no room for both, the cards give way before the lines under them. */
+  flex-shrink: 99;
   display: grid;
   /* As narrow as the panel it is in: a long line is cut, never the card. */
   grid-template-columns: minmax(0, 1fr);
   gap: 6px;
-  /* The open card's share and every folded line under it. */
-  max-height: min(60vh, calc(min(40vh, 360px) + var(--awaiting-lines) * 38px));
+  /* The open card's share, never too little to read it, and every folded line under it. */
+  max-height: min(60vh, calc(max(200px, min(40vh, 360px)) + var(--awaiting-lines) * 38px));
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 8px 28px 0;
@@ -37,6 +42,31 @@
 /* One whose options are pictures shows them with its buttons, the note under a pick too. */
 .chat-awaiting-dock:has([data-tiles]) {
   max-height: min(60vh, calc(560px + var(--awaiting-lines) * 38px));
+}
+
+/* In a small window a card is longer than its share: its buttons stay in
+   sight, and what it asks scrolls under them. Not the Submit of a permission
+   (.chat-approval-footer): it sends the option above it, seen first. */
+@media (height >= 340px) and ((width < 1080px) or (height < 720px)) {
+  .chat-awaiting-dock :is(.chat-choice-actions, .chat-app-tool-review-footer, .paper-sign-actions, .chat-compaction-card-foot) {
+    position: sticky;
+    z-index: 1;
+    bottom: 8px;
+    background: var(--ui-bg);
+    box-shadow: 0 8px var(--ui-bg), 0 -8px var(--ui-bg);
+  }
+
+  /* One with rows from edge to edge: its buttons are such a row. Clipped, not
+     hidden, or they would keep to the card, not to the dock that scrolls. */
+  .chat-awaiting-dock .chat-app-tool-approval-panel.is-review-change {
+    overflow: clip;
+  }
+
+  .chat-awaiting-dock .chat-app-tool-approval-panel.is-review-change .chat-app-tool-review-footer {
+    bottom: 0;
+    background: var(--ui-bg);
+    box-shadow: none;
+  }
 }
 
 /* A card that folds (chat-awaiting-fold.tsx): the caret at its corner, the
@@ -68,4 +98,9 @@
    2026-12-18: «Всё в обоих»): they keep to its timeline's edge. */
 .chat-member-session-panel .chat-awaiting-dock {
   padding-inline: 20px;
+}
+
+/* Its head, its timeline, the cards, its composer: as in the chat (layout.css). */
+.chat-thread-panel.chat-member-session-panel {
+  grid-template-rows: auto minmax(0, 1fr) minmax(0, auto) auto;
 }

@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isCliTerminalPlatform } from "../../shared/cliReadiness";
-import { BrowserWindow, dialog, screen, shell, type WebContents } from "electron";
+import { BrowserWindow, dialog, shell, type WebContents } from "electron";
 import { t } from "../../shared/i18n";
 import { createQuitQuestion, quitConfirmationDetail } from "../terminal/quitConfirmation";
 import { normalizeExternalUrlForOpen } from "../../shared/externalLinks";
@@ -17,6 +17,7 @@ import { flushRendererFileEdits } from "./coreServices";
 import { quitWasCancelled } from "./quit";
 import { MAIN_DIRECTORY } from "../mainDirectory";
 import type { DesktopApp } from "./desktopApp";
+import { followRoom, MAIN_WINDOW_SIZE, sizeOnScreen } from "./windowSize";
 import { sideWindows } from "./windowState";
 
 /** How long the quit question waits for a window that is still loading. */
@@ -114,32 +115,6 @@ export function openAppWindow(desktopApp: DesktopApp): BrowserWindow | undefined
 /** The window an update question is asked on: the app's own, or one beside it that is open alone. */
 export const updatePromptWindow = (desktopApp: DesktopApp): BrowserWindow | undefined => openAppWindow(desktopApp) ?? sideWindows(desktopApp)[0];
 
-/** A window's size where the screen has room for it, and its least size where
- *  the smallest one has: at 150% a 1080p screen leaves 1280x672 above the
- *  Windows taskbar, and a taller window would keep its composer under it. */
-export function sizeOnScreen(size: Record<"width" | "height" | "minWidth" | "minHeight", number>): typeof size {
-  const room = screen.getPrimaryDisplay().workAreaSize;
-  const rooms = screen.getAllDisplays().map((display) => display.workAreaSize);
-  return {
-    width: Math.min(size.width, room.width),
-    height: Math.min(size.height, room.height),
-    minWidth: Math.min(size.minWidth, ...rooms.map(({ width }) => width)),
-    minHeight: Math.min(size.minHeight, ...rooms.map(({ height }) => height))
-  };
-}
-
-/** Its least size again as screens come and go: a laptop taken off a large one. */
-export function followScreens(window: BrowserWindow, size: Parameters<typeof sizeOnScreen>[0]): void {
-  const fit = (): void => {
-    const { minWidth, minHeight } = sizeOnScreen(size);
-    window.setMinimumSize(minWidth, minHeight);
-  };
-  screen.on("display-added", fit).on("display-removed", fit).on("display-metrics-changed", fit);
-  window.once("closed", () => {
-    screen.off("display-added", fit).off("display-removed", fit).off("display-metrics-changed", fit);
-  });
-}
-
 /** Whether a frame shows the app's own page: the dev server's in a dev run,
  *  else the bundled index.html, compared as file paths (URL encodings of the
  *  same path may differ). */
@@ -224,10 +199,9 @@ export function tellFullScreen(window: BrowserWindow): void {
 }
 
 export function createWindow(desktopApp: DesktopApp): void {
-  const size = { width: 1080, height: 720, minWidth: 1080, minHeight: 720 };
   const windowTitle = process.env.ACCORDAGENTS_WINDOW_TITLE?.trim() || "AccordAgents";
   const window = new BrowserWindow({
-    ...sizeOnScreen(size),
+    ...sizeOnScreen(MAIN_WINDOW_SIZE),
     title: windowTitle,
     show: showOnCreate(),
     backgroundColor: desktopApp.windowBackgroundColor ?? "#f7f7f8",
@@ -249,7 +223,7 @@ export function createWindow(desktopApp: DesktopApp): void {
     }
   });
   showNewWindow(window);
-  followScreens(window, size);
+  followRoom(window);
   desktopApp.mainWindow = window;
   windowCrashWatch.watch(window);
   // A restart for an update waits for every window to close; these say which

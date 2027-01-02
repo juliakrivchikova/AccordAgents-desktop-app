@@ -320,6 +320,15 @@
   }
 }
 
+/* A narrow window has the sidebar's toggle and the arrows in this row too. */
+@media (width < 1080px) {
+  @container chat-topbar (max-width: 680px) {
+    .topbar-plan-usage-pct {
+      display: none;
+    }
+  }
+}
+
 @container chat-topbar (max-width: 400px) {
   .topbar-plan-usage {
     display: none;

@@ -7,11 +7,16 @@ import { assertAppPage, openExternalUrl, openTerminal } from "../windows";
 import { windowCrashWatch } from "../../services/windowCrashWatch";
 import { WINDOW_STATE_CHANNEL } from "../../../shared/windowCrashDetails";
 import type { DesktopApp } from "../desktopApp";
+import { setWindowNeedsRoom } from "../windowSize";
 import { appWindows } from "../windowState";
 
 export function registerAppIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("app:get-version", () => app.getVersion());
   ipcMain.handle("app:is-full-screen", (event) => BrowserWindow.fromWebContents(event.sender)?.isFullScreen() ?? false);
+  ipcMain.on("app:window-needs-room", (event, needed: unknown) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (window) setWindowNeedsRoom(window, needed === true);
+  });
   ipcMain.handle("app:open-external", (_event, url: unknown) => openExternalUrl(url));
   ipcMain.handle("app-update:state", () => desktopApp.appUpdates?.state() ?? { preparing: false });
   ipcMain.handle("app-update:restart", async (event) => {

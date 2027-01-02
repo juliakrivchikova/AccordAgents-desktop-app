@@ -34,7 +34,6 @@ export const TerminalPanel = ({ state }: TerminalPanelProps): JSX.Element | null
   // Without the project's last terminal there is nothing left to slide out.
   const motion = state.terminals.length > 0 ? moving : undefined;
   const closing = motion === "closing";
-  const height = dragHeight ?? state.height;
 
   if (!state.allTerminals.length) return null;
 
@@ -49,7 +48,7 @@ export const TerminalPanel = ({ state }: TerminalPanelProps): JSX.Element | null
       data-motion={motion}
       // Leaving, it takes no keys: what is typed next is not the shell's.
       {...(closing ? { inert: "" } : {})}
-      style={{ height, marginTop: closing ? -height : undefined }}
+      style={{ "--terminal-chosen-height": `${dragHeight ?? state.height}px` } as React.CSSProperties}
       onDragOver={(event) => {
         // A file dropped anywhere on the panel must not open in the window.
         event.preventDefault();

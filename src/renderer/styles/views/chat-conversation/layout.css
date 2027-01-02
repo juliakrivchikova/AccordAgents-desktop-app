@@ -55,7 +55,9 @@
   display: grid;
   grid-column: 1;
   grid-row: 1;
-  grid-template-rows: minmax(0, 1fr) auto;
+  /* The timeline, what waits for the User, the composer: in a low window the
+     second gives way (awaiting-dock.css), and the composer stays whole. */
+  grid-template-rows: minmax(0, 1fr) minmax(0, auto) auto;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
