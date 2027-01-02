@@ -297,7 +297,9 @@ test("while she edits the text members are refused, and told when her last devic
 });
 
 test("a signature is asked for only on a version that is out, signed by who asks, with nothing of hers open; anything new takes the card away", async (t) => {
-  const { act, publish, sign, write, post, comment, read, told, stands } = await paperStand(t, "Meet.");
+  const { h, artifactId, act, publish, sign, write, post, comment, read, told, stands } = await paperStand(t, "Meet.");
+  /** What the phone counts of them (paperProgress). */
+  const openComments = async () => (await h.ops.artifactState(artifactId)).openComments;
   const ask = () => act("askSign", "desk");
   const asked = async () => (await read()).summary.paper!.signRequest?.version;
   assert.match((await ask())!, /is a Draft/);
@@ -312,7 +314,9 @@ test("a signature is asked for only on a version that is out, signed by who asks
   await post(message);
   assert.equal(await asked(), undefined, "her comment comes first");
   assert.match((await ask())!, /a comment she sent about it is still open/);
+  assert.equal(await openComments(), 1);
   await post({ id: "done", role: "participant", participantId: "p-desk", content: "Because.", status: "done", createdAt: new Date().toISOString(), metadata: { commentsDone: [open.id] } } as Parameters<typeof post>[0]);
+  assert.equal(await openComments(), undefined);
   assert.equal(await ask(), undefined);
   await write("box", "Meet at noon.");
   assert.equal(await asked(), undefined);

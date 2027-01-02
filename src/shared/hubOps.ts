@@ -718,6 +718,8 @@ export interface HubArtifactsResponse {
  *  request that failed (a server without this route answers 404). */
 export interface HubArtifactResponse {
   artifact?: HubArtifactState;
+  /** The User's comments on it that no member has taken off; none on a server of before 2027-01. */
+  openComments?: number;
   head: number;
 }
 

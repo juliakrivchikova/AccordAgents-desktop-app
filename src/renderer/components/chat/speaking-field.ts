@@ -32,6 +32,10 @@ const subscribe = (listener: () => void): (() => void) => {
 
 export const isSpeakingInto = (name: string): boolean => speaking?.names.includes(name) ?? false;
 
+const SILENT: readonly string[] = [];
+/** What the field she dictates into in this window belongs to; nothing while she does not. */
+export const useSpokenNames = (): readonly string[] => useSyncExternalStore(subscribe, () => speaking?.names ?? SILENT);
+
 /** Ends a dictation into a field of this name (none, into any of this window) and puts its words there. False when some
  *  could not be made out: the field says so, and nothing is sent without them. Throws while another window dictates into it. */
 export async function endSpeaking(name?: string): Promise<boolean> {

@@ -113,7 +113,7 @@ export function artifactApprovalShortLabel(approval: ArtifactApproval): string {
 /** How many of a paper's questions wait for the User. */
 export const decisionsNeeded = (open: number): AppText => appSentence(`${open} ${open === 1 ? "decision" : "decisions"} needed`);
 
-/** How much of a paper's text the User approved and locked (approvedPercent). */
+/** How much of a paper's text the User approved and locked (paperProgress). */
 export const textApproved = (percent: number): AppText => appSentence(`${percent}% approved & locked`);
 
 /** A paper that collects proposals for its first text: how many of its members' are in. */

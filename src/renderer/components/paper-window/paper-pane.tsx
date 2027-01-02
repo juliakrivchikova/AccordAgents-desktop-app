@@ -55,7 +55,7 @@ export const PaperPane = ({ tab, slot, isActive, isAlone, others, chat, summary,
   const { detail, publishedDetail, accessOpen, setAccessOpen, selectedDraft, busy } = paper;
   const participants = chat.metadata.participants ?? [];
   useArtifactAccessDismiss({ accessOpen, panelRef: area, accessButtonRef: menuButton, setAccessOpen });
-  const isUnsent = useUnsent(conversationId, artifactId) || paper.edit !== undefined;
+  const isUnsent = useUnsent(conversationId, artifactId, publishedDetail?.version.content) || paper.edit !== undefined;
 
   const name = detail?.summary.name ?? summary?.name ?? tab.name;
   useEffect(() => { if (name && name !== tab.name) change({ type: "name", artifactId, name }); }, [name, tab.name, artifactId, change]);

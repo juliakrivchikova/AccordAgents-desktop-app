@@ -211,13 +211,14 @@ export const readMachineStarts: Reader<MachineStarts> = (value) => {
 };
 
 /** No `artifact`: the server has no such document any more. A document missing a part is not one this app can show. */
-export const readArtifact: Reader<Pick<HubArtifactResponse, "artifact">> = (value) => {
+export const readArtifact: Reader<Pick<HubArtifactResponse, "artifact" | "openComments">> = (value) => {
   if (!isRecord(value)) return undefined;
   if (value.artifact === undefined) return {};
   const artifact = value.artifact;
   if (!isRecord(artifact) || !isRecord(artifact.record)) return undefined;
   const rows = <K extends keyof HubArtifactState>(key: K): HubArtifactState[K] => (Array.isArray(artifact[key]) ? artifact[key] : []) as HubArtifactState[K];
   return {
+    openComments: count(value.openComments),
     artifact: {
       record: artifact.record as unknown as HubArtifactState["record"],
       revisions: rows("revisions"),

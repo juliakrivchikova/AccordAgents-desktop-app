@@ -4,7 +4,7 @@ import { useStillText } from "@/components/content/use-still-text";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { ProgressRing } from "@/components/ui/progress-ring";
 import { decisionsNeeded, textApproved } from "../../shared/artifacts";
-import { approvedPercent } from "../../shared/lockedPieces";
+import { paperProgress } from "../../shared/paperProgress";
 import { linkedTextWords } from "../../shared/markdownInline";
 import type { ArtifactLock, PaperSummary } from "../../shared/types";
 import { useNav, usePhone } from "../app/nav";
@@ -108,7 +108,7 @@ interface ReadDocumentProps extends ShownProps {
 const ReadDocument = ({ document, chat, load, read, isRefreshing, answering, status, signable, line }: ReadDocumentProps): JSX.Element => {
   const nav = useNav();
   const names = useNames();
-  const { reading, content, state, marks: { files, locks } } = document;
+  const { reading, content, state, openComments, marks: { decisions, files, locks } } = document;
   const { deciding, open = 0, answered, problem, foot } = answering;
   const isSlow = useDelayedFlag(foot?.busy === true);
   // Here, so that what she reads is kept in its place as a piece folds.
@@ -117,7 +117,9 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing, answering, sta
   const text = useRef<HTMLDivElement>(null);
   useStillText(() => body.current, text);
   const versions = versionsOf(state, names);
-  const approved = useMemo(() => (content === undefined ? undefined : approvedPercent(content, locks)), [content, locks]);
+  const change = reading.paper?.change;
+  const isNewest = document.version === state.record.headVersion;
+  const progress = useMemo(() => (content === undefined ? undefined : paperProgress({ content, decisions, locks, files, isNewest, change, openComments })), [content, decisions, locks, files, isNewest, change, openComments]);
   const held = useMemo(() => ({ chatId: chat.id, files: files ?? [] }), [chat.id, files]);
   const failed = failureIn(load);
   const failure = failed && !isUnreached(failed) ? { text: "Could not refresh", onRetry: read } : undefined;
@@ -126,10 +128,12 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing, answering, sta
       <Header title={reading.name} detail={status} failure={failure} refreshing={isRefreshing}
         tools={versions.length > 1 && <IconButton icon={ClockCounterClockwiseIcon} label="Versions" onClick={() => nav.show({ name: "document-versions" })} />} />
       {line}
-      {(open > 0 || approved !== undefined) && (
+      {(open > 0 || progress) && (
         <p className="flex shrink-0 flex-wrap items-center gap-x-4 border-b border-ui-border px-4 py-2.5 text-note">
           {open > 0 && <span className="text-ui-warning">{answered ? `${answered.done} of ${answered.of} answered` : decisionsNeeded(open)}</span>}
-          {approved !== undefined && <span className="inline-flex items-center gap-1.5 text-ui-text-2"><ProgressRing value={approved} tone="success" />{textApproved(approved)}</span>}
+          {progress && <span className="inline-flex items-center gap-1.5 text-ui-text-2"><ProgressRing value={progress.percent} tone="success" />{textApproved(progress.percent)}</span>}
+          {/* On the computer it is the percent's hint; here, once she is about to be done. */}
+          {progress?.percent === 99 && <span className="text-ui-text-2">Left: {progress.left.join(", ")}</span>}
         </p>
       )}
       <Body ref={body} onRefresh={read} refreshing={isRefreshing}>

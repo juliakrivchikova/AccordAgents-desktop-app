@@ -19,7 +19,7 @@ export interface PaperEditing {
 }
 
 /** Kept by the paper, one each. */
-interface WordsDraft extends EditedWords { artifactId: string }
+export interface WordsDraft extends EditedWords { artifactId: string }
 
 const NONE: readonly WordsDraft[] = [];
 
