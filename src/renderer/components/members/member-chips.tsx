@@ -58,7 +58,7 @@ export function MemberChipContent(props: {
   );
 }
 
-/** `quiet`: nothing has come of it yet. */
-export function StatusPill(props: { complete?: boolean; quiet?: boolean; children: ReactNode }): JSX.Element {
-  return <span className={`status-pill${props.complete ? " is-complete" : props.quiet ? " is-quiet" : ""}`}>{props.children}</span>;
+/** `quiet`: nothing has come of it yet. `outline`: still to be done ("strong"), or never to be ("subtle"). */
+export function StatusPill(props: { complete?: boolean; quiet?: boolean; outline?: "strong" | "subtle"; children: ReactNode }): JSX.Element {
+  return <span className={`status-pill${props.complete ? " is-complete" : props.quiet ? " is-quiet" : props.outline ? ` is-outline-${props.outline}` : ""}`}>{props.children}</span>;
 }

@@ -6,11 +6,9 @@ import { Fold } from "@/components/ui/fold";
 import { Input } from "@/components/ui/input";
 import { t, tc, useLocale, tMessage } from "@/renderer/lib/i18n";
 import { taskDayLabel, taskLinkPlace } from "../../../shared/taskView";
-import type { TaskHistoryEntry, TaskLink, TaskPlanStep, TaskRecord } from "../../../shared/tasks";
+import type { TaskHistoryEntry, TaskLink, TaskPlanStep } from "../../../shared/tasks";
 import { ExternalLink } from "../content/markdown-text";
 import { IconButton } from "../primitives";
-import { AttachPaper, TaskPaperRow, usePapersNow } from "./task-papers";
-import type { TaskChange } from "./use-tasks";
 
 /** A heading of the task's view, with what stands at its end. */
 export const TaskSectionHead = (props: { title: string; children?: ReactNode }): JSX.Element => {
@@ -69,27 +67,22 @@ export const TaskPlanSteps = (props: { plan: readonly TaskPlanStep[]; foldComple
   );
 };
 
-const NO_PAPERS: NonNullable<TaskRecord["papers"]> = [];
-
 /** The task's links: each opens in the browser; one is added with its label
- *  and address, or taken off. The papers attached to it stand among them. */
+ *  and address, or taken off. `children`: what else can be added here. */
 export const TaskLinks = (props: {
-  task: Pick<TaskRecord, "links" | "papers" | "conversationId">;
-  /** Attaches papers to the task, or takes them off it. */
-  onPapers: (change: Pick<TaskChange, "addPapers" | "removePapers">) => void;
+  links: readonly TaskLink[];
   onAdd: (link: TaskLink) => Promise<string | undefined>;
   onRemove: (index: number) => Promise<string | undefined>;
+  children?: ReactNode;
 }): JSX.Element => {
   useLocale();
   const [adding, setAdding] = useState(false);
-  const { links, papers = NO_PAPERS, conversationId } = props.task;
-  const papersNow = usePapersNow(papers);
+  const { links } = props;
   return (
     <section className="task-section" data-testid="task-links">
       <TaskSectionHead title={t("Links")} />
-      {links.length + papers.length > 0 && (
+      {links.length > 0 && (
         <ul className="task-links">
-          {papers.map((paper) => <TaskPaperRow key={paper.artifactId} paper={paper} now={papersNow.get(paper.artifactId)} onRemove={() => props.onPapers({ removePapers: [paper.artifactId] })} />)}
           {links.map((link, index) => (
             <li key={`${index}:${link.url}`} className="task-link">
               <ExternalLink url={link.url} label={link.label || link.url} />
@@ -107,7 +100,7 @@ export const TaskLinks = (props: {
             <button type="button" className="task-add" onClick={() => setAdding(true)} data-testid="task-add-link">
               <PlusIcon size={12} aria-hidden="true" />{t("Add link")}
             </button>
-            {conversationId && <AttachPaper chatId={conversationId} attached={papers} onAttach={(artifactId) => props.onPapers({ addPapers: [artifactId] })} />}
+            {props.children}
           </div>
         )}
     </section>

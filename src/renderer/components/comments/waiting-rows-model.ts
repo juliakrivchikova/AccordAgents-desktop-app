@@ -16,6 +16,8 @@ export interface WaitingRow {
   /** What else of hers is not sent: comments, and answers that change a decision. */
   comments: number;
   answers: number;
+  /** On a task: it waits for her signature. */
+  signs?: true;
 }
 
 export const hasUnsent = ({ answered, comments, answers }: WaitingRow): boolean => answered + comments + answers > 0;

@@ -12,38 +12,45 @@ import { t, useLocale } from "@/renderer/lib/i18n";
 import { markTyped } from "../../../lib/unsaved-text";
 import { ChatSessionsPresentationContext } from "../../chat/chat-member-mark";
 import { ChatPictures } from "../../files/chat-pictures";
-import { taskCardMember, taskCards, taskWaits, type TaskWaits } from "../task-cards-data";
-import { usePapersNow } from "../task-papers";
+import { cardsUnder, taskCardMember, taskCards, taskWaits, type TaskWaits } from "../task-cards-data";
+import type { PapersNow } from "../task-papers";
 import { TaskWaitCards } from "../task-wait-cards";
-
-const NO_PAPERS: NonNullable<TaskRecord["papers"]> = [];
 
 /** Messages of a chat the panel reads its cards from: the newest. */
 const CHAT_WINDOW = 60;
 
-interface TaskChat {
+export interface TaskChat {
   conversation?: Conversation;
   /** What an approval's card names its members, roles and providers by. */
   settings?: AppSettings;
   /** The last read of it failed. */
   failed?: boolean;
+  reload: () => Promise<void>;
 }
 
 /** The task's chat as its cards need it (the newest messages and what waits
- *  for the User), read again when tasks change and after an answer. */
-function useTaskChat(conversationId: string): TaskChat & { reload: () => Promise<void> } {
-  const [chat, setChat] = useState<TaskChat>({});
+ *  for the User), read again when tasks change and after an answer. Read once
+ *  for all who work on the task, while one of them waits; nothing without an id. */
+export function useTaskChat(conversationId: string | undefined): TaskChat {
+  const [chat, setChat] = useState<Omit<TaskChat, "reload">>({});
   const asked = useRef(0);
   const reload = useCallback(async (): Promise<void> => {
+    if (!conversationId) return;
     const seq = ++asked.current;
     const read = await Promise.all([window.consensus.openConversation(conversationId, CHAT_WINDOW), window.consensus.getSettings()])
-      .then(([opened, settings]): TaskChat | undefined => opened && { conversation: opened.conversation, settings }).catch(() => undefined);
+      .then(([opened, settings]): Omit<TaskChat, "reload"> | undefined => opened && { conversation: opened.conversation, settings }).catch(() => undefined);
     if (asked.current === seq) setChat((last) => read ?? { ...last, failed: true });
   }, [conversationId]);
   useEffect(() => {
+    if (!conversationId) return undefined;
     void reload();
-    return window.consensus?.onTasksUpdated?.(() => void reload());
-  }, [reload]);
+    const off = window.consensus?.onTasksUpdated?.(() => void reload());
+    return () => {
+      off?.();
+      asked.current += 1;
+      setChat({});
+    };
+  }, [conversationId, reload]);
   return { ...chat, reload };
 }
 
@@ -59,23 +66,27 @@ function shownInSessionsView(conversation: Conversation): boolean {
 
 export interface BoardTaskCardsProps {
   task: TaskRecord;
-  conversationId: string;
+  /** Who works on it: its assignee, or a member of a split task, which waits on its own cards. */
+  participantId: string;
+  /** It waits for the User, by what the task says of it. */
+  isHeld: boolean;
+  chat: TaskChat;
+  papersNow: PapersNow;
   onOpenInChat: (at: Omit<TaskChatTarget, "conversationId">) => void;
 }
 
-/** What the task waits for the User's answer on, answered here through the
- *  same calls the chat makes; a split task waits on its members' cards. Where
- *  they cannot be shown, the way to them. */
-export const BoardTaskCards = ({ task, conversationId, onOpenInChat }: BoardTaskCardsProps): JSX.Element | null => {
+/** What one who works on the task waits for the User on, answered here
+ *  through the same calls the chat makes. Where it cannot be shown, the way to
+ *  it. */
+export const BoardTaskCards = ({ task, participantId, isHeld, chat: { conversation, settings, failed, reload }, papersNow, onOpenInChat }: BoardTaskCardsProps): JSX.Element | null => {
   useLocale();
-  const { conversation, settings, failed, reload } = useTaskChat(conversationId);
-  const papersNow = usePapersNow(task.papers ?? NO_PAPERS);
   const people = task.members?.length ? task.members : task.assignee ? [task.assignee] : [];
   const cards = conversation ? taskCards(conversation, people.map((member) => member.participantId), task.id) : [];
+  const own = cardsUnder(cards, task.members, participantId);
   // Once answered here, the task goes on in a moment: there is nothing to look for in the chat.
   const answered = useRef(false);
-  if (conversation && settings && cards.length > 0) {
-    const waits = taskWaits(cards, conversation, task.papers, papersNow);
+  if (conversation && settings && own.length > 0) {
+    const waits = taskWaits(own, conversation, task.papers, papersNow, cards.filter((card) => !own.includes(card)));
     // All its papers ask is answered and sent: the task goes on in a moment.
     if (waits.papers.length + waits.cards.length === 0) return null;
     return (
@@ -85,7 +96,8 @@ export const BoardTaskCards = ({ task, conversationId, onOpenInChat }: BoardTask
       </section>
     );
   }
-  if (!failed && (!conversation || answered.current)) return null;
+  // What it waits on may stand under the member it asked.
+  if (!isHeld || (!failed && (!conversation || answered.current || cards.some(({ holds }) => holds.includes(participantId))))) return null;
   // Late: a question just answered elsewhere is gone from the chat a moment before the task says so.
   return (
     <Delayed>
@@ -148,7 +160,6 @@ const AnsweredCards = ({ title, conversation, settings, waits, reload, onAnswere
     <ChatSessionsPresentationContext.Provider value={shownInSessionsView(conversation)}>
       <ChatPictures conversationId={conversationId} participants={chatParticipants(conversation)}>
         <TaskWaitCards
-          conversationId={conversationId}
           waits={waits}
           participants={chatParticipants(conversation)}
           savedParticipants={settings.chatParticipantConfigs}
