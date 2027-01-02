@@ -115,7 +115,7 @@ test("a version stays on screen while the next one is written, and each kind of 
   await panel.close();
 });
 
-test("the next version is marked against the one she stayed on, also beside a Draft after it, and marks she hid are back with the next text", async () => {
+test("the next version is compared with the one she stayed on, also beside a Draft after it, and only her press moves Show changes", async () => {
   const paper = server();
   const panel = await open(paper);
   // A press on her comment in the list above the composer: the version it is on stays as any other.
@@ -131,11 +131,14 @@ test("the next version is marked against the one she stayed on, also beside a Dr
   assert.deepEqual([panel.since()?.includes("since"), panel.line()], [true, "A new draft has been createdOpen draft"]);
 
   await panel.press("Open draft");
-  await act(async () => panel.marks()!.click());
-  assert.equal(panel.marks()!.checked, false);
-  paper.texts[2] = { id: "d3b", author: "main", content: "Third, again" };
-  await panel.changed();
-  assert.equal(panel.marks()!.checked, true, "the same number, another text");
+  assert.equal(panel.marks()!.checked, false, "never pressed in this paper");
+  // The same number, another text: first as v2 was, where she can still switch it off.
+  for (const [isOn, content, since] of [[true, "Second", "No changes since"], [false, "Third, again", "1 change since"]] as const) {
+    await act(async () => panel.marks()!.click());
+    paper.texts[2] = { id: content, author: "main", content };
+    await panel.changed();
+    assert.deepEqual([panel.text(), panel.marks()!.checked, panel.since()?.startsWith(since)], [content, isOn, true]);
+  }
   await panel.close();
 });
 

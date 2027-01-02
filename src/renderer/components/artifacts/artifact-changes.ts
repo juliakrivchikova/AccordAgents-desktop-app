@@ -8,7 +8,7 @@ import type { ArtifactReadResult, PublishedArtifactReadResult } from "../../../s
 import { cancelTrailingFrames, createTrailingFrames, runInNextFrames } from "../../lib/trailing-frames";
 import type { ReadText } from "./artifact-detail-loader";
 import { foldedPieceOf, openPieceOf } from "./folded-piece";
-import { comparePaperWith, hidePaperMarks, markPaperShown, usePaperMarksHidden, type PaperTextId } from "./paper-memory";
+import { comparePaperWith, markPaperChanges, markPaperShown, usePaperChangesMarked, type PaperTextId } from "./paper-memory";
 
 /** A version that only flashed by, before a newer one came or she left, is not read yet. */
 const READ_AFTER_MS = 10_000;
@@ -50,26 +50,17 @@ export interface ArtifactChanges {
   since: PaperTextId;
   /** Compares with another text until a newer version comes. */
   compareWith: (text: PaperTextId) => void;
-  /** The User hid the marks (2026-12-31: she can have them back). */
+  /** The marks are not drawn: so the User left this paper, or never asked for them. */
   isHidden: boolean;
-  /** Hides the marks, or shows them again. */
+  /** Shows the marks, or hides them again. */
   toggle: () => void;
 }
 
-/** What an older version is compared with in the window of papers, kept while that is open. */
-export interface OlderCompared {
-  isHidden: boolean;
-  hide: (isHidden: boolean) => void;
-  compareWith: (text: PaperTextId) => void;
-}
-
-/** `reload` reads the artifact again, with the text it is now compared with. */
+/** `reload` reads the artifact again, with the text it is now compared with; `compareOlderWith` keeps that of an older version. */
 export function useArtifactChanges(
-  { summary: { id, headVersion }, version, decisions, read: before }: PublishedArtifactReadResult & Pick<OpenedArtifact, "read">, reload: () => void, older?: OlderCompared
+  { summary: { id, headVersion }, version, decisions, read: before }: PublishedArtifactReadResult & Pick<OpenedArtifact, "read">, reload: () => void, compareOlderWith?: (text: PaperTextId) => void
 ): ArtifactChanges | undefined {
-  const isNewHidden = usePaperMarksHidden(id, version.versionEventId);
-  const isOffered = Boolean(before?.isOffered);
-  const isOlder = isOffered && version.version !== headVersion;
+  const isHidden = !usePaperChangesMarked(id);
   const { list, questions } = useMemo(() => {
     const ids = (content: string): string[] => decisionCards(content).map((card) => card.id);
     const asked = new Set(before && ids(before.content));
@@ -83,18 +74,11 @@ export function useArtifactChanges(
   })), [before, decisions]);
   if (!before) return undefined;
   const compareWith = (text: PaperTextId): void => {
-    if (isOlder) older?.compareWith(text);
+    if (before.isOffered && version.version !== headVersion) compareOlderWith?.(text);
     else comparePaperWith(id, text);
     reload();
   };
-  const isHidden = isOlder ? older?.isHidden ?? true : isOffered || isNewHidden;
-  const toggle = (): void => {
-    if (isOlder) older?.hide(!isHidden);
-    // Asked for, it is what she compares with.
-    else if (isOffered) compareWith(before.id);
-    else hidePaperMarks(id, !isHidden);
-  };
-  return { list, questions, answers, count: list.length + questions.size + answers.size, since: before.id, compareWith, isHidden, toggle };
+  return { list, questions, answers, count: list.length + questions.size + answers.size, since: before.id, compareWith, isHidden, toggle: () => markPaperChanges(id, isHidden) };
 }
 
 /** Where the arrows over a text stop: at each change, and, by arrows of their own, at each decision that waits. */

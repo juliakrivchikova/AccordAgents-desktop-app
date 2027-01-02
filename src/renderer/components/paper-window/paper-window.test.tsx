@@ -64,8 +64,8 @@ test("Send all in the window sends what is on the paper on screen, and the rest 
   }
 });
 
-test("the first look at a paper of several versions offers the one before, and one press compares with it", async () => {
-  const papers = await openWindow([]);
+test("the first look at a paper of several versions offers the one before, and its Show changes stays as she left it over another version, in the next window and apart from other papers", async () => {
+  let papers = await openWindow([]);
   const changes = (): HTMLInputElement => papers.shown().querySelector('input[aria-label="Show changes"]')!;
   try {
     assert.equal(papers.shown().querySelector(".paper-send-bar"), null, "with nothing to send there is no bar");
@@ -75,6 +75,14 @@ test("the first look at a paper of several versions offers the one before, and o
     await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
     const sides = ["before", "after"].map((side) => papers.shown().querySelector(`.comparison-cell[data-side=${side}]`)?.textContent);
     assert.deepEqual(sides, ["1−Text of plan, version 1.", "1+Text of plan, version 2."]);
+    await papers.select("plan", { seq: 1, place: { version: 1 } });
+    await papers.press("Back to v2");
+    assert.equal(changes().checked, true, "she looked at v1 meanwhile");
+    await papers.select("list");
+    assert.equal(changes().checked, false);
+    await papers.close();
+    papers = await openWindow([]);
+    assert.equal(changes().checked, true);
   } finally {
     await papers.close();
   }

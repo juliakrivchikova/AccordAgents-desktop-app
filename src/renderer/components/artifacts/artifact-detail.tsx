@@ -7,7 +7,7 @@ import { artifactMemberLabel, versionSigners } from "../../../shared/artifacts";
 import { compareWhole } from "../../../shared/documentComparison";
 import { approvedPercent } from "../../../shared/lockedPieces";
 import { isDraft } from "../../../shared/paperStatus";
-import { CARD_STOP, CHANGE_STOP, useArtifactChanges, useArtifactShown, useTextStops, type ArtifactChanges, type OlderCompared, type OpenedArtifact } from "./artifact-changes";
+import { CARD_STOP, CHANGE_STOP, useArtifactChanges, useArtifactShown, useTextStops, type ArtifactChanges, type OpenedArtifact } from "./artifact-changes";
 import { ArtifactContentSurface, PaperActions } from "./artifact-content-surface";
 import type { ArtifactLocking } from "./artifact-locks";
 import { ArtifactDecisionsContext, useArtifactDecisions } from "./artifact-decisions";
@@ -18,6 +18,7 @@ import { NewerPaperLine, NewerPaperWindow } from "./newer-paper";
 import type { NewerTextState } from "./newer-text";
 import { PaperChangeWindow } from "./paper-change-window";
 import { PaperFilesList } from "./paper-files-list";
+import type { PaperTextId } from "./paper-memory";
 import { PaperFilesContext } from "./paper-picture";
 import { comparedOptions } from "./paper-versions";
 import { TextHint } from "./text-actions";
@@ -102,8 +103,8 @@ export interface ArtifactDetailViewProps {
   publish?: PaperActs["publish"];
   /** Absent: a newer text takes its place by itself. */
   newerText?: NewerTextState;
-  /** What an older version is compared with. */
-  older?: OlderCompared;
+  /** Keeps what an older version is compared with. */
+  compareOlderWith?: (text: PaperTextId) => void;
   /** What a change or a newer text asks is asked in another window, or once it is on screen. */
   isAskedElsewhere?: boolean;
   wide?: WideText;
@@ -135,7 +136,7 @@ export function ArtifactDetailView(props: ArtifactDetailViewProps): JSX.Element 
   // The newest text she opened is on screen as it is read; a newer one may wait for her.
   const reading = !selectedDraft && (!viewingOlder || detail.read !== undefined) && props.mode !== "revise" && !props.showDiff;
   const { newer, isAsked, stay, open: openNewer = () => undefined } = props.newerText ?? {};
-  const since = useArtifactChanges(detail, props.onReload, props.older);
+  const since = useArtifactChanges(detail, props.onReload, props.compareOlderWith);
   // Beside a newer text, that the one she signed has no changes since itself says nothing.
   const changes = newer && since?.since === `version:${detail.version.version}` ? undefined : since;
   const view = comparedView.use();
