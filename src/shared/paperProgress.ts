@@ -1,4 +1,5 @@
 import { type AppText, appSentence } from "./i18n/appText";
+import { allowedWordings } from "./lockedChange";
 import { approvedText } from "./lockedPieces";
 import { publishBlockers, type PaperAsRead } from "./paperStatus";
 import type { PaperBlocker } from "./types";
@@ -22,7 +23,7 @@ export interface PaperProgress {
   percent: number;
   /** What there is still to do until 100. */
   left: AppText[];
-  /** Nothing waits, or only what she has begun and may give up: a comment she is writing, an edit that is not saved. */
+  /** Nothing waits, or only what of hers has not gone anywhere: a comment or an answer that is not sent, an edit that is not saved. Given up, the paper is as it was. */
   isDone: boolean;
 }
 
@@ -51,7 +52,9 @@ export function paperProgress({ isNewest, change, unsentComments = 0, begunComme
   const { percent, places } = approved;
   const blockers = publishBlockers({ ...paper, ...(isNewest ? { change } : {}) }, "member").map(({ kind }) => kind);
   const [unsent, sent] = isNewest ? [unsentComments + begunComments, openComments] : [0, 0];
-  const waits = [...blockers, ...Array.from({ length: isNewest ? begunAnswers : 0 }, () => "unsent-answer" as const)];
+  // A change of a whole lock she has let through is its member's to make: until then the old words stand there.
+  const unmade = Array.from(allowedWordings(paper.locks, paper.decisions), () => "locked-text" as const);
+  const waits = [...blockers, ...unmade, ...Array.from({ length: isNewest ? begunAnswers : 0 }, () => "unsent-answer" as const)];
   const left = [
     ...(places ? [appSentence(`${places} ${places === 1 ? "place" : "places"} not locked`)] : []),
     ...[...new Set(waits)].map((kind) => LEFT[kind](waits.filter((other) => other === kind).length)),
@@ -59,5 +62,5 @@ export function paperProgress({ isNewest, change, unsentComments = 0, begunComme
     ...(sent ? [appSentence(`${sent} ${sent === 1 ? "comment" : "comments"} not handled yet`)] : []),
     ...(isNewest && isEdited ? ["your edit is not saved" as const] : [])
   ];
-  return { percent: left.length ? Math.min(99, percent) : percent, left, isDone: places + blockers.length + sent === 0 && !(isNewest && unsentComments) };
+  return { percent: left.length ? Math.min(99, percent) : percent, left, isDone: places + unmade.length + sent === 0 && blockers.every((kind) => kind === "unsent-answer") };
 }

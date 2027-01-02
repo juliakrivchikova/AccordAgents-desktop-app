@@ -59,8 +59,8 @@ interface SignOfferProps {
 /**
  * The User brought a paper to 100% with it before her eyes: she is asked at
  * once whether she signs it (the User, 2027-01-02). One that is there when she
- * opens it asks nothing, nor does what she began and gave up: a comment she
- * deleted unsent, an edit she left.
+ * opens it asks nothing, nor does one that was there until she began something
+ * and gave it up: a comment she deleted unsent, an edit she left.
  */
 export const SignOffer = ({ detail, progress, isRead, onDone }: SignOfferProps): JSX.Element | null => {
   useLocale();
@@ -69,14 +69,16 @@ export const SignOffer = ({ detail, progress, isRead, onDone }: SignOfferProps):
   const isWhole = progress?.percent === 100;
   const isDone = Boolean(progress?.isDone);
   const [isAsked, setAsked] = useState(false);
-  const before = useRef<Pick<PublishedArtifactReadResult, "decisions"> & { isDone: boolean; contentHash: string }>();
+  /** What stood here last. `isThere`: it was at 100% as it is, and only what of hers has not gone anywhere came since. */
+  const before = useRef<Pick<PublishedArtifactReadResult, "decisions"> & { isThere: boolean; contentHash: string }>();
   /** She got it there, and has not answered yet. */
   const isReached = useRef(false);
   useEffect(() => {
     const was = before.current;
-    before.current = isRead ? { isDone, contentHash, decisions } : undefined;
+    const wasThere = was ? was.isThere && isDone && was.contentHash === contentHash && !isAnsweredAnew(was.decisions, decisions) : isWhole;
+    before.current = isRead ? { isThere: wasThere || isWhole, contentHash, decisions } : undefined;
     if (!isRead || !isHers || !isDone) isReached.current = false;
-    else if (was && (!was.isDone || was.contentHash !== contentHash || isAnsweredAnew(was.decisions, decisions)) && document.visibilityState !== "hidden") isReached.current = true;
+    else if (isWhole && !wasThere && document.visibilityState !== "hidden") isReached.current = true;
     setAsked(isReached.current && isWhole && notNow.read()[summary.id] !== contentHash);
   }, [isWhole, isDone, isHers, isRead, summary.id, contentHash, decisions]);
   const end = (): void => {

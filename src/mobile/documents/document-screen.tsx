@@ -120,7 +120,7 @@ const ReadDocument = ({ document, chat, load, read, isRefreshing, answering, sta
   useStillText(() => body.current, text);
   const versions = versionsOf(state, names);
   const change = reading.paper?.change;
-  const isNewest = document.version === state.record.headVersion;
+  const isNewest = document.version === state.record.headVersion && !state.record.archivedAt;
   const cards = useMemo(() => askedCards(content ?? "", locks), [content, locks]);
   const begunAnswers = cards.filter((card) => isAnew(deciding.of(card), decisions)).length;
   const progress = useMemo(() => (content === undefined ? undefined : paperProgress({ content, decisions, locks, files, isNewest, change, begunAnswers, openComments })), [content, decisions, locks, files, isNewest, change, begunAnswers, openComments]);
