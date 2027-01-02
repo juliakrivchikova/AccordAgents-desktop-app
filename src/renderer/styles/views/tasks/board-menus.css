@@ -121,6 +121,8 @@
 
 .tasks-board-filter-values {
   display: grid;
+  /* As tall as its name: an auto row shrinks to the check's min-height once the list scrolls. */
+  grid-auto-rows: max-content;
   min-height: 0;
   overflow: auto;
 }
