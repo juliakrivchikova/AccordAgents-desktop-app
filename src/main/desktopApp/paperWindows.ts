@@ -264,6 +264,10 @@ export class PaperWindows {
       event.preventDefault();
       this.closeActive(id);
     });
+    window.webContents.on("render-process-gone", () => {
+      this.seen.delete(id);
+      this.tellApp();
+    });
     window.on("close", () => this.tabs.remove(id));
     window.on("closed", () => {
       this.opened.delete(id);

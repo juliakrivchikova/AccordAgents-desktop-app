@@ -7,9 +7,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { ArtifactSummary, DecidePaperChangeRequest, PaperChange, PublishedArtifactReadResult } from "../../../shared/types";
+import type { ArtifactSummary, DecidePaperChangeRequest, PaperChange, PapersInWindows, PublishedArtifactReadResult } from "../../../shared/types";
 import { draftsOnGoneText } from "../comments/use-gone-words";
 import { ArtifactsPanel } from "./artifacts-panel";
+import { hearPapersInWindows } from "./papers-in-windows";
 import type { ArtifactFocusRequest } from "./use-artifacts";
 
 const NOW = "2027-01-01T12:00:00.000Z";
@@ -189,6 +190,9 @@ test("a change of the Draft she has open waits for her answer, with what is wron
   const paper = server();
   paper.at.isDraft = true;
   paper.at.change = { id: "c", by: "main", at: NOW, from: "v1", to: "changed" };
+  let inWindows!: (told: PapersInWindows) => void;
+  Object.assign(window.consensus, { onPapersInWindows: (hear: typeof inWindows) => { inWindows = hear; } });
+  hearPapersInWindows();
   const panel = await open(paper);
   assert.deepEqual([panel.text(), panel.window()], ["First", "This paper has changed"]);
   await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
@@ -199,9 +203,16 @@ test("a change of the Draft she has open waits for her answer, with what is wron
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, " Too short ");
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  await act(async () => inWindows({ papers: ["p"], onScreen: ["p"] }));
+  assert.equal(document.querySelector("textarea"), field, "she looks at it in the window of papers meanwhile");
   await panel.press("Decline");
   assert.deepEqual(paper.at.decided.map(({ accept, words }) => [accept, words]), [[false, "Too short"]]);
   assert.equal(panel.window(), undefined);
+  paper.at.change = { id: "next", by: "main", at: NOW, from: "v1", to: "changed" };
+  await panel.changed();
+  assert.equal(panel.window(), undefined, "the next one is asked there alone");
+  await act(async () => inWindows({ papers: [], onScreen: [] }));
+  assert.equal(panel.window(), "This paper has changed");
   await panel.close();
 });
 
