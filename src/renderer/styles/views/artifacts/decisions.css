@@ -58,6 +58,7 @@
 }
 
 .decision-card.chat-choice-card {
+  --card-ground: var(--ui-bg);
   margin-top: 0;
   padding: 10px 14px;
   gap: 0;
@@ -67,8 +68,9 @@
 }
 
 .decision-card[data-state="open"] {
+  --card-ground: color-mix(in srgb, var(--ui-warning) 4%, var(--ui-bg));
   border-color: color-mix(in srgb, var(--ui-warning) 35%, transparent);
-  background: color-mix(in srgb, var(--ui-warning) 4%, var(--ui-bg));
+  background: var(--card-ground);
 }
 
 .decision-card-head {
@@ -93,7 +95,8 @@
 
 /* The rows, her own words and the buttons. */
 .card-answering {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
 }
 
@@ -106,6 +109,20 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* In a low window a card is longer than what is seen of its paper: its buttons
+   stay in sight, and the rows scroll under them (awaiting-dock.css does the
+   same above the composer). */
+@media (height < 720px) {
+  :is(.decision-card, .lock-request) .card-buttons {
+    position: sticky;
+    z-index: 1;
+    /* A browser counts from above the padding of what scrolls. */
+    bottom: calc(6px - var(--paper-end, 0px));
+    background: var(--card-ground);
+    box-shadow: 0 0 0 6px var(--card-ground), -8px 0 var(--card-ground), 8px 0 var(--card-ground);
+  }
 }
 
 .artifact-content-markdown .card-answering .chat-choice-option-title strong {
@@ -132,6 +149,7 @@
 
 /* An answer she sent: what was asked and what she said, which opens to all of it. */
 .decision-card[data-state="decided"].chat-choice-card {
+  --card-ground: var(--app-surface);
   padding: 0;
   border-color: var(--ui-border-subtle);
   background: transparent;

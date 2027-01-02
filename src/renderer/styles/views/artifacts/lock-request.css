@@ -31,16 +31,18 @@
 }
 
 .lock-request {
-  overflow: hidden;
+  --card-ground: var(--ui-bg);
+  /* Clipped, not hidden: its buttons keep to the paper that scrolls (decisions.css). */
+  overflow: clip;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-8);
-  background: var(--ui-bg);
+  background: var(--card-ground);
   color: var(--ui-text);
 }
 
 .lock-request[data-state="open"] {
+  --card-ground: color-mix(in srgb, var(--ui-warning) 4%, var(--ui-bg));
   border-color: color-mix(in srgb, var(--ui-warning) 40%, transparent);
-  background: color-mix(in srgb, var(--ui-warning) 4%, var(--ui-bg));
 }
 
 .lock-request-head {
@@ -69,7 +71,7 @@
 
 /* An answer she sent: one line, which opens to what was asked. */
 .lock-answer.chat-choice-card {
-  overflow: hidden;
+  overflow: clip;
 }
 
 /* Its comparison in a window. */

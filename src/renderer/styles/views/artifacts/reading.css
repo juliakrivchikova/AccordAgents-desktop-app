@@ -24,7 +24,8 @@
 
 .artifact-content-surface > .artifact-content-markdown {
   /* The scrollbar's room is always there: text that folds to a line may need none, and nothing gets wider then. */
-  padding: 18px 32px 28px 22px;
+  --paper-end: 28px;
+  padding: 18px 32px var(--paper-end) 22px;
   scrollbar-gutter: stable;
   border: 0;
   border-radius: 0;

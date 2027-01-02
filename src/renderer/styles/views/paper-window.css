@@ -273,7 +273,8 @@
 
 /* The text stands in a column of its own, as wide as it reads well; what scrolls is as wide as the window. */
 .paper-pane .artifact-detail:not([data-pair]) > .artifact-content-surface > .artifact-content-markdown {
-  padding: 28px max(40px, calc((100% - 700px) / 2)) 40px;
+  --paper-end: 40px;
+  padding: 28px max(40px, calc((100% - 700px) / 2)) var(--paper-end);
 }
 
 .paper-pane .artifact-text-strip {
